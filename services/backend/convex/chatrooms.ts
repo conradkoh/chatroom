@@ -8,7 +8,6 @@ import { requireMachineOwner } from './auth/cli/machineAccess';
 import { getSession, requireSession } from './auth/session';
 import { normalizeChatroomType } from '../src/domain/entities/chatroom';
 import { ephemeralCredentialWarningValidator } from '../src/domain/entities/ephemeral-start';
-import { toParticipantPresence } from '../src/domain/entities/participant';
 import {
   DEFAULT_TEAM_PRESET_ID,
   getTeamPreset,
@@ -829,27 +828,6 @@ export const toggleFavorite = mutation({
   },
 });
 
-/** Returns whether the current user has favorited a chatroom. */
-export const isFavorite = query({
-  args: {
-    ...SessionIdArg,
-    chatroomId: v.id('chatroom_rooms'),
-  },
-  handler: async (ctx, args) => {
-    // Validate session and check chatroom access
-    const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-
-    const favorite = await ctx.db
-      .query('chatroom_favorites')
-      .withIndex('by_userId_chatroomId', (q) =>
-        q.eq('userId', session.userId).eq('chatroomId', args.chatroomId)
-      )
-      .first();
-
-    return { isFavorite: !!favorite };
-  },
-});
-
 // ============================================================================
 // READ CURSORS (for unread indicators)
 // ============================================================================
@@ -988,51 +966,6 @@ export const listUnreadStatus = query({
     );
 
     return unreadStatus;
-  },
-});
-
-/** Returns participant presence (role, lastSeenAt, lastSeenAction) for all chatrooms the user owns. */
-export const listParticipantPresence = query({
-  args: {
-    ...SessionIdArg,
-  },
-  handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) return [];
-
-    const chatrooms = await listOwnedChatrooms(ctx, auth.userId);
-
-    const presence = await Promise.all(
-      chatrooms.map(async (chatroom) => {
-        const participants = await ctx.db
-          .query('chatroom_participants')
-          .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroom._id))
-          .collect();
-
-        return participants.map((p) => toParticipantPresence(chatroom._id as string, p));
-      })
-    );
-
-    return presence.flat();
-  },
-});
-
-/** Returns participant presence for a single chatroom. Per-chatroom subscription reduces blast radius. */
-export const getPresenceForChatroom = query({
-  args: {
-    ...SessionIdArg,
-    chatroomId: v.id('chatroom_rooms'),
-  },
-  handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) return [];
-
-    const participants = await ctx.db
-      .query('chatroom_participants')
-      .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.chatroomId))
-      .collect();
-
-    return participants.map((p) => toParticipantPresence(args.chatroomId as string, p));
   },
 });
 

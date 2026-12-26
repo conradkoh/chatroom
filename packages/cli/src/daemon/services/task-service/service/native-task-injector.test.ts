@@ -102,6 +102,7 @@ function createDeps(overrides?: Partial<NativeInjectorDeps>): NativeInjectorDeps
     logEvent,
     backend,
     taskGateway: createConvexNativeTaskDeliveryGateway(backend),
+    claimTask: vi.fn(),
     audit: createDaemonAuditPort(logEvent),
     agentMgr,
     runSerializedForAgent,
@@ -135,13 +136,16 @@ describe('runNativeInjectionEffect', () => {
       await registry.stopAll();
     }
   });
-  test('claim → query → activity → receipt → resumeTurn in order', async () => {
+  test('local claim → query → activity → receipt → resumeTurn in order', async () => {
     const deps = createDeps();
     const task = makeTask();
     const order: string[] = [];
     const auditOrder: string[] = [];
     (deps.lifecycleOutbox!.enqueue as ReturnType<typeof vi.fn>).mockImplementation(async () => {
       order.push('activity');
+    });
+    (deps.claimTask as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      order.push('claim');
     });
 
     (deps.logEvent as ReturnType<typeof vi.fn>).mockImplementation(async (event) => {
@@ -152,7 +156,6 @@ describe('runNativeInjectionEffect', () => {
       async (_fn: unknown, args: Record<string, unknown>) => {
         if ('mode' in args) order.push('augmented-state');
         else if ('deliveryKind' in args) order.push('receipt');
-        else if ('taskId' in args && 'role' in args) order.push('claim');
         return undefined;
       }
     );
@@ -169,6 +172,10 @@ describe('runNativeInjectionEffect', () => {
     expect(order).toEqual(['claim', 'query', 'activity', 'receipt', 'augmented-state', 'resume']);
     expect(auditOrder).toEqual(['augmented', 'delivered']);
     expect(deps.agentMgr.resumeTurnForSlot).toHaveBeenCalled();
+    const mutationNames = (deps.backend.mutation as ReturnType<typeof vi.fn>).mock.calls.map(
+      ([fn]) => getFunctionName(fn as never)
+    );
+    expect(mutationNames).not.toContain('tasks:claimTask');
     expect(deps.lifecycleOutbox!.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: 'activity',
@@ -178,11 +185,12 @@ describe('runNativeInjectionEffect', () => {
     );
   });
 
-  test('cancellation before claim makes no backend call', async () => {
+  test('cancellation before claim makes no backend call and no local claim', async () => {
     const deps = createDeps({ isCurrent: () => false });
     await expect(
       Effect.runPromise(runNativeInjectionEffect(makeTask(), HARNESS_SESSION_ID, deps))
     ).rejects.toThrow('cancelled');
+    expect(deps.claimTask).not.toHaveBeenCalled();
     expect(deps.backend.mutation).not.toHaveBeenCalled();
     expect(deps.agentMgr.resumeTurnForSlot).not.toHaveBeenCalled();
   });
@@ -223,7 +231,7 @@ describe('runNativeInjectionEffect', () => {
     expect(deps.agentMgr.resumeTurnForSlot).not.toHaveBeenCalled();
   });
 
-  test('skips claim when task is already acknowledged', async () => {
+  test('claims in the local store without a backend claimTask call', async () => {
     const deps = createDeps();
     const task = makeTask({
       status: 'acknowledged',
@@ -232,16 +240,15 @@ describe('runNativeInjectionEffect', () => {
 
     await Effect.runPromise(runNativeInjectionEffect(task, HARNESS_SESSION_ID, deps));
 
-    const claimCalls = (deps.backend.mutation as ReturnType<typeof vi.fn>).mock.calls.filter(
-      (call) =>
-        typeof call[1] === 'object' &&
-        call[1] !== null &&
-        'taskId' in call[1] &&
-        !('action' in call[1]) &&
-        !('machineId' in call[1]) &&
-        !('deliveryKind' in call[1])
+    expect(deps.claimTask).toHaveBeenCalledExactlyOnceWith({
+      chatroomId: 'room_1',
+      role: 'builder',
+      taskId: 'task_1',
+    });
+    const mutationNames = (deps.backend.mutation as ReturnType<typeof vi.fn>).mock.calls.map(
+      ([fn]) => getFunctionName(fn as never)
     );
-    expect(claimCalls).toHaveLength(1);
+    expect(mutationNames).not.toContain('tasks:claimTask');
     expect(deps.agentMgr.resumeTurnForSlot).toHaveBeenCalled();
   });
 
@@ -267,7 +274,7 @@ describe('runNativeInjectionEffect', () => {
     expect(deps.onTaskDelivered).not.toHaveBeenCalled();
   });
 
-  test('startInNewSession cold-restarts before inject and emits sessionAugmented once', async () => {
+  test('startInNewSession cold-restarts before the local claim and emits sessionAugmented once', async () => {
     const deps = createDeps();
     const task = makeTask({
       startInNewSession: true,
@@ -283,6 +290,9 @@ describe('runNativeInjectionEffect', () => {
     const augmentedCalls: Record<string, unknown>[] = [];
     const order: string[] = [];
 
+    (deps.claimTask as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      order.push('claim');
+    });
     (deps.backend.mutation as ReturnType<typeof vi.fn>).mockImplementation(
       async (_fn: unknown, args: Record<string, unknown>) => {
         if ('mode' in args) {
@@ -292,7 +302,6 @@ describe('runNativeInjectionEffect', () => {
         else if ('deliveryKind' in args) order.push('receipt');
         else if ('machineId' in args && 'taskId' in args && !('error' in args))
           order.push('delivered');
-        else if ('taskId' in args && 'role' in args) order.push('claim');
         return undefined;
       }
     );
@@ -324,6 +333,9 @@ describe('runNativeInjectionEffect', () => {
       harnessSessionId: 'sess_cold',
     });
     expect(order.indexOf('stop')).toBeLessThan(order.indexOf('augmented'));
+    // The cold-session stop runs before the local claim (plan V1).
+    expect(order.indexOf('stop')).toBeLessThan(order.indexOf('claim'));
+    expect(order.indexOf('claim')).toBeLessThan(order.indexOf('resume'));
     expect(order.indexOf('augmented')).toBeLessThan(order.indexOf('resume'));
   });
 
@@ -539,14 +551,16 @@ describe('prompt capture', () => {
     expect(String(calls[0].text)).toContain('DELIVERY OUTPUT');
   });
 
-  test('keeps claim → receipt → observation order', async () => {
+  test('keeps local claim → receipt → observation order', async () => {
     const deps = depsWithDeliveryHint({ messageId: 'msg_1' });
     const order: string[] = [];
+    (deps.claimTask as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      order.push('claim');
+    });
     (deps.backend.mutation as ReturnType<typeof vi.fn>).mockImplementation(async (fn: unknown) => {
       const name = getFunctionName(fn as never);
       if (name === 'promptRecords:writeDeliveredPrompt') order.push('observation');
       else if (name === 'taskDeliveryReceipts:record') order.push('receipt');
-      else if (name === 'tasks:claimTask') order.push('claim');
       return undefined;
     });
     (deps.agentMgr.resumeTurnForSlot as ReturnType<typeof vi.fn>).mockImplementation(
@@ -790,16 +804,18 @@ describe('staged delivery prompt', () => {
     });
   }
 
-  test('uses the staged prompt without a Convex prompt query and keeps claim/receipt/observation order', async () => {
+  test('uses the staged prompt without a Convex prompt query and keeps local claim/receipt/observation order', async () => {
     const store = createInMemoryTaskDeliverySnapshotStore();
     const task = makeTask();
     stage(store, task);
     const deps = stagedDeps(store);
     const order: string[] = [];
+    (deps.claimTask as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      order.push('claim');
+    });
     (deps.backend.mutation as ReturnType<typeof vi.fn>).mockImplementation(async (fn: unknown) => {
       const name = getFunctionName(fn as never);
-      if (name === 'tasks:claimTask') order.push('claim');
-      else if (name === 'taskDeliveryReceipts:record') order.push('receipt');
+      if (name === 'taskDeliveryReceipts:record') order.push('receipt');
       else if (name === 'promptRecords:writeDeliveredPrompt') order.push('observation');
       return undefined;
     });

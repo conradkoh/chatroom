@@ -237,7 +237,7 @@ agentConfigCommand
 
 agentConfigCommand
   .command('set')
-  .description("Set an agent's harness and model; restarts the agent only if they changed")
+  .description("Set an agent's harness and model; a running agent restarts when they change")
   .requiredOption('--chatroom-id <id>', 'Chatroom identifier')
   .requiredOption('--role <role>', 'Agent role')
   .requiredOption('--harness <harness>', 'Agent harness')

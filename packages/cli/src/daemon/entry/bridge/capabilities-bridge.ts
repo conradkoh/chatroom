@@ -1,23 +1,25 @@
 import type { Layer } from 'effect';
 import { Effect } from 'effect';
 
+import { api } from '../../../api.js';
+import type {
+  CapabilitiesRefreshReportPort,
+  RefreshCapabilitiesDeps,
+} from '../../domain/usecase/refresh-capabilities.js';
 import type {
   RefreshMachineCapabilitiesOutcome,
   RefreshMachineCapabilitiesDeps,
   StartBackgroundCapabilitiesDiscoveryDeps,
 } from '../../domain/usecase/refresh-machine-capabilities.js';
-import type { DaemonMutableStateService, DaemonSessionService } from '../daemon-services.js';
 import {
   refreshModelsEffect,
   startBackgroundModelDiscoveryEffect,
+  type ModelRefreshEnv,
   type RefreshModelsOutcome,
-} from '../models-refresh.js';
+} from '../../domain/usecase/refresh-models.js';
+import type { DaemonSessionServiceShape } from '../daemon-services.js';
 
-type CapabilitiesEffectLayer = Layer.Layer<
-  DaemonSessionService | DaemonMutableStateService,
-  never,
-  never
->;
+type CapabilitiesEffectLayer = Layer.Layer<ModelRefreshEnv, never, never>;
 
 function mapOutcome(outcome: RefreshModelsOutcome): RefreshMachineCapabilitiesOutcome {
   switch (outcome.kind) {
@@ -36,7 +38,7 @@ function mapOutcome(outcome: RefreshModelsOutcome): RefreshMachineCapabilitiesOu
   }
 }
 
-export function createRefreshMachineCapabilitiesDeps(
+function createRefreshMachineCapabilitiesDeps(
   layer: CapabilitiesEffectLayer
 ): RefreshMachineCapabilitiesDeps {
   return {
@@ -56,5 +58,30 @@ export function createStartBackgroundCapabilitiesDiscoveryDeps(
         Effect.runFork(startBackgroundModelDiscoveryEffect.pipe(Effect.provide(layer)));
       },
     },
+  };
+}
+
+/** Reports one capability refresh outcome; the adapter adds session and machine identity. */
+function createCapabilitiesReportPort(
+  session: DaemonSessionServiceShape
+): CapabilitiesRefreshReportPort {
+  return {
+    reportCapabilitiesRefreshResult: (args) =>
+      session.backend.mutation(api.machines.reportCapabilitiesRefreshResult, {
+        sessionId: session.sessionId,
+        machineId: session.machineId,
+        ...args,
+      }),
+  };
+}
+
+/** Ports for the `daemon.refreshCapabilities` command use case. */
+export function createRefreshCapabilitiesCommandDeps(
+  layer: CapabilitiesEffectLayer,
+  session: DaemonSessionServiceShape
+): RefreshCapabilitiesDeps {
+  return {
+    capabilities: createRefreshMachineCapabilitiesDeps(layer).refresh,
+    report: createCapabilitiesReportPort(session),
   };
 }

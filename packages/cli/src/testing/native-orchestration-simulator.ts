@@ -120,6 +120,7 @@ export class NativeOrchestrationSimulator {
         convexUrl,
         backend,
         taskGateway: createConvexNativeTaskDeliveryGateway(backend),
+        claimTask: () => undefined,
         audit: createDaemonAuditPort(logEvent),
         configurationService: { get: () => undefined } as never,
         lifecycleOutbox: { enqueue: async () => ({ success: true }) },

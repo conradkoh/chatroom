@@ -69,7 +69,7 @@ The daemon also owns a separate `node:http` proxy on `127.0.0.1:<ephemeral>` (ov
 
 The Logs module uses SQLite-backed `logs.history`, `logs.stream`, `logs.dimensions`, and `chatrooms.list` socket events. Harness output flows through `onLogLine` → `AgentProcessManager.logSink` → `createLogServer` → SQLite. The older `harness.stream` stack remains legacy and has no current producers feeding the log viewer.
 
-Additional events: `logs.history` accepts `chatroomId`, `role`, and `harness` filters; `logs.dimensions` returns available dimension values; `chatrooms.list` returns owned chatrooms for filtering.
+Additional events: `logs.history` and `logs.dimensions` require `chatroomId`, `fromTimestamp`, and `toTimestamp`. A request that omits either bound returns `{ ok: false }` before any query runs. `logs.history` accepts `role` and `harness` filters. `logs.dimensions` returns the Role and Harness values for the chatroom inside that window. `chatrooms.list` returns owned chatrooms for filtering.
 
 ## Routes
 
@@ -101,4 +101,4 @@ Always `host: '127.0.0.1'`. Rejects `0.0.0.0` and other hosts.
 ## Data sources
 
 1. Live `harness.stream` via `stream-hub` (tapped from `publisher-registry`)
-2. Historical rows from `infrastructure/persistence/`
+2. Historical rows from the SQLite persistence repository (`daemon/infrastructure/repository/persistence/`)

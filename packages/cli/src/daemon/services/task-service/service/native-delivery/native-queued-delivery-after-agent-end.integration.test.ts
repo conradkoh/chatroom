@@ -6,6 +6,7 @@
  * Wires NativeTaskDeliveryCoordinator → runNativeInjectionEffect → resumeTurn.
  */
 
+import { NATIVE_DELIVERY_SLOT_WAIT_MS } from '@workspace/backend/config/reliability.js';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel.js';
 import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
 import { NATIVE_TASK_INJECTED_ACTION } from '@workspace/backend/src/domain/entities/participant.js';
@@ -23,8 +24,12 @@ import {
 import { withTestTaskService } from './test-task-service.js';
 import { api } from '../../../../../api.js';
 import type { AssignedTaskWithContent } from '../../../../domain/entities/assigned-task.js';
+import {
+  createRestartOrchestratorInFlight,
+  runRestartOrchestrator,
+} from '../../../../domain/usecase/restart-orchestrator.js';
+import { createRestartOrchestratorDeps } from '../../../../entry/bridge/restart-orchestrator-bridge.js';
 import type { DaemonAgentProcessManagerServiceShape } from '../../../../entry/daemon-services.js';
-import { runRestartOrchestrator } from '../../../../entry/restart-orchestrator.js';
 import { TaskInboxState } from '../../../../infrastructure/inbox/task-inbox-state.js';
 import {
   AgentWorkManager,
@@ -121,7 +126,7 @@ describe('native queued delivery after agent_end', () => {
       [builderTask.taskId, 'in_progress'],
       [reviewerTask.taskId, 'pending'],
     ]);
-    const claims = vi.fn(async (_fn: unknown, args: Record<string, unknown>) => {
+    const claims = vi.fn(async (args: Record<string, unknown>) => {
       const taskId = String(args.taskId);
       expect(backendStatuses.get(taskId)).toBe('pending');
       backendStatuses.set(taskId, 'in_progress');
@@ -181,7 +186,7 @@ describe('native queued delivery after agent_end', () => {
       mutation: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
         const taskId = typeof args.taskId === 'string' ? args.taskId : undefined;
         if (taskId && backendStatuses.get(taskId) === 'pending') {
-          await claims(fn, args);
+          await claims(args);
         }
         return { cleared: true, recorded: true, processed: true, marked: true };
       }),
@@ -209,9 +214,10 @@ describe('native queued delivery after agent_end', () => {
           return { released: 1, skipped: 0 };
         }
       ),
-      loadAssignedTaskForAction: vi.fn(
-        async ({ taskId }: { taskId: string }) => assignedById.get(taskId) ?? null
-      ),
+      loadAssignedTaskForAction: vi.fn(async ({ taskId }: { taskId: string }) => {
+        const task = assignedById.get(taskId);
+        return task ? { kind: 'found' as const, task } : { kind: 'missing' as const };
+      }),
       recordDeliveryFailure: vi.fn(),
       clearDeliveryFailure: vi.fn(),
       recordTurnFailure: vi.fn(async () => ({ attempts: 1, parked: false })),
@@ -227,9 +233,13 @@ describe('native queued delivery after agent_end', () => {
       clearRedeliveryTracking: vi.fn(),
       forgetStaleTask: vi.fn(),
       clearRoleDeliveryState: vi.fn(),
+      reconcileTasksFromBackend: vi.fn(async () => undefined),
       rehydrateRoleTasks: vi.fn(async () => []),
       handleAgentTurnProgress: vi.fn(),
       getTaskWorkEvidence: vi.fn(() => undefined),
+      claimTaskForDelivery: vi.fn((args: { taskId: string }) =>
+        claims(args as Record<string, unknown>)
+      ),
     } satisfies AgentWorkManagerTaskService;
     const configurationService = {
       get: (_room: string, _role: string) => ({
@@ -467,8 +477,8 @@ describe('native queued delivery after agent_end', () => {
           return { released: 1, skipped: 0 };
         }),
         loadAssignedTaskForAction: vi.fn(async () => ({
-          ...taskWithContent,
-          status: backendStatus,
+          kind: 'found' as const,
+          task: { ...taskWithContent, status: backendStatus },
         })),
         recordDeliveryFailure: vi.fn(),
         clearDeliveryFailure: vi.fn(),
@@ -485,9 +495,13 @@ describe('native queued delivery after agent_end', () => {
         clearRedeliveryTracking: vi.fn(),
         forgetStaleTask: vi.fn(),
         clearRoleDeliveryState: vi.fn(),
+        reconcileTasksFromBackend: vi.fn(async () => undefined),
         rehydrateRoleTasks: vi.fn(async () => []),
         handleAgentTurnProgress: vi.fn(),
         getTaskWorkEvidence: vi.fn(() => undefined),
+        claimTaskForDelivery: vi.fn((args: { taskId: string }) =>
+          claims(args as Record<string, unknown>)
+        ),
       } satisfies AgentWorkManagerTaskService;
       const acquireNativeDeliverySlot = vi.fn(managerService.acquireNativeDeliverySlot);
       const configurationService = {
@@ -536,9 +550,11 @@ describe('native queued delivery after agent_end', () => {
         });
         await startedListener!({ chatroomId, role, reason: 'user.start' });
         await vi.waitFor(() => expect(acquireNativeDeliverySlot).toHaveBeenCalledTimes(1));
-        expect(acquireNativeDeliverySlot).toHaveBeenCalledExactlyOnceWith(
-          expect.objectContaining(runningConfig)
-        );
+        expect(acquireNativeDeliverySlot).toHaveBeenCalledExactlyOnceWith({
+          chatroomId,
+          role,
+          timeoutMs: NATIVE_DELIVERY_SLOT_WAIT_MS,
+        });
         await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(1));
         expect(claims).toHaveBeenCalledTimes(1);
         expect(resumeTurnForSlot).toHaveBeenCalledTimes(1);
@@ -661,7 +677,10 @@ describe('native queued delivery after agent_end', () => {
           return { released: 0, skipped: 0 };
         }
       ),
-      loadAssignedTaskForAction: vi.fn(async () => taskWithContent),
+      loadAssignedTaskForAction: vi.fn(async () => ({
+        kind: 'found' as const,
+        task: taskWithContent,
+      })),
       recordDeliveryFailure: vi.fn(),
       clearDeliveryFailure: vi.fn(),
       recordTurnFailure: vi.fn(async () => ({ attempts: 1, parked: false })),
@@ -677,9 +696,13 @@ describe('native queued delivery after agent_end', () => {
       clearRedeliveryTracking: vi.fn(),
       forgetStaleTask: vi.fn(),
       clearRoleDeliveryState: vi.fn(),
+      reconcileTasksFromBackend: vi.fn(async () => undefined),
       rehydrateRoleTasks: vi.fn(async () => []),
       handleAgentTurnProgress: vi.fn(),
       getTaskWorkEvidence: vi.fn(() => undefined),
+      claimTaskForDelivery: vi.fn((args: { taskId: string }) =>
+        claims(args as Record<string, unknown>)
+      ),
     } satisfies AgentWorkManagerTaskService;
     const workManager = new AgentWorkManager({
       configurationService: {
@@ -741,7 +764,7 @@ describe('native queued delivery after agent_end', () => {
     expect(resumeTurnForSlot).not.toHaveBeenCalled();
 
     await runRestartOrchestrator(
-      {
+      createRestartOrchestratorDeps({
         session,
         agentMgr: { getSlot: () => slot.current, isProcessPidAlive: () => true } as never,
         runSerializedForAgent: async (
@@ -771,7 +794,8 @@ describe('native queued delivery after agent_end', () => {
             { signal: new AbortController().signal }
           ),
         nativeDelivery: workManager,
-      } as never,
+        inFlight: createRestartOrchestratorInFlight(),
+      } as never),
       {
         chatroomId,
         role,
@@ -828,7 +852,7 @@ describe('native queued delivery after agent_end', () => {
     const inbox = new TaskInboxState();
     inbox.replace([task]);
     const backendStatuses = new Map<string, string>([[task.taskId, 'pending']]);
-    const claims = vi.fn(async (_fn: unknown, args: Record<string, unknown>) => {
+    const claims = vi.fn(async (args: Record<string, unknown>) => {
       expect(backendStatuses.get(String(args.taskId))).toBe('pending');
       backendStatuses.set(String(args.taskId), 'in_progress');
     });
@@ -842,7 +866,7 @@ describe('native queued delivery after agent_end', () => {
     const backend = {
       mutation: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
         if (typeof args.taskId === 'string' && backendStatuses.get(args.taskId) === 'pending') {
-          await claims(fn, args);
+          await claims(args);
         }
         return {
           cleared: true,
@@ -905,7 +929,10 @@ describe('native queued delivery after agent_end', () => {
           return { released: 0, skipped: 0 };
         }
       ),
-      loadAssignedTaskForAction: vi.fn(async () => taskWithContent),
+      loadAssignedTaskForAction: vi.fn(async () => ({
+        kind: 'found' as const,
+        task: taskWithContent,
+      })),
       recordDeliveryFailure: vi.fn(),
       clearDeliveryFailure: vi.fn(),
       recordTurnFailure: vi.fn(async () => ({ attempts: 1, parked: false })),
@@ -921,9 +948,13 @@ describe('native queued delivery after agent_end', () => {
       clearRedeliveryTracking: vi.fn(),
       forgetStaleTask: vi.fn(),
       clearRoleDeliveryState: vi.fn(),
+      reconcileTasksFromBackend: vi.fn(async () => undefined),
       rehydrateRoleTasks: vi.fn(async () => []),
       handleAgentTurnProgress: vi.fn(),
       getTaskWorkEvidence: vi.fn(() => undefined),
+      claimTaskForDelivery: vi.fn((args: { taskId: string }) =>
+        claims(args as Record<string, unknown>)
+      ),
     } satisfies AgentWorkManagerTaskService;
     const workManager = new AgentWorkManager({
       // A lagging config inbox: the entry is acknowledged and ready, but it
@@ -975,7 +1006,7 @@ describe('native queued delivery after agent_end', () => {
     };
 
     await runRestartOrchestrator(
-      {
+      createRestartOrchestratorDeps({
         session,
         agentMgr: { getSlot: () => slot.current, isProcessPidAlive: () => true } as never,
         runSerializedForAgent: async (
@@ -998,7 +1029,8 @@ describe('native queued delivery after agent_end', () => {
             { signal: new AbortController().signal }
           ),
         nativeDelivery: workManager,
-      } as never,
+        inFlight: createRestartOrchestratorInFlight(),
+      } as never),
       {
         chatroomId,
         role,

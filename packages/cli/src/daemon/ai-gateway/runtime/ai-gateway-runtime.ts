@@ -4,11 +4,6 @@ import * as fs from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-  getActiveAIGatewayRouting,
-  setActiveAIGatewayAvailability,
-  setActiveAIGatewayRouting,
-} from './active-routing.js';
 import { classifyKeyCheck } from './key-check.js';
 import { AIGatewayKeyRotationState } from './key-rotation-state.js';
 import { groupOpencodeGoModels, toPrecedenceModelId } from './model-catalog.js';
@@ -18,9 +13,24 @@ import type { ProxyServerHandle } from './proxy.js';
 import { AIGatewayRoutingState, connectionStatusEquals } from './routing-state.js';
 import { AIGatewayTrafficState } from './traffic-state.js';
 import { DEFAULT_KEY_CHECK_TIMEOUT_MS, NodeHttpUpstream } from './upstream.js';
+import {
+  getActiveAIGatewayRouting,
+  setActiveAIGatewayAvailability,
+  setActiveAIGatewayRouting,
+} from '../../infrastructure/local/harness/gateway-routing/active-routing.js';
+import {
+  loadDeepseekGatewayModelDefinitions,
+  writeDeepseekGatewayPatch,
+} from '../../infrastructure/local/harness/gateway-routing/deepseek-routing.js';
+import type { DeepseekGatewayModelDefinition } from '../../infrastructure/local/harness/gateway-routing/deepseek-routing.js';
+import {
+  loadPiGatewayModelDefinitions,
+  writePiGatewayModels,
+} from '../../infrastructure/local/harness/gateway-routing/pi-routing.js';
+import type { PiGatewayModelDefinition } from '../../infrastructure/local/harness/gateway-routing/pi-routing.js';
 import type { CLIAgentServiceDeps } from '../../infrastructure/local/harness/services/base-cli-agent-service.js';
-import { fetchOpencodeRawModelCatalog } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
+import { fetchOpencodeRawModelCatalog } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
 import {
   AIGatewayConfigStore,
   moveConnectionToBottomInDraft,
@@ -51,13 +61,6 @@ import type {
 } from '../config/schema.js';
 import { rotateAIGatewayToken } from '../config/token.js';
 import { AIGatewayError } from '../errors.js';
-import {
-  loadDeepseekGatewayModelDefinitions,
-  writeDeepseekGatewayPatch,
-} from '../harness/deepseek-routing.js';
-import type { DeepseekGatewayModelDefinition } from '../harness/deepseek-routing.js';
-import { loadPiGatewayModelDefinitions, writePiGatewayModels } from '../harness/pi-routing.js';
-import type { PiGatewayModelDefinition } from '../harness/pi-routing.js';
 import type {
   AIGatewayPushEvent,
   ConnectionView,

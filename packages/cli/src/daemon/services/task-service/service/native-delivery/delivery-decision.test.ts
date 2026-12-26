@@ -62,6 +62,32 @@ describe('decideNextDelivery', () => {
     });
   });
 
+  test('waits for a syncing configuration even when a configuration is in hand', () => {
+    // A configuration event after the applied cursor is a wait, never a failure.
+    expect(decideNextDelivery([task()], context({ configState: 'syncing' }))).toEqual({
+      kind: 'waiting',
+      taskId: 'task-1',
+      reason: 'config_sync_lag',
+    });
+  });
+
+  test('fails with no_agent_config only for a slot known absent at the applied prefix', () => {
+    expect(
+      decideNextDelivery([task()], context({ configState: 'absent', agentConfig: undefined }))
+    ).toEqual({
+      kind: 'failed',
+      taskId: 'task-1',
+      reason: 'no_agent_config',
+    });
+  });
+
+  test('delivers when the applied prefix covers the slot', () => {
+    expect(decideNextDelivery([task()], context({ configState: 'ready' }))).toEqual({
+      kind: 'deliver',
+      taskId: 'task-1',
+    });
+  });
+
   test('fails for an unsupported harness', () => {
     expect(decideNextDelivery([task()], context({ isNativeHarness: () => false }))).toEqual({
       kind: 'failed',
@@ -79,9 +105,7 @@ describe('decideNextDelivery', () => {
   });
 
   test('skips a task whose redelivery attempt cap is exhausted', () => {
-    expect(
-      decideNextDelivery([task()], context({ isRedeliveryExhausted: () => true }))
-    ).toEqual({
+    expect(decideNextDelivery([task()], context({ isRedeliveryExhausted: () => true }))).toEqual({
       kind: 'deduplicated',
       taskId: 'task-1',
       reason: 'redelivery_exhausted',

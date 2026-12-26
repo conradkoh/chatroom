@@ -275,7 +275,7 @@ describe('Queue Notice Sync — manual promotion recovery', () => {
     ).toHaveLength(1);
   });
 
-  test('force completing a user-origin task keeps its automatic promotion behavior', async () => {
+  test('force completing a user-origin task promotes the queue in an unplaced room', async () => {
     const { sessionId } = await createTestSession('qns-recovery-user');
     const chatroomId = await createBuilderEntryDuoChatroom(sessionId);
     const { taskId } = await t.mutation(api.tasks.createTask, {
@@ -292,6 +292,8 @@ describe('Queue Notice Sync — manual promotion recovery', () => {
 
     await t.mutation(api.tasks.completeTaskById, { sessionId, taskId, force: true });
 
+    // An unplaced (custom) room has no daemon: the user-origin completion runs
+    // the guarded unplaced-room helper and promotes the queued message.
     const counts = await getTaskCounts(sessionId, chatroomId);
     expect(counts.pending).toBe(1);
     expect(counts.queued).toBe(0);

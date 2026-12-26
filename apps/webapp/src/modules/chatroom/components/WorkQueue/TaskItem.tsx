@@ -1,6 +1,7 @@
-import { AlertCircle, Trash2 } from 'lucide-react';
+import { AlertCircle, CloudOff, RefreshCw, Trash2 } from 'lucide-react';
 
 import { describeDeliveryFailure, isDeliveryFailureVisible } from './delivery-failure';
+import { describeSyncFailure } from './sync-failure';
 import { TaskNewSessionToggle } from './TaskNewSessionToggle';
 import type { Task } from './types';
 import { getStatusBadge } from './utils';
@@ -91,6 +92,27 @@ export function TaskItem({ task, isProtected = false, onDelete, onClick }: TaskI
                 >
                   <AlertCircle size={10} />
                   {failure.text}
+                </span>
+              </div>
+            );
+          })()}
+
+        {/* Task status sync failure — separate from the delivery-failure marker, every status */}
+        {task.syncFailure &&
+          (() => {
+            const sync = describeSyncFailure(task.syncFailure);
+            const isRetrying = task.syncFailure.state === 'retrying';
+            const SyncIcon = isRetrying ? RefreshCw : CloudOff;
+            return (
+              <div className="mt-2">
+                <span
+                  className={`inline-flex items-center gap-1 text-[9px] ${
+                    isRetrying ? 'text-chatroom-status-warning' : 'text-chatroom-status-error'
+                  }`}
+                  title={sync.title}
+                >
+                  <SyncIcon size={10} />
+                  {sync.text}
                 </span>
               </div>
             );

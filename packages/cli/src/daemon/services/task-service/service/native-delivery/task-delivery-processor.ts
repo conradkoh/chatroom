@@ -7,7 +7,7 @@
  * module only filters tasks and delegates ready work to native delivery.
  */
 
-import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
+import { NATIVE_DELIVERY_SLOT_WAIT_MS } from '@workspace/backend/config/reliability.js';
 
 import { logNativeDeliveryTrigger } from './native-delivery-log.js';
 import {
@@ -15,9 +15,7 @@ import {
   type DeliveryPass,
 } from './native-task-delivery-coordinator.js';
 import type { TaskDeliveryService } from './task-delivery-service.js';
-import { TaskAssigneeType } from '../../../../domain/entities/assigned-task.js';
 import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
-import type { AgentHarness } from '../../../../entry/daemon-types.js';
 import type {
   AgentConfigEntry,
   AgentConfigRegistry,
@@ -62,29 +60,6 @@ export async function processTasksUpdate(
     deliverTask: async (task: AssignedTask, agentConfig: AgentConfigEntry | undefined) => {
       if (!isCurrent()) return { kind: 'cancelled' as const };
       if (!agentConfig) return { kind: 'task-unavailable' as const };
-      const startInput = {
-        chatroomId: task.chatroomId,
-        role: task.agentConfig.role,
-        agentHarness: agentConfig.agentHarness as AgentHarness,
-        model: agentConfig.model ?? '',
-        workingDir: agentConfig.workingDir,
-        reason: AgentStartReasonCode.PLATFORM_PENDING_TASK_WAKE,
-        wantResume: false,
-        taskId: task.taskId,
-      };
-      // Task-borne ephemeral parameters override only harness/model. The
-      // task's working directory and all other fields remain workspace-owned.
-      const ephemeralOverrides =
-        task.assignee?.type === TaskAssigneeType.Ephemeral
-          ? {
-              agentHarness: task.assignee.ephemeral.agentHarness,
-              model: task.assignee.ephemeral.model,
-            }
-          : undefined;
-      const effectiveStartInput = {
-        ...startInput,
-        ...(ephemeralOverrides ? { overrides: ephemeralOverrides } : {}),
-      };
       const taskLookup = {
         chatroomId: task.chatroomId,
         role: task.agentConfig.role,
@@ -98,16 +73,19 @@ export async function processTasksUpdate(
         expectedRevision,
       });
       if (!isCurrent()) return { kind: 'cancelled' as const };
-      if (!fullBeforeSlot) {
-        taskService.forgetStaleTask(taskLookup);
-        console.warn(
-          `[NativeDelivery:stale-task] chatroom=${task.chatroomId} role=${task.agentConfig.role} task=${task.taskId} reason=authoritative_task_missing`
-        );
+      if (fullBeforeSlot.kind !== 'found') {
+        if (fullBeforeSlot.kind === 'missing') {
+          taskService.forgetStaleTask(taskLookup);
+          console.warn(
+            `[NativeDelivery:stale-task] chatroom=${task.chatroomId} role=${task.agentConfig.role} task=${task.taskId} reason=authoritative_task_missing`
+          );
+        }
         return { kind: 'task-unavailable' as const, stale: true };
       }
       const slot = await acquireNativeDeliverySlot({
-        ...effectiveStartInput,
-        timeoutMs: 30_000,
+        chatroomId: task.chatroomId,
+        role: task.agentConfig.role,
+        timeoutMs: NATIVE_DELIVERY_SLOT_WAIT_MS,
       });
       if (!isCurrent()) return { kind: 'cancelled' as const };
       if (!slot) return { kind: 'agent-not-running' as const };
@@ -116,11 +94,13 @@ export async function processTasksUpdate(
         expectedRevision,
       });
       if (!isCurrent()) return { kind: 'cancelled' as const };
-      if (!full) {
-        taskService.forgetStaleTask(taskLookup);
-        console.warn(
-          `[NativeDelivery:stale-task] chatroom=${task.chatroomId} role=${task.agentConfig.role} task=${task.taskId} reason=authoritative_task_missing_after_slot`
-        );
+      if (full.kind !== 'found') {
+        if (full.kind === 'missing') {
+          taskService.forgetStaleTask(taskLookup);
+          console.warn(
+            `[NativeDelivery:stale-task] chatroom=${task.chatroomId} role=${task.agentConfig.role} task=${task.taskId} reason=authoritative_task_missing_after_slot`
+          );
+        }
         return { kind: 'task-unavailable' as const, stale: true };
       }
       if (!slot?.harnessSessionId) return { kind: 'task-unavailable' as const };
@@ -137,7 +117,7 @@ export async function processTasksUpdate(
       try {
         if (!isCurrent()) return { kind: 'cancelled' as const };
         await taskService.deliverNativeTask(
-          full,
+          full.task,
           slot.harnessSessionId,
           (result) => {
             delivered = result;

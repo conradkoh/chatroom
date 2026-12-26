@@ -2,6 +2,7 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import type { SessionWindow } from '@workspace/backend/src/domain/entities/conversation-session';
 import { usePaginatedQuery, type PaginatedQueryReference } from 'convex/react';
 import { useSessionId, useSessionQuery } from 'convex-helpers/react/sessions';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -15,9 +16,12 @@ import {
 import { mapMessageToTimelineEvent } from '../../../timeline/mapMessageToTimelineEvent';
 import type { TimelineEvent } from '../../../timeline/types';
 import type { Message } from '../../../types/message';
+import { PRE_SESSION_PAGE_ID, type PageKind } from '../pageKind';
 
 /** Convex pagination batch size. Not a domain page. */
 const FETCH_BATCH_SIZE = 50;
+
+type SelectedPageId = Id<'chatroom_messages'> | typeof PRE_SESSION_PAGE_ID | null;
 
 /** Merge live tail messages into paginated results, deduping by id and sorting by time. */
 function mergeMessagesById(base: Message[], extra: Message[]): Message[] {
@@ -34,61 +38,154 @@ function mergeMessagesById(base: Message[], extra: Message[]): Message[] {
   return merged;
 }
 
+/** Names the requested page while the session window is loading. */
+function requestedPageKind(selectedPageId: SelectedPageId): PageKind {
+  if (selectedPageId === null) return 'none';
+  return selectedPageId === PRE_SESSION_PAGE_ID ? 'pre-session' : 'session';
+}
+
+/** Names the selected page once the session window has resolved. */
+function resolvePageKind(
+  selectedPageId: SelectedPageId,
+  sessionWindow: SessionWindow | undefined
+): PageKind {
+  if (sessionWindow === undefined) return requestedPageKind(selectedPageId);
+  if (!sessionWindow.hasTimelineMessages) return 'none';
+  return resolvedPageKind(selectedPageId, sessionWindow);
+}
+
+/** Names a page when the timeline has at least one row. */
+function resolvedPageKind(selectedPageId: SelectedPageId, sessionWindow: SessionWindow): PageKind {
+  const wantsPreSession =
+    selectedPageId === PRE_SESSION_PAGE_ID && sessionWindow.preSession !== null;
+  if (wantsPreSession) return 'pre-session';
+  // A markerless chatroom has rows and no selected session, so it is the pre-session page.
+  return sessionWindow.selectedSessionId !== null ? 'session' : 'pre-session';
+}
+
+/** The page before the selected session page, including the pre-session page. */
+function previousPageId(sessionWindow: SessionWindow): SelectedPageId {
+  if (sessionWindow.prevSessionId !== null) return sessionWindow.prevSessionId;
+  return sessionWindow.preSession !== null ? PRE_SESSION_PAGE_ID : null;
+}
+
+/** The page after the selected session or pre-session page, or `null` on the latest page. */
+function nextPageId(
+  pageKind: Exclude<PageKind, 'none'>,
+  sessionWindow: SessionWindow
+): SelectedPageId {
+  const next =
+    pageKind === 'pre-session'
+      ? sessionWindow.preSession?.nextSessionId
+      : sessionWindow.nextSessionId;
+  return next ?? null;
+}
+
+/** True when the server no longer honours the selection, so the page returns to latest. */
+function isStaleSelection(selectedPageId: SelectedPageId, sessionWindow: SessionWindow): boolean {
+  if (selectedPageId === null) return false;
+  if (selectedPageId === PRE_SESSION_PAGE_ID) return sessionWindow.preSession === null;
+  return sessionWindow.selectedSessionId !== selectedPageId;
+}
+
 // fallow-ignore-next-line complexity
 export function useConversation(chatroomId: string) {
   const typedChatroomId = chatroomId as Id<'chatroom_rooms'>;
   const [sessionId] = useSessionId();
-  const [selectedPageId, setSelectedPageId] = useState<Id<'chatroom_messages'> | null>(null);
+  const [selectedPageId, setSelectedPageId] = useState<SelectedPageId>(null);
 
-  // before/after are omitted: the window is the single selected page.
-  const pageNav = useSessionQuery(
-    api.conversation.listPages,
+  const requestedSessionId =
+    selectedPageId !== null && selectedPageId !== PRE_SESSION_PAGE_ID ? selectedPageId : null;
+
+  // before/after are omitted: the window is the single selected page plus the
+  // pre-session facts. `fallbackToLatest` resolves a lost selection server-side.
+  const sessionWindow = useSessionQuery(
+    api.conversation.listSessions,
     sessionId
-      ? { chatroomId: typedChatroomId, ...(selectedPageId ? { pageId: selectedPageId } : {}) }
+      ? {
+          chatroomId: typedChatroomId,
+          fallbackToLatest: true,
+          ...(requestedSessionId ? { selectedSessionMarkerId: requestedSessionId } : {}),
+        }
       : 'skip'
   );
 
-  const currentPage = pageNav?.pages[0] ?? null;
-  const pageId = pageNav?.selectedPageId ?? null;
-  const endExclusive = currentPage?.endExclusive ?? null;
+  const pageKind = resolvePageKind(selectedPageId, sessionWindow);
+  const selectedSessionId = sessionWindow?.selectedSessionId ?? null;
+  // The selected session marker row, or `null` when no session page is selected.
+  // The page kind and the id stay in step, so no cast is needed to read the marker.
+  const sessionMarkerId: Id<'chatroom_messages'> | null =
+    pageKind === 'session' ? (selectedSessionId ?? requestedSessionId) : null;
+  const pageId: SelectedPageId = pageKind === 'pre-session' ? PRE_SESSION_PAGE_ID : sessionMarkerId;
+  const endExclusive =
+    pageKind === 'pre-session'
+      ? (sessionWindow?.preSession?.endExclusive ?? null)
+      : pageKind === 'session'
+        ? (sessionWindow?.sessions[0]?.endExclusive ?? null)
+        : null;
 
-  // Convex keys results by `(function, args)`, so a changed `pageId` returns
+  // Convex keys results by `(function, args)`, so a changed selection returns
   // `undefined` until that request's own result arrives. Once the server has
-  // answered, a `selectedPageId` it did not honour means the requested page is
-  // gone (deleted or no longer accessible); fall back to its latest page instead
-  // of re-requesting the stale id on every later render.
+  // answered, a selection it did not honour means the requested page is gone
+  // (deleted or no longer a session); select the latest page instead of
+  // re-requesting the stale id on every later render.
   useEffect(() => {
-    if (
-      pageNav !== undefined &&
-      selectedPageId !== null &&
-      pageNav.selectedPageId !== selectedPageId
-    ) {
-      setSelectedPageId(null);
-    }
-  }, [pageNav, selectedPageId]);
+    if (sessionWindow === undefined) return;
+    if (isStaleSelection(selectedPageId, sessionWindow)) setSelectedPageId(null);
+  }, [sessionWindow, selectedPageId]);
 
-  // The page definition is the source of truth: a page ending in `null` is the
-  // open latest page even when a concrete id is selected (for example after
-  // `goToNextPage`).
-  const isOnLatestPage = currentPage ? currentPage.endExclusive === null : selectedPageId === null;
+  // The page ids on each side of the selected page. No next page means the latest
+  // page, so `hasNextPage` and `isOnLatestPage` cannot disagree.
+  const prevPage = sessionWindow && pageKind === 'session' ? previousPageId(sessionWindow) : null;
+  const nextPage =
+    sessionWindow && pageKind !== 'none' ? nextPageId(pageKind, sessionWindow) : null;
+  const hasPrevPage = prevPage !== null;
+  const hasNextPage = nextPage !== null;
+  const isOnLatestPage = nextPage === null;
 
-  const paginated = usePaginatedQuery(
-    api.conversation.listPageMessages as PaginatedQueryReference,
-    pageId && sessionId && pageNav !== undefined
-      ? { chatroomId: typedChatroomId, sessionId, pageId, endExclusive }
+  const goToPrevPage = useCallback(() => {
+    if (prevPage) setSelectedPageId(prevPage);
+  }, [prevPage]);
+
+  const goToNextPage = useCallback(() => {
+    if (nextPage) setSelectedPageId(nextPage);
+  }, [nextPage]);
+
+  const goToLatestPage = useCallback(() => setSelectedPageId(null), []);
+
+  const sessionMessages = usePaginatedQuery(
+    api.conversation.listSessionMessages as PaginatedQueryReference,
+    sessionId && sessionMarkerId && sessionWindow !== undefined
+      ? {
+          chatroomId: typedChatroomId,
+          sessionId,
+          sessionMarkerId,
+          endExclusive,
+        }
+      : 'skip',
+    { initialNumItems: FETCH_BATCH_SIZE }
+  );
+  const preSessionMessages = usePaginatedQuery(
+    api.conversation.listPreSessionMessages as PaginatedQueryReference,
+    sessionId && pageKind === 'pre-session' && sessionWindow !== undefined
+      ? { chatroomId: typedChatroomId, sessionId, endExclusive }
       : 'skip',
     { initialNumItems: FETCH_BATCH_SIZE }
   );
 
+  const active = pageKind === 'pre-session' ? preSessionMessages : sessionMessages;
+
   // Results are already canonical Message rows (wire projection), so no per-row mapping.
   // The only gap is the webapp's `backlogStatus` narrowing; the wire value is a task status.
   const paginatedMessages = useMemo<Message[]>(
-    () => (paginated.results ?? []) as Message[],
-    [paginated.results]
+    () => (active.results ?? []) as Message[],
+    [active.results]
   );
 
+  const isLoadingMore = pageKind !== 'none' && active.status === 'LoadingMore';
+  const canLoadMore = pageKind !== 'none' && active.status === 'CanLoadMore';
   // Only tail-subscribe when pagination exhausted (live updates only)
-  const isPaginationExhausted = paginated.status === 'Exhausted';
+  const isPaginationExhausted = pageKind !== 'none' && active.status === 'Exhausted';
 
   const lastPaginatedCreationTime = useMemo(() => {
     const last = paginatedMessages.at(-1);
@@ -138,25 +235,11 @@ export function useConversation(chatroomId: string) {
   // Loading until the current page's first batch arrives. Convex resets the
   // paginated query to LoadingFirstPage synchronously when its args change, so
   // a stale page from the previous page is never shown during transitions.
-  const isEmptyChatroom = pageNav !== undefined && pageNav.selectedPageId === null;
-
-  const isSliceLoading =
-    !isEmptyChatroom &&
-    (pageNav === undefined ||
-      paginated.status === 'LoadingFirstPage' ||
-      (paginated.status === 'LoadingMore' && paginatedMessages.length === 0));
-
-  const goToPrevPage = useCallback(() => {
-    if (pageNav?.prevPageId) setSelectedPageId(pageNav.prevPageId);
-  }, [pageNav?.prevPageId]);
-
-  const goToNextPage = useCallback(() => {
-    if (pageNav?.nextPageId) setSelectedPageId(pageNav.nextPageId);
-  }, [pageNav?.nextPageId]);
-
-  const goToLatestPage = useCallback(() => {
-    setSelectedPageId(null);
-  }, []);
+  const isLoading =
+    sessionWindow === undefined ||
+    (pageKind !== 'none' &&
+      (active.status === 'LoadingFirstPage' ||
+        (active.status === 'LoadingMore' && paginatedMessages.length === 0)));
 
   // `handoffDurationMs` is derived from the last user message or handoff in the window,
   // so an event is keyed on both its message (now identity-stable) and the freshly
@@ -192,25 +275,26 @@ export function useConversation(chatroomId: string) {
   // `usePaginatedQuery` allocates a fresh `loadMore` on every render, so keep the
   // latest one in a ref to expose a callback whose identity never changes.
   // `useLayoutEffect` keeps this ref current before the browser can paint or scroll.
-  const paginatedLoadMoreRef = useRef(paginated.loadMore);
+  const paginatedLoadMoreRef = useRef(active.loadMore);
   useLayoutEffect(() => {
-    paginatedLoadMoreRef.current = paginated.loadMore;
-  }, [paginated.loadMore]);
+    paginatedLoadMoreRef.current = active.loadMore;
+  }, [active.loadMore]);
   const loadMore = useCallback(() => paginatedLoadMoreRef.current(FETCH_BATCH_SIZE), []);
 
   return {
     events,
     messages,
-    pageNav,
-    isLoading: isSliceLoading,
-    isLoadingMore: paginated.status === 'LoadingMore',
-    canLoadMore: paginated.status === 'CanLoadMore',
+    pageNav: sessionWindow,
+    pageKind,
+    isLoading,
+    isLoadingMore,
+    canLoadMore,
     loadMore,
     goToPrevPage,
     goToNextPage,
     goToLatestPage,
-    hasPrevPage: !!pageNav?.prevPageId,
-    hasNextPage: !!pageNav?.nextPageId,
+    hasPrevPage,
+    hasNextPage,
     isOnLatestPage,
     pageId,
   };

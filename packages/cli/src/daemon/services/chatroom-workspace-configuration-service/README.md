@@ -4,14 +4,15 @@ Daemon-local source of truth for workspace configuration reads — currently the
 agent runtime config (`agentHarness`, `model`, `workingDir`) per
 `(chatroomId, role)`.
 
-The service is fed exclusively by durable Convex inboxes (today:
-`chatroomWorkspaceAgentConfigInbox`, served via `api.daemon.agentConfigInbox`),
-using the same pending → processed lifecycle as the task inbox: watch + boot
-replay, ack only after the entry is applied locally. Convex launch requests
-remain authoritative records; this service never reads them directly.
+The applied configuration map is durable in `inboxes.sqlite`. The machine
+action stream (`api.daemon.machineActionStream`) delivers configuration entries
+in per-machine `seq` order with one durable cursor; the service persists the
+applied map before the cursor advances and never acks an entry it did not
+apply. Convex launch requests remain authoritative records; this service never
+reads them directly.
 
-Future workspace settings arrive as additional durable inboxes consumed here —
-never as task payloads or direct cross-DB subscriptions.
+Future workspace settings arrive on the same ordered stream — never as task
+payloads or direct cross-DB subscriptions.
 
 Consumers: task delivery (`decideNextDelivery` resolves runtime config here at
 decision time). The agent process service must not depend on this service — it

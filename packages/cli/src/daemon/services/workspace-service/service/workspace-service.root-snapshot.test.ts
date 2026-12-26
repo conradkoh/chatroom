@@ -22,24 +22,27 @@ import {
   readGitPorcelainStatus,
   readGitStatusV2,
 } from '../../../../infrastructure/services/workspace/git-workspace-porcelain.js';
-import { normalizeWorkingDirForLookup } from '../../../../infrastructure/services/workspace/normalize-working-dir.js';
 import {
   startWorkspaceFileTreeCoordinator,
   type WorkspaceFileTreeCoordinator,
 } from '../../../../infrastructure/services/workspace/workspace-file-tree-coordinator.js';
 import { clearWorkspaceSyncStateForTests } from '../../../../infrastructure/services/workspace/workspace-sync-state.js';
-import type * as RunCommandModule from '../../../infrastructure/git/run-command.js';
+import { normalizeWorkingDirForLookup } from '../../../domain/entities/workspace.js';
 import {
   DEFAULT_WORKSPACE_SYNC_POLICY,
   resolveWorkspaceSyncPolicy,
   type DeepPartial,
   type WorkspaceSyncPolicy,
-} from '../domain/workspace-sync-policy.js';
+} from '../../../domain/usecase/workspace-sync-policy.js';
+import type {
+  WorkspaceMembershipFeed,
+  WorkspaceMembershipFeedNotification,
+} from '../../../inbound/state-feed/workspace-membership-feed.js';
+import type * as RunCommandModule from '../../../infrastructure/git/run-command.js';
 import {
   createWorkspaceGitProbe,
   type WorkspaceGitProbe,
 } from '../infrastructure/workspace-git-probe.js';
-import type { WorkspaceMembershipSource } from '../infrastructure/workspace-membership-source.js';
 
 type ReaderFactory = (workingDir: string) => Promise<GitRootSnapshotReader | undefined>;
 
@@ -82,22 +85,22 @@ type RootView = {
   entries: { xy: string; path: string; fromPath: string | undefined }[];
 };
 
-/** Fake membership source: the service subscribes once and the test pushes the registered directories. */
+/** Fake membership feed: the service subscribes once and the test pushes the registered directories. */
 function fakeMembership() {
-  let onWorkingDirs: ((workingDirs: readonly string[]) => void) | null = null;
-  const source: WorkspaceMembershipSource = {
-    subscribe: (cb) => {
-      onWorkingDirs = cb;
+  let onSnapshot: ((notification: WorkspaceMembershipFeedNotification) => void) | null = null;
+  const feed: WorkspaceMembershipFeed = {
+    subscribe: (listener) => {
+      onSnapshot = listener;
       return () => {
-        onWorkingDirs = null;
+        onSnapshot = null;
       };
     },
   };
   return {
-    source,
+    feed,
     push(workingDirs: string[]) {
-      if (onWorkingDirs === null) throw new Error('membership source is not subscribed');
-      onWorkingDirs(workingDirs);
+      if (onSnapshot === null) throw new Error('membership feed is not subscribed');
+      onSnapshot({ kind: 'snapshot', workingDirs });
     },
   };
 }
@@ -124,7 +127,7 @@ async function startService(
   const membership = fakeMembership();
   const now = options.now ?? Date.now;
   const service = createWorkspaceService({
-    membershipSource: membership.source,
+    membershipFeed: membership.feed,
     // No agent is present, so every member stays idle. These tests cover the root read, not activity.
     agentPresence: { list: () => [], subscribe: () => () => undefined },
     outbox: { enqueue: vi.fn(), stopKeys: vi.fn() },

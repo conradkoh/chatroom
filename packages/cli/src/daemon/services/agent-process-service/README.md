@@ -6,6 +6,21 @@ rest of the daemon, and how it clears agents whose process has died.
 
 Paths are relative to this directory, except paths that start with `packages/`, which are repo-root paths.
 
+## Manager modules
+
+`AgentProcessManager` in `infrastructure/agent-process-manager.ts` is a facade over four modules:
+
+| Module                   | Owns                                                                 |
+| ------------------------ | -------------------------------------------------------------------- |
+| `agent-slot-registry.ts` | Slot mirror, stop intent, serialized operations, subscriber sets     |
+| `agent-process-spawn.ts` | Start admission, authorization, spawn, and spawn callbacks           |
+| `agent-process-exit.ts`  | Exit handling, turn-end resolution, exit audit retry, liveness sweep |
+| `agent-process-stop.ts`  | Stop discovery, confirmed stop, stuck-stop clear, reset              |
+
+The work manager keeps queues, timers, recovery gates, and delivery state. It calls
+`domain/usecase/decide-task-delivery.ts` and `domain/usecase/turn-failure-backoff.ts` for the pure
+decisions.
+
 ## Workspace presence
 
 The manager publishes which agents run in which working directory. The workspace service uses this to decide

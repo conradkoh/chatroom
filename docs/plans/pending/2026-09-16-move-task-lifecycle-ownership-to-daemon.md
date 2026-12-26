@@ -1,9 +1,72 @@
 # Move task lifecycle ownership from Convex to the daemon
 
-> **Status:** implementation in progress on `plans/daemon-task-lifecycle-ownership`.
-> Rows below are updated with commit references as slices land. The
-> **Release state** section (bottom) records what ships as-is on 2026-09-17 and
-> the **Remaining work** section consolidates everything deferred.
+> **Status:** complete. The Option 2 stack
+> (`mn7fh3s2xy3aajyws9m9xvvzes8mjaw1@1`, PRs #2049 and #2050–#2062) delivered
+> items 1, 2, 3, 5, 6, and 7 below. The **Option 2 stack completion** section
+> records the slice references; the historical **Release state** and
+> **Remaining work** sections stay for context.
+
+## Option 2 stack completion
+
+The stack (`mn7fh3s2xy3aajyws9m9xvvzes8mjaw1@1`) moves each remaining
+dual-owner fact to one owner. It reuses plan items 1, 2, 3, 5, 6, and 7 and
+resolves open questions 1, 2, 7, and 8.
+
+| #   | Branch                                          | Scope                                                                                  | Closes                 |
+| --- | ----------------------------------------------- | -------------------------------------------------------------------------------------- | ---------------------- |
+| 1   | `fix/team-switch-stop-targets`                  | Stop-completion fact reports its targets; no status-row scan.                          | I5, I2 barrier         |
+| 2   | `refactor/machine-action-stream-cursor`         | One machine action stream and one durable cursor; config moves onto it.                | I3, I4 base            |
+| 3   | `refactor/durable-daemon-task-store`            | SQLite task store behind the task service.                                             | I6 task                |
+| 4   | `feat/machine-action-stream-commands`           | Start, restart, stop, task completion, promotion, team switch, and wake on the stream. | I4 commands            |
+| 5   | `feat/task-ingress-stream`                      | Task changes on the stream; retire the `listActive` snapshot watch.                    | I3, I4 tasks           |
+| 6   | `feat/task-projection-claim`                    | Single task projection writer; daemon-owned claim.                                     | I1 claim, I5, I8       |
+| 7   | `feat/task-start-cli-gateway`                   | Daemon-owned start; CLI `task read` through the gateway.                               | I1 start, I7, I9       |
+| 8   | `feat/task-failure-shutdown`                    | Daemon-owned failure and shutdown release.                                             | I1 recovery, I6        |
+| 9   | `feat/task-completion-handoff`                  | Daemon-owned completion; handoff Step-1 removal; pending handoff unread.               | I1 completion, I5      |
+| 10  | `feat/task-promotion-team-switch`               | Daemon-triggered promotion; daemon team-switch reassignment.                           | I1 promotion, reassign |
+| 11  | `refactor/convex-stop-wake-without-projections` | Stop planning, wake, exit guard, and row deletes without projections.                  | I2 stop, wake, exit    |
+| 12  | `feat/daemon-start-admission`                   | Start and restart admission decides in the daemon.                                     | I2 full                |
+| 13  | `chore/option2-cutover`                         | Legacy deletion, first-boot task seed, strict guards, plan record.                     | I1, I2, I3, I7 full    |
+
+### Final cutover (PR 13)
+
+- Deleted legacy dual-owner paths: `api.tasks.releaseTaskAfterTurnFailure`,
+  `api.daemon.taskStatus.releaseMachineTasks`, the `task_read` lifecycle fact,
+  `api.daemon.agentConfigInbox`, the pre-stream agent-config seed, the legacy
+  `chatroom_shutdown_complete` command-row lookup, and the room-scoped
+  marked-stop preflight.
+- The custom-role exception stays (stack escalation 1): `tasks.claimTask`,
+  `tasks.readTask`, and `tasks.completeTaskById` remain Convex-owned for
+  custom roles without a placement. The CLI `get-next-task` claim stays the
+  custom-agent path.
+- The legacy `machineCommandInbox` claim/lease/ack path stays for non-stream
+  command kinds (`daemon.ping`, `daemon.gitRefresh`, `daemon.localAction`,
+  file and backup requests); stream command kinds never enter it.
+- First-boot task seed: an empty durable task store seeds once from
+  `daemon.taskStatus.listActive`. The in-flight task is released locally,
+  projected `pending` once, and claimed locally; a later boot over the
+  non-empty store never seeds or re-delivers it.
+- Strict guard tests: I1 (`i1-single-task-writer-guard.spec.ts`), I2
+  (`i2-projection-decision-guard.spec.ts`), and I7
+  (`daemon-owned-state-write-guard.test.ts`).
+- Version floor: the backend and every daemon must be at or above the release
+  that ships this stack (the shared workspace version) before the legacy
+  endpoints are deleted in an environment. That release contains the machine
+  action-stream cursor, the durable task store, and the single task
+  projection writer. Production cutover execution and the in-flight batch
+  backfill stay out of scope; the first-boot seed replaces the batch backfill.
+
+### Open questions resolved
+
+1. **CLI / non-native roles**: `get-next-task` stays the custom-agent path
+   (escalation 1); custom-role task ownership stays in Convex as a documented
+   exception.
+2. **Team-switch reassignment**: `reassignTasksOnTeamSwitch` is deleted. The
+   daemon reassigns in-flight tasks from the `team_switch` action (PR 10).
+3. **Prod cutover**: in-flight tasks seed on first boot; the version floor
+   gates legacy deletion (PR 13).
+4. **CLI gateway scope**: `task read` routes through the gateway (PR 7);
+   `context` is a read and stays direct.
 
 ## Objective
 
@@ -303,14 +366,14 @@ Also recorded: OKF decision-log `memory/architecture/task-state-ownership-migrat
 - `chatroom debug` backendState query error seen against `chatroom-cloud` predates this branch (deployed-backend drift) — resolved by CR1 deployment, not a code change.
 - No webapp changes were required for this round; `completeTaskById`/`redeliverTask`/`updateTaskStartInNewSession` UI gates remain (backend opinions on UI flows — acceptable, noted as future cleanup).
 
-## Remaining work (future work — deferred from this release)
+## Remaining work (completed by the Option 2 stack)
 
-Grouped by dependency; nothing below blocks the release.
+All items below are complete. Each line names the slice that delivered it.
 
-1. **Durable task store + daemon-owned transitions** (A1 full, A5, R3, R9, R10, V3/V4/V5, M2/M3 targets): a sqlite task store owns claim/start/failure/requeue with attempt metadata. Turn-failure release stops being a backend mutation. Process-exit/session-loss produces local transitions with no backend round-trip.
-2. **Convex responsibilities retirement** (R5 full, R6, R7, R8 legacy branch, D4, D5, D6): handoff Step-1 completion and queue promotion side effects. The CLI `get-next-task` dual path with `RECOVERY_GRACE_PERIOD_MS` (open questions 1 and 4) is also retired. The pending force-complete branch is also retired.
-3. **Single projection writer** (A4, V12/V13, M7/M8): one daemon→Convex write path replacing the remaining unordered writers (daemon intents, webapp UI mutations, message-flow completion). The webapp reads one read model.
+1. ~~**Durable task store + daemon-owned transitions**~~ **DONE**: the SQLite task store (`task-state.sqlite`), durable attempts, tombstones, and the active marker (PR 3); local claim, start, failure, shutdown release, completion, promotion, and team-switch reassignment with ordered `taskProjection.apply` writes (PRs 6–10); Convex task release mutations deleted (PR 13).
+2. ~~**Convex responsibilities retirement**~~ **DONE**: handoff Step-1 completion removed, completion and promotion are daemon-owned, and queue promotion runs for unplaced rooms only (PRs 9–10); the legacy `claimTask`/`readTask`/`completeTaskById` paths remain only for the custom-role exception (escalation 1); `task_read` and the pre-stream config inbox are deleted (PR 13).
+3. ~~**Single projection writer**~~ **DONE**: `daemon.taskProjection.apply` writes task status fields, active headers, counts, timeline signals, message links, and machine task changes (PR 6); the webapp reads the projected models; the pending handoff unread flag resolves from the completion projection (PR 9).
 4. ~~**Enhancer job pipeline removal**~~ **DONE** (`90fc541e0`, `1e83f0830`): native delivery on for enhancer handoffs. Daemon job subscriber/drain/spawn registries deleted. `web/enhancer` reduced to the task-based `getActiveJob`/`cancelActiveJob`. Reaper + crons entry deleted; schema dropped. Historical enhancer diffs are not backfilled — old timelines lose the original-vs-enhanced toggle.
-5. **Prod cutover** (open question 7): in-flight prod tasks at cutover; migration/backfill for in-flight rows.
-6. **CLI gateway scope** (open question 8): route `get-next-task`, `task read`, `context` through the gateway. Also cover F5 (persist gateway logs via the daemon log repository) and F6 (neutral gateway contract module) from the CLI-gateway review.
-7. **Team-switch migration** (open question 2): `reassignTasksOnTeamSwitch` moves with the team workflow or retires.
+5. ~~**Prod cutover**~~ **DONE (scope-bounded)**: the first-boot task seed replaces the batch backfill (PR 13). The version floor gates legacy deletion; executing the production cutover stays out of scope (PR 13). In-flight production tasks seed on first boot.
+6. ~~**CLI gateway scope**~~ **DONE**: `task read` routes through the daemon CLI gateway for placed roles (PR 7, including the neutral contract module and persistent gateway logs); `get-next-task` stays the custom-agent path; `context` stays direct. `agent_wake` is the ordered wake action (PR 11).
+7. ~~**Team-switch migration**~~ **DONE**: `reassignTasksOnTeamSwitch` is deleted; the daemon reassigns in-flight tasks from the `team_switch` action and projects the new assignee (PR 10).

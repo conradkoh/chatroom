@@ -257,6 +257,92 @@ describe('EphemeralChildRow', () => {
     `);
   });
 
+  it('matches the nested row target markup with a branch', () => {
+    renderRow({ phase: 'ready', branch: 'feat/invoices' });
+
+    expect(row()).toMatchInlineSnapshot(`
+      <div
+        data-chatroom-id="child-1"
+        data-density="nested"
+        data-phase="ready"
+        data-testid="ephemeral-child-row"
+      >
+        <div
+          class="group/child pl-3 pr-3 py-1.5 flex items-center gap-2 border-b border-chatroom-border border-l-2 border-l-transparent bg-chatroom-bg-ephemeral"
+          data-slot="context-menu-trigger"
+        >
+          <span
+            aria-hidden="true"
+            class="w-1.5 h-1.5 flex-shrink-0 bg-chatroom-text-muted opacity-40"
+            data-testid="ephemeral-child-dot"
+          />
+          <div
+            aria-label="Alpha copy"
+            class="flex min-w-0 flex-1 items-center gap-2 cursor-pointer"
+            role="button"
+            tabindex="0"
+          >
+            <span
+              class="flex min-w-0 flex-1 flex-col"
+            >
+              <span
+                class="min-w-0 truncate text-[11px] font-bold uppercase tracking-wide text-chatroom-text-primary"
+              >
+                Alpha copy
+              </span>
+              <span
+                class="flex min-w-0 items-center gap-1 leading-3 text-[9px] font-mono uppercase tracking-wider text-chatroom-text-secondary"
+              >
+                <svg
+                  aria-hidden="true"
+                  class="lucide lucide-git-branch shrink-0 text-chatroom-text-muted"
+                  fill="none"
+                  height="10"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  viewBox="0 0 24 24"
+                  width="10"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <line
+                    x1="6"
+                    x2="6"
+                    y1="3"
+                    y2="15"
+                  />
+                  <circle
+                    cx="18"
+                    cy="6"
+                    r="3"
+                  />
+                  <circle
+                    cx="6"
+                    cy="18"
+                    r="3"
+                  />
+                  <path
+                    d="M18 9a9 9 0 0 1-9 9"
+                  />
+                </svg>
+                <span
+                  class="min-w-0 flex-1 truncate"
+                  data-testid="ephemeral-child-branch"
+                >
+                  feat/invoices
+                </span>
+              </span>
+            </span>
+          </div>
+          <span
+            class="flex flex-shrink-0 items-center gap-0.5"
+          />
+        </div>
+      </div>
+    `);
+  });
+
   it('renders no state word on a ready row', () => {
     renderRow({ phase: 'ready' }, { status: status() });
 
@@ -1049,5 +1135,114 @@ describe('EphemeralChildRow', () => {
 
     expect(screen.getByRole('button', { name: 'Ephemeral chatroom' })).toBeInTheDocument();
     expect(screen.getByText('Ephemeral chatroom')).toBeInTheDocument();
+  });
+
+  it('renders the same branch label text in all three densities', () => {
+    for (const density of ['nested', 'panel', 'listing'] as const) {
+      cleanup();
+      renderRow({ phase: 'ready', branch: 'feat/invoices' }, { status: status(), density });
+
+      const label = screen.getByTestId('ephemeral-child-branch');
+      expect(label).toHaveTextContent('feat/invoices');
+      expect(label).toHaveClass('min-w-0', 'flex-1', 'truncate');
+      expect(row()).toHaveAttribute('data-density', density);
+    }
+  });
+
+  it('renders detached HEAD and never the literal HEAD', () => {
+    renderRow({ phase: 'ready', branch: 'HEAD' }, { status: status() });
+
+    const label = screen.getByTestId('ephemeral-child-branch');
+    expect(label).toHaveTextContent('detached HEAD');
+    expect(label).not.toHaveTextContent(/^HEAD$/);
+  });
+
+  it('renders no branch element or placeholder when no branch is known', () => {
+    renderRow({ phase: 'ready' }, { status: status() });
+
+    expect(screen.queryByTestId('ephemeral-child-branch')).toBeNull();
+    expect(screen.queryByText(/no branch|unknown/i)).toBeNull();
+  });
+
+  it('renders no branch element for preparing, starting and archived rows with a branch', () => {
+    for (const phase of ['preparing', 'starting'] as const) {
+      cleanup();
+      renderRow({ phase, branch: 'feat/invoices' });
+      expect(screen.queryByTestId('ephemeral-child-branch')).toBeNull();
+    }
+    cleanup();
+    renderRow({ phase: 'ready', archived: true, branch: 'feat/invoices' });
+    expect(screen.queryByTestId('ephemeral-child-branch')).toBeNull();
+  });
+
+  it('renders the branch for failed, deleting and delete-failed rows', () => {
+    for (const phase of ['failed', 'deleting', 'delete-failed'] as const) {
+      cleanup();
+      renderRow({ phase, branch: 'fix/login' });
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('fix/login');
+    }
+  });
+
+  it('applies the density branch classes in each density', () => {
+    const cases = [
+      [
+        'nested',
+        'flex min-w-0 items-center gap-1 leading-3 text-[9px] font-mono uppercase tracking-wider text-chatroom-text-secondary',
+      ],
+      [
+        'panel',
+        'flex min-w-0 items-center gap-1.5 leading-4 text-[10px] font-mono uppercase tracking-wider text-chatroom-text-secondary',
+      ],
+      [
+        'listing',
+        'flex min-w-0 items-center gap-1 leading-3 text-[10px] font-mono uppercase tracking-wider text-chatroom-text-secondary',
+      ],
+    ] as const;
+    for (const [density, classes] of cases) {
+      cleanup();
+      renderRow({ phase: 'ready', branch: 'feat/invoices' }, { status: status(), density });
+
+      const label = screen.getByTestId('ephemeral-child-branch');
+      expect(label.parentElement).toHaveClass(...classes.split(' '));
+      expect(label.previousElementSibling).toHaveClass('shrink-0', 'text-chatroom-text-muted');
+    }
+  });
+
+  it('keeps the row actions, activation and accessible name unchanged with a branch', () => {
+    const { onOpen } = renderRow({ phase: 'ready', branch: 'feat/invoices' }, { status: status() });
+
+    const rowButton = screen.getByRole('button', { name: 'Alpha copy' });
+    expect(rowButton).toHaveAttribute('aria-label', 'Alpha copy');
+    expect(screen.getByRole('button', { name: 'Stop agents and command runs' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Restart agents' })).toBeVisible();
+    const label = screen.getByTestId('ephemeral-child-branch');
+    expect(label).not.toHaveAttribute('tabindex');
+    expect(label).not.toHaveAttribute('role');
+    expect(label.getAttribute('onclick')).toBeNull();
+
+    fireEvent.click(rowButton);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('truncates a long branch and shows it when the branch arrives later', () => {
+    const long = `feat/${'a'.repeat(195)}`;
+    const { onOpen } = renderRow({ phase: 'ready', branch: long }, { status: status() });
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(long);
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveClass('truncate');
+    expect(onOpen).not.toHaveBeenCalled();
+    cleanup();
+
+    const { rerender } = render(
+      <EphemeralChildRow child={child({ phase: 'ready' })} status={status()} onOpen={vi.fn()} />
+    );
+    expect(screen.queryByTestId('ephemeral-child-branch')).toBeNull();
+    rerender(
+      <EphemeralChildRow
+        child={child({ phase: 'ready', branch: 'feat/late' })}
+        status={status()}
+        onOpen={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/late');
   });
 });

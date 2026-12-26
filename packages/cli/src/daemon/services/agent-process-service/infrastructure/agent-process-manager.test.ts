@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
 import type { LaunchBinding } from '@workspace/backend/convex/validators/agent_lifecycle_fact.js';
 import {
   AgentStartReasonCode,
@@ -10,7 +11,6 @@ import {
 import { getFunctionName } from 'convex/server';
 import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest';
 
-import { untrackChildPid } from './adapters/orphan-process-tracker.js';
 import {
   AGENT_LIVENESS_SWEEP_INTERVAL_MS,
   AgentProcessManager,
@@ -25,7 +25,12 @@ import {
   type AntigravityFixtureSpawn,
 } from '../../../../testing/antigravity-sidecar-fixture.js';
 import type { AgentLifecycleFact } from '../../../domain/entities/agent-lifecycle-fact.js';
-import { runRestartOrchestrator } from '../../../entry/restart-orchestrator.js';
+import { createSpawnPrompt } from '../../../domain/entities/spawn-prompt.js';
+import {
+  createRestartOrchestratorInFlight,
+  runRestartOrchestrator,
+} from '../../../domain/usecase/restart-orchestrator.js';
+import { createRestartOrchestratorDeps } from '../../../entry/bridge/restart-orchestrator-bridge.js';
 import { NATIVE_DIRECT_HARNESS_NAMES } from '../../../infrastructure/local/harness/bound-harness-registry.js';
 import { AntigravitySdkAgentService } from '../../../infrastructure/local/harness/services/antigravity-sdk/index.js';
 import { DeepseekSdkAgentService } from '../../../infrastructure/local/harness/services/deepseek-sdk/index.js';
@@ -34,7 +39,7 @@ import type {
   SpawnOptions,
   SpawnResult,
 } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
-import { createSpawnPrompt } from '../../../infrastructure/local/harness/services/spawn-prompt.js';
+import { untrackChildPid } from '../../../infrastructure/local/process/orphan-process-tracker.js';
 import {
   createAgentLifecycleOutboxRegistry,
   agentLifecycleKey,
@@ -43,7 +48,7 @@ import { createAgentLifecycleSend } from '../../../infrastructure/outbox/agent-l
 
 type NativeSdkHarness = (typeof NATIVE_DIRECT_HARNESS_NAMES)[number];
 
-vi.mock('./adapters/orphan-process-tracker.js', () => ({
+vi.mock('../../../infrastructure/local/process/orphan-process-tracker.js', () => ({
   trackChildPid: vi.fn(),
   untrackChildPid: vi.fn(),
 }));
@@ -469,6 +474,27 @@ describe('AgentProcessManager', () => {
         });
       } finally {
         unsubscribe();
+      }
+    });
+
+    test('an async failing started subscriber logs a warning and does not fail the start', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const assistant = vi.fn(async () => {
+        throw new Error('started handler boom');
+      });
+      const unsubscribe = manager.subscribeAgentStarted(assistant);
+      try {
+        await expect(manager.ensureRunning(createOpts())).resolves.toMatchObject({
+          success: true,
+          pid: PID,
+        });
+        await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+        const logged = warn.mock.calls.join('\n');
+        expect(logged).toContain('native delivery after start failed');
+        expect(logged).toContain('started handler boom');
+      } finally {
+        unsubscribe();
+        warn.mockRestore();
       }
     });
 
@@ -1476,6 +1502,27 @@ describe('AgentProcessManager', () => {
       expect(drained).toBe(true);
       expect(stop).toHaveBeenCalledOnce();
       expect(service.spawn).toHaveBeenCalledOnce();
+    });
+
+    test('room lifecycle drain rejects with a tagged timeout error for a hung operation', async () => {
+      await manager.ensureRunning(createOpts());
+      const slot = manager.getSlot(CHATROOM_ID, ROLE)!;
+      slot.pendingOperation = new Promise(() => {});
+
+      vi.useFakeTimers();
+      try {
+        const rejection = manager.awaitRoomLifecycleSettled(CHATROOM_ID).then(
+          () => undefined,
+          (error: unknown) => error
+        );
+        await vi.advanceTimersByTimeAsync(AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS);
+        await expect(rejection).resolves.toMatchObject({
+          _tag: 'LifecycleDrainTimeoutError',
+          message: `timed out waiting for admitted lifecycle operations in room ${CHATROOM_ID}`,
+        });
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     test('start without workingDir joins the role in-flight start', async () => {
@@ -2589,6 +2636,129 @@ describe('AgentProcessManager', () => {
     });
   });
 
+  // ── resumeTurnForSlot failures ───────────────────────────────────────
+
+  describe('resumeTurnForSlot failures', () => {
+    test('rejects with AgentNotRunningError when no slot is running', async () => {
+      await expect(
+        manager.resumeTurnForSlot({
+          chatroomId: CHATROOM_ID,
+          role: ROLE,
+          prompt: 'Continue working',
+        })
+      ).rejects.toMatchObject({
+        _tag: 'AgentNotRunningError',
+        message: `No running agent for ${ROLE}@${CHATROOM_ID}`,
+      });
+    });
+
+    test('rejects with ResumeTurnUnsupportedError when the harness has no resumeTurn', async () => {
+      await manager.ensureRunning(createOpts());
+
+      await expect(
+        manager.resumeTurnForSlot({
+          chatroomId: CHATROOM_ID,
+          role: ROLE,
+          prompt: 'Continue working',
+        })
+      ).rejects.toMatchObject({
+        _tag: 'ResumeTurnUnsupportedError',
+        message: 'Harness opencode-sdk does not support resumeTurn',
+      });
+    });
+
+    test('rejects with TurnResumeError carrying the harness cause and resets the phase', async () => {
+      const cause = new Error('connection lost');
+      const service = {
+        ...createMockService(),
+        resumeTurn: vi.fn().mockRejectedValue(cause),
+      };
+      deps.agentServices = new Map([['opencode-sdk', service]]);
+      manager = new AgentProcessManager(deps);
+      await manager.ensureRunning(createOpts());
+
+      await expect(
+        manager.resumeTurnForSlot({
+          chatroomId: CHATROOM_ID,
+          role: ROLE,
+          prompt: 'Continue working',
+        })
+      ).rejects.toMatchObject({ _tag: 'TurnResumeError', message: 'connection lost', cause });
+
+      expect(manager.getSlot(CHATROOM_ID, ROLE)?.nativeTurnPhase).toBe('idle');
+    });
+  });
+
+  // ── spawn callback failure logging ───────────────────────────────────
+
+  describe('spawn callback failure logging', () => {
+    test('logs a warning when onExit reconciliation rejects', async () => {
+      type SpawnExitCallback = Parameters<NonNullable<SpawnResult['onExit']>>[0];
+      let onExit: SpawnExitCallback | undefined;
+      const service = {
+        ...createMockService(),
+        id: 'opencode-sdk',
+        untrack: vi.fn(() => {
+          throw new Error('untrack exploded');
+        }),
+        spawn: vi.fn().mockResolvedValue({
+          pid: PID,
+          harnessSessionId: 'sess-opencode-1',
+          onExit: (cb: SpawnExitCallback) => {
+            onExit = cb;
+          },
+          onOutput: vi.fn(),
+        }),
+      };
+      deps.agentServices = new Map([['opencode-sdk', service]]);
+      manager = new AgentProcessManager(deps);
+      await manager.ensureRunning(createOpts());
+
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        onExit?.({
+          code: 1,
+          signal: null,
+          context: { machineId: 'test-machine', chatroomId: CHATROOM_ID, role: ROLE },
+        });
+
+        await vi.waitFor(() =>
+          expect(warn).toHaveBeenCalledWith(
+            `[AgentProcessManager] process-exit reconciliation failed for ${ROLE}@${CHATROOM_ID}: untrack exploded`
+          )
+        );
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    test('logs a warning when the turn-end callback rejects', async () => {
+      const { service, onAgentEndRegistrar } = createNativeSdkService('opencode-sdk');
+      deps.agentServices = new Map([['opencode-sdk', service]]);
+      manager = new AgentProcessManager(deps);
+      await manager.ensureRunning(
+        createOpts({ agentHarness: 'opencode-sdk' as EnsureRunningOpts['agentHarness'] })
+      );
+      manager.subscribeAgentTurnEnded(async () => {
+        throw new Error('handler exploded');
+      });
+      const agentEndCb = onAgentEndRegistrar.mock.calls[0][0] as () => void;
+
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        agentEndCb();
+
+        await vi.waitFor(() =>
+          expect(warn).toHaveBeenCalledWith(
+            `[AgentProcessManager] turn-end handling failed for ${ROLE}@${CHATROOM_ID}: handler exploded`
+          )
+        );
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  });
+
   // ── hasServedTurn ─────────────────────────────────────────────────────
 
   describe('hasServedTurn', () => {
@@ -2981,7 +3151,7 @@ describe('restart orchestration with the real manager', () => {
     tracking = true;
 
     const restartLog: Record<string, unknown>[] = [];
-    const restartDeps = {
+    const restartDeps = createRestartOrchestratorDeps({
       session: {
         sessionId: 'test-session',
         machineId,
@@ -2993,11 +3163,11 @@ describe('restart orchestration with the real manager', () => {
           mutation: vi.fn(async () => ({ success: true })),
           query: vi.fn(async () => ({ tasks: [] })),
         },
-      },
+      } as never,
       agentMgr: {
         getSlot: manager.getSlot.bind(manager),
         isProcessPidAlive: (pid: number) => manager.isProcessPidAlive(pid),
-      },
+      } as never,
       runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
         operation(
           {
@@ -3011,7 +3181,7 @@ describe('restart orchestration with the real manager', () => {
           } as never,
           { signal: new AbortController().signal } as never
         )
-      ),
+      ) as never,
       nativeDelivery: {
         stopRole: vi.fn(async ({ chatroomId, role }: { chatroomId: string; role: string }) => {
           const result = await manager.stop({ chatroomId, role, reason: 'user.restart' });
@@ -3020,7 +3190,8 @@ describe('restart orchestration with the real manager', () => {
         }),
         reconcileAfterAgentRestart: vi.fn(async () => []),
       },
-    };
+      inFlight: createRestartOrchestratorInFlight(),
+    });
     return {
       baseDeps,
       events,

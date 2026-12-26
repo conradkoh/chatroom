@@ -16,6 +16,8 @@ import {
   isAgentHarness,
   MAIN_ROOM_EXCLUDED_HARNESSES,
   DIRECT_HARNESS_ONLY_REFUSAL,
+  directHarnessOnlyInstalledNotice,
+  filterDirectHarnessOnlyHarnesses,
   filterMainRoomHarnesses,
   isMainRoomHarness,
   AGENT_TYPES,
@@ -130,6 +132,39 @@ describe('main-room harness exclusion', () => {
     expect(DIRECT_HARNESS_ONLY_REFUSAL).toBe(
       'DeepSeek (SDK) is available for direct-harness sessions only. Main-room agents are not supported.'
     );
+  });
+
+  test('filterDirectHarnessOnlyHarnesses keeps only the excluded harnesses in input order', () => {
+    expect(filterDirectHarnessOnlyHarnesses(['cursor-sdk', 'deepseek-sdk', 'pi-sdk'])).toEqual([
+      'deepseek-sdk',
+    ]);
+  });
+
+  test('filterDirectHarnessOnlyHarnesses returns an empty list when no excluded harness is reported', () => {
+    expect(filterDirectHarnessOnlyHarnesses(['cursor-sdk'])).toEqual([]);
+    expect(filterDirectHarnessOnlyHarnesses([])).toEqual([]);
+  });
+
+  test('directHarnessOnlyInstalledNotice names one harness on this machine', () => {
+    expect(directHarnessOnlyInstalledNotice(['DeepSeek (SDK)'])).toBe(
+      'DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only.'
+    );
+  });
+
+  test('directHarnessOnlyInstalledNotice names one harness on a named machine', () => {
+    expect(directHarnessOnlyInstalledNotice(['DeepSeek (SDK)'], 'dev-mac')).toBe(
+      'DeepSeek (SDK) is installed on dev-mac and is available for direct-harness sessions only.'
+    );
+  });
+
+  test('directHarnessOnlyInstalledNotice uses are for more than one harness', () => {
+    expect(directHarnessOnlyInstalledNotice(['A (SDK)', 'B (SDK)'])).toBe(
+      'A (SDK), B (SDK) are installed on this machine and are available for direct-harness sessions only.'
+    );
+  });
+
+  test('directHarnessOnlyInstalledNotice returns null when no harness is named', () => {
+    expect(directHarnessOnlyInstalledNotice([])).toBeNull();
   });
 });
 

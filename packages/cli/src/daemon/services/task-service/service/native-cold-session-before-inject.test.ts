@@ -68,6 +68,7 @@ function createDeps(overrides?: Partial<NativeInjectorDeps>): NativeInjectorDeps
     logEvent,
     backend,
     taskGateway: createConvexNativeTaskDeliveryGateway(backend),
+    claimTask: vi.fn(),
     audit: createDaemonAuditPort(logEvent),
     agentMgr,
     runSerializedForAgent,

@@ -18,6 +18,7 @@ test-results/
 # Misc
 .env*.local
 package-lock.json
+.local-dev/
 .chatroom/pi-sessions/
 .chatroom/exports/
 

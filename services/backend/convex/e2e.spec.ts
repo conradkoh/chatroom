@@ -240,6 +240,164 @@ test('seedEphemeralChatroomSurfaces seeds all six child phases', async () => {
   expect(deleteFailed?.deleteError).toBe('host-offline');
 });
 
+test('seedEphemeralChatroomSurfaces seeds a child workspace and head branch', async () => {
+  vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
+  const { sessionId, userId } = await createTestSession(`e2e-child-branch-${crypto.randomUUID()}`);
+  const parentChatroomId = await createDuoTeamChatroom(sessionId);
+  const { childChatroomIds } = await t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+    sessionId,
+    parentChatroomId,
+    children: [
+      { phase: 'ready', name: 'Branch child', branch: 'feat/invoices' },
+      { phase: 'ready', name: 'Detached child', branch: 'HEAD' },
+      { phase: 'ready', name: 'No branch child' },
+    ],
+  });
+  const [branchId, detachedId, noneId] = childChatroomIds;
+
+  const children = await t.query(api.chatrooms.listEphemeralChildren, {
+    sessionId,
+    parentChatroomId,
+  });
+  expect(children.find((child) => child.chatroomId === branchId)?.branch).toBe('feat/invoices');
+  expect(children.find((child) => child.chatroomId === detachedId)?.branch).toBe('HEAD');
+  expect(children.find((child) => child.chatroomId === noneId)).not.toHaveProperty('branch');
+
+  const workspaces = await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_workspaces')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', branchId!))
+      .collect()
+  );
+  expect(workspaces).toHaveLength(1);
+  const workspace = workspaces[0]!;
+  expect(workspace.machineId.startsWith('e2e-ephemeral-')).toBe(true);
+  const machine = await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_machines')
+      .withIndex('by_machineId', (q) => q.eq('machineId', workspace.machineId))
+      .first()
+  );
+  expect(machine).toMatchObject({ userId });
+  const primaries = await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_primaryWorkspaces')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', branchId!))
+      .collect()
+  );
+  expect(primaries).toHaveLength(1);
+  expect(primaries[0]?.workspaceId).toBe(workspace._id);
+  const head = await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_workspaceGitHead')
+      .withIndex('by_machine_workingDir', (q) =>
+        q.eq('machineId', workspace.machineId).eq('workingDir', workspace.workingDir)
+      )
+      .first()
+  );
+  expect(head).toMatchObject({ status: 'available', branch: 'feat/invoices' });
+
+  const noneWorkspaces = await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_workspaces')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', noneId!))
+      .collect()
+  );
+  expect(noneWorkspaces).toHaveLength(0);
+});
+
+test('a seeded child branch updates through patchWorkspaceGitState', async () => {
+  vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
+  const { sessionId } = await createTestSession(`e2e-child-branch-patch-${crypto.randomUUID()}`);
+  const parentChatroomId = await createDuoTeamChatroom(sessionId);
+  const { childChatroomIds } = await t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+    sessionId,
+    parentChatroomId,
+    children: [{ phase: 'ready', name: 'Live child', branch: 'feat/invoices' }],
+  });
+  const childId = childChatroomIds[0]!;
+
+  const [workspace] = await t.query(api.workspaces.listWorkspacesForChatroom, {
+    sessionId,
+    chatroomId: childId,
+  });
+  if (workspace === undefined) throw new Error('missing seeded child workspace');
+
+  const result = await t.mutation(api.workspaces.patchWorkspaceGitState, {
+    sessionId,
+    machineId: workspace.machineId,
+    workingDir: workspace.workingDir,
+    unit: { kind: 'head', status: 'available', branch: 'feat/late' },
+  });
+  expect(result).toEqual({ applied: true });
+
+  const children = await t.query(api.chatrooms.listEphemeralChildren, {
+    sessionId,
+    parentChatroomId,
+  });
+  expect(children.find((child) => child.chatroomId === childId)?.branch).toBe('feat/late');
+});
+
+test('re-seeding deletes the seeded child workspace, primary selection, head row and machine', async () => {
+  vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
+  const { sessionId } = await createTestSession(`e2e-child-branch-reset-${crypto.randomUUID()}`);
+  const parentChatroomId = await createDuoTeamChatroom(sessionId);
+  const seed = (children: { phase: 'ready'; name: string; branch?: string }[]) =>
+    t.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+      sessionId,
+      parentChatroomId,
+      children,
+    });
+
+  const first = await seed([{ phase: 'ready', name: 'Branch child', branch: 'feat/invoices' }]);
+  const firstChildId = first.childChatroomIds[0]!;
+  const firstWorkspaces = await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_workspaces')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', firstChildId))
+      .collect()
+  );
+  expect(firstWorkspaces).toHaveLength(1);
+  const { machineId, workingDir } = firstWorkspaces[0]!;
+
+  await seed([{ phase: 'ready', name: 'Next child' }]);
+
+  expect(
+    await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_workspaces')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', firstChildId))
+        .collect()
+    )
+  ).toHaveLength(0);
+  expect(
+    await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_primaryWorkspaces')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', firstChildId))
+        .collect()
+    )
+  ).toHaveLength(0);
+  expect(
+    await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_workspaceGitHead')
+        .withIndex('by_machine_workingDir', (q) =>
+          q.eq('machineId', machineId).eq('workingDir', workingDir)
+        )
+        .collect()
+    )
+  ).toHaveLength(0);
+  expect(
+    await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_machines')
+        .withIndex('by_machineId', (q) => q.eq('machineId', machineId))
+        .first()
+    )
+  ).toBeNull();
+});
+
 test('seedEphemeralChatroomSurfaces exposes activity, unread and archived cleanup states', async () => {
   vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
   const { sessionId } = await createTestSession(`e2e-child-status-${crypto.randomUUID()}`);

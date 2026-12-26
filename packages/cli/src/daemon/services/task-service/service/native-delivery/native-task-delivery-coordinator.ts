@@ -198,7 +198,10 @@ export class NativeTaskDeliveryCoordinator {
         ) {
           continue;
         }
-        if (result?.kind === 'agent-not-running') continue;
+        if (result?.kind === 'agent-not-running') {
+          logNativeDeliverySkip(role, row.chatroomId, row.taskId, 'agent_not_ready');
+          continue;
+        }
         if (!result || result.kind === 'task-unavailable') {
           console.warn(
             `[NativeDelivery:execution] attempt=${attemptId} role=${role} chatroom=${row.chatroomId} task=${row.taskId} operation=inject result=task_hydration_missing`

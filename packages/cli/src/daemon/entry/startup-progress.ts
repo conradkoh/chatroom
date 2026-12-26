@@ -7,7 +7,7 @@
  * daemon-scoped `chatroom logs` view and not in chatroom-scoped output.
  */
 
-import type { AgentLogSink, LogEntry } from '../../infrastructure/log-server/index.js';
+import type { AgentLogSink, LogEntry } from '../infrastructure/repository/log/index.js';
 
 /** Source value of every daemon startup progress entry. */
 const DAEMON_STARTUP_LOG_SOURCE = 'daemon.startup';

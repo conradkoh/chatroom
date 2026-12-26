@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoalescingStateOutbox } from './coalescing-state-outbox.js';
-import { openDurableCoalescingStateStore } from './durable-coalescing-state-store.js';
+import { openDurableCoalescingStateStore } from '../../repository/coalescing-outbox/index.js';
 
 afterEach(() => {
   vi.useRealTimers();

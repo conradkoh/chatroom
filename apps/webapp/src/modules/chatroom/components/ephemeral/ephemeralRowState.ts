@@ -8,6 +8,7 @@ import type { ChatroomActivityStatus } from '@workspace/shared/domain/chatroom-a
 
 import {
   EPHEMERAL_ARCHIVED_LABEL,
+  EPHEMERAL_BRANCH_LABELS,
   EPHEMERAL_CLEANUP_COPY,
   EPHEMERAL_CREDENTIAL_WARNING_LABELS,
   EPHEMERAL_ERROR_LABELS,
@@ -41,6 +42,8 @@ export type EphemeralChildNote =
 export interface EphemeralChildRowModel {
   archived: boolean;
   navigable: boolean;
+  /** The branch of this child's primary workspace, or null when the row shows none. */
+  branch: string | null;
   /** Full indicator classes, including the 6x6 base. */
   indicatorClassName: string;
   /** `null` for a ready row: the dot is the status, like a normal room. */
@@ -62,6 +65,22 @@ export interface EphemeralChildRowModel {
 function phaseWord(child: EphemeralChild): string | null {
   if (child.phase === 'ready') return null;
   return EPHEMERAL_STATE_LABELS[child.phase];
+}
+
+/**
+ * The one branch display rule. Empty or missing input is unknown. A raw 'HEAD'
+ * is a detached head. Never return the literal 'HEAD' alone.
+ */
+export function formatBranchLabel(branch: string | undefined): string | null {
+  const trimmed = branch?.trim();
+  if (!trimmed) return null;
+  return trimmed === 'HEAD' ? EPHEMERAL_BRANCH_LABELS.detachedHead : trimmed;
+}
+
+/** Archived rows and the two pre-copy phases show no branch line. */
+function branchLabel(child: EphemeralChild): string | null {
+  if (child.archived || child.phase === 'preparing' || child.phase === 'starting') return null;
+  return formatBranchLabel(child.branch);
 }
 
 function phaseIndicator(
@@ -182,6 +201,7 @@ export function getEphemeralChildRowModel(
 
   return {
     archived,
+    branch: branchLabel(child),
     // An archived child keeps its history readable, so it stays openable.
     navigable: archived || isOpenablePhase(child),
     indicatorClassName: archived ? MUTED : phaseIndicator(child, activityStatus),

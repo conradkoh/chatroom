@@ -11,28 +11,15 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path';
 
 import type {
-  LedgerRepository,
-  ScanResult,
-} from '../../../infrastructure/local-actions/scan-repositories.js';
+  RepositoryLedgerStore,
+  StoredLedger,
+} from '../../domain/entities/repository-ledger.js';
 
-export interface LedgerEntry extends LedgerRepository {
-  discoveredAt: number;
-}
-
-export interface StoredLedger {
-  version: 1;
-  generatedAt: number;
-  roots: string[];
-  rootStatuses: ScanResult['roots'];
-  truncated: boolean;
-  entries: LedgerEntry[];
-}
-
-export interface RepositoryLedgerStore {
-  read(): Promise<StoredLedger | null>;
-  write(ledger: StoredLedger): Promise<void>;
-  clear(): Promise<void>;
-}
+export type {
+  LedgerEntry,
+  RepositoryLedgerStore,
+  StoredLedger,
+} from '../../domain/entities/repository-ledger.js';
 
 /** Shape check for reads; unknown versions and malformed documents are rejected. */
 // fallow-ignore-next-line complexity

@@ -10,19 +10,12 @@ import {
 import {
   MAX_SESSION_MESSAGES,
   toSessionPreview,
+  type PreSessionSummary,
   type SessionMessageCount,
   type SessionSummary,
   type SessionWindow,
 } from '../../entities/conversation-session';
 import { NON_TIMELINE_MESSAGE_TYPES } from '../../entities/message';
-
-const EMPTY_SESSION_WINDOW: SessionWindow = {
-  sessions: [],
-  selectedSessionId: null,
-  prevSessionId: null,
-  nextSessionId: null,
-  hasTimelineMessages: false,
-};
 
 /**
  * Returns the New Session marker row for `sessionMarkerId`.
@@ -49,6 +42,20 @@ export async function getSessionMarkerOrThrow(
       message: 'Message is not a New Session marker, so earlier messages are not in a session',
     });
   }
+  return row;
+}
+
+/**
+ * Returns the New Session marker row for `sessionMarkerId` in this chatroom, or
+ * `null` when the row is missing, in another chatroom, or not a marker.
+ */
+async function findSessionMarkerOrNull(
+  ctx: Pick<QueryCtx, 'db'>,
+  chatroomId: Id<'chatroom_rooms'>,
+  sessionMarkerId: Id<'chatroom_messages'>
+): Promise<Doc<'chatroom_messages'> | null> {
+  const row = await ctx.db.get('chatroom_messages', sessionMarkerId);
+  if (!row || row.chatroomId !== chatroomId || !isNewSessionMarker(row)) return null;
   return row;
 }
 
@@ -85,6 +92,15 @@ async function readMarkers(
     .order(order)
     .take(take);
   return rows.filter(isNewSessionMarker);
+}
+
+/** The earliest New Session marker in the chatroom, or `null` when the chatroom has no marker. */
+export async function findFirstMarker(
+  ctx: Pick<QueryCtx, 'db'>,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<Doc<'chatroom_messages'> | null> {
+  const rows = await readMarkers(ctx, chatroomId, null, 'asc', 1);
+  return rows[0] ?? null;
 }
 
 /** Resolve temporal context without storing a message-to-session association. */
@@ -139,17 +155,64 @@ export async function findSessionEndExclusive(
   return newer[0]?._creationTime ?? null;
 }
 
-/** True when the chatroom has at least one timeline row. */
-async function hasTimelineMessages(
-  ctx: QueryCtx,
+/**
+ * Narrows a server-derived end boundary with a caller-supplied one.
+ * A caller can narrow the range but never widen it, and `null` cannot open a
+ * closed range.
+ */
+export function narrowEndExclusive(
+  derivedEndExclusive: number | null,
+  suppliedEndExclusive: number | null
+): number | null {
+  if (derivedEndExclusive === null) return suppliedEndExclusive;
+  if (suppliedEndExclusive === null) return derivedEndExclusive;
+  return Math.min(suppliedEndExclusive, derivedEndExclusive);
+}
+
+/** The earliest timeline row in the chatroom, or `null` when none exists. */
+async function findEarliestTimelineMessage(
+  ctx: Pick<QueryCtx, 'db'>,
   chatroomId: Id<'chatroom_rooms'>
-): Promise<boolean> {
-  const row = await ctx.db
+): Promise<Doc<'chatroom_messages'> | null> {
+  const rows = await ctx.db
     .query('chatroom_messages')
     .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
     .filter((q) => q.and(...NON_TIMELINE_MESSAGE_TYPES.map((t) => q.neq(q.field('type'), t))))
+    .order('asc')
     .take(1);
-  return row.length > 0;
+  return rows[0] ?? null;
+}
+
+/** Resolves the chatroom-level empty and pre-session facts with two one-row index reads. */
+async function resolvePreSessionState(
+  ctx: Pick<QueryCtx, 'db'>,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<{ hasTimelineMessages: boolean; preSession: PreSessionSummary | null }> {
+  const [earliest, firstMarker] = await Promise.all([
+    findEarliestTimelineMessage(ctx, chatroomId),
+    findFirstMarker(ctx, chatroomId),
+  ]);
+  if (earliest === null) return { hasTimelineMessages: false, preSession: null };
+  return {
+    hasTimelineMessages: true,
+    preSession: hasRowsBeforeFirstMarker(earliest, firstMarker)
+      ? toPreSessionSummary(firstMarker)
+      : null,
+  };
+}
+
+/** True when the earliest timeline row sits before the first marker, or no marker exists. */
+function hasRowsBeforeFirstMarker(
+  earliest: Doc<'chatroom_messages'>,
+  firstMarker: Doc<'chatroom_messages'> | null
+): boolean {
+  return firstMarker === null || earliest._creationTime < firstMarker._creationTime;
+}
+
+/** The pre-session boundary and next session id derived from the first marker. */
+function toPreSessionSummary(firstMarker: Doc<'chatroom_messages'> | null): PreSessionSummary {
+  if (firstMarker === null) return { endExclusive: null, nextSessionId: null };
+  return { endExclusive: firstMarker._creationTime, nextSessionId: firstMarker._id };
 }
 
 /**
@@ -212,15 +275,29 @@ export async function resolveSessionWindow(
     selectedSessionMarkerId?: Id<'chatroom_messages'> | undefined;
     before: number;
     after: number;
+    fallbackToLatest?: boolean | undefined;
   }
 ): Promise<SessionWindow> {
   const { chatroomId, before, after } = args;
 
-  const selected = await resolveSelectedMarker(ctx, chatroomId, args.selectedSessionMarkerId);
+  const [selected, chatroomState] = await Promise.all([
+    resolveSelectedMarker(
+      ctx,
+      chatroomId,
+      args.selectedSessionMarkerId,
+      args.fallbackToLatest ?? false
+    ),
+    resolvePreSessionState(ctx, chatroomId),
+  ]);
+
   if (!selected) {
     return {
-      ...EMPTY_SESSION_WINDOW,
-      hasTimelineMessages: await hasTimelineMessages(ctx, chatroomId),
+      sessions: [],
+      selectedSessionId: null,
+      prevSessionId: null,
+      nextSessionId: null,
+      hasTimelineMessages: chatroomState.hasTimelineMessages,
+      preSession: chatroomState.preSession,
     };
   }
 
@@ -238,6 +315,7 @@ export async function resolveSessionWindow(
     prevSessionId: older[before]?._id ?? null,
     nextSessionId: newer[after]?._id ?? null,
     hasTimelineMessages: true,
+    preSession: chatroomState.preSession,
   };
 }
 
@@ -245,12 +323,15 @@ export async function resolveSessionWindow(
 async function resolveSelectedMarker(
   ctx: QueryCtx,
   chatroomId: Id<'chatroom_rooms'>,
-  selectedSessionMarkerId: Id<'chatroom_messages'> | undefined
+  selectedSessionMarkerId: Id<'chatroom_messages'> | undefined,
+  fallbackToLatest: boolean
 ): Promise<Doc<'chatroom_messages'> | null> {
-  if (selectedSessionMarkerId) {
+  if (!selectedSessionMarkerId) return await findLatestMarker(ctx, chatroomId);
+  if (!fallbackToLatest) {
     return await getSessionMarkerOrThrow(ctx, chatroomId, selectedSessionMarkerId);
   }
-  return await findLatestMarker(ctx, chatroomId);
+  const marker = await findSessionMarkerOrNull(ctx, chatroomId, selectedSessionMarkerId);
+  return marker ?? (await findLatestMarker(ctx, chatroomId));
 }
 
 /** Maps an ascending marker chain to summaries, each ending where the next begins. */

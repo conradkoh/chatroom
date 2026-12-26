@@ -3,11 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createFolderBrowseService,
   type FolderBrowseServicePorts,
-  type PendingListingRow,
-  type PendingSearchRow,
 } from './folder-browse-service.js';
 import type { ListBrowseDirectoryResult } from '../../../infrastructure/local-actions/list-browse-directory.js';
 import type { SearchBrowseEntriesResult } from '../../../infrastructure/local-actions/search-browse-entries.js';
+import type { PendingListingRow, PendingSearchRow } from '../entities/folder-browse-request.js';
 
 function row(overrides: Partial<PendingListingRow> = {}): PendingListingRow {
   return {

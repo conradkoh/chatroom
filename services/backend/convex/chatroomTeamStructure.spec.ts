@@ -165,7 +165,7 @@ describe('active team structure assignment', () => {
     await expectStructure(sessionId, chatroomId, 'solo');
   });
 
-  test('switching team reassigns pending and in-progress tasks of removed roles to the new entry point', async () => {
+  test('switching team writes no task assignee in Convex (reassignment is daemon-owned)', async () => {
     const { sessionId } = await createSession('team-structure-reassign');
     const chatroomId = await t.mutation(api.chatrooms.create, {
       sessionId,
@@ -207,8 +207,12 @@ describe('active team structure assignment', () => {
       pending: await ctx.db.get('chatroom_tasks', pendingTaskId),
       inProgress: await ctx.db.get('chatroom_tasks', inProgressTaskId),
     }));
-    expect(tasks.pending?.assignedTo).toBe('solo');
-    expect(tasks.inProgress?.assignedTo).toBe('solo');
+    // Each machine's daemon applies the team_switch action and projects the
+    // new assignee; the backend writes no task status.
+    expect(tasks.pending?.assignedTo).toBe('builder');
+    expect(tasks.pending?.status).toBe('pending');
+    expect(tasks.inProgress?.assignedTo).toBe('planner');
+    expect(tasks.inProgress?.status).toBe('in_progress');
   });
 
   test('creates and reads the complete Trio structure from its versioned assignment', async () => {
@@ -264,7 +268,7 @@ describe('active team structure assignment', () => {
     await expectStructure(sessionId, chatroomId, 'trio-v2');
   });
 
-  test('switching duo to trio reassigns planner and builder tasks to coordinator', async () => {
+  test('switching duo to trio writes no task assignee in Convex (reassignment is daemon-owned)', async () => {
     const { sessionId } = await createSession('team-structure-reassign-trio');
     const chatroomId = await t.mutation(api.chatrooms.create, {
       sessionId,
@@ -307,8 +311,8 @@ describe('active team structure assignment', () => {
       pending: await ctx.db.get('chatroom_tasks', pendingTaskId),
       inProgress: await ctx.db.get('chatroom_tasks', inProgressTaskId),
     }));
-    expect(tasks.pending?.assignedTo).toBe('coordinator');
-    expect(tasks.inProgress?.assignedTo).toBe('coordinator');
+    expect(tasks.pending?.assignedTo).toBe('planner');
+    expect(tasks.inProgress?.assignedTo).toBe('builder');
   });
 
   test('rejects an unknown team structure and leaves the assignment unchanged', async () => {

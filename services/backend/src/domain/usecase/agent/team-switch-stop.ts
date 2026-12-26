@@ -15,8 +15,11 @@
 
 import { ConvexError } from 'convex/values';
 
-import { AGENT_OPERATION_BUDGET, operationLimitError } from './agent-operation-limits';
-import { reconcileVerifiedTeamSwitchStopRows } from './reconcile-agent-status-after-stop';
+import {
+  readStatusRowsForTargets,
+  reconcileVerifiedTeamSwitchStopRows,
+  type StopTarget,
+} from './reconcile-agent-status-after-stop';
 import type { RoomOwnerMachineScope } from './room-owner-machine';
 import {
   compareOutboxOrder,
@@ -28,7 +31,7 @@ import {
 import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
-import { getActiveTeamMemberRoles, getActiveTeamStructure } from '../team/active-team-structure';
+import { getActiveTeamStructure } from '../team/active-team-structure';
 
 export { findTeamSwitchStop, isValidOutboxOrder, shouldDropTeamSwitchObservation };
 export type { LifecycleOutboxOrder };
@@ -52,11 +55,11 @@ export async function assertTeamSwitchStopComplete(
  * Ordered completion of an authenticated marked stop.
  *
  * The verified-owner scope and command were resolved by the lifecycle
- * dispatcher. This runs one bounded preflight, resets every retained active
- * member row on the marker machine by document id, advances the machine's wall
- * floor and causal position, then removes superseded same-room launches and the
- * marker — all in the caller's mutation transaction. Errors propagate so the
- * durable delivery retries; there is no catch-and-delete path.
+ * dispatcher. This resets every status row in the reported target scope by
+ * document id, advances the machine's wall floor and causal position, then
+ * deletes the marker — all in the caller's mutation transaction. The fact
+ * names its exact stopped targets, so no room scan runs. Errors propagate so
+ * the durable delivery retries; there is no catch-and-delete path.
  *
  * Returns `{ skipped: true }` when the presented position is not causally newer
  * than an already-recorded same-journal floor. A verified stop from a different
@@ -70,6 +73,8 @@ export async function finishTeamSwitchStop(
     command: Doc<'chatroom_machineCommandInbox'>;
     emittedAt: number;
     outboxOrder: LifecycleOutboxOrder;
+    /** Exact scope the daemon stopped. */
+    stoppedTargets: readonly StopTarget[];
   }
 ): Promise<{ skipped?: boolean | undefined; reconciledRoleCount?: number | undefined }> {
   const roomId = args.command.teamSwitchChatroomId;
@@ -95,37 +100,13 @@ export async function finishTeamSwitchStop(
       return { skipped: true };
   }
 
-  // Bounded, exact preflight. A clipped prefix is never treated as exhaustive.
-  const machineRows = await ctx.db
-    .query('chatroom_agentRoleStatusReadModel')
-    .withIndex('by_machineId', (q) => q.eq('machineId', args.scope.machine.machineId))
-    .take(AGENT_OPERATION_BUDGET.statusRows + 1);
-  if (machineRows.length > AGENT_OPERATION_BUDGET.statusRows)
-    throw operationLimitError('status row');
-
-  const members = await getActiveTeamMemberRoles(ctx, roomId);
-  const rows = machineRows.filter((row) => {
-    if (row.chatroomId !== roomId) return false;
-    const role = row.role.trim().toLowerCase();
-    if (role === 'user') return false;
-    return members === null || members.has(role);
+  // The fact names the exact scope the daemon changed, so Convex reads only
+  // those target rows and never scans the room.
+  const rows = await readStatusRowsForTargets(ctx, {
+    chatroomId: roomId,
+    machineId: args.scope.machine.machineId,
+    targets: args.stoppedTargets,
   });
-
-  // Superseded same-room launches on this machine: bounded across both statuses.
-  const launchRows: Doc<'chatroom_machineCommandInbox'>[] = [];
-  let examined = 0;
-  for (const status of ['pending', 'processing'] as const) {
-    const remaining = AGENT_OPERATION_BUDGET.commands - examined;
-    const batch = await ctx.db
-      .query('chatroom_machineCommandInbox')
-      .withIndex('by_machine_status_deadline', (q) =>
-        q.eq('machineId', args.scope.machine.machineId).eq('status', status)
-      )
-      .take(remaining + 1);
-    examined += batch.length;
-    if (examined > AGENT_OPERATION_BUDGET.commands) throw operationLimitError('command');
-    launchRows.push(...batch);
-  }
 
   const reconciled = await reconcileVerifiedTeamSwitchStopRows(ctx, {
     scope: { chatroomId: roomId },
@@ -155,13 +136,6 @@ export async function finishTeamSwitchStop(
     await ctx.db.patch('chatroom_activeTeamStructures', active._id, {
       teamStopWatermarks: watermarks,
     });
-  }
-
-  for (const row of launchRows) {
-    if (row._id === args.command._id) continue;
-    if (row.command.type !== 'agent.requestStart' && row.command.type !== 'agent.restart') continue;
-    if (row.command.chatroomId !== roomId) continue;
-    await ctx.db.delete('chatroom_machineCommandInbox', row._id);
   }
 
   await ctx.db.delete('chatroom_machineCommandInbox', args.command._id);

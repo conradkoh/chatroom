@@ -85,6 +85,13 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
     limit: 100, // Match MAX_TASK_LIST_LIMIT from backend
   }) as Task[] | undefined;
 
+  // Keep the open task detail modal's sync record live from the tasks subscription.
+  // The selected snapshot stays the content source so an in-place edit still shows immediately.
+  const selectedTaskLive =
+    selectedTask === null ? undefined : tasks?.find((task) => task._id === selectedTask._id);
+  const selectedTaskForModal =
+    selectedTask === null ? null : { ...selectedTask, syncFailure: selectedTaskLive?.syncFailure };
+
   // Query backlog items from the dedicated chatroom_backlog table
   // Only fetch items with status 'backlog' (excludes 'pending_user_review' items shown in the Pending Review section)
   const backlogItemsRaw = useSessionQuery(api.backlog.listBacklogItems, {
@@ -230,7 +237,9 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
       // Success is not announced: the task state shows it.
       if (result.reason === 'active_task_exists') {
         showQueueFeedback('info', 'A task is already active');
-      } else if (result.reason !== 'success') {
+        // `promotion_requested` means the daemon owns the request: the task
+        // state shows the result, so announce nothing.
+      } else if (result.reason !== 'success' && result.reason !== 'promotion_requested') {
         showQueueFeedback('info', 'No queued tasks remain');
       }
     } catch (error) {
@@ -293,7 +302,7 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
     [deleteUserMessageOrTask]
   );
 
-  // Batch close all acknowledged tasks (force complete)
+  // Batch close all acknowledged tasks (direct completion in Convex, no daemon command)
   const handleCloseAllAcknowledged = useCallback(async () => {
     if (!categorizedTasks.current) return;
 
@@ -305,19 +314,25 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
       return;
     }
 
-    // Force complete all acknowledged tasks
-    try {
-      await Promise.all(
-        acknowledgedTasks.map((task) =>
-          completeTaskById({
-            taskId: task._id as Id<'chatroom_tasks'>,
-            force: true,
-          })
-        )
-      );
+    // One mutation per task: each task commits or fails in its own Convex
+    // transaction, so one failure cannot block the other acknowledged tasks.
+    const results = await Promise.allSettled(
+      acknowledgedTasks.map((task) =>
+        completeTaskById({
+          taskId: task._id,
+          force: true,
+          direct: true,
+        })
+      )
+    );
+    const failures = results.filter((result) => result.status === 'rejected');
+    if (failures.length === 0) {
       console.warn(`Closed ${acknowledgedTasks.length} acknowledged tasks`);
-    } catch (error) {
-      console.error('Failed to close all acknowledged tasks:', error);
+    } else {
+      console.error(
+        `Closed ${acknowledgedTasks.length - failures.length} of ${acknowledgedTasks.length} acknowledged tasks`,
+        failures
+      );
     }
   }, [categorizedTasks, completeTaskById]);
 
@@ -518,10 +533,10 @@ export function WorkQueue({ chatroomId, onRegisterActions }: WorkQueueProps) {
       </div>
 
       {/* Task detail portal stacks above other modals. */}
-      {selectedTask && (
+      {selectedTaskForModal && (
         <TaskDetailModal
           isOpen={true}
-          task={selectedTask}
+          task={selectedTaskForModal}
           onClose={handleCloseTaskDetail}
           onEdit={handleModalEdit}
           onDelete={handleModalDelete}

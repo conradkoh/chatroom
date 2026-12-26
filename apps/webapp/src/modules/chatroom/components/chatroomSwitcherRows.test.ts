@@ -1,11 +1,18 @@
+import {
+  deriveChatroomState,
+  isChatroomStopAvailable,
+} from '@workspace/shared/domain/chatroom-activity-status';
 import { describe, expect, it } from 'vitest';
 
 import {
   buildChatroomSwitcherRows,
   getChatroomSwitcherKeywords,
   getEphemeralChildSwitcherName,
+  getOnlineChatroomIds,
+  sortChatroomSwitcherChatrooms,
 } from './chatroomSwitcherRows';
 
+import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 import type {
   ChatroomWithStatus,
   ListedEphemeralChild,
@@ -26,6 +33,132 @@ function makeChatroom(
     ...overrides,
   };
 }
+
+const ACTIVITY_BY_STATE: Record<ChatroomStatus['state'], ChatroomStatus['activityStatus']> = {
+  active: 'working',
+  attention: 'transitioning',
+  offline: 'idle',
+  completed: 'completed',
+};
+
+function makeStatus(chatroomId: string, state: ChatroomStatus['state']): ChatroomStatus {
+  const activityStatus = ACTIVITY_BY_STATE[state];
+  return {
+    chatroomId,
+    activityStatus,
+    state: deriveChatroomState(activityStatus),
+    remoteAgentStatus: 'none',
+    canStop: isChatroomStopAvailable(activityStatus),
+  };
+}
+
+describe('getOnlineChatroomIds', () => {
+  const chatrooms = [
+    makeChatroom({ _id: 'c-active' }),
+    makeChatroom({ _id: 'c-attention' }),
+    makeChatroom({ _id: 'c-offline' }),
+    makeChatroom({ _id: 'c-completed' }),
+    makeChatroom({ _id: 'c-missing' }),
+    makeChatroom({ _id: 'c-ephemeral-parent' }),
+  ];
+  const statuses = new Map([
+    ['c-active', makeStatus('c-active', 'active')],
+    ['c-attention', makeStatus('c-attention', 'attention')],
+    ['c-offline', makeStatus('c-offline', 'offline')],
+    ['c-completed', makeStatus('c-completed', 'completed')],
+    ['c-ephemeral-parent', makeStatus('c-ephemeral-parent', 'offline')],
+  ]);
+
+  it('includes chatrooms whose own state is active or attention', () => {
+    expect([...getOnlineChatroomIds(chatrooms, statuses)]).toEqual(['c-active', 'c-attention']);
+  });
+
+  it('includes a chatroom in activeEphemeralParentIds even when its own state is offline', () => {
+    const onlineIds = getOnlineChatroomIds(chatrooms, statuses, new Set(['c-ephemeral-parent']));
+
+    expect([...onlineIds]).toEqual(['c-active', 'c-attention', 'c-ephemeral-parent']);
+  });
+
+  it('excludes offline, completed and unprojected chatrooms', () => {
+    const onlineIds = getOnlineChatroomIds(chatrooms, statuses);
+
+    expect(onlineIds.has('c-offline')).toBe(false);
+    expect(onlineIds.has('c-completed')).toBe(false);
+    expect(onlineIds.has('c-missing')).toBe(false);
+  });
+});
+
+describe('sortChatroomSwitcherChatrooms', () => {
+  const chatrooms = [
+    makeChatroom({ _id: 'offline-a', name: 'Offline A' }),
+    makeChatroom({ _id: 'online-a', name: 'Online A' }),
+    makeChatroom({ _id: 'offline-b', name: 'Offline B' }),
+    makeChatroom({ _id: 'online-b', name: 'Online B' }),
+  ];
+
+  it('orders online chatrooms before offline chatrooms and keeps relative order in each group', () => {
+    const sorted = sortChatroomSwitcherChatrooms(
+      chatrooms,
+      null,
+      new Set(['online-a', 'online-b'])
+    );
+
+    expect(sorted.map((chatroom) => chatroom._id)).toEqual([
+      'online-a',
+      'online-b',
+      'offline-a',
+      'offline-b',
+    ]);
+  });
+
+  it('keeps the current chatroom first even when it is offline', () => {
+    const sorted = sortChatroomSwitcherChatrooms(chatrooms, 'offline-b', new Set(['online-a']));
+
+    expect(sorted.map((chatroom) => chatroom._id)).toEqual([
+      'offline-b',
+      'online-a',
+      'offline-a',
+      'online-b',
+    ]);
+  });
+
+  it('lists the current chatroom once when it is also online', () => {
+    const sorted = sortChatroomSwitcherChatrooms(
+      chatrooms,
+      'online-b',
+      new Set(['online-a', 'online-b'])
+    );
+
+    expect(sorted.map((chatroom) => chatroom._id)).toEqual([
+      'online-b',
+      'online-a',
+      'offline-a',
+      'offline-b',
+    ]);
+  });
+
+  it('keeps the input order when no chatroom is online', () => {
+    const sorted = sortChatroomSwitcherChatrooms(chatrooms, null, new Set());
+
+    expect(sorted.map((chatroom) => chatroom._id)).toEqual([
+      'offline-a',
+      'online-a',
+      'offline-b',
+      'online-b',
+    ]);
+  });
+
+  it('ignores a current id that is not in the list', () => {
+    const sorted = sortChatroomSwitcherChatrooms(chatrooms, 'missing', new Set(['online-b']));
+
+    expect(sorted.map((chatroom) => chatroom._id)).toEqual([
+      'online-b',
+      'offline-a',
+      'online-a',
+      'offline-b',
+    ]);
+  });
+});
 
 describe('getChatroomSwitcherKeywords', () => {
   it('returns display name plus team name when distinct', () => {
@@ -69,6 +202,57 @@ describe('buildChatroomSwitcherRows', () => {
     const rows = buildChatroomSwitcherRows(chatrooms, 'alpha');
     expect(rows.every((row) => row.type === 'item')).toBe(true);
     expect(rows.map((row) => row.id)).toEqual(['c1', 'c2']);
+  });
+
+  it('ranks matching online chatrooms before matching offline chatrooms even with a lower score', () => {
+    const chatrooms = [
+      makeChatroom({ _id: 'c-offline', name: 'Alpha' }),
+      makeChatroom({ _id: 'c-online', name: 'Alpha Project' }),
+    ];
+
+    const rows = buildChatroomSwitcherRows(chatrooms, 'alpha', new Map(), new Set(['c-online']));
+
+    expect(rows.map((row) => row.id)).toEqual(['c-online', 'c-offline']);
+  });
+
+  it('keeps fuzzy score order inside the online and offline groups', () => {
+    const chatrooms = [
+      makeChatroom({ _id: 'offline-exact', name: 'Alpha' }),
+      makeChatroom({ _id: 'online-weak', name: 'Alpha Project' }),
+      makeChatroom({ _id: 'online-exact', name: 'Alpha' }),
+      makeChatroom({ _id: 'offline-weak', name: 'Alpha Project' }),
+    ];
+
+    const rows = buildChatroomSwitcherRows(
+      chatrooms,
+      'alpha',
+      new Map(),
+      new Set(['online-weak', 'online-exact'])
+    );
+
+    expect(rows.map((row) => row.id)).toEqual([
+      'online-exact',
+      'online-weak',
+      'offline-exact',
+      'offline-weak',
+    ]);
+  });
+
+  it('keeps input order for equal scores within the online group', () => {
+    const chatrooms = [
+      makeChatroom({ _id: 'online-a', name: 'Alpha' }),
+      makeChatroom({ _id: 'online-b', name: 'Alpha' }),
+      makeChatroom({ _id: 'offline-a', name: 'Alpha' }),
+    ];
+
+    const rows = buildChatroomSwitcherRows(
+      chatrooms,
+      'alpha',
+      new Map(),
+      new Set(['online-a', 'online-b'])
+    );
+
+    expect(rows.map((row) => row.id)).toEqual(['online-a', 'online-b', 'offline-a']);
   });
 
   it('filters out non-matching chatrooms and returns no heading', () => {

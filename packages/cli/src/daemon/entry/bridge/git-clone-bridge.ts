@@ -3,6 +3,7 @@
  */
 
 import { api } from '../../../api.js';
+import { runGitClone } from '../../../infrastructure/local-actions/git-clone.js';
 import type { GitCloneJobDeps } from '../../domain/usecase/run-git-clone-job.js';
 import type { DaemonSessionServiceShape } from '../daemon-services.js';
 
@@ -20,5 +21,6 @@ export function createGitCloneJobDeps(
       }),
     reportResult: (r) =>
       session.backend.mutation(api.gitCloneRequests.reportResult, { ...base, ...r }),
+    runClone: runGitClone,
   };
 }

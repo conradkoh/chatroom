@@ -13,6 +13,10 @@ import { getInboxCommandsForMachine } from './machine-command-inbox';
 import { TEST_MODEL_OPENCODE, TEST_MODEL_OPENCODE_LEGACY } from './test-models';
 import { api } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
+import type {
+  TaskProjectionApplyResult,
+  TaskProjectionStatus,
+} from '../../src/domain/entities/task-projection';
 import { projectAgentRoleStatusReadModel } from '../../src/domain/usecase/agent/project-agent-role-status-read-model';
 import { getActiveTeamStructure } from '../../src/domain/usecase/team/active-team-structure';
 import { t } from '../../test.setup';
@@ -286,4 +290,46 @@ export async function getCommandEvents(_sessionId: SessionId, machineId: string)
     timestamp: row.createdAt,
     ...row.command,
   }));
+}
+
+/** Last default projection revision assigned by the test helper. */
+let lastProjectionRevision = 0;
+
+/** Options for applying one daemon task projection fact in a test. */
+export interface ProjectTaskStatusArgs {
+  sessionId: SessionId;
+  machineId: string;
+  taskId: Id<'chatroom_tasks'>;
+  status: TaskProjectionStatus;
+  assignedTo: string;
+  updatedAt?: number | undefined;
+}
+
+/**
+ * Applies one daemon task projection fact for the machine that owns the task
+ * placement. Tests that exercise the daemon-owned claim or transition use this
+ * single writer because `claimTask` rejects placed roles. Each default call
+ * takes a strictly newer revision, so consecutive calls for one task all apply.
+ */
+export async function projectTaskStatus(
+  args: ProjectTaskStatusArgs
+): Promise<TaskProjectionApplyResult> {
+  const revision = args.updatedAt ?? Math.max(Date.now() * 1000, lastProjectionRevision + 1);
+  lastProjectionRevision = Math.max(lastProjectionRevision, revision);
+  const result = await t.mutation(api.daemon.taskProjection.apply, {
+    sessionId: args.sessionId,
+    machineId: args.machineId,
+    facts: [
+      {
+        machineId: args.machineId,
+        taskId: args.taskId,
+        status: args.status,
+        updatedAt: revision,
+        assignedTo: args.assignedTo,
+      },
+    ],
+  });
+  const applied = result.results[0];
+  if (applied === undefined) throw new Error('taskProjection.apply returned no result');
+  return applied;
 }

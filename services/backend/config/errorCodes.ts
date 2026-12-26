@@ -77,6 +77,7 @@ export type BackendErrorCode =
   | 'TASK_INVALID_TRANSITION'
   | 'TASK_MISSING_REQUIRED_FIELD'
   | 'TASK_VALIDATION_FAILED'
+  | 'TASK_CLAIM_DAEMON_OWNED'
 
   // ── Backlog ────────────────────────────────────────────────────────────
   | 'BACKLOG_ITEM_NOT_FOUND'
@@ -386,6 +387,8 @@ export const BACKEND_ERROR_CODES = {
   TASK_MISSING_REQUIRED_FIELD: 'TASK_MISSING_REQUIRED_FIELD',
   /** Task validation failed */
   TASK_VALIDATION_FAILED: 'TASK_VALIDATION_FAILED',
+  /** Task claim is owned by the daemon projection for this role */
+  TASK_CLAIM_DAEMON_OWNED: 'TASK_CLAIM_DAEMON_OWNED',
 
   // ── Backlog ────────────────────────────────────────────────────────────
   /** Backlog item not found */
@@ -868,6 +871,7 @@ export const NON_FATAL_ERROR_CODES: readonly BackendErrorCode[] = [
   BACKEND_ERROR_CODES.TASK_INVALID_TRANSITION,
   BACKEND_ERROR_CODES.TASK_MISSING_REQUIRED_FIELD,
   BACKEND_ERROR_CODES.TASK_VALIDATION_FAILED,
+  BACKEND_ERROR_CODES.TASK_CLAIM_DAEMON_OWNED,
   BACKEND_ERROR_CODES.BACKLOG_INVALID_TRANSITION,
   BACKEND_ERROR_CODES.BACKLOG_ITEM_WRONG_CHATROOM,
   BACKEND_ERROR_CODES.BACKLOG_MISSING_REQUIRED_FIELD,

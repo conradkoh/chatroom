@@ -88,7 +88,8 @@ const sneakyInterval = setInterval(() => undefined, 1000);
         'AgentProcessManager',
         'RoleDeliveryState',
         'TaskHandoffRepository',
-        'AgentConfigRegistry',
+        'TaskStateRepository',
+        'MachineActionStream',
       ])
     );
   });

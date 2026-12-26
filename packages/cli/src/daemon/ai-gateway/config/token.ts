@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-export const GATEWAY_TOKEN_HEADER = 'x-chatroom-gateway-token';
+export { GATEWAY_TOKEN_HEADER } from '../../infrastructure/local/harness/gateway-routing/constants.js';
 
 const TOKEN_BYTES = 32;
 const DIR_MODE = 0o700;

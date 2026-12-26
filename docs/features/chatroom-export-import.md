@@ -276,13 +276,10 @@ rebuilt decisions into `omitted`, using these exact reasons:
 - `backlogDeleted` — Backlog rows with status deleted are filtered out and counted.
 - `chatroomWorkspaceAgentConfigInbox` — Machine inbox events are runtime delivery state.
 - `chatroom_activeTaskHeaders` — Active task headers are derived from imported task state.
-- `chatroom_agentDesiredConfigs` — Deprecated desired-config rows; replaced by launch requests.
 - `chatroom_agentModelPresetSelections` — Per-user model preset selection; the importing user starts with no preset.
 - `chatroom_agentRestartMetrics` — Runtime restart telemetry; not portable.
 - `chatroom_agentRolePlacements` — One routing placement per (chatroom, role), derived from the imported launch configs.
 - `chatroom_agentRoleStatusReadModel` — Agent status is a daemon projection of live processes.
-- `chatroom_agentRuntimeStates` —
-  Live agent process state; rebuilt by the daemon on the target machine.
 - `chatroom_applyToMachineJobs` — Transient apply-to-machine run jobs; the retention sweep deletes them after seven days.
 - `chatroom_capabilities_refresh_batches` — Runtime capability-refresh bookkeeping; not portable.
 - `chatroom_capabilities_refresh_machine_results` —
@@ -297,6 +294,7 @@ rebuilt decisions into `omitted`, using these exact reasons:
 - `chatroom_fileStorageUsage` — Storage usage is per-user runtime accounting.
 - `chatroom_integrations` — Integration credentials (bot tokens) are never exported.
 - `chatroom_machineObservedWorkspaceViews` — Runtime machine observation; rebuilt by the daemon.
+- `chatroom_machineTaskChanges` — Machine action stream task changes are runtime delivery state.
 - `chatroom_messageReadModelState` — Read-model counters are derived from imported messages.
 - `chatroom_messageReadModels` — Read models are derived from imported messages.
 - `chatroom_observation` — Runtime observation timestamps; rebuilt by the daemon.
@@ -310,7 +308,6 @@ rebuilt decisions into `omitted`, using these exact reasons:
 - `chatroom_promptDeliveries` — Delivery evidence describes the source run; not portable.
 - `chatroom_timelineTaskStatusSignals` — Timeline signals are derived from imported task state.
 - `chatroom_unreadStatus` — Unread markers are per-user runtime state.
-- `chatroom_workflow_steps` — Deprecated workflow feature.
 - `chatroom_workflows` — Deprecated workflow feature.
 - `command_runner` — Command runner state is machine-local.
 - `launchRequestsOtherTeam` — Launch requests for other teams are filtered out and counted.

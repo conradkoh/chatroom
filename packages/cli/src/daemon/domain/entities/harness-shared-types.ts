@@ -25,3 +25,19 @@ export interface HarnessCapability {
 
 /** Known agent harness identifiers used by the daemon. */
 export type AgentHarness = string;
+
+/** Harness identifiers that run in-process; mirrors the backend wire list. */
+export const AGENT_HARNESSES = [
+  'opencode-sdk',
+  'pi-sdk',
+  'cursor-sdk',
+  'claude-sdk',
+  'codex-sdk',
+  'antigravity-sdk',
+  'deepseek-sdk',
+] as const;
+
+/** True for an SDK harness that receives injected tasks. Unknown names are false. */
+export function isNativeHarness(harness: string | null | undefined): boolean {
+  return typeof harness === 'string' && (AGENT_HARNESSES as readonly string[]).includes(harness);
+}

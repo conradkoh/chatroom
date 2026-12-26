@@ -2,6 +2,7 @@
  * Integration tests for scheduled prompts.
  */
 
+import { getBuiltinRolesForTeam } from '@workspace/shared/domain/agent-role';
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test, vi } from 'vitest';
 
@@ -10,6 +11,13 @@ import { api } from './_generated/api';
 import type { Id, Doc } from './_generated/dataModel';
 import { getInboxCommandsForMachine } from '../tests/helpers/machine-command-inbox';
 import { TEST_MODEL_OPENCODE } from '../tests/helpers/test-models';
+
+/** The wake set Convex appends for a duo room: every team role in team order. */
+const DUO_WAKE_ROLES = getBuiltinRolesForTeam('duo');
+
+async function wakeCommands(machineId: string) {
+  return getInboxCommandsForMachine(machineId, 'agent_wake');
+}
 
 async function createTestSession(id: string) {
   const login = await t.mutation(api.auth.loginAnon, { sessionId: id as SessionId });
@@ -531,7 +539,7 @@ describe('scheduled prompts', () => {
     expect(messages).toHaveLength(0);
   });
 
-  test('fireOne wakes offline agents when a scheduled prompt fires', async () => {
+  test('fireOne appends one agent_wake action when a scheduled prompt fires', async () => {
     vi.useFakeTimers();
     try {
       const { sessionId, userId } = await createTestSession('sp-wake-offline');
@@ -547,36 +555,24 @@ describe('scheduled prompts', () => {
 
       await t.mutation(api.scheduledPrompts.fireOne as any, { scheduledPromptId: id });
       // The wake call is scheduled — it only runs once the scheduler advances.
-      expect((await getInboxCommandsForMachine(machineId, 'agent.requestStart')).length).toBe(0);
+      expect((await wakeCommands(machineId)).length).toBe(0);
 
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 
-      const starts = await getInboxCommandsForMachine(machineId, 'agent.requestStart');
-      expect(starts.map((row) => row.command)).toHaveLength(2);
-      expect(starts.map((row) => row.command)).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            type: 'agent.requestStart',
-            chatroomId,
-            role: 'planner',
-            model: TEST_MODEL_OPENCODE,
-            workingDir: '/tmp/test',
-          }),
-          expect.objectContaining({
-            type: 'agent.requestStart',
-            chatroomId,
-            role: 'builder',
-            model: TEST_MODEL_OPENCODE,
-            workingDir: '/tmp/test',
-          }),
-        ])
-      );
+      const wakes = await wakeCommands(machineId);
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]?.command).toMatchObject({
+        type: 'agent_wake',
+        chatroomId,
+        workingDir: '/tmp/test',
+      });
+      expect(wakes[0]?.command.roles).toEqual([...DUO_WAKE_ROLES]);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  test('fireOne does not restart a role already running in the primary workspace', async () => {
+  test('fireOne appends the same wake action when a role is projected running', async () => {
     vi.useFakeTimers();
     try {
       const { sessionId, userId } = await createTestSession('sp-wake-running-skip');
@@ -594,9 +590,10 @@ describe('scheduled prompts', () => {
       await t.mutation(api.scheduledPrompts.fireOne as any, { scheduledPromptId: id });
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 
-      const starts = await getInboxCommandsForMachine(machineId, 'agent.requestStart');
-      expect(starts.map((row) => row.command)).toHaveLength(1);
-      expect(starts[0]?.command).toMatchObject({ role: 'builder' });
+      // A projected status is not a wake filter: the daemon decides wake or no-op.
+      const wakes = await wakeCommands(machineId);
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]?.command.roles).toEqual([...DUO_WAKE_ROLES]);
     } finally {
       vi.useRealTimers();
     }
@@ -667,7 +664,7 @@ describe('scheduled prompts', () => {
     }
   });
 
-  test('runDue → fireOne end-to-end wakes offline agents', async () => {
+  test('runDue → fireOne end-to-end appends one agent_wake action', async () => {
     vi.useFakeTimers();
     try {
       const { sessionId, userId } = await createTestSession('sp-run-due-wake-e2e');
@@ -685,13 +682,14 @@ describe('scheduled prompts', () => {
       await t.mutation(api.scheduledPrompts.runDue as any, {});
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 
-      const starts = await getInboxCommandsForMachine(machineId, 'agent.requestStart');
-      expect(starts.map((row) => row.command)).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ type: 'agent.requestStart', chatroomId, role: 'planner' }),
-          expect.objectContaining({ type: 'agent.requestStart', chatroomId, role: 'builder' }),
-        ])
-      );
+      const wakes = await wakeCommands(machineId);
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]?.command).toMatchObject({
+        type: 'agent_wake',
+        chatroomId,
+        workingDir: '/tmp/test',
+      });
+      expect(wakes[0]?.command.roles).toEqual([...DUO_WAKE_ROLES]);
     } finally {
       vi.useRealTimers();
     }

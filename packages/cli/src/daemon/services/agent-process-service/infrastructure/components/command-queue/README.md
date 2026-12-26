@@ -12,10 +12,8 @@ infrastructure.
 - Different message groups are processed concurrently. A slow dispatch in one group does not block
   another group.
 - Receiving claims a temporary visibility lease; it does not delete a message.
-- Successful processing must delete the message.
-- Failed processing leaves the message available for retry after its lease
-  expires.
-- Delivery is at-least-once, so handlers must be idempotent.
+- The consumer deletes a message once dispatch settles, whether it succeeded or failed.
+- Successful processing publishes its result; failed processing publishes the error and warns.
 
 ## Construction
 
@@ -96,7 +94,10 @@ await consumer.stop();
 ```
 
 The consumer renews visibility while dispatching, publishes the execution
-outcome, deletes successful messages, and leaves failed messages for retry.
+outcome, and deletes the message once dispatch settles. A failed command is
+reported to its caller and can be enqueued again by the caller; it is not
+redelivered, because a permanently failing command would otherwise hold its
+FIFO group's lease and block every later command in that group.
 
 The consumer receives serially: one `receiveMessages` call at a time. It starts
 dispatch for each received message without waiting for the dispatch to finish.

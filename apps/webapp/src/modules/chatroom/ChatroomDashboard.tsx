@@ -7,6 +7,7 @@ import {
   normalizeChatroomType,
   type ChatroomType,
 } from '@workspace/backend/src/domain/entities/chatroom';
+import type { ChatroomStatus as PersistedChatroomStatus } from '@workspace/shared/domain/chatroom-status';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
 import {
   ArrowLeft,
@@ -80,6 +81,7 @@ import { getActiveContextManagedDialog } from './context/contextManagedDialogsCo
 import { PendingFileHighlightProvider } from './context/PendingFileHighlightContext';
 import { WorkspaceFileLinkProvider } from './context/WorkspaceFileLinkContext';
 import { RightSplitPanel } from './explorer-split-panels/RightSplitPanel';
+import type { ConversationNavigationActions } from './features/conversation/ConversationPanel';
 import { StartWithFavoritesDialog } from './features/machine-config/components/StartWithFavoritesDialog';
 import { useExplorerSidebarVisible } from './hooks/persistence/useExplorerSidebarVisible';
 import { useExplorerSidebarWidth } from './hooks/persistence/useExplorerSidebarWidth';
@@ -115,6 +117,7 @@ import {
   shouldAutoOpenSetupChecklist,
   shouldShowSetupHeaderButton,
 } from './utils/trioMigrationGate';
+import { isChatroomCompleted } from './viewModels/chatroomViewModel';
 import { AgenticQueryPanel } from './workspace/components/AgenticQueryPanel';
 import { CsvTablePane } from './workspace/components/CsvTablePane';
 import { EditorSplitDropOverlay } from './workspace/components/EditorSplitDropOverlay';
@@ -698,7 +701,7 @@ interface ModalState {
 
 interface Chatroom {
   _id: string;
-  status: string;
+  status: PersistedChatroomStatus;
   name?: string;
   type?: ChatroomType;
 }
@@ -875,7 +878,7 @@ function ChatroomDashboardContent({
 
   // Handle ActivityBar view changes with toggle sub-state support
   const focusSendFormRef = useRef<(() => void) | null>(null);
-  const conversationNavigationRef = useRef<{ goToLatestPage: () => void } | null>(null);
+  const conversationNavigationRef = useRef<ConversationNavigationActions | null>(null);
 
   const handleRegisterSendFormFocus = useCallback((fn: () => void) => {
     focusSendFormRef.current = fn;
@@ -898,14 +901,14 @@ function ChatroomDashboardContent({
   }, [activeView, explorerSplitViewEnabled]);
 
   const handleRegisterConversationNavigation = useCallback(
-    (actions: { goToLatestPage: () => void }) => {
+    (actions: ConversationNavigationActions) => {
       conversationNavigationRef.current = actions;
     },
     []
   );
 
   const handleConversationMessageSent = useCallback(() => {
-    conversationNavigationRef.current?.goToLatestPage();
+    conversationNavigationRef.current?.goToLatestPageAfterSend();
   }, []);
 
   const {
@@ -1837,6 +1840,7 @@ function ChatroomDashboardContent({
   // the status reads that feed the gate are pending.
   const isEphemeralChatroom =
     chatroom != null && normalizeChatroomType(chatroom.type) === 'ephemeral';
+  const canArchive = chatroom != null && !isChatroomCompleted(chatroom, chatroomStatus?.state);
   const isMainChatroom = chatroom != null && normalizeChatroomType(chatroom.type) === 'main';
   const isMainStatusLoading = isMainChatroom && agentPanelData.isStatusLoading;
   const isSetupMode =
@@ -1903,6 +1907,8 @@ function ChatroomDashboardContent({
             onViewEphemeralChatrooms={
               showEphemeralListing ? handleViewEphemeralChatrooms : undefined
             }
+            canArchive={canArchive}
+            archiveVariant={isEphemeralChatroom ? 'ephemeral-child' : 'chatroom'}
           />
         ),
         right: (
@@ -1957,6 +1963,8 @@ function ChatroomDashboardContent({
     showEphemeralListing,
     handleViewEphemeralChatrooms,
     activeWorkspace,
+    canArchive,
+    isEphemeralChatroom,
   ]);
 
   // Wait for all required data and hydration before rendering to prevent flickering.
@@ -2336,6 +2344,7 @@ function ChatroomDashboardContent({
                   initial={savedCommandEditTarget}
                   existingNamesByScope={existingNamesByScope}
                   defaultScope={savedCommandEditTarget ? undefined : savedCommandCreateScope}
+                  isEphemeralChatroom={isEphemeralChatroom}
                 />
 
                 {/* Mobile ephemeral listing, below the listing sidebar breakpoint. */}

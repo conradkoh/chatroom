@@ -41,22 +41,22 @@ directory (`service/workspace-service.ts`, `createEntry`).
 
 ## Modules
 
-| Path                                            | Role                                                                                                                                                                      |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `index.ts`                                      | Public exports: `createWorkspaceService`, the membership source, the presence source type, and `DEFAULT_WORKSPACE_SYNC_POLICY`.                                           |
-| `service/workspace-service.ts`                  | Membership map, membership-add initial sync, activity reconciliation from agent presence, `refresh`, `stopAll`, and the root snapshot reader (`probeRootSnapshotReader`). |
-| `service/workspace-monitor.ts`                  | One monitor per directory: probe loop, initial sync, local recompute, remote polls, hash dedup, and the active/idle transitions (`setActivity`).                          |
-| `service/workspace-file-tree-host.ts`           | Per-directory file-tree coordinators (`ensure`, `stop`, `disable`, `oneShot`, `stopAll`) and their outbox registries.                                                     |
-| `service/local-recompute-scheduler.ts`          | Trailing-debounced local recomputes with a max wait.                                                                                                                      |
-| `service/remote-poll-queue.ts`                  | One global serial queue for remote polls, with a per-workspace minimum gap.                                                                                               |
-| `service/remote-cadence.ts`                     | Pure remote poll delay and the stale-result guard (I4).                                                                                                                   |
-| `domain/workspace-activity.ts`                  | Pure `activeWorkingDirs` (present agents to directories) and `diffMembership`.                                                                                            |
-| `domain/workspace-state-unit.ts`                | Unit kinds, canonical ordering, `hashUnit`.                                                                                                                               |
-| `domain/workspace-sync-policy.ts`               | `DEFAULT_WORKSPACE_SYNC_POLICY` and `resolveWorkspaceSyncPolicy`.                                                                                                         |
-| `infrastructure/workspace-git-probe.ts`         | Single `git status` poll per monitor; `diffProbeSnapshots` decides what changed; `toRootChangeSourceSnapshot` projects a snapshot for the root reader.                    |
-| `infrastructure/local-unit-collector.ts`        | Reads local units. Does not throw on git failures.                                                                                                                        |
-| `infrastructure/remote-unit-collector.ts`       | Reads pull requests and checks through `gh`.                                                                                                                              |
-| `infrastructure/workspace-membership-source.ts` | Subscribes to `listRegisteredWorkingDirsForMachine` and validates each snapshot.                                                                                          |
+| Path                                                              | Role                                                                                                                                                                      |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `index.ts`                                                        | Public exports: `createWorkspaceService`, the presence source type, and `DEFAULT_WORKSPACE_SYNC_POLICY`.                                                                  |
+| `service/workspace-service.ts`                                    | Membership map, membership-add initial sync, activity reconciliation from agent presence, `refresh`, `stopAll`, and the root snapshot reader (`probeRootSnapshotReader`). |
+| `service/workspace-monitor.ts`                                    | One monitor per directory: probe loop, initial sync, local recompute, remote polls, hash dedup, and the active/idle transitions (`setActivity`).                          |
+| `service/workspace-file-tree-host.ts`                             | Per-directory file-tree coordinators (`ensure`, `stop`, `disable`, `oneShot`, `stopAll`) and their outbox registries.                                                     |
+| `service/local-recompute-scheduler.ts`                            | Trailing-debounced local recomputes with a max wait.                                                                                                                      |
+| `service/remote-poll-queue.ts`                                    | One global serial queue for remote polls, with a per-workspace minimum gap.                                                                                               |
+| `service/remote-cadence.ts`                                       | Pure remote poll delay and the stale-result guard (I4).                                                                                                                   |
+| `packages/cli/src/daemon/domain/usecase/workspace-activity.ts`    | Pure `activeWorkingDirs` (present agents to directories) and `diffMembership`.                                                                                            |
+| `packages/cli/src/daemon/domain/usecase/workspace-state-unit.ts`  | Local unit kinds, canonical ordering, and `canonicalWorkspaceUnitText`.                                                                                                   |
+| `packages/cli/src/daemon/domain/usecase/workspace-sync-policy.ts` | `DEFAULT_WORKSPACE_SYNC_POLICY` and `resolveWorkspaceSyncPolicy`.                                                                                                         |
+| `infrastructure/workspace-git-probe.ts`                           | Single `git status` poll per monitor; `diffProbeSnapshots` decides what changed; `toRootChangeSourceSnapshot` projects a snapshot for the root reader.                    |
+| `infrastructure/workspace-unit-hash.ts`                           | SHA-1 digest of a unit's canonical text; the monitor dedupes units by this hash.                                                                                          |
+| `infrastructure/local-unit-collector.ts`                          | Reads local units. Does not throw on git failures.                                                                                                                        |
+| `infrastructure/remote-unit-collector.ts`                         | Reads pull requests and checks through `gh`.                                                                                                                              |
 
 ## Units and outbox keys
 
@@ -130,7 +130,7 @@ backend reflects the death. A stop whose harness call never resolves is cleared 
 2. **Probe fingerprint change.** The probe runs every `probeIntervalMs` while active. `diffProbeSnapshots`
    maps the change to local kinds. A HEAD move recomputes every local kind. An upstream move or a
    HEAD move also triggers a remote poll.
-3. **`refresh`** from `daemon.gitRefresh` (`packages/cli/src/daemon/entry/command-dispatch.ts`). It clears all hashes,
+3. **`refresh`** from `daemon.gitRefresh` (`packages/cli/src/daemon/domain/usecase/handle-machine-command.ts`). It clears all hashes,
    recomputes every local kind, and schedules a remote poll.
 4. **GIT_PUSH local actions** (`git-pull`, `git-push`, `git-sync`, `git-discard-all`) that succeed.
    These call `refresh` with reason `local-action`.
@@ -141,7 +141,7 @@ Registered working directories from the Convex subscription decide membership. A
 activity. A membership add and an idle → active change each run a full recompute (see Activity). At most one remote poll is in flight across all workspaces. Each
 workspace has its own timer, so scheduling one never delays another (`service/remote-poll-queue.ts`).
 
-`refresh` failures are handled at the call site: `packages/cli/src/daemon/entry/command-dispatch.ts` logs them and the command
+`refresh` failures are handled at the call site: `packages/cli/src/daemon/domain/usecase/refresh-workspace.ts` logs them and the command
 still completes. The monitor's serial chain logs its own internal errors (I6).
 
 ## Root file-tree read
@@ -187,7 +187,7 @@ Bounds below are at the default policy (`DEFAULT_WORKSPACE_SYNC_POLICY`).
 
 ## Policy
 
-All intervals come from `DEFAULT_WORKSPACE_SYNC_POLICY` in `domain/workspace-sync-policy.ts`.
+All intervals come from `DEFAULT_WORKSPACE_SYNC_POLICY` in `packages/cli/src/daemon/domain/usecase/workspace-sync-policy.ts`.
 There are no environment variables, config files, or CLI options for these values. Tests build
 partial overrides with `resolveWorkspaceSyncPolicy`. Production does not call it.
 
@@ -233,6 +233,6 @@ skip their bodies, and then awaits the chain to drain. This gap is not yet close
   whole remote result, so nothing is published from it. Remote failures back off up to
   `errorBackoffMaxMs`.
 - A membership snapshot that is not an array of strings is ignored as a whole, and the previous membership
-  is kept (`infrastructure/workspace-membership-source.ts`).
+  is kept (`inbound/state-feed/workspace-membership-feed.ts`).
 - A failed presence read is logged, and every directory keeps its current activity
   (`service/workspace-service.ts`, `readActiveWorkingDirs`).

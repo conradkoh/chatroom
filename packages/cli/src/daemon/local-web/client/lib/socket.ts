@@ -4,6 +4,7 @@ import type {
   ChatroomsListAck,
   HealthGetAck,
   LogLine,
+  LogDimensionsInput,
   LogsDimensionsAck,
   LogsHistoryAck,
   LogsSourcesAck,
@@ -79,13 +80,10 @@ export async function fetchLogHistory(input: LogHistoryInput): Promise<LogsHisto
   await ensureConnected(s);
   return s.emitWithAck('logs.history', input) as Promise<LogsHistoryAck>;
 }
-export async function fetchLogDimensions(
-  chatroomId: string,
-  limit?: number
-): Promise<LogsDimensionsAck> {
+export async function fetchLogDimensions(input: LogDimensionsInput): Promise<LogsDimensionsAck> {
   const s = getSocket();
   await ensureConnected(s);
-  return s.emitWithAck('logs.dimensions', { chatroomId, limit }) as Promise<LogsDimensionsAck>;
+  return s.emitWithAck('logs.dimensions', input) as Promise<LogsDimensionsAck>;
 }
 export async function fetchChatrooms(): Promise<ChatroomsListAck> {
   const s = getSocket();

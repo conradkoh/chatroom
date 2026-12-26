@@ -1,16 +1,16 @@
-import { openDurableCoalescingStateStore } from './lib/durable-coalescing-state-store.js';
 import {
   createKeyedCoalescingStateOutboxRegistry,
   type KeyedCoalescingStateOutboxRegistry,
 } from './lib/keyed-coalescing-state-outbox-registry.js';
 import { isOutboxArgumentValidationError, type OutboxErrorLogger } from './lib/outbox-failure.js';
 import { resolveOutboxDbPath } from './outbox-db-path.js';
-import {
-  workspaceStateUnitSchema,
-  type WorkspaceStateUnit,
-} from './workspace-state-outbox-schema.js';
+import { workspaceStateUnitSchema } from './workspace-state-outbox-schema.js';
+import type {
+  WorkspaceStateKind,
+  WorkspaceStateUnit,
+} from '../../domain/entities/workspace-state-unit.js';
+import { openDurableCoalescingStateStore } from '../repository/coalescing-outbox/index.js';
 
-export type WorkspaceStateKind = WorkspaceStateUnit['kind'];
 export type WorkspaceStateSendResult = { applied: boolean };
 export type WorkspaceStateOutboxRegistry = KeyedCoalescingStateOutboxRegistry<
   WorkspaceStateUnit,

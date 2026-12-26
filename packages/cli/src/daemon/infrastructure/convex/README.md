@@ -4,8 +4,9 @@ Shared incremental-sync library for cursor-pinned subscriptions and reconcile sn
 
 ## Belongs here
 
-- Thin subscriber modules under `subscribers/` (normalize → `InboundEvent`)
 - Thin publisher modules under `publishers/` (`OutboundEvent` → mutations)
+
+Convex inbound watches live in `inbound/`, not here.
 
 ## Does not belong here
 
@@ -13,7 +14,7 @@ Shared incremental-sync library for cursor-pinned subscriptions and reconcile sn
 | ----------------------------------------------- | ----------------------------------------------------------- |
 | `MessageBuffer`, `subscribe-loop`, feed runtime | `packages/cli/src/infrastructure/incremental-sync/` (reuse) |
 | Domain merge rules                              | `domain/usecase/` or legacy consumer snapshots              |
-| Working snapshot maps                           | Co-locate with subscriber or fold into use cases            |
+| Working snapshot maps                           | Co-locate with the source or fold into use cases            |
 
 ## Shared library
 
@@ -25,5 +26,4 @@ See [incremental-sync README](../../../infrastructure/incremental-sync/README.md
 
 ## Naming
 
-- Subscribers: `startXxxSubscriber(deps, onEvent): SubscriberHandle`
 - Publishers: `createXxxPublisher(deps): { publish(event: OutboundEvent) }`

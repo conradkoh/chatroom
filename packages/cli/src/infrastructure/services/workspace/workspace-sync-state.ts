@@ -8,7 +8,7 @@ import type {
   FileTreeEntry,
 } from '@workspace/backend/src/domain/entities/workspace-files.js';
 
-import { normalizeWorkingDirForLookup } from './normalize-working-dir.js';
+import { normalizeWorkingDirForLookup } from '../../../daemon/domain/entities/workspace.js';
 
 const SYNC_STATE_VERSION = '2';
 const SYNC_STATE_DIR = join(homedir(), '.chatroom', 'sync-state');

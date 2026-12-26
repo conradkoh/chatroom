@@ -1,10 +1,17 @@
 import type { AgentHarness } from '@workspace/backend/src/domain/entities/agent.js';
 import type { PromptRecordDeliveryHint } from '@workspace/backend/src/domain/entities/prompt-record.js';
+import type { TaskSyncFailure } from '@workspace/backend/src/domain/entities/task-projection.js';
 
 import type {
   AssignedTask,
   AssignedTaskWithContent,
 } from '../../../../domain/entities/assigned-task.js';
+import type {
+  TaskProjectionApplyResult,
+  TaskProjectionFact,
+  TaskProjectionStatus,
+  TaskSyncFailureReason,
+} from '../../../../domain/entities/task-projection.js';
 import type { AcceptedDeliveryObservation } from '../../../../infrastructure/local/harness/services/remote-agent-service.js';
 import type { AgentProcessSlotView } from '../../../agent-process-contracts.js';
 
@@ -41,6 +48,13 @@ export interface TaskPresence {
   readonly exists: boolean;
 }
 
+/** Result of one daemon ingress promotion request. */
+export interface PromoteNextTaskResult {
+  readonly promoted: boolean;
+  readonly reason: string;
+  readonly taskId: string | null;
+}
+
 export interface NativeTaskDeliveryGateway {
   recordDeliveryFailure(args: {
     sessionId: string;
@@ -53,6 +67,23 @@ export interface NativeTaskDeliveryGateway {
     machineId: string;
     taskId: string;
     expectedReason?: ClearableDeliveryFailureReason;
+  }): Promise<boolean>;
+  /** Records one daemon task-status sync failure on the routed task row. */
+  recordSyncFailure(args: {
+    sessionId: string;
+    machineId: string;
+    taskId: string;
+    failure: TaskSyncFailure;
+    revision: number;
+    daemonStatus: TaskProjectionStatus;
+  }): Promise<boolean>;
+  /** Clears the task-status sync failure when the recorded expectations still match. */
+  clearSyncFailure(args: {
+    sessionId: string;
+    machineId: string;
+    taskId: string;
+    expectedReason?: TaskSyncFailureReason | undefined;
+    expectedFirstFailureAt?: number | undefined;
   }): Promise<boolean>;
   listActiveTaskStatuses(args: {
     sessionId: string;
@@ -70,27 +101,24 @@ export interface NativeTaskDeliveryGateway {
     machineId: string;
     taskId: string;
   }): Promise<TaskPresence>;
-  claimPendingTask(args: {
-    sessionId: string;
-    chatroomId: string;
-    role: string;
-    taskId: string;
-  }): Promise<void>;
   /**
-   * Requests the backend to release a single in-flight task back to pending
-   * after a native turn failure. Scoped to the exact task/role; idempotent
-   * for already-pending/completed tasks.
+   * Publishes one batch of daemon task projection facts to the single backend
+   * task status writer. Returns one terminal result per fact in order.
    */
-  releaseTaskAfterTurnFailure(args: {
+  applyTaskProjection(args: {
     sessionId: string;
+    machineId: string;
+    facts: readonly TaskProjectionFact[];
+  }): Promise<readonly TaskProjectionApplyResult[]>;
+  /**
+   * Requests one ingress promotion for a room. The daemon calls this only when
+   * its durable store shows no active task in the room.
+   */
+  promoteNextTask(args: {
+    sessionId: string;
+    machineId: string;
     chatroomId: string;
-    role: string;
-    taskId: string;
-  }): Promise<{
-    released: boolean;
-    status: AssignedTask['status'];
-    updatedAt: number;
-  }>;
+  }): Promise<PromoteNextTaskResult>;
   loadDeliveryPrompt(args: {
     sessionId: string;
     chatroomId: string;

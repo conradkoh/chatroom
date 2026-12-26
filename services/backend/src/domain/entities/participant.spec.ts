@@ -1,10 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import {
-  isActiveParticipant,
-  PARTICIPANT_EXITED_ACTION,
-  toParticipantPresence,
-} from './participant';
+import { isActiveParticipant, PARTICIPANT_EXITED_ACTION } from './participant';
 
 describe('participant entity', () => {
   test('PARTICIPANT_EXITED_ACTION equals "exited"', () => {
@@ -25,44 +21,5 @@ describe('participant entity', () => {
 
   test('isActiveParticipant returns false for lastSeenAction: "exited"', () => {
     expect(isActiveParticipant({ lastSeenAction: 'exited' })).toBe(false);
-  });
-});
-
-describe('toParticipantPresence', () => {
-  test('normalizes missing optional columns to explicit null (not undefined or a default)', () => {
-    const row = toParticipantPresence('room_1', { role: 'solo' });
-
-    expect(row).toEqual({
-      chatroomId: 'room_1',
-      role: 'solo',
-      lastSeenAt: null,
-      lastSeenAction: null,
-    });
-  });
-
-  test('passes through present values unchanged', () => {
-    const row = toParticipantPresence('room_2', {
-      role: 'architect',
-      lastSeenAt: 1700000000000,
-      lastSeenAction: 'get-next-task:started',
-    });
-
-    expect(row).toEqual({
-      chatroomId: 'room_2',
-      role: 'architect',
-      lastSeenAt: 1700000000000,
-      lastSeenAction: 'get-next-task:started',
-    });
-  });
-
-  test('coerces explicit null inputs to null (idempotent)', () => {
-    const row = toParticipantPresence('room_3', {
-      role: 'solo',
-      lastSeenAt: null,
-      lastSeenAction: null,
-    });
-
-    expect(row.lastSeenAt).toBeNull();
-    expect(row.lastSeenAction).toBeNull();
   });
 });

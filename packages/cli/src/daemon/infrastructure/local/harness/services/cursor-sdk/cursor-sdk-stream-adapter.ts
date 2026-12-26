@@ -10,7 +10,7 @@ import {
   logUnhandledInteractionDelta,
   logUnhandledSdkMessage,
 } from './cursor-sdk-stream-fallback.js';
-import type { HarnessActivityEmitter } from '../../../../../services/service-interfaces.js';
+import type { HarnessActivityEmitter } from '../../harness-activity-emitter.js';
 import {
   BASH_TOOL_KIND,
   extractBashCommandFromToolInput,

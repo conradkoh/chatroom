@@ -39,7 +39,7 @@ const OTHER_MACHINE_NAME = 'Other machine room';
 const SWITCH_CONSEQUENCE =
   'Chatrooms on a different team are switched to Duo. Every running agent in those chatrooms stops and nothing restarts automatically.';
 const SAME_TEAM_CONSEQUENCE =
-  'In chatrooms already on Duo, a running agent whose harness or model changes restarts. Agents that are not running are saved only.';
+  'In chatrooms already on Duo, an agent whose harness or model changes saves the new configuration; the daemon restarts it when it is running.';
 const RUN_NOTE =
   'Every other active chatroom on this machine is updated in the background, several at a time. You can cancel it while it runs.';
 const CONFIRM_LABEL = 'Apply to chatrooms on this machine';

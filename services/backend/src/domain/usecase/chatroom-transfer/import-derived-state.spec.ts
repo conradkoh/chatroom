@@ -392,7 +392,6 @@ describe('derived state after an import', () => {
 
     // No live runtime state is carried or created.
     const rowCounts = await chatroomRowCounts(chatroomId);
-    expect(rowCounts).not.toHaveProperty('chatroom_agentRuntimeStates');
     expect(rowCounts).not.toHaveProperty('chatroom_participants');
 
     // No start command was published to the target machine.

@@ -1,3 +1,5 @@
+import { Cause, Data, Effect } from 'effect';
+
 import type {
   CommandNotification,
   CommandNotificationFilter,
@@ -8,12 +10,24 @@ import type {
   InMemoryCommandNotifierOptions,
 } from '../interfaces/command-notifier.js';
 
-interface Subscription<T> {
-  filter: CommandNotificationFilter;
-  listener: CommandNotificationListener<T>;
+/** A notifier listener threw or rejected while handling one notification. */
+class ListenerNotificationError extends Data.TaggedError('ListenerNotificationError')<{
+  readonly cause: unknown;
+}> {}
+
+function listenerFailureCause(error: unknown): unknown {
+  return error instanceof ListenerNotificationError ? error.cause : error;
 }
 
-function matchesFilter(event: CommandNotification, filter: CommandNotificationFilter): boolean {
+interface Subscription<T, TResult> {
+  filter: CommandNotificationFilter;
+  listener: CommandNotificationListener<T, TResult>;
+}
+
+function matchesFilter<T, TResult>(
+  event: CommandNotification<T, TResult>,
+  filter: CommandNotificationFilter
+): boolean {
   return (
     (filter.messageId === undefined || filter.messageId === event.messageId) &&
     (filter.messageGroupId === undefined || filter.messageGroupId === event.messageGroupId) &&
@@ -27,30 +41,51 @@ function matchesFilter(event: CommandNotification, filter: CommandNotificationFi
  * Listener failures are isolated from publishers and other listeners. Events
  * are intentionally not retained; subscribers must be active when published.
  */
-export class InMemoryCommandNotifier<T = unknown> implements CommandNotifier<T> {
-  private readonly subscriptions = new Set<Subscription<T>>();
+export class InMemoryCommandNotifier<T = unknown, TResult = unknown> implements CommandNotifier<
+  T,
+  TResult
+> {
+  private readonly subscriptions = new Set<Subscription<T, TResult>>();
 
   constructor(private readonly options: InMemoryCommandNotifierOptions = {}) {}
 
-  publish(event: CommandNotification<T>): void {
+  publish(event: CommandNotification<T, TResult>): void {
+    const options = this.options;
     for (const subscription of [...this.subscriptions]) {
       if (!matchesFilter(event, subscription.filter)) continue;
 
-      try {
-        void Promise.resolve(subscription.listener(event)).catch((error: unknown) => {
-          this.options.onListenerError?.(error);
-        });
-      } catch (error) {
-        this.options.onListenerError?.(error);
+      const invoked = Effect.runSyncExit(
+        Effect.try({
+          try: () => subscription.listener(event),
+          catch: (cause) => new ListenerNotificationError({ cause }),
+        })
+      );
+      if (invoked._tag === 'Failure') {
+        options.onListenerError?.(listenerFailureCause(Cause.squash(invoked.cause)));
+        continue;
       }
+
+      const pending = invoked.value;
+      if (pending === undefined) continue;
+      void Effect.runPromise(
+        Effect.gen(function* () {
+          const settled = yield* Effect.tryPromise({
+            try: () => Promise.resolve(pending),
+            catch: (cause) => new ListenerNotificationError({ cause }),
+          }).pipe(Effect.result);
+          if (settled._tag === 'Failure') {
+            options.onListenerError?.(listenerFailureCause(settled.failure));
+          }
+        })
+      );
     }
   }
 
   subscribe(
     filter: CommandNotificationFilter,
-    listener: CommandNotificationListener<T>
+    listener: CommandNotificationListener<T, TResult>
   ): () => void {
-    const subscription: Subscription<T> = { filter, listener };
+    const subscription: Subscription<T, TResult> = { filter, listener };
     this.subscriptions.add(subscription);
     return () => this.subscriptions.delete(subscription);
   }

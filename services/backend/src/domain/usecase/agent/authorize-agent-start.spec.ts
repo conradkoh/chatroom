@@ -327,13 +327,14 @@ describe('authorizeAgentStart', () => {
   });
 
   test.each([
-    ['never switched', false],
-    ['after a switch and explicit start', true],
+    ['never switched', false, true],
+    ['after a switch and explicit start', true, true],
+    ['after a stop with no live worker', false, false],
   ])(
-    'a stale task may replace an explicitly started worker (%s)',
-    async (_label, switchToTrioFirst) => {
-      const setup = await setupTaskSession(`authorize-replace-${switchToTrioFirst}`, {
-        live: true,
+    'authorizes a stale autonomous task from authority only; the daemon decides the slot (%s)',
+    async (_label, switchToTrioFirst, live) => {
+      const setup = await setupTaskSession(`authorize-replace-${switchToTrioFirst}-${live}`, {
+        live,
         switchToTrioFirst,
       });
       await expect(authorizationForNewSessionTask(setup)).resolves.toMatchObject({
@@ -342,14 +343,6 @@ describe('authorizeAgentStart', () => {
       });
     }
   );
-
-  test('a stale task after a stop is still refused', async () => {
-    const setup = await setupTaskSession('authorize-stale-stop', { live: false });
-    await expect(authorizationForNewSessionTask(setup)).resolves.toEqual({
-      allowed: false,
-      reason: 'stopped',
-    });
-  });
 
   // Pins the policy: `daemon.respawn` is not an autonomous wake reason, so the
   // stale-task refusal never runs for the cold-session replacement.

@@ -884,4 +884,118 @@ describe('useCommandPaletteCommands', () => {
       expect(row).toMatchObject({ disabled: true, detail });
     });
   });
+
+  describe('ephemeral chatroom saved commands', () => {
+    const makeSavedCommand = (input: {
+      _id: string;
+      scope: 'chatroom' | 'user';
+      name: string;
+    }) => ({
+      _id: input._id as any,
+      type: 'prompt' as const,
+      scope: input.scope,
+      name: input.name,
+      prompt: `${input.name} prompt`,
+    });
+
+    it('keeps main-chatroom and user rows, both create rows, and Edit and Delete secondary actions in an ephemeral chatroom', () => {
+      const onExecuteSavedCommand = vi.fn();
+      const onEditSavedCommand = vi.fn();
+      const onDeleteSavedCommand = vi.fn();
+      const onCreateCommand = vi.fn();
+      const savedCommands = [
+        makeSavedCommand({ _id: 'cmd-local', scope: 'chatroom', name: 'My Local' }),
+        makeSavedCommand({ _id: 'cmd-global', scope: 'user', name: 'My Global' }),
+      ];
+
+      const { result } = renderHook(() =>
+        useCommandPaletteCommands({
+          ...baseProps,
+          savedCommands,
+          onExecuteSavedCommand,
+          onEditSavedCommand,
+          onDeleteSavedCommand,
+          onCreateCommand,
+        })
+      );
+
+      const localRow = result.current.find((c) => c.id === 'saved-cmd-cmd-local');
+      const globalRow = result.current.find((c) => c.id === 'saved-cmd-cmd-global');
+
+      expect(localRow?.label).toBe('Command: My Local (Chatroom)');
+      expect(globalRow?.label).toBe('Command: My Global (User)');
+
+      for (const row of [localRow, globalRow]) {
+        expect(row?.secondaryActions?.map((action) => action.label)).toEqual(['Edit', 'Delete']);
+      }
+
+      localRow?.secondaryActions?.find((action) => action.label === 'Edit')?.action();
+      expect(onEditSavedCommand).toHaveBeenCalledWith(savedCommands[0]);
+
+      localRow?.secondaryActions?.find((action) => action.label === 'Delete')?.action();
+      expect(onDeleteSavedCommand).toHaveBeenCalledWith('cmd-local', 'My Local');
+
+      const createChatroomRow = result.current.find(
+        (c) => c.id === 'action-create-chatroom-command'
+      );
+      expect(createChatroomRow?.label).toBe('Chatroom: Create Command');
+      createChatroomRow?.action();
+      expect(onCreateCommand).toHaveBeenCalledWith('chatroom');
+
+      const createUserRow = result.current.find((c) => c.id === 'action-create-user-command');
+      expect(createUserRow?.label).toBe('User: Create Command');
+      createUserRow?.action();
+      expect(onCreateCommand).toHaveBeenCalledWith('user');
+    });
+
+    it("swaps only the armed row's Delete action to Confirm?", () => {
+      const onExecuteSavedCommand = vi.fn();
+      const onEditSavedCommand = vi.fn();
+      const onDeleteSavedCommand = vi.fn();
+      const savedCommands = [
+        makeSavedCommand({ _id: 'cmd-a', scope: 'chatroom', name: 'Alpha' }),
+        makeSavedCommand({ _id: 'cmd-b', scope: 'chatroom', name: 'Beta' }),
+      ];
+
+      const { result } = renderHook(() =>
+        useCommandPaletteCommands({
+          ...baseProps,
+          savedCommands,
+          onExecuteSavedCommand,
+          onEditSavedCommand,
+          onDeleteSavedCommand,
+          confirmingDeleteCommandId: 'cmd-a',
+        })
+      );
+
+      const rowA = result.current.find((c) => c.id === 'saved-cmd-cmd-a');
+      const rowB = result.current.find((c) => c.id === 'saved-cmd-cmd-b');
+      expect(rowA?.secondaryActions?.map((action) => action.label)).toEqual(['Edit', 'Confirm?']);
+      expect(rowB?.secondaryActions?.map((action) => action.label)).toEqual(['Edit', 'Delete']);
+
+      rowA?.secondaryActions?.find((action) => action.label === 'Confirm?')?.action();
+      expect(onDeleteSavedCommand).toHaveBeenCalledWith('cmd-a', 'Alpha');
+      rowB?.secondaryActions?.find((action) => action.label === 'Delete')?.action();
+      expect(onDeleteSavedCommand).toHaveBeenCalledWith('cmd-b', 'Beta');
+    });
+
+    it('shows both create rows when the main chatroom has no saved commands', () => {
+      const onCreateCommand = vi.fn();
+      const { result } = renderHook(() =>
+        useCommandPaletteCommands({
+          ...baseProps,
+          savedCommands: [],
+          onCreateCommand,
+        })
+      );
+
+      expect(result.current.some((c) => c.id.startsWith('saved-cmd-'))).toBe(false);
+      expect(result.current.find((c) => c.id === 'action-create-chatroom-command')?.label).toBe(
+        'Chatroom: Create Command'
+      );
+      expect(result.current.find((c) => c.id === 'action-create-user-command')?.label).toBe(
+        'User: Create Command'
+      );
+    });
+  });
 });

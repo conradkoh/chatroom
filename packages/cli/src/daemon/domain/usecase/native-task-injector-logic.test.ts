@@ -1,0 +1,167 @@
+import {
+  NATIVE_TASK_INJECTED_ACTION,
+  NATIVE_WAITING_ACTION,
+} from '@workspace/backend/src/domain/entities/participant.js';
+import type { AssignedTaskView } from '@workspace/backend/src/domain/usecase/machine/assigned-tasks-types.js';
+import { describe, expect, test } from 'vitest';
+
+import {
+  buildNativeInjectionPrompt,
+  isNativeHarness,
+  shouldDeliverNativeTask,
+} from './native-task-injector-logic.js';
+import type { AgentSlot } from '../../services/agent-process-service/index.js';
+import { TaskAssigneeType } from '../entities/assigned-task.js';
+
+const runningSlot: AgentSlot = {
+  state: 'running',
+  pid: 12345,
+  harnessSessionId: 'sess_1',
+  nativeTurnPhase: 'idle',
+};
+
+function makeTask(overrides: Partial<AssignedTaskView> = {}): AssignedTaskView {
+  return {
+    taskId: 'task_1' as AssignedTaskView['taskId'],
+    chatroomId: 'room_1' as AssignedTaskView['chatroomId'],
+    status: 'pending',
+    assignedTo: 'builder',
+    taskContent: '',
+    updatedAt: 1_000,
+    createdAt: 1_000,
+    agentConfig: {
+      role: 'builder',
+      machineId: 'machine_1',
+    },
+    assignee: {
+      type: TaskAssigneeType.Ephemeral,
+      ephemeral: { agentHarness: 'cursor-sdk', model: 'composer-1', workingDir: '/tmp/project' },
+    },
+    participant: {
+      lastSeenAction: NATIVE_WAITING_ACTION,
+      lastSeenAt: 500,
+    },
+    ...overrides,
+  };
+}
+
+describe('isNativeHarness', () => {
+  test('cursor-sdk, opencode-sdk, and claude-sdk are native', () => {
+    expect(isNativeHarness('cursor-sdk')).toBe(true);
+    expect(isNativeHarness('opencode-sdk')).toBe(true);
+    expect(isNativeHarness('claude-sdk')).toBe(true);
+  });
+
+  test('an absent harness is not native', () => {
+    expect(isNativeHarness(undefined)).toBe(false);
+  });
+});
+
+describe('shouldDeliverNativeTask', () => {
+  test('delivers when native + pending + ready invariant satisfied', () => {
+    expect(
+      shouldDeliverNativeTask(makeTask(), {
+        slot: runningSlot,
+      })
+    ).toBe(true);
+  });
+
+  test('delivers pending task after prior injection (redelivery after release)', () => {
+    expect(
+      shouldDeliverNativeTask(
+        makeTask({
+          status: 'pending',
+          participant: {
+            lastSeenAction: NATIVE_TASK_INJECTED_ACTION,
+            lastSeenAt: 1_000,
+          },
+        }),
+        { slot: runningSlot }
+      )
+    ).toBe(true);
+  });
+
+  test('delivers when idle after task complete (post-handoff promoted task)', () => {
+    expect(
+      shouldDeliverNativeTask(
+        makeTask({
+          participant: {
+            lastSeenAction: NATIVE_TASK_INJECTED_ACTION,
+            lastSeenAt: 2_000,
+          },
+        }),
+        { slot: runningSlot }
+      )
+    ).toBe(true);
+  });
+
+  test('does not deliver when task-injected and still in progress', () => {
+    expect(
+      shouldDeliverNativeTask(
+        makeTask({
+          status: 'in_progress',
+          participant: {
+            lastSeenAction: NATIVE_TASK_INJECTED_ACTION,
+            lastSeenAt: 2_000,
+          },
+        }),
+        { slot: runningSlot }
+      )
+    ).toBe(false);
+  });
+
+  test('does not deliver when status is in_progress', () => {
+    expect(
+      shouldDeliverNativeTask(makeTask({ status: 'in_progress' }), {
+        slot: runningSlot,
+      })
+    ).toBe(false);
+  });
+
+  test('delivers acknowledged task owned by this role when ready', () => {
+    expect(
+      shouldDeliverNativeTask(
+        makeTask({
+          status: 'acknowledged',
+          assignedTo: 'builder',
+        }),
+        { slot: runningSlot }
+      )
+    ).toBe(true);
+  });
+
+  test('acknowledged retry delivers when slot is idle', () => {
+    expect(
+      shouldDeliverNativeTask(
+        makeTask({
+          status: 'acknowledged',
+          assignedTo: 'builder',
+          participant: {
+            lastSeenAction: NATIVE_TASK_INJECTED_ACTION,
+            lastSeenAt: 2_000,
+          },
+        }),
+        { slot: runningSlot }
+      )
+    ).toBe(true);
+  });
+});
+
+describe('buildNativeInjectionPrompt', () => {
+  test('adds new-session preamble for new_session mode', () => {
+    const output = buildNativeInjectionPrompt({
+      taskDeliveryOutput: 'TASK BODY',
+      augmentationMode: 'new_session',
+    });
+    expect(output).toContain('Starting a new agent session');
+    expect(output).toContain('TASK BODY');
+  });
+
+  test('returns task body unchanged for none mode', () => {
+    const output = buildNativeInjectionPrompt({
+      taskDeliveryOutput: 'TASK BODY',
+      augmentationMode: 'none',
+    });
+    expect(output).toBe('TASK BODY');
+  });
+});

@@ -16,8 +16,8 @@ import type {
 import {
   classifyProviderErrorMessage,
   providerUnavailableAgentEndReason,
-} from '../../../../../domain/usecase/classify-provider-error.js';
-import type { HarnessActivityEmitter } from '../../../../../services/service-interfaces.js';
+} from '../../classify-provider-error.js';
+import type { HarnessActivityEmitter } from '../../harness-activity-emitter.js';
 import {
   BASH_TOOL_KIND,
   formatAgentLogLine,

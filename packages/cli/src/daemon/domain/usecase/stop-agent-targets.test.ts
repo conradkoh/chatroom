@@ -14,6 +14,7 @@ function setup(targets: ReturnType<typeof make>[]) {
   const release = vi.fn();
   const d = {
     machineId: 'm',
+    stopTimeoutMs: 10_000,
     barrier: { acquire: vi.fn(async () => release) },
     discovery: { listTargets: vi.fn(async () => targets) },
     harnessStop: { stop: vi.fn(async () => {}) },

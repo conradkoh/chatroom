@@ -175,12 +175,6 @@ describe('describeAgentOperation', () => {
       role,
       outcome: 'requested' as const,
     });
-    const alreadyOnline = (role: string, workspaceId = 'ws-1') => ({
-      workspaceId,
-      workspaceLabel: 'host-a:/repo',
-      role,
-      outcome: 'already_online' as const,
-    });
     const notRequested = (role: string, message: string, workspaceId = 'ws-1') => ({
       workspaceId,
       workspaceLabel: 'host-a:/repo',
@@ -191,13 +185,13 @@ describe('describeAgentOperation', () => {
     const complete = (permanent: unknown[], workspaceCount = 1) =>
       ({ outcome: 'complete', workspaceCount, permanent }) as never;
 
-    it('stays silent when every permanent slot was requested or already online', () => {
+    it('stays silent when every permanent slot was requested', () => {
       expect(
         describeAgentOperation(
           { requested: [{}], skipped: [], failed: [] },
           'start',
           0,
-          complete([requested('builder'), alreadyOnline('planner')])
+          complete([requested('builder'), requested('planner')])
         )
       ).toBeNull();
     });

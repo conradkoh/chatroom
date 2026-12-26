@@ -161,6 +161,7 @@ const TASK_DELIVERY_FIELDS = [
   'acknowledgedAt',
   'startedAt',
   'deliveryFailure',
+  'syncFailure',
   'sessionPolicyConsumedAt',
 ] as const;
 

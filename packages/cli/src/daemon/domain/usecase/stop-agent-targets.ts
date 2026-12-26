@@ -1,4 +1,3 @@
-import { SCOPE_TARGET_STOP_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
 import type { AgentStopScope } from '@workspace/shared/domain/agent-stop-command';
 
 import { stopAgentConfirmed, type StopAgentConfirmedDeps } from './stop-agent-confirmed.js';
@@ -23,6 +22,8 @@ export interface StopAgentTargetsResult {
 export interface StopAgentTargetsDeps extends StopAgentConfirmedDeps {
   barrier: AgentStopScopeBarrierPort;
   machineId: string;
+  /** Per-target budget for the scoped stop fan-out before force-kill (ms). */
+  stopTimeoutMs: number;
   buildRevisionKey: (target: AgentStopTargetDescriptor) => string;
 }
 // fallow-ignore-next-line unused-export
@@ -47,7 +48,7 @@ export async function stopAgentTargets(
             target,
             reason: args.reason,
             revisionKey: deps.buildRevisionKey(target),
-            timeoutMs: SCOPE_TARGET_STOP_TIMEOUT_MS,
+            timeoutMs: deps.stopTimeoutMs,
           });
           outcomes.push({ target, outcome });
         } catch (error) {

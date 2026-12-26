@@ -1,6 +1,6 @@
 {
   "name": "@workspace/desktop",
-  "version": "1.179.0",
+  "version": "1.181.3",
   "description": "Chatroom desktop app: the chatroom webapp and the machine launcher modules.",
   "private": true,
   "type": "module",

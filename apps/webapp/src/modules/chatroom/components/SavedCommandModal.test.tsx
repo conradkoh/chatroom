@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -455,5 +455,242 @@ describe('SavedCommandModal component', () => {
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  // ── Ephemeral chatroom tests ─────────────────────────────────────────────
+
+  it('ephemeral chatroom: create mode names the main chatroom in the chatroom option and hint', async () => {
+    await renderModal({
+      onClose: vi.fn(),
+      existingNamesByScope: emptyNamesByScope,
+      isEphemeralChatroom: true,
+    });
+
+    const select = screen.getByLabelText(/^scope$/i) as HTMLSelectElement;
+    expect(select).toBeInTheDocument();
+    expect(select.options).toHaveLength(2);
+    expect(select.options[0].text).toBe('User (all chatrooms)');
+    expect(select.options[0].value).toBe('user');
+    expect(select.options[1].text).toBe('Chatroom (main chatroom)');
+    expect(select.options[1].value).toBe('chatroom');
+    expect(select.value).toBe('chatroom');
+    expect(
+      screen.getByText('Available in the main chatroom and its ephemeral chatrooms.')
+    ).toBeInTheDocument();
+  });
+
+  it('ephemeral chatroom: user scope keeps the existing label and hint', async () => {
+    await renderModal({
+      onClose: vi.fn(),
+      existingNamesByScope: emptyNamesByScope,
+      isEphemeralChatroom: true,
+    });
+
+    const select = screen.getByLabelText(/^scope$/i) as HTMLSelectElement;
+    expect(select.options[0].text).toBe('User (all chatrooms)');
+    await user.selectOptions(select, 'user');
+    expect(screen.getByText('Available in all your chatrooms.')).toBeInTheDocument();
+  });
+
+  it('ephemeral chatroom: edit mode names the main chatroom for a chatroom-scoped command', async () => {
+    await renderModal({
+      onClose: vi.fn(),
+      initial: makeCmd({ scope: 'chatroom' }),
+      existingNamesByScope: emptyNamesByScope,
+      isEphemeralChatroom: true,
+    });
+
+    const select = screen.getByLabelText(/^scope$/i) as HTMLSelectElement;
+    expect(select).not.toBeDisabled();
+    expect(select.value).toBe('chatroom');
+    expect(select.options[1].text).toBe('Chatroom (main chatroom)');
+    expect(
+      screen.getByText('Available in the main chatroom and its ephemeral chatrooms.')
+    ).toBeInTheDocument();
+  });
+
+  it('ephemeral chatroom: edit mode shows the user hint, then the main-chatroom hint when scope changes to chatroom', async () => {
+    const onClose = vi.fn();
+    const onCreated = vi.fn();
+    await renderModal({
+      onClose: onClose,
+      onCreated: onCreated,
+      initial: makeCmd({ scope: 'user' }),
+      existingNamesByScope: emptyNamesByScope,
+      isEphemeralChatroom: true,
+    });
+
+    expect(screen.getByText('Available in all your chatrooms.')).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText(/^scope$/i), 'chatroom');
+    expect(
+      screen.getByText('Available in the main chatroom and its ephemeral chatrooms.')
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => {
+      expect(mockUpdateSavedCommand).toHaveBeenCalledWith(
+        expect.objectContaining({ scope: 'chatroom', chatroomId: 'room-1' })
+      );
+    });
+  });
+
+  it('main chatroom: scope copy is unchanged', async () => {
+    const first = await renderModal({
+      onClose: vi.fn(),
+      existingNamesByScope: emptyNamesByScope,
+      isEphemeralChatroom: false,
+    });
+
+    let select = screen.getByLabelText(/^scope$/i) as HTMLSelectElement;
+    expect(select.options[0].text).toBe('User (all chatrooms)');
+    expect(select.options[1].text).toBe('Chatroom only');
+    expect(screen.getByText('Available only in this chatroom.')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/main chatroom/i);
+
+    await user.selectOptions(select, 'user');
+    expect(screen.getByText('Available in all your chatrooms.')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/main chatroom/i);
+
+    first.unmount();
+
+    await renderModal({
+      onClose: vi.fn(),
+      existingNamesByScope: emptyNamesByScope,
+    });
+
+    select = screen.getByLabelText(/^scope$/i) as HTMLSelectElement;
+    expect(select.options[1].text).toBe('Chatroom only');
+    expect(screen.getByText('Available only in this chatroom.')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/main chatroom/i);
+  });
+
+  it('ephemeral chatroom: duplicate name pre-check keeps the existing inline error', async () => {
+    await renderModal({
+      onClose: vi.fn(),
+      existingNamesByScope: { user: [], chatroom: ['Foo'] },
+      isEphemeralChatroom: true,
+    });
+
+    fireEvent.change(screen.getByLabelText(/^name$/i), { target: { value: 'foo' } });
+    fireEvent.change(screen.getByLabelText(/^prompt$/i), { target: { value: 'some prompt' } });
+    const saveButton = screen.getByRole('button', { name: /save command/i });
+    await waitFor(() => expect(saveButton).toBeEnabled());
+    await user.click(saveButton);
+
+    expect(
+      await screen.findByText('A command named "foo" already exists in this chatroom scope.')
+    ).toBeInTheDocument();
+    expect(mockCreateSavedCommand).not.toHaveBeenCalled();
+  });
+
+  it('ephemeral chatroom: create sends the open ephemeral chatroom id', async () => {
+    const onClose = vi.fn();
+    await renderModal({
+      onClose: onClose,
+      existingNamesByScope: emptyNamesByScope,
+      isEphemeralChatroom: true,
+    });
+
+    fireEvent.change(screen.getByLabelText(/^name$/i), { target: { value: 'Scoped' } });
+    fireEvent.change(screen.getByLabelText(/^prompt$/i), { target: { value: 'Do the thing' } });
+    await user.click(screen.getByRole('button', { name: /save command/i }));
+
+    await waitFor(() => {
+      expect(mockCreateSavedCommand).toHaveBeenCalledWith({
+        chatroomId: 'room-1',
+        command: {
+          type: 'prompt',
+          scope: 'chatroom',
+          name: 'Scoped',
+          prompt: 'Do the thing',
+        },
+      });
+    });
+  });
+
+  it('ephemeral chatroom: server duplicate and generic save failure show the existing messages', async () => {
+    mockCreateSavedCommand
+      .mockRejectedValueOnce(new Error('COMMAND_NAME_DUPLICATE'))
+      .mockRejectedValueOnce(new Error('INVALID_STATE'));
+    const onClose = vi.fn();
+    await renderModal({
+      onClose: onClose,
+      existingNamesByScope: emptyNamesByScope,
+      isEphemeralChatroom: true,
+    });
+
+    fireEvent.change(screen.getByLabelText(/^name$/i), { target: { value: 'Dup' } });
+    fireEvent.change(screen.getByLabelText(/^prompt$/i), { target: { value: 'some prompt' } });
+    await user.click(screen.getByRole('button', { name: /save command/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'A command with that name already exists in this scope.'
+    );
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: /save command/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Failed to save command. Please try again.'
+    );
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('ephemeral chatroom: submitting shows Saving... and disables the controls', async () => {
+    let resolveCreate!: () => void;
+    mockCreateSavedCommand.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        resolveCreate = resolve;
+      })
+    );
+    const onClose = vi.fn();
+    await renderModal({
+      onClose: onClose,
+      existingNamesByScope: emptyNamesByScope,
+      isEphemeralChatroom: true,
+    });
+
+    fireEvent.change(screen.getByLabelText(/^name$/i), { target: { value: 'Slow' } });
+    fireEvent.change(screen.getByLabelText(/^prompt$/i), { target: { value: 'some prompt' } });
+    await user.click(screen.getByRole('button', { name: /save command/i }));
+
+    expect(screen.getByRole('button', { name: /saving/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /cancel/i })).toBeDisabled();
+    expect(screen.getByLabelText(/^scope$/i)).toBeDisabled();
+
+    await act(async () => {
+      resolveCreate();
+    });
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('modal caps its height and pins the save feedback above the footer', async () => {
+    mockCreateSavedCommand.mockRejectedValueOnce(new Error('network down'));
+    await renderModal({
+      onClose: vi.fn(),
+      existingNamesByScope: emptyNamesByScope,
+    });
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.className).toContain('max-h-[calc(100dvh-1rem)]');
+    expect(dialog.className).toContain('flex-col');
+    const fieldsWrapper = dialog.querySelector('.overflow-y-auto');
+    expect(fieldsWrapper).not.toBeNull();
+    expect(fieldsWrapper?.className).toContain('flex-1');
+    expect(fieldsWrapper?.className).toContain('min-h-0');
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText(/^name$/i), { target: { value: 'Fails' } });
+    fireEvent.change(screen.getByLabelText(/^prompt$/i), { target: { value: 'some prompt' } });
+    await user.click(screen.getByRole('button', { name: /save command/i }));
+
+    const alert = await screen.findByRole('alert');
+    const feedbackBlock = alert.parentElement;
+    expect(feedbackBlock?.className).toContain('shrink-0');
+    expect(feedbackBlock?.previousElementSibling).toBe(fieldsWrapper);
+    const footer = feedbackBlock?.parentElement?.nextElementSibling;
+    expect(footer?.textContent).toContain('Cancel');
+    expect(footer?.className).toContain('shrink-0');
   });
 });

@@ -118,19 +118,7 @@ export const cleanupCommitDetails = internalMutation({
   handler: async (ctx) => {
     const cutoff = Date.now() - THIRTY_DAYS_MS;
 
-    const oldDetails = await ctx.db
-      .query('chatroom_workspaceCommitDetail')
-      .order('asc')
-      .filter((q) => q.lt(q.field('_creationTime'), cutoff))
-      .take(BATCH_SIZE);
-
     let deleted = 0;
-    for (const detail of oldDetails) {
-      await ctx.db.delete('chatroom_workspaceCommitDetail', detail._id);
-      deleted++;
-    }
-
-    // V2 commit details
     const oldDetailsV2 = await ctx.db
       .query('chatroom_workspaceCommitDetailV2')
       .order('asc')
@@ -163,17 +151,6 @@ export const cleanupCachedContent = internalMutation({
     let totalDeleted = 0;
 
     // 1. Full diffs
-    const oldDiffs = await ctx.db
-      .query('chatroom_workspaceFullDiff')
-      .order('asc')
-      .filter((q) => q.lt(q.field('_creationTime'), cutoff))
-      .take(SMALL_BATCH_SIZE);
-    for (const diff of oldDiffs) {
-      await ctx.db.delete('chatroom_workspaceFullDiff', diff._id);
-      totalDeleted++;
-    }
-
-    // 1b. Full diffs V2
     const oldDiffsV2 = await ctx.db
       .query('chatroom_workspaceFullDiffV2')
       .order('asc')
@@ -185,17 +162,6 @@ export const cleanupCachedContent = internalMutation({
     }
 
     // 2. File content
-    const oldContent = await ctx.db
-      .query('chatroom_workspaceFileContent')
-      .order('asc')
-      .filter((q) => q.lt(q.field('_creationTime'), cutoff))
-      .take(SMALL_BATCH_SIZE);
-    for (const content of oldContent) {
-      await ctx.db.delete('chatroom_workspaceFileContent', content._id);
-      totalDeleted++;
-    }
-
-    // 2b. File content V2
     const oldContentV2 = await ctx.db
       .query('chatroom_workspaceFileContentV2')
       .order('asc')

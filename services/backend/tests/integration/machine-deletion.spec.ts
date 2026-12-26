@@ -139,19 +139,6 @@ async function seedMachineGraph(
       status: 'pending',
     });
 
-    await ctx.db.insert('chatroom_agentDesiredConfigs', {
-      teamRoleKey: 'team_test#role_builder',
-      chatroomId,
-      role: 'builder',
-      type: 'remote',
-      machineId,
-      agentHarness: 'opencode-sdk',
-      model: 'opencode/test',
-      workingDir,
-      createdAt: now,
-      updatedAt: now,
-    });
-
     await ctx.db.insert('chatroom_agentRoleStatusReadModel', {
       chatroomId,
       role: 'builder',
@@ -172,7 +159,6 @@ async function seedMachineGraph(
       count: 1,
     });
 
-    await ctx.db.insert('chatroom_workspaceGitState', { machineId, workingDir, updatedAt: now });
     await ctx.db.insert('chatroom_workspaceGitHead', {
       machineId,
       workingDir,
@@ -511,9 +497,7 @@ describe('machines.deleteMachine happy path', () => {
     const key: PurgeKey = { machineId, userId };
     for (const table of [
       'chatroom_machineCommandInbox',
-      'chatroom_agentDesiredConfigs',
       'chatroom_agentRoleStatusReadModel',
-      'chatroom_workspaceGitState',
       'chatroom_workspaceGitHead',
       'chatroom_workspaceFileTreeShardV3',
       'chatroom_workspaceDirListingV2',

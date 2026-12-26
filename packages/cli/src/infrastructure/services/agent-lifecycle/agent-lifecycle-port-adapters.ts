@@ -14,11 +14,11 @@ import type {
   SpawnPort,
   HarnessSpawnPort,
 } from './agent-lifecycle-types.js';
+import type { SpawnPrompt } from '../../../daemon/domain/entities/spawn-prompt.js';
 import type {
   RemoteAgentService,
   SpawnResult,
 } from '../../../daemon/infrastructure/local/harness/services/remote-agent-service.js';
-import type { SpawnPrompt } from '../../../daemon/infrastructure/local/harness/services/spawn-prompt.js';
 import { isProcessAlive } from '../../deps/process.js';
 import type { AgentHarness } from '../../machine/types.js';
 

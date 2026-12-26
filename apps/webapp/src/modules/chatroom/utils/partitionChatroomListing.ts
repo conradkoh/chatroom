@@ -1,9 +1,7 @@
-import { isChatroomActiveState } from '@workspace/shared/domain/chatroom-activity-status';
-
 import { groupChatroomsByRecency, type RecencyBucket } from './groupChatroomsByRecency';
 import type { ChatroomStatus } from '../../../domain/entities/chatroom-status';
 import type { ChatroomWithStatus } from '../context/ChatroomListingContext';
-import { isChatroomCompleted } from '../viewModels/chatroomViewModel';
+import { isChatroomActiveForListing, isChatroomCompleted } from '../viewModels/chatroomViewModel';
 
 export const RECENCY_SECTIONS: readonly { key: RecencyBucket; label: string }[] = [
   { key: 'lastDay', label: 'Last Day' },
@@ -38,7 +36,7 @@ export function partitionChatroomListing(
     .filter(
       (c) =>
         !completedIds.has(c._id) &&
-        (isChatroomActiveState(statuses.get(c._id)?.state) || activeEphemeralParentIds.has(c._id))
+        isChatroomActiveForListing(c, statuses, activeEphemeralParentIds)
     )
     .sort((a, b) => a._creationTime - b._creationTime);
 

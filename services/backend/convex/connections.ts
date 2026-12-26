@@ -11,10 +11,9 @@
 import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
-import { mutation, query } from './_generated/server';
+import { mutation } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
 import { CONNECTION_CLOSE_REQUEST_TTL_MS } from '../config/reliability';
-import { requireMachineOwner } from './auth/cli/machineAccess';
 
 /**
  * Append a close request for a specific connection. General entry point for the
@@ -72,26 +71,5 @@ export const confirmConnectionClosed = mutation({
     for (const row of rows) {
       await ctx.db.delete('chatroom_connectionCloseRequests', row._id);
     }
-  },
-});
-
-/**
- * Per-machine list of live (non-expired) connection close requests. The daemon
- * subscribes to this for observability / future UI; the authoritative closer is
- * the get-next-task loop itself (Option A).
- */
-export const listConnectionCloseRequests = query({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-  },
-  handler: async (ctx, args) => {
-    await requireMachineOwner(ctx, args.sessionId, args.machineId);
-    const now = Date.now();
-    const rows = await ctx.db
-      .query('chatroom_connectionCloseRequests')
-      .withIndex('by_machineId', (q) => q.eq('machineId', args.machineId))
-      .collect();
-    return rows.filter((r) => r.expiresAt > now);
   },
 });

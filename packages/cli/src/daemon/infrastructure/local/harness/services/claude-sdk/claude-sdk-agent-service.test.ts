@@ -8,8 +8,8 @@ import {
   type ClaudeSdkAgentServiceDeps,
 } from './claude-sdk-agent-service.js';
 import { TEST_MODEL_CLAUDE } from '../../../../../../testing/test-models.js';
+import { createSpawnPrompt } from '../../../../../domain/entities/spawn-prompt.js';
 import type { HarnessActivitySignal } from '../../../../../services/agent-process-service/index.js';
-import { createSpawnPrompt } from '../spawn-prompt.js';
 
 const mockQueryFn = vi.fn();
 const mockInterruptFn = vi.fn();

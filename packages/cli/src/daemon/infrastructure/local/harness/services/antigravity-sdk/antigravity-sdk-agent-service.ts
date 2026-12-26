@@ -29,16 +29,15 @@ import {
 } from '@workspace/antigravity-bridge';
 import { Effect } from 'effect';
 
+import { trackChildPid, untrackChildPid } from '../../../process/orphan-process-tracker.js';
 import {
   classifyProviderErrorMessage,
   providerUnavailableAgentEndReason,
-} from '../../../../../domain/usecase/classify-provider-error.js';
+} from '../../classify-provider-error.js';
 import {
   createHarnessActivityEmitter,
-  trackChildPid,
   type HarnessActivityEmitter,
-  untrackChildPid,
-} from '../../../../../services/service-interfaces.js';
+} from '../../harness-activity-emitter.js';
 import { buildAgentLogPrefix, formatAgentLogLine } from '../agent-log-format.js';
 import { BaseCLIAgentService, type CLIAgentServiceDeps } from '../base-cli-agent-service.js';
 import { DetectionResult } from '../detection-result.js';

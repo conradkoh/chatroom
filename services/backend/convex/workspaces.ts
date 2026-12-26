@@ -408,49 +408,6 @@ export const getWorkspaceGitState = query({
 });
 
 /**
- * Returns the full diff content for a workspace's working tree, or null if not yet available.
- *
- * Called by the frontend after `requestFullDiff` to retrieve the result.
- */
-export const getFullDiff = query({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    workingDir: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) return null;
-    const accessResult = await checkAccess(ctx, {
-      accessor: { type: 'user', id: auth.userId },
-      resource: { type: 'machine', id: args.machineId },
-      permission: 'write-access',
-    });
-    if (!accessResult.ok) return null;
-
-    const row = await ctx.db
-      .query('chatroom_workspaceFullDiff')
-      .withIndex('by_machine_workingDir', (q) =>
-        q.eq('machineId', args.machineId).eq('workingDir', args.workingDir)
-      )
-      .first();
-
-    if (!row) return null;
-
-    return {
-      _id: row._id,
-      _creationTime: row._creationTime,
-      machineId: row.machineId,
-      workingDir: row.workingDir,
-      diffContent: row.diffContent,
-      truncated: row.truncated,
-      diffStat: row.diffStat,
-      updatedAt: row.updatedAt,
-    };
-  },
-});
-
-/**
  * Returns the stored PR diff for a machine/workingDir, or null if not available.
  *
  * Called by the frontend after `requestPRDiff` to retrieve the result.
@@ -773,7 +730,7 @@ export const updateRequestStatus = mutation({
  *
  * The daemon processes the request on its fast polling loop (~5s response).
  * Idempotent: if a pending request already exists, it is not duplicated.
- * The frontend subscribes to `getFullDiff` to receive the result.
+ * The frontend subscribes to `getFullDiffV2` to receive the result.
  */
 export const requestFullDiff = mutation({
   args: {
@@ -1014,92 +971,6 @@ export const requestMoreCommits = mutation({
 });
 
 // ─── PR Commits ─────────────────────────────────────────────────────────────
-
-/**
- * Returns the cached list of commits for a specific PR, or null if not available.
- *
- * Called by the frontend after `requestPRCommits` to retrieve the result.
- */
-export const getPRCommits = query({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    workingDir: v.string(),
-    prNumber: v.number(),
-  },
-  handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) return null;
-    const accessResult = await checkAccess(ctx, {
-      accessor: { type: 'user', id: auth.userId },
-      resource: { type: 'machine', id: args.machineId },
-      permission: 'write-access',
-    });
-    if (!accessResult.ok) return null;
-
-    const row = await ctx.db
-      .query('chatroom_workspacePRCommits')
-      .withIndex('by_machine_workingDir_prNumber', (q) =>
-        q
-          .eq('machineId', args.machineId)
-          .eq('workingDir', args.workingDir)
-          .eq('prNumber', args.prNumber)
-      )
-      .first();
-
-    return row ?? null;
-  },
-});
-
-/**
- * Requests the daemon to fetch the list of commits for a specific PR.
- *
- * Idempotent: if a pending request already exists, this is a no-op.
- * The frontend subscribes to `getPRCommits` to receive the result.
- */
-export const requestPRCommits = mutation({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    workingDir: v.string(),
-    prNumber: v.number(),
-  },
-  handler: async (ctx, args): Promise<void> => {
-    const auth = await requireSession(ctx, args.sessionId);
-    await requireAccess(ctx, {
-      accessor: { type: 'user', id: auth.userId },
-      resource: { type: 'machine', id: args.machineId },
-      permission: 'write-access',
-    });
-
-    // Idempotency: check for existing pending request
-    const existing = await ctx.db
-      .query('chatroom_workspaceDiffRequests')
-      .withIndex('by_machine_workingDir_type', (q) =>
-        q
-          .eq('machineId', args.machineId)
-          .eq('workingDir', args.workingDir)
-          .eq('requestType', 'pr_commits')
-      )
-      .filter((q) => q.eq(q.field('status'), 'pending'))
-      .first();
-
-    if (existing) {
-      return;
-    }
-
-    const now = Date.now();
-    await ctx.db.insert('chatroom_workspaceDiffRequests', {
-      machineId: args.machineId,
-      workingDir: args.workingDir,
-      requestType: 'pr_commits',
-      prNumber: args.prNumber,
-      status: 'pending',
-      requestedAt: now,
-      updatedAt: now,
-    });
-  },
-});
 
 /**
  * Called by the daemon after processing a `pr_commits` request.
@@ -1669,51 +1540,10 @@ export const getCommitDetailV2 = query({
   },
 });
 
-// ─── Missing Commit SHAs V2 (daemon) ───────────────────────────────────────
-
-/**
- * Returns the subset of provided SHAs that are NOT yet in chatroom_workspaceCommitDetailV2.
- * Used by the daemon to skip pre-fetching commits already stored.
- */
-export const getMissingCommitShasV2 = query({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    workingDir: v.string(),
-    shas: v.array(v.string()),
-  },
-  handler: async (ctx, args): Promise<string[]> => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) return [];
-    const accessResult = await checkAccess(ctx, {
-      accessor: { type: 'user', id: auth.userId },
-      resource: { type: 'machine', id: args.machineId },
-      permission: 'write-access',
-    });
-    if (!accessResult.ok) return [];
-
-    if (args.shas.length === 0) return [];
-
-    const missingShas: string[] = [];
-    for (const sha of args.shas) {
-      const existing = await ctx.db
-        .query('chatroom_workspaceCommitDetailV2')
-        .withIndex('by_machine_workingDir_sha', (q) =>
-          q.eq('machineId', args.machineId).eq('workingDir', args.workingDir).eq('sha', sha)
-        )
-        .first();
-      if (!existing) {
-        missingShas.push(sha);
-      }
-    }
-    return missingShas;
-  },
-});
-
 // ─── Purge V2 Functions ─────────────────────────────────────────────────────
 
 /**
- * Purges all full diff data for a workspace (v1 + v2).
+ * Purges all full diff data for a workspace.
  */
 export const purgeFullDiffV2 = mutation({
   args: {
@@ -1729,7 +1559,7 @@ export const purgeFullDiffV2 = mutation({
       permission: 'write-access',
     });
 
-    // Delete v2 full diff
+    // Delete full diff
     const diffV2 = await ctx.db
       .query('chatroom_workspaceFullDiffV2')
       .withIndex('by_machine_workingDir', (q) =>
@@ -1737,20 +1567,11 @@ export const purgeFullDiffV2 = mutation({
       )
       .first();
     if (diffV2) await ctx.db.delete('chatroom_workspaceFullDiffV2', diffV2._id);
-
-    // Delete v1 full diff
-    const diffV1 = await ctx.db
-      .query('chatroom_workspaceFullDiff')
-      .withIndex('by_machine_workingDir', (q) =>
-        q.eq('machineId', args.machineId).eq('workingDir', args.workingDir)
-      )
-      .first();
-    if (diffV1) await ctx.db.delete('chatroom_workspaceFullDiff', diffV1._id);
   },
 });
 
 /**
- * Purges all commit detail data for a workspace (v1 + v2).
+ * Purges all commit detail data for a workspace.
  */
 export const purgeCommitDetailV2 = mutation({
   args: {
@@ -1766,7 +1587,7 @@ export const purgeCommitDetailV2 = mutation({
       permission: 'write-access',
     });
 
-    // Delete v2 commit details
+    // Delete commit details
     const detailsV2 = await ctx.db
       .query('chatroom_workspaceCommitDetailV2')
       .filter((q) =>
@@ -1777,17 +1598,5 @@ export const purgeCommitDetailV2 = mutation({
       )
       .collect();
     for (const d of detailsV2) await ctx.db.delete('chatroom_workspaceCommitDetailV2', d._id);
-
-    // Delete v1 commit details
-    const detailsV1 = await ctx.db
-      .query('chatroom_workspaceCommitDetail')
-      .filter((q) =>
-        q.and(
-          q.eq(q.field('machineId'), args.machineId),
-          q.eq(q.field('workingDir'), args.workingDir)
-        )
-      )
-      .collect();
-    for (const d of detailsV1) await ctx.db.delete('chatroom_workspaceCommitDetail', d._id);
   },
 });

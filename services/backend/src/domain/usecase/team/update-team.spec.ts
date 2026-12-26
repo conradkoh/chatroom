@@ -21,7 +21,10 @@ import {
   createTestSession,
   registerMachineWithDaemon,
 } from '../../../../tests/helpers/integration';
-import { TEAM_SWITCH_STOP_DEADLINE } from '../machine/enqueue-machine-command';
+import {
+  enqueueMachineCommand,
+  TEAM_SWITCH_STOP_DEADLINE,
+} from '../machine/enqueue-machine-command';
 import { registerWorkspace as registerWorkspaceUseCase } from '../workspace/register-workspace';
 
 let counter = 0;
@@ -90,6 +93,31 @@ async function seedStatusRow(input: {
       ...(input.observedPid !== undefined ? { observedPid: input.observedPid } : {}),
     });
   });
+}
+
+/** One Convex-owned pending start: the only activity signal a switch decides from. */
+async function enqueuePendingStart(
+  chatroomId: Id<'chatroom_rooms'>,
+  machineId: string,
+  workingDir: string,
+  role = 'builder'
+) {
+  await t.run((ctx) =>
+    enqueueMachineCommand(ctx, {
+      machineId,
+      command: {
+        type: 'agent.requestStart',
+        requestId: unique('start-request'),
+        chatroomId,
+        role,
+        agentHarness: 'opencode-sdk',
+        model: 'start-model',
+        workingDir,
+        reason: 'user.start',
+        wantResume: false,
+      },
+    })
+  );
 }
 
 async function createAssignedTask(sessionId: SessionId, chatroomId: Id<'chatroom_rooms'>) {
@@ -215,13 +243,14 @@ describe('updateTeam use case', () => {
     expect(await markedCommands(chatroomId)).toEqual([]);
   });
 
-  test('if-idle with a running agent requires confirmation and writes nothing', async () => {
+  test('if-idle with a pending start requires confirmation and writes nothing', async () => {
     const { sessionId } = await createTestSession(unique('utu-guard'));
     const chatroomId = await createRoom(sessionId);
     const userId = await ownerOf(chatroomId);
     const machineId = unique('machine');
     await registerMachineWithDaemon(sessionId, machineId);
     const workspaceId = await registerWorkspace(chatroomId, machineId, '/test/guard');
+    // A status row alone is daemon-fed projection state: it never blocks a switch.
     await seedStatusRow({
       chatroomId,
       role: 'builder',
@@ -230,6 +259,7 @@ describe('updateTeam use case', () => {
       workspaceId,
       observedPid: 123,
     });
+    await enqueuePendingStart(chatroomId, machineId, '/test/guard');
 
     const result = await t.run((ctx) =>
       updateTeam(ctx, {
@@ -262,7 +292,7 @@ describe('updateTeam use case', () => {
     expect(row?.status).toBe('working');
   });
 
-  test('confirmed switch records one marked stop per machine, prunes departed roles and reroutes tasks', async () => {
+  test('confirmed switch records one marked stop per machine, keeps status rows, and queues team-switch actions', async () => {
     const { sessionId } = await createTestSession(unique('utu-switch'));
     const chatroomId = await createRoom(sessionId);
     const userId = await ownerOf(chatroomId);
@@ -305,13 +335,14 @@ describe('updateTeam use case', () => {
       workspaceId: workspaceB,
       observedPid: 444,
     });
-    // Legacy un-scoped departed row must be pruned too.
+    // Legacy un-scoped departed row must stay untouched as well.
     await seedStatusRow({
       chatroomId,
       role: 'coordinator',
       status: 'waiting',
       machineId: machineB,
     });
+    await enqueuePendingStart(chatroomId, machineA, '/test/a');
 
     const taskId = await createAssignedTask(sessionId, chatroomId);
     const before = await t.run((ctx) =>
@@ -337,7 +368,6 @@ describe('updateTeam use case', () => {
     expect(result.activeTeam.teamStructureId).toBe('solo@1');
     expect(result.activeTeam.updatedAt).toBeGreaterThan(before!.updatedAt);
     expect(result.unavailableMachineCount).toBe(0);
-    expect(result.reassignedTaskCount).toBe(1);
     expect(result.hadRunningOrStarting).toBe(true);
 
     const commands = await markedCommands(chatroomId);
@@ -364,19 +394,99 @@ describe('updateTeam use case', () => {
         .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
         .collect()
     );
-    expect(rows.some((row) => row.role === 'builder')).toBe(false);
-    expect(rows.some((row) => row.role === 'coordinator')).toBe(false);
-    const soloRows = rows.filter((row) => row.role === 'solo');
-    expect(soloRows).toHaveLength(2);
-    for (const row of soloRows) {
-      expect(row.status).toBe('stopping');
-      expect(row.activeWork).toBeUndefined();
-      expect(row.observedPid).toBeDefined();
+    // The switch writes no status row: the daemon stop completion projects the
+    // stopped targets offline.
+    expect(rows).toHaveLength(5);
+    expect(rows.find((row) => row.role === 'builder')?.status).toBe('working');
+    expect(
+      rows
+        .filter((row) => row.role === 'solo')
+        .map((row) => row.status)
+        .sort()
+    ).toEqual(['waiting', 'working']);
+
+    const teamSwitchCommands = await t.run(async (ctx) => {
+      const rows = await Promise.all(
+        [machineA, machineB].map((machineId) =>
+          ctx.db
+            .query('chatroom_machineCommandInbox')
+            .withIndex('by_machine_seq', (q) => q.eq('machineId', machineId))
+            .collect()
+        )
+      );
+      return rows
+        .flat()
+        .filter(
+          (row) => row.command.type === 'team_switch' && row.command.chatroomId === chatroomId
+        );
+    });
+    expect(teamSwitchCommands).toHaveLength(2);
+    expect(new Set(teamSwitchCommands.map((row) => row.machineId))).toEqual(
+      new Set([machineA, machineB])
+    );
+    for (const command of teamSwitchCommands) {
+      expect(command.command).toMatchObject({
+        type: 'team_switch',
+        chatroomId,
+        entryPointRole: 'solo',
+      });
+      expect(typeof command.seq).toBe('number');
     }
 
+    // The backend writes no task status: each daemon reassigns its own tasks
+    // from the team_switch action and projects the new assignee.
     const task = await t.run((ctx) => ctx.db.get('chatroom_tasks', taskId));
     expect(task?.status).toBe('pending');
-    expect(task?.assignedTo).toBe('solo');
+    expect(task?.assignedTo).toBe('builder');
+  });
+
+  test('a switch while a stop barrier is outstanding reuses it and queues a new team-switch action', async () => {
+    const { sessionId } = await createTestSession(unique('utu-switch-barrier'));
+    const chatroomId = await createRoom(sessionId);
+    const userId = await ownerOf(chatroomId);
+    const machineId = unique('machine');
+    await registerMachineWithDaemon(sessionId, machineId);
+    await registerWorkspace(chatroomId, machineId, '/test/a');
+
+    const first = await t.run((ctx) =>
+      updateTeam(ctx, {
+        chatroomId,
+        userId,
+        teamStructureId: 'solo@1',
+        confirmation: 'explicit',
+      })
+    );
+    expect(first.outcome).toBe('switched');
+    const second = await t.run((ctx) =>
+      updateTeam(ctx, {
+        chatroomId,
+        userId,
+        teamStructureId: 'duo@1',
+        confirmation: 'explicit',
+      })
+    );
+    expect(second.outcome).toBe('switched');
+    if (first.outcome !== 'switched' || second.outcome !== 'switched') {
+      throw new Error('expected switched');
+    }
+    expect(second.commandIds).toEqual(first.commandIds);
+
+    const teamSwitchActions = await t.run(async (ctx) => {
+      const rows = await ctx.db
+        .query('chatroom_machineCommandInbox')
+        .withIndex('by_machine_seq', (q) => q.eq('machineId', machineId))
+        .order('asc')
+        .collect();
+      return rows
+        .filter(
+          (row) => row.command.type === 'team_switch' && row.command.chatroomId === chatroomId
+        )
+        .map((row) => row.command);
+    });
+    expect(teamSwitchActions).toEqual([
+      { type: 'team_switch', chatroomId, entryPointRole: 'solo' },
+      { type: 'team_switch', chatroomId, entryPointRole: 'planner' },
+    ]);
   });
 
   test('a stale confirmed token conflicts before any write', async () => {

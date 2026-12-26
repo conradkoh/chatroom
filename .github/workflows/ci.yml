@@ -34,8 +34,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # `eslint .` over the whole monorepo peaks near 6 GB of heap with every workspace
-      # present, above the 4 GB default Node heap on a GitHub-hosted runner.
+      # ESLint type-aware linting over the full repo needs more than the Node
+      # default heap (about 4 GB). Raise the heap so `pnpm lint` does not OOM.
       - name: Run lint
         run: pnpm lint
         env:

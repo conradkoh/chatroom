@@ -6,9 +6,12 @@
  * Any throw rolls back every write and enqueue.
  *
  * Required order: validate → conflict guard → no-op → stop agents → register target
- * → migrate configs → delete old config and status rows → deactivate old → set primary.
- * Stop must precede deactivation (the stop path only sees ACTIVE rows). Config copy must
- * precede removal (removal purges configs of the removed workspace).
+ * → migrate configs → deactivate old → set primary. Stop must precede deactivation
+ * (the stop path only sees ACTIVE rows). Config copy must precede removal (removal
+ * purges configs of the removed workspace).
+ *
+ * Convex writes no status row. The daemon's stop completion projects the stopped
+ * rows offline.
  */
 
 import { ConvexError } from 'convex/values';
@@ -136,16 +139,13 @@ export async function switchChatroomWorkspace(
     now,
   });
 
-  // 7. Delete role-status rows that reference a departing workspace.
-  await deleteStatusRowsForWorkspaces(ctx, chatroomId, previous);
-
-  // 8. Deactivate the previous active workspaces (soft delete + cache purge).
+  // 7. Deactivate the previous active workspaces (soft delete + cache purge).
   for (const ws of previous) {
     if (ws.fileTreeSyncEnabled === true) await disableFileTreeSyncLifecycle(ctx, ws, now);
     await removeWorkspace(ctx, { workspaceId: ws._id });
   }
 
-  // 9. Primary pointer → target.
+  // 8. Primary pointer → target.
   await setPrimaryWorkspaceSelection(ctx, { chatroomId, workspaceId });
 
   return {
@@ -290,30 +290,4 @@ async function carryLaunchConfig(
     requestedAt: input.now,
   });
   return null;
-}
-
-/** Deletes role-status rows scoped to a departing workspace, and legacy un-scoped rows on a departing machine. */
-// fallow-ignore-next-line complexity
-async function deleteStatusRowsForWorkspaces(
-  ctx: MutationCtx,
-  chatroomId: Id<'chatroom_rooms'>,
-  previous: readonly Doc<'chatroom_workspaces'>[]
-): Promise<void> {
-  if (previous.length === 0) return;
-  const previousIds = new Set<string>(previous.map((ws) => ws._id));
-  const previousMachineIds = new Set<string>(previous.map((ws) => ws.machineId));
-  const statusRows = await ctx.db
-    .query('chatroom_agentRoleStatusReadModel')
-    .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
-    .collect();
-  for (const row of statusRows) {
-    const scoped = row.workspaceId !== undefined && previousIds.has(row.workspaceId);
-    const legacy =
-      row.workspaceId === undefined &&
-      row.machineId !== undefined &&
-      previousMachineIds.has(row.machineId);
-    if (scoped || legacy) {
-      await ctx.db.delete('chatroom_agentRoleStatusReadModel', row._id);
-    }
-  }
 }

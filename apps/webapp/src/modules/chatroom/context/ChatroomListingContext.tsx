@@ -44,6 +44,12 @@ export interface HandoffNotificationTarget {
   name?: string;
   teamName?: string;
   hasUnreadHandoff: boolean;
+  /** Ephemeral child targets only. Parent display name; absent when the parent has no name. */
+  parentName?: string;
+  /** Ephemeral child targets only. Raw branch of the child's primary workspace; absent when unknown. */
+  branch?: string;
+  /** Ephemeral child targets only. True when the parent row is missing. */
+  missingParent?: boolean;
 }
 
 /** The main-room listing. The owned-child read never adds to these fields. */
@@ -98,12 +104,20 @@ function toMainTarget(room: ChatroomWithStatus): HandoffNotificationTarget {
 
 function toChildTarget(
   child: ListedEphemeralChild,
-  unreadHandoffByChatroomId: ReadonlyMap<string, boolean>
+  unreadHandoffByChatroomId: ReadonlyMap<string, boolean>,
+  parentNameByChatroomId: ReadonlyMap<string, string | undefined>
 ): HandoffNotificationTarget {
+  const parentName = parentNameByChatroomId.get(child.parentChatroomId);
   return {
     _id: child.chatroomId,
     hasUnreadHandoff: unreadHandoffByChatroomId.get(child.chatroomId) ?? false,
     ...(child.name === undefined ? {} : { name: child.name }),
+    ...(child.branch === undefined ? {} : { branch: child.branch }),
+    ...(child.missingParent
+      ? { missingParent: true }
+      : parentName === undefined
+        ? {}
+        : { parentName }),
   };
 }
 
@@ -205,6 +219,12 @@ function ListingWithChildren({
     [ephemeralChildren]
   );
 
+  const parentNameByChatroomId = useMemo(() => {
+    const byId = new Map<string, string | undefined>();
+    for (const room of value.chatrooms ?? []) byId.set(room._id, room.name);
+    return byId;
+  }, [value.chatrooms]);
+
   const handoffNotificationTargets = useMemo<HandoffNotificationTarget[] | undefined>(() => {
     if (
       value.chatrooms === undefined ||
@@ -216,9 +236,11 @@ function ListingWithChildren({
     const unreadHandoff = value.unreadHandoffByChatroomId;
     return [
       ...value.chatrooms.map(toMainTarget),
-      ...ephemeralChildren.map((child) => toChildTarget(child, unreadHandoff)),
+      ...ephemeralChildren.map((child) =>
+        toChildTarget(child, unreadHandoff, parentNameByChatroomId)
+      ),
     ];
-  }, [value.chatrooms, value.unreadHandoffByChatroomId, ephemeralChildren]);
+  }, [value.chatrooms, value.unreadHandoffByChatroomId, ephemeralChildren, parentNameByChatroomId]);
 
   const contextValue = useMemo<ChatroomListingContextValue>(
     () => ({

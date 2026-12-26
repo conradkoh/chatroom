@@ -5,9 +5,9 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { openDurableFifoQueueStore } from './durable-fifo-queue-store.js';
 import { createFifoBatchedOutbox } from './fifo-batched-outbox.js';
 import { isOutboxArgumentValidationError } from './outbox-failure.js';
+import { openDurableFifoQueueStore } from '../../repository/fifo-outbox/index.js';
 
 describe('fifo batched outbox', () => {
   it('rejects enqueue if persistence fails without reporting acceptance or sending', async () => {

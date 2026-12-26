@@ -2,7 +2,8 @@
  * Unit tests for the promote-next-task usecase
  *
  * All tests use injected mocks — no Convex runtime, no database.
- * This validates the pure logic of the usecase in isolation.
+ * The shared usecase guards the room through `canPromote` before it reads the
+ * queue.
  */
 
 import { describe, expect, test, vi } from 'vitest';
@@ -36,13 +37,12 @@ function makeDeps(overrides: Partial<PromoteNextTaskDeps> = {}): PromoteNextTask
 // ---------------------------------------------------------------------------
 
 describe('promoteNextTask — happy path', () => {
-  test('promotes the oldest queued message when canPromote returns true', async () => {
+  test('promotes the oldest queued message', async () => {
     const deps = makeDeps();
 
     const result = await promoteNextTask(CHATROOM_ID, deps);
 
     expect(result).toEqual({ promoted: TASK_ID_A, reason: 'success' });
-    expect(deps.canPromote).toHaveBeenCalledWith(CHATROOM_ID);
     expect(deps.getOldestQueuedMessage).toHaveBeenCalledWith(CHATROOM_ID);
     expect(deps.promoteQueuedMessage).toHaveBeenCalledWith(QUEUE_MSG_ID_A);
   });
@@ -58,7 +58,44 @@ describe('promoteNextTask — happy path', () => {
     expect(deps.promoteQueuedMessage).toHaveBeenCalledWith(QUEUE_MSG_ID_A);
   });
 
-  test('calls canPromote before getOldestQueuedMessage (guard order)', async () => {
+  test('queries the queue before promoting', async () => {
+    const callOrder: string[] = [];
+    const deps = makeDeps({
+      getOldestQueuedMessage: vi.fn().mockImplementation(async () => {
+        callOrder.push('getOldestQueuedMessage');
+        return makeQueueMsg(QUEUE_MSG_ID_A, 1);
+      }),
+      promoteQueuedMessage: vi.fn().mockImplementation(async () => {
+        callOrder.push('promoteQueuedMessage');
+        return { taskId: TASK_ID_A };
+      }),
+    });
+
+    await promoteNextTask(CHATROOM_ID, deps);
+
+    expect(callOrder).toEqual(['getOldestQueuedMessage', 'promoteQueuedMessage']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tests: guards
+// ---------------------------------------------------------------------------
+
+describe('promoteNextTask — guards', () => {
+  test('returns active_task_exists without reading or promoting the queue when canPromote is false', async () => {
+    const deps = makeDeps({
+      canPromote: vi.fn().mockResolvedValue(false),
+    });
+
+    const result = await promoteNextTask(CHATROOM_ID, deps);
+
+    expect(result).toEqual({ promoted: null, reason: 'active_task_exists' });
+    expect(deps.canPromote).toHaveBeenCalledWith(CHATROOM_ID);
+    expect(deps.getOldestQueuedMessage).not.toHaveBeenCalled();
+    expect(deps.promoteQueuedMessage).not.toHaveBeenCalled();
+  });
+
+  test('reads the queue only after canPromote allows promotion', async () => {
     const callOrder: string[] = [];
     const deps = makeDeps({
       canPromote: vi.fn().mockImplementation(async () => {
@@ -75,25 +112,6 @@ describe('promoteNextTask — happy path', () => {
 
     expect(callOrder).toEqual(['canPromote', 'getOldestQueuedMessage']);
   });
-});
-
-// ---------------------------------------------------------------------------
-// Tests: guards
-// ---------------------------------------------------------------------------
-
-describe('promoteNextTask — guards', () => {
-  test('returns active_task_exists when canPromote returns false', async () => {
-    const deps = makeDeps({
-      canPromote: vi.fn().mockResolvedValue(false),
-    });
-
-    const result = await promoteNextTask(CHATROOM_ID, deps);
-
-    expect(result).toEqual({ promoted: null, reason: 'active_task_exists' });
-    // Must NOT query the queue if promotion is blocked
-    expect(deps.getOldestQueuedMessage).not.toHaveBeenCalled();
-    expect(deps.promoteQueuedMessage).not.toHaveBeenCalled();
-  });
 
   test('returns no_queued_tasks when queue is empty', async () => {
     const deps = makeDeps({
@@ -106,16 +124,14 @@ describe('promoteNextTask — guards', () => {
     expect(deps.promoteQueuedMessage).not.toHaveBeenCalled();
   });
 
-  test('does not promote when canPromote is true but queue is empty', async () => {
+  test('returns no_queued_tasks when the queue row disappeared before promotion', async () => {
     const deps = makeDeps({
-      canPromote: vi.fn().mockResolvedValue(true),
-      getOldestQueuedMessage: vi.fn().mockResolvedValue(null),
+      promoteQueuedMessage: vi.fn().mockResolvedValue(null),
     });
 
     const result = await promoteNextTask(CHATROOM_ID, deps);
 
-    expect(result.promoted).toBeNull();
-    expect(deps.promoteQueuedMessage).not.toHaveBeenCalled();
+    expect(result).toEqual({ promoted: null, reason: 'no_queued_tasks' });
   });
 });
 
@@ -124,16 +140,6 @@ describe('promoteNextTask — guards', () => {
 // ---------------------------------------------------------------------------
 
 describe('promoteNextTask — error propagation', () => {
-  test('propagates errors thrown by canPromote', async () => {
-    const deps = makeDeps({
-      canPromote: vi.fn().mockRejectedValue(new Error('DB error on active task check')),
-    });
-
-    await expect(promoteNextTask(CHATROOM_ID, deps)).rejects.toThrow(
-      'DB error on active task check'
-    );
-  });
-
   test('propagates errors thrown by promoteQueuedMessage', async () => {
     const deps = makeDeps({
       promoteQueuedMessage: vi.fn().mockRejectedValue(new Error('Promotion error')),
@@ -165,15 +171,6 @@ describe('promoteNextTask — side-effect boundaries', () => {
 
     expect(deps.promoteQueuedMessage).toHaveBeenCalledTimes(1);
     expect(deps.promoteQueuedMessage).toHaveBeenCalledWith(QUEUE_MSG_ID_A);
-  });
-
-  test('passes exactly the chatroomId to canPromote', async () => {
-    const OTHER_ID = 'chatroom_rooms:other' as Id<'chatroom_rooms'>;
-    const deps = makeDeps();
-
-    await promoteNextTask(OTHER_ID, deps);
-
-    expect(deps.canPromote).toHaveBeenCalledWith(OTHER_ID);
   });
 
   test('passes exactly the chatroomId to getOldestQueuedMessage', async () => {

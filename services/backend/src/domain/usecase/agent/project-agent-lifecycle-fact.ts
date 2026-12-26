@@ -10,6 +10,7 @@ import {
   registerSpawnedAgentIfAuthorized,
 } from './register-spawned-agent';
 import { authorizeRoomOwnerMachine, type RoomOwnerMachineScope } from './room-owner-machine';
+import { readAcknowledgedActionSeq } from './team-switch-observation';
 import {
   finishTeamSwitchStop,
   shouldDropTeamSwitchObservation,
@@ -20,8 +21,6 @@ import { transitionAgentStatus } from './transition-agent-status';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { agentLifecycleFactValidator } from '../../../../convex/validators/agent_lifecycle_fact';
-import { onAgentExited } from '../../../events/agent/on-agent-exited';
-import { applyTaskReadIntent } from '../task/apply-task-read-intent';
 import { isActiveTeamMemberRole } from '../team/active-team-structure';
 
 /**
@@ -96,20 +95,34 @@ export async function projectAgentLifecycleFact(
   // Shutdown facts are handled before the switch/floor guard: they are the only
   // authority that may complete a marked stop and advance a watermark.
   if (fact.kind === 'chatroom_shutdown_complete') {
+    // The owner scope was resolved above for every kind except `cleared_all_pids`.
+    if (!scope) return { success: true, skipped: true, rejectionReason: 'not_configured' };
+
+    // The marker row is read only to authenticate a marked team-switch stop.
+    // An ordinary stop reconciles from the fact's reported targets; its command
+    // row may already have been deleted by the cursor acknowledgement.
     const command = await ctx.db.get('chatroom_machineCommandInbox', fact.commandId);
-    if (!command || command.machineId !== machineId) {
+    if (command && command.machineId !== machineId) {
       return { success: true, skipped: true, rejectionReason: 'command_not_found' };
     }
 
-    if (command.teamSwitchChatroomId !== undefined) {
-      // Only a claimed marked stop for the same room and machine may complete.
+    // A marked team-switch stop completes only from its retained marker row and
+    // the executor's verified-target proof. The stopped targets scope every
+    // reset, so no room scan runs.
+    if (fact.stopProof === 'verified-targets') {
+      if (!command) {
+        return { success: true, skipped: true, rejectionReason: 'command_not_found' };
+      }
       if (command.status !== 'pending' && command.status !== 'processing') {
         return { success: true, skipped: true, rejectionReason: 'command_not_processing' };
       }
       // A pending row with no claim is a fresh queue entry, not evidence that a
-      // daemon ever received the stop. Claiming increments `attemptCount`, and
-      // lease recovery preserves it, so a positive count proves a prior claim.
-      if ((command.attemptCount ?? 0) <= 0) {
+      // daemon ever received the stop. A marked stop completes only after the
+      // daemon acknowledged the cursor at or past its stream position.
+      if (command.seq === undefined) {
+        return { success: true, skipped: true, rejectionReason: 'command_not_claimed' };
+      }
+      if ((await readAcknowledgedActionSeq(ctx, machineId)) < command.seq) {
         return { success: true, skipped: true, rejectionReason: 'command_not_claimed' };
       }
       if (
@@ -119,18 +132,18 @@ export async function projectAgentLifecycleFact(
       ) {
         return { success: true, skipped: true, rejectionReason: 'command_mismatch' };
       }
-      // A marked stop needs both the durable causal position and the executor's
-      // verified-target proof. A proof-less completion (old daemon or a replayed
-      // old payload) leaves the marker and every retained row untouched.
-      if (outboxOrder === undefined || !isValidOutboxOrder(outboxOrder))
+      if (outboxOrder === undefined || !isValidOutboxOrder(outboxOrder)) {
         return { success: true, skipped: true, rejectionReason: 'missing_order' };
-      if (fact.stopProof !== 'verified-targets')
-        return { success: true, skipped: true, rejectionReason: 'missing_stop_proof' };
+      }
+      if (fact.stoppedTargets === undefined) {
+        return { success: true, skipped: true, rejectionReason: 'missing_stop_targets' };
+      }
       const result = await finishTeamSwitchStop(ctx, {
-        scope: scope as RoomOwnerMachineScope,
+        scope,
         command,
         emittedAt: fact.emittedAt,
         outboxOrder,
+        stoppedTargets: fact.stoppedTargets,
       });
       return {
         success: true,
@@ -141,26 +154,27 @@ export async function projectAgentLifecycleFact(
       };
     }
 
-    if (command.status !== 'processing') {
-      return { success: true, skipped: true, rejectionReason: 'command_not_processing' };
+    // A retained marked marker cannot be completed without the verified-target
+    // proof, so a proof-less fact leaves the marker and its rows untouched.
+    if (command?.teamSwitchChatroomId !== undefined) {
+      return { success: true, skipped: true, rejectionReason: 'missing_stop_proof' };
     }
-    let reconciledRoleCount = 0;
-    const payload = command.command;
-    if (payload.type === 'agent.stop' && payload.chatroomId === fact.chatroomId) {
-      const reconciled = await reconcileAgentStatusAfterStop(ctx, {
-        machineId,
-        scope: {
-          chatroomId: fact.chatroomId,
-          role: payload.role,
-          workingDir: payload.workingDir,
-        },
-        emittedAt: fact.emittedAt,
-        revisionKey: fact.revisionKey,
-      });
-      reconciledRoleCount = reconciled.reconciledCount;
+
+    // An ordinary stop carries its stopped scope on the fact. The cursor
+    // acknowledgement may already have deleted the command row, so the fact is
+    // the completion authority and no command-row lookup runs.
+    if (fact.stoppedTargets === undefined) {
+      return { success: true, skipped: true, rejectionReason: 'missing_stop_targets' };
     }
-    await ctx.db.delete('chatroom_machineCommandInbox', command._id);
-    return { success: true, reconciledRoleCount };
+    const reconciled = await reconcileAgentStatusAfterStop(ctx, {
+      machineId,
+      chatroomId: fact.chatroomId,
+      targets: fact.stoppedTargets,
+      emittedAt: fact.emittedAt,
+      revisionKey: fact.revisionKey,
+      ...(outboxOrder === undefined ? {} : { outboxOrder }),
+    });
+    return { success: true, reconciledRoleCount: reconciled.reconciledCount };
   }
 
   if (fact.kind !== 'cleared_all_pids') {
@@ -225,14 +239,8 @@ export async function projectAgentLifecycleFact(
       emittedAt: fact.emittedAt,
       outboxOrder,
     });
-    // Team-switch task reassignment is a side effect of a real team switch, not of the
-    // role-status observation. A `stale_event` drop must not lose it: the daemon treats
-    // `skipped` as delivered and never retries. This narrows the "dropped fact has no
-    // side effects" rule to the read model and participant state. The participant patch
-    // stays applied-only, and the stale fact never touches the read-model row.
-    // `not_configured` and `machine_mismatch` do not reassign: the reporting machine
-    // does not own the role.
-    if (result.applied || result.reason === 'stale_event') await onAgentExited(ctx, fact);
+    // The exit fact writes the participant and read-model state only. In-flight
+    // task recovery and team-switch reassignment are daemon-owned.
     return {
       success: true,
       skipped: !result.applied,
@@ -294,20 +302,6 @@ export async function projectAgentLifecycleFact(
       skipped: !result.applied,
       ...(!result.applied ? { rejectionReason: result.reason } : {}),
     };
-  }
-  if (fact.kind === 'task_read') {
-    const outcome = await applyTaskReadIntent(ctx, {
-      chatroomId: fact.chatroomId,
-      role: fact.role,
-      machineId,
-      taskId: fact.taskId,
-      expectedStatus: fact.expectedStatus,
-      expectedUpdatedAt: fact.expectedUpdatedAt,
-    });
-    if (outcome.kind === 'skipped') {
-      return { success: true, skipped: true, rejectionReason: outcome.reason };
-    }
-    return { success: true };
   }
   // Spawn facts reached the owner guard above; re-require the verified scope
   // without fabricating it so registration always carries authenticated scope.

@@ -70,37 +70,6 @@ export const cleanupExpiredLoginRequests = internalMutation({
 });
 
 /**
- * Cleanup task for expired connect requests.
- * This can be called periodically to clean up expired OAuth connect requests.
- *
- * @deprecated Use cleanupExpiredLoginRequests instead - it now handles both login and connect requests
- */
-export const cleanupExpiredConnectRequests = internalMutation({
-  args: {},
-  handler: async (ctx, _args): Promise<CleanupResult> => {
-    const now = Date.now();
-
-    // Find expired connect requests that haven't been completed
-    const expiredConnectRequests = await ctx.db
-      .query('auth_connectRequests')
-      .filter((q) => q.and(q.lt(q.field('expiresAt'), now), q.neq(q.field('status'), 'completed')))
-      .collect();
-
-    // Delete expired connect requests
-    let deletedCount = 0;
-    for (const request of expiredConnectRequests) {
-      await ctx.db.delete('auth_connectRequests', request._id);
-      deletedCount++;
-    }
-
-    return {
-      success: true,
-      deletedCount,
-    };
-  },
-});
-
-/**
  * Cleanup task for expired login codes.
  * This can be called periodically to clean up expired login codes.
  */

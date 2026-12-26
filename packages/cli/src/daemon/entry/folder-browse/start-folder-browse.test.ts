@@ -44,9 +44,12 @@ describe('startFolderBrowse', () => {
       }
     );
 
-    const handle = startFolderBrowse({ sessionId: 's1', machineId: 'm1', backend }, {
-      onUpdate,
-    } as never);
+    const handle = startFolderBrowse({
+      sessionId: 's1',
+      machineId: 'm1',
+      backend,
+      wsClient: { onUpdate } as never,
+    });
 
     expect(onUpdate).toHaveBeenCalledOnce();
     const [subscribedFn, subscribedArgs] = onUpdate.mock.calls[0] ?? [];
@@ -124,9 +127,12 @@ describe('startFolderBrowse', () => {
       }
     );
 
-    const handle = startFolderBrowse({ sessionId: 's1', machineId: 'm1', backend }, {
-      onUpdate,
-    } as never);
+    const handle = startFolderBrowse({
+      sessionId: 's1',
+      machineId: 'm1',
+      backend,
+      wsClient: { onUpdate } as never,
+    });
 
     callbacks[0]?.([
       {
@@ -187,9 +193,12 @@ describe('startFolderBrowse', () => {
       }
     );
 
-    const handle = startFolderBrowse({ sessionId: 's1', machineId: 'm1', backend }, {
-      onUpdate,
-    } as never);
+    const handle = startFolderBrowse({
+      sessionId: 's1',
+      machineId: 'm1',
+      backend,
+      wsClient: { onUpdate } as never,
+    });
 
     callbacks[0]?.(null);
     callbacks[0]?.({ rows: [] });
@@ -227,9 +236,12 @@ describe('startFolderBrowse', () => {
       }
     );
 
-    const handle = startFolderBrowse({ sessionId: 's1', machineId: 'm1', backend }, {
-      onUpdate,
-    } as never);
+    const handle = startFolderBrowse({
+      sessionId: 's1',
+      machineId: 'm1',
+      backend,
+      wsClient: { onUpdate } as never,
+    });
 
     callbacks[0]?.([
       // A search row with no query cannot be served: it is logged and dropped, never reported.

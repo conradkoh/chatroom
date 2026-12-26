@@ -5,13 +5,14 @@
  * cleanup previously done in `recordAgentExited` (machines.ts).
  *
  * Ordered so a dropped fact has no side effects:
- *   1. Guard — the launch request must exist and belong to the reporting machine,
- *      and a non-zero pid must match the last observed pid (pid 0 means "no
- *      process", so it bypasses the pid guard).
+ *   1. Guard — the launch request must exist and belong to the reporting machine.
  *   2. Project the role offline first. The read-model projection owns the
- *      ordering (stale_event) and machine (machine_mismatch) guards; if it drops
- *      the fact, nothing else is mutated.
+ *      ordering (stale_event) and machine (machine_mismatch) guards; a stale
+ *      exit is rejected by the recorded causal order and fact order. If the
+ *      projection drops the fact, nothing else is mutated.
  *   3. Mark the participant as exited and clear its connection.
+ *
+ * The daemon owns the process and its observed PID. Convex keeps no PID guard.
  *
  */
 
@@ -57,14 +58,13 @@ export interface AgentExitedInput {
  * Handle an agent exit event.
  *
  * This function is idempotent — calling it multiple times with the same input
- * is safe. The PID-gated check ensures we never clear a newer agent's PID.
+ * is safe. The projection rejects a stale fact by causal order.
  *
  * @param ctx - Convex mutation context
  * @param input - The exit parameters
  */
 export type AgentExitedRejectionReason =
   | 'not_configured'
-  | 'pid_mismatch'
   | 'stale_event'
   | 'machine_mismatch'
   | 'room_missing'
@@ -80,37 +80,11 @@ export async function agentExited(
   ctx: MutationCtx,
   input: AgentExitedInput
 ): Promise<AgentExitedResult> {
-  const { chatroomId, role, machineId, pid } = input;
+  const { chatroomId, role, machineId } = input;
 
   const launchRequest = await getLastSentLaunchRequestForRole(ctx, { chatroomId, role });
   if (!launchRequest || launchRequest.machineId !== machineId)
     return { applied: false, reason: 'not_configured' };
-
-  // The daemon owns the process. Convex only checks the last observed PID in
-  // its thin read model so a stale exit cannot overwrite a newer observation.
-  const normalizedRole = role.trim().toLowerCase();
-  const statusRow = launchRequest.workspaceId
-    ? await ctx.db
-        .query('chatroom_agentRoleStatusReadModel')
-        .withIndex('by_chatroom_workspace_role', (q) =>
-          q
-            .eq('chatroomId', chatroomId)
-            .eq('workspaceId', launchRequest.workspaceId)
-            .eq('role', normalizedRole)
-        )
-        .first()
-    : await ctx.db
-        .query('chatroom_agentRoleStatusReadModel')
-        .withIndex('by_chatroom_role', (q) =>
-          q.eq('chatroomId', chatroomId).eq('role', normalizedRole)
-        )
-        .first();
-  // pid 0 means the daemon has no process for this role (the idle-slot stop path
-  // emits it). It is not an identifier, so it cannot be a stale exit of a
-  // different process: bypass the guard and let the projection clear observedPid.
-  if (pid > 0 && statusRow?.observedPid !== undefined && statusRow.observedPid !== pid) {
-    return { applied: false, reason: 'pid_mismatch' };
-  }
 
   // Project first. A fact dropped by the projection's ordering or machine guard
   // must not mutate participants or anything else.

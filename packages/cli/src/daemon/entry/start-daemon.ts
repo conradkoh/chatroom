@@ -1,12 +1,10 @@
 import { createStartBackgroundCapabilitiesDiscoveryDeps } from './bridge/capabilities-bridge.js';
 import { daemonSessionToLayers } from './daemon-layers.js';
 import { createDaemonRuntime } from './daemon-runtime.js';
-import { asConvexSessionId } from './daemon-types.js';
-import { createDefaultEventRouterDeps } from './default-router-deps.js';
 import { createDaemonDeps } from './deps.js';
-import { executeClaimedChatroomStopCommand } from './execute-chatroom-stop-command.js';
 import { createFleetOwnership } from './fleet-ownership.js';
 import type { FleetOwnershipOptions } from './fleet-ownership.js';
+import { createPendingRowHandlerSlots, startAllInboundSources } from './inbound-registry.js';
 import { initDaemon } from './init-daemon.js';
 import { resolvePersistenceDbPath } from './persistence-path.js';
 import { resolveLocalHandoffWake } from './resolve-local-handoff-wake.js';
@@ -16,29 +14,39 @@ import {
   type DaemonStartupPhase,
   type DaemonStartupProgress,
 } from './startup-progress.js';
-import { startAllSubscribers } from './subscriber-registry.js';
 import { api, type Id } from '../../api.js';
 import { isDaemonRunning } from '../../commands/machine/pid.js';
 import { getConvexWsClient } from '../../infrastructure/convex/client.js';
-import { createLogServer, resolveLogsDbPath } from '../../infrastructure/log-server/index.js';
 import { loadDaemonState } from '../../infrastructure/machine/daemon-state.js';
+import { asConvexSessionId } from '../../utils/session-id.js';
 import { createAIGateway, setActiveAIGatewayRouting } from '../ai-gateway/index.js';
+import type {
+  ClaimedStopCommand,
+  CommandInboundEvent,
+} from '../domain/entities/claimed-machine-command.js';
+import { executeClaimedChatroomStopCommand } from '../domain/usecase/execute-chatroom-stop-command.js';
 import { startBackgroundMachineCapabilitiesDiscovery } from '../domain/usecase/refresh-machine-capabilities.js';
 import { cleanupLegacyEphemeralCredentials } from '../ephemeral/application/legacy-credentials-cleanup.js';
+import { createInboundHandlerSlot, type InboundHandlerSlot } from '../inbound/handler-slot.js';
 import {
   formatClaudeSdkLoadError,
   resolvePathToClaudeCodeExecutable,
 } from '../infrastructure/local/harness/services/claude-sdk/claude-sdk-package.js';
-import { createPersistenceStore } from '../infrastructure/persistence/index.js';
-import { createLogRepository } from '../infrastructure/repository/log-repository.js';
+import { createLogServer, resolveLogsDbPath } from '../infrastructure/repository/log/index.js';
+import { createPersistenceStore } from '../infrastructure/repository/persistence/index.js';
 import { ingestChatroomEvent } from '../local-web/client/lib/socket.js';
 import { startLocalWebServer } from '../local-web/server/create-local-web-server.js';
 import { createEventStreamHub } from '../local-web/server/event-stream-hub.js';
 import { createLogStreamHub } from '../local-web/server/log-stream-hub.js';
 import {
+  createChatroomScopeBarrier,
+  isProcessAliveStrict,
+} from '../services/agent-process-service/index.js';
+import {
   createCliGatewayService,
   snapshotSenderAgent,
 } from '../services/cli-gateway-service/index.js';
+import { createCliGatewayLogStore } from '../services/cli-gateway-service/infrastructure/cli-gateway-log-store.js';
 import type { AgentWorkManager } from '../services/service-interfaces.js';
 
 function errorMessageOf(error: unknown): string {
@@ -51,6 +59,8 @@ export interface StartDaemonOptions {
     FleetOwnershipOptions,
     'homeDir' | 'start' | 'stop' | 'intervalMs' | 'stopInFlightTimeoutMs'
   >;
+  /** Composition-root-owned command handler slot; defaults to a new slot. */
+  commandHandlerSlot?: InboundHandlerSlot<CommandInboundEvent>;
 }
 
 /** Records the failing startup phase, then rethrows so the abort still reaches the caller. */
@@ -116,7 +126,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
 
   let persistence: ReturnType<typeof createPersistenceStore> | undefined;
   let localWeb: Awaited<ReturnType<typeof startLocalWebServer>> | undefined;
-  let subscribers: ReturnType<typeof startAllSubscribers> | undefined;
+  let inboundSources: ReturnType<typeof startAllInboundSources> | undefined;
   let runtime: ReturnType<typeof createDaemonRuntime> | undefined;
   let fleet: ReturnType<typeof createFleetOwnership> | undefined;
 
@@ -149,6 +159,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
       localHandoffWake,
       resolveSenderAgent: (chatroomId, role) =>
         snapshotSenderAgent(init.agentProcessManager.getSlot(chatroomId, role)),
+      logStore: createCliGatewayLogStore(logServer),
     });
     // fallow-ignore-next-line complexity
     const debugState = async (chatroomId: string) => {
@@ -202,6 +213,8 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
           /** Slot mirror: what the daemon believes each chatroom/role process is. */
           slots: init.agentProcessManager.getDebugState(chatroomId),
           agentProcessService: init.agentProcessManagerService.debugState?.() ?? null,
+          /** Scope-partitioned action queue (pending items, dead letters, last accepted seq). */
+          machineActionQueue: init.machineActionDispatcher?.debugState() ?? null,
           /** In-memory task read model that native delivery reads. */
           taskInboxReadModel: init.taskService.debugState(chatroomId),
           /** Role-scoped work-manager counts (reconcile, recovery, retry state). */
@@ -232,7 +245,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
           {
             persistence,
             streamHub: daemonDeps.streamHub,
-            logRepo: createLogRepository(logServer.db),
+            logRepo: logServer.repository,
             logStreamHub,
             eventStreamHub,
             backend: init.backend,
@@ -246,39 +259,56 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
     resolveBoundPort(localWeb.port);
     startupProgress.record('local-web', `local web server listening on port ${localWeb.port}`);
 
-    subscribers = await recordStartupFailure(
+    const commandHandlerSlot =
+      options.commandHandlerSlot ?? createInboundHandlerSlot<CommandInboundEvent>();
+    const pendingRowSlots = createPendingRowHandlerSlots();
+    // Shared by the legacy claim path and the machine action stream: both deliver
+    // a stop command to the one stop executor.
+    const onAgentStopCommand = (claim: ClaimedStopCommand) => {
+      if (!nativeDelivery)
+        throw new Error('native task delivery is not ready; retrying agent.stop command');
+      return executeClaimedChatroomStopCommand({
+        apm: init.agentProcessManager,
+        claim,
+        nativeDelivery,
+        taskService: init.taskService,
+        agentStop: {
+          stopRole: (input) =>
+            init.backend.mutation(api.daemon.agentStop.stopRole, {
+              sessionId: asConvexSessionId(init.sessionId),
+              machineId: init.machineId,
+              chatroomId: input.chatroomId as Id<'chatroom_rooms'>,
+              role: input.role,
+            }),
+        },
+        barrier: createChatroomScopeBarrier(),
+        liveness: {
+          isAlive: (pid) =>
+            isProcessAliveStrict(
+              init.agentProcessManager.getConfirmedStopAdapterDeps().processes.kill,
+              pid
+            ),
+        },
+        localState: {
+          clearChatroomAgentPids: (chatroomId) =>
+            init.machine.clearChatroomAgentPids(init.machineId, chatroomId),
+        },
+      });
+    };
+
+    inboundSources = await recordStartupFailure(
       startupProgress,
       'subscribers',
       'subscribers failed to start',
       () =>
-        startAllSubscribers({
+        startAllInboundSources({
           wsClient,
-          sessionId: asConvexSessionId(init.sessionId),
+          workspaceMembershipFeed: init.workspaceMembershipFeed,
+          sessionId: init.sessionId,
           machineId: init.machineId,
-          router: createDefaultEventRouterDeps(),
-          onAgentStopCommand: (claim) => {
-            if (!nativeDelivery)
-              throw new Error('native task delivery is not ready; retrying agent.stop command');
-            return executeClaimedChatroomStopCommand({
-              apm: init.agentProcessManager,
-              claim,
-              nativeDelivery,
-              taskService: init.taskService,
-              agentStop: {
-                stopRole: (input) =>
-                  init.backend.mutation(api.daemon.agentStop.stopRole, {
-                    sessionId: asConvexSessionId(init.sessionId),
-                    machineId: init.machineId,
-                    chatroomId: input.chatroomId as Id<'chatroom_rooms'>,
-                    role: input.role,
-                  }),
-              },
-              localState: {
-                clearChatroomAgentPids: (chatroomId) =>
-                  init.machine.clearChatroomAgentPids(init.machineId, chatroomId),
-              },
-            });
-          },
+          commandHandlerSlot,
+          pendingRowSlots,
+          onAgentStopCommand,
         })
     );
     startupProgress.record('subscribers', 'subscribers started');
@@ -300,10 +330,14 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
 
     runtime = createDaemonRuntime({
       wsClient,
+      machineActionStreamFeed: init.machineActionStreamFeed,
       layers,
       agentLifecycleOutbox: init.agentLifecycleOutbox,
       workspaceStateOutbox: init.workspaceStateOutbox,
       agentProcessManagerService: init.agentProcessManagerService,
+      commandHandlerSlot,
+      onAgentStopCommand,
+      pendingRowSlots,
       onNativeDeliveryReady: (manager) => {
         nativeDelivery = manager;
       },
@@ -348,7 +382,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
         );
       }
     }
-    if (subscribers) await subscribers.stopAll();
+    if (inboundSources) await inboundSources.stopAll();
     setActiveAIGatewayRouting(undefined);
     try {
       await aiGateway.stop();

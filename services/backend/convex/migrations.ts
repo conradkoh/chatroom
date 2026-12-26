@@ -23,6 +23,7 @@ import type { AgentHarness } from '../src/domain/entities/agent';
 import {
   EPHEMERAL_DELETE_HOST_LOST,
   EPHEMERAL_DELETE_HOST_OFFLINE,
+  isMainChatroom,
 } from '../src/domain/entities/chatroom';
 import { startsPage } from '../src/domain/entities/conversation-page';
 import { migrateFavoriteModelForHarness } from '../src/domain/entities/harness/model-provider';
@@ -419,79 +420,6 @@ export const migrateQueuedTasks = migrations.define({
   },
 });
 
-/**
- * Migration: Purge all rows from chatroom_workspaceCommitDetail.
- * Required before deploying schema change that adds the `status` discriminated union.
- * Idempotent: safe to run multiple times.
- */
-export const purgeWorkspaceCommitDetails = migrations.define({
-  table: 'chatroom_workspaceCommitDetail',
-  migrateOne: async (ctx, row) => {
-    await ctx.db.delete('chatroom_workspaceCommitDetail', row._id);
-  },
-});
-
-/**
- * Migration: Purge all v1 workspace file tree records.
- * Run before removing compression fields from v1 schema.
- * Usage: npx convex run migrations:run '{"fn": "migrations:purgeWorkspaceFileTree"}'
- */
-export const purgeWorkspaceFileTree = migrations.define({
-  table: 'chatroom_workspaceFileTree',
-  migrateOne: async (ctx, row) => {
-    await ctx.db.delete('chatroom_workspaceFileTree', row._id);
-  },
-});
-
-/**
- * Migration: Purge all v1 workspace full diff records.
- * Run before removing compression fields from v1 schema.
- * Usage: npx convex run migrations:run '{"fn": "migrations:purgeWorkspaceFullDiff"}'
- */
-export const purgeWorkspaceFullDiff = migrations.define({
-  table: 'chatroom_workspaceFullDiff',
-  migrateOne: async (ctx, row) => {
-    await ctx.db.delete('chatroom_workspaceFullDiff', row._id);
-  },
-});
-
-/**
- * Migration: Purge all v1 workspace file content records.
- * Run before removing compression fields from v1 schema.
- * Usage: npx convex run migrations:run '{"fn": "migrations:purgeWorkspaceFileContent"}'
- */
-export const purgeWorkspaceFileContent = migrations.define({
-  table: 'chatroom_workspaceFileContent',
-  migrateOne: async (ctx, row) => {
-    await ctx.db.delete('chatroom_workspaceFileContent', row._id);
-  },
-});
-
-// --- Git State Migrations ---
-
-/**
- * Migration: Drop embedded recentCommits + hasMoreCommits from chatroom_workspaceGitState.
- * The fields were removed from the daemon write path in v1.38.3; this migration
- * cleans up legacy rows so the schema fields can eventually be deleted.
- *
- * Run via:
- *   cd services/backend && npx convex run migrations:run '{"fn":"migrations:dropEmbeddedRecentCommits"}'
- *
- * Idempotent: rows already cleaned are skipped (returns undefined = no patch).
- */
-export const dropEmbeddedRecentCommits = migrations.define({
-  table: 'chatroom_workspaceGitState',
-  migrateOne: async (_ctx, row) => {
-    const r = row as Record<string, unknown>;
-    if (r.recentCommits !== undefined || r.hasMoreCommits !== undefined) {
-      return migrationPatch<Doc<'chatroom_workspaceGitState'>>({
-        recentCommits: undefined,
-        hasMoreCommits: undefined,
-      });
-    }
-  },
-});
-
 // --- Saved Commands Migrations ---
 
 /**
@@ -517,6 +445,40 @@ export const backfillSavedCommandScope = migrations.define({
   migrateOne: async (_ctx, row) => {
     if (row.scope !== undefined) return;
     return { scope: inferLegacySavedCommandScope(row) };
+  },
+});
+
+/**
+ * Migration: move chatroom-scoped saved commands stored against an ephemeral
+ * chatroom to its main parent.
+ *
+ * A row stays untouched when the parent is missing, is not main, or when its
+ * name collides with a chatroom-scoped name on the parent. `migrateOne` returns
+ * undefined for every skipped or already-moved row, so a second run patches
+ * zero rows.
+ *
+ * Run via: pnpm migrate (included in migrations:runAll).
+ */
+// fallow-ignore-next-line complexity
+export const moveEphemeralSavedCommandsToMainParent = migrations.define({
+  table: 'chatroom_savedCommands',
+  migrateOne: async (ctx, row) => {
+    if (row.scope !== 'chatroom' || row.chatroomId === undefined) return;
+    const room = await ctx.db.get('chatroom_rooms', row.chatroomId);
+    if (room === null || isMainChatroom(room)) return;
+    const parentChatroomId = room.parentChatroomId;
+    if (parentChatroomId === undefined) return;
+    const parent = await ctx.db.get('chatroom_rooms', parentChatroomId);
+    if (parent === null || !isMainChatroom(parent)) return;
+    const namesOnParent = await ctx.db
+      .query('chatroom_savedCommands')
+      .withIndex('by_chatroom_scope', (q) =>
+        q.eq('chatroomId', parentChatroomId).eq('scope', 'chatroom')
+      )
+      .collect();
+    const lower = row.name.toLowerCase();
+    if (namesOnParent.some((c) => c._id !== row._id && c.name.toLowerCase() === lower)) return;
+    return { chatroomId: parentChatroomId };
   },
 });
 
@@ -1107,26 +1069,6 @@ export const purgeRetiredCliHarnessCommandInbox = migrations.define({
   },
 });
 
-/** Delete deprecated desired-config rows for a retired CLI harness. */
-export const purgeRetiredCliHarnessDesiredConfigs = migrations.define({
-  table: 'chatroom_agentDesiredConfigs',
-  migrateOne: async (ctx, row) => {
-    if (isRetiredCliHarness((row as Record<string, unknown>).agentHarness)) {
-      await ctx.db.delete('chatroom_agentDesiredConfigs', row._id);
-    }
-  },
-});
-
-/** Delete deprecated runtime-state rows for a retired CLI harness. */
-export const purgeRetiredCliHarnessRuntimeStates = migrations.define({
-  table: 'chatroom_agentRuntimeStates',
-  migrateOne: async (ctx, row) => {
-    if (isRetiredCliHarness((row as Record<string, unknown>).actualHarness)) {
-      await ctx.db.delete('chatroom_agentRuntimeStates', row._id);
-    }
-  },
-});
-
 // --- Breakout rooms retirement (run before the schema narrowing ships) ---
 
 /** Unset the retired breakout parent link. A former breakout room stays as an ordinary room. */
@@ -1181,20 +1123,6 @@ export const purgeBreakoutMachineCommands = migrations.define({
 // --- Ephemeral machine fleet retirement (Phase 1; run before the schema narrowing ships) ---
 
 /**
- * Delete every retired machine credential row.
- *
- * The table stays in the schema in Phase 1 so this paginated read works and
- * existing documents validate. Phase 2 drops the table definition after the
- * verification queries prove it is empty.
- */
-export const purgeEphemeralMachineCredentials = migrations.define({
-  table: 'chatroom_machineCredentials',
-  migrateOne: async (ctx, row) => {
-    await ctx.db.delete('chatroom_machineCredentials', row._id);
-  },
-});
-
-/**
  * Delete every retired ephemeral machine row and its machine-scoped data.
  *
  * Uses the shared tombstone-first deletion path so projections, model rows and
@@ -1239,6 +1167,21 @@ export const unsetMachineDockerAvailability = migrations.define({
         dockerAvailable: undefined,
         dockerCheckedAt: undefined,
       });
+    }
+  },
+});
+
+/**
+ * Migration: Unset the retired daemon projection order from chatroom_tasks.
+ * Phase 1 keeps `projectionOrder` accepted as an optional schema member while
+ * this migration clears stored values; Phase 2 removes the member and this
+ * migration. Idempotent: rows without `projectionOrder` are skipped.
+ */
+export const unsetTaskProjectionOrder = migrations.define({
+  table: 'chatroom_tasks',
+  migrateOne: async (_ctx, task) => {
+    if ((task as Record<string, unknown>).projectionOrder !== undefined) {
+      return migrationPatch<Doc<'chatroom_tasks'>>({ projectionOrder: undefined });
     }
   },
 });
@@ -1336,13 +1279,10 @@ const allMigrationReferences = [
   internal.migrations.deleteLegacyMessageQueueDocuments,
   internal.migrations.migrateQueuedTasks,
   // Cleanup
-  internal.migrations.purgeWorkspaceCommitDetails,
   internal.migrations.stripTimelineMachineSignalFields,
   // Workspace File Tree
   internal.migrations.backfillWorkspaceFileTreeSyncDisabled,
   internal.migrations.compactWorkspaceFileTreeDeltaOperations,
-  // Git State
-  internal.migrations.dropEmbeddedRecentCommits,
   // Saved Commands
   internal.migrations.backfillSavedCommandScope,
   internal.migrations.migrateTaskEnhancerEnabledSnapshot,
@@ -1369,6 +1309,9 @@ const allMigrationReferences = [
   internal.migrations.backfillPrimaryWorkspaceForChatroom,
   // Chatroom type (run before the later slice makes the field mandatory)
   internal.migrations.backfillChatroomRoomType,
+  // Saved commands stored on an ephemeral chatroom move to the main parent
+  // (reads chatroom_rooms.type, so run after backfillChatroomRoomType).
+  internal.migrations.moveEphemeralSavedCommandsToMainParent,
   internal.migrations.backfillMessageReadModels,
   internal.migrations.backfillMessageReadModelState,
   internal.migrations.backfillMessageStartInNewSession,
@@ -1378,15 +1321,12 @@ const allMigrationReferences = [
   internal.migrations.purgeRetiredCliHarnessFavorites,
   internal.migrations.purgeRetiredCliHarnessCapabilities,
   internal.migrations.purgeRetiredCliHarnessCommandInbox,
-  internal.migrations.purgeRetiredCliHarnessDesiredConfigs,
-  internal.migrations.purgeRetiredCliHarnessRuntimeStates,
   // Breakout rooms retirement (run before the schema narrowing ships)
   internal.migrations.unsetRoomBreakoutParent,
   internal.migrations.unsetBacklogBreakoutClaim,
   internal.migrations.unsetWorkspaceBreakoutScope,
   internal.migrations.purgeBreakoutMachineCommands,
   // Ephemeral machine fleet retirement (Phase 1; run before the schema narrowing ships)
-  internal.migrations.purgeEphemeralMachineCredentials,
   internal.migrations.purgeEphemeralFleetMachines,
   internal.migrations.unsetEphemeralSetupMachineId,
   internal.migrations.unsetMachineDockerAvailability,
@@ -1400,6 +1340,8 @@ const allMigrationReferences = [
   internal.migrations.backfillDocumentHeaders,
   // Delivery-failure projection backfill (reads full task docs — run last)
   internal.migrations.backfillTaskDeliveryFailures,
+  // Task projection order retirement (Phase 1; run before the Phase 2 schema narrowing ships)
+  internal.migrations.unsetTaskProjectionOrder,
 ] as unknown as MigrationFunctionReference[];
 
 export const runAll = migrations.runner(allMigrationReferences);

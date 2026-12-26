@@ -14,6 +14,7 @@ import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { omitUndefined } from '../../../../convex/lib/omitUndefined';
 import type { AgentHarness } from '../../entities/agent';
+import { writeMachineTaskChangesForRolePlacement } from '../task/write-machine-task-change';
 
 export interface RolePlacementInput {
   chatroomId: Id<'chatroom_rooms'>;
@@ -56,7 +57,13 @@ export async function recordRolePlacement(
 
   if (existing && samePlacement(existing, fields)) return existing;
 
-  const id = await writePlacement(ctx, existing, fields);
+  const id = await writePlacementAndTaskChanges(ctx, {
+    existing,
+    fields,
+    chatroomId: input.chatroomId,
+    role,
+    machineId: input.machineId,
+  });
 
   await ensureWorkspaceAgentConfigInboxEvent(ctx, {
     machineId: input.machineId,
@@ -68,6 +75,30 @@ export async function recordRolePlacement(
   });
 
   return await readSavedPlacement(ctx, id);
+}
+
+/**
+ * Persists the placement row and emits task mirror changes for the active
+ * tasks assigned to the role when the placement is created or changes machine.
+ */
+async function writePlacementAndTaskChanges(
+  ctx: MutationCtx,
+  args: {
+    existing: Doc<'chatroom_agentRolePlacements'> | null;
+    fields: RolePlacementFields;
+    chatroomId: Id<'chatroom_rooms'>;
+    role: string;
+    machineId: string;
+  }
+): Promise<Id<'chatroom_agentRolePlacements'>> {
+  const id = await writePlacement(ctx, args.existing, args.fields);
+  await writeMachineTaskChangesForRolePlacement(ctx, {
+    chatroomId: args.chatroomId,
+    role: args.role,
+    previousMachineId: args.existing === null ? null : args.existing.machineId,
+    machineId: args.machineId,
+  });
+  return id;
 }
 
 function rolePlacementFields(role: string, input: RolePlacementInput): RolePlacementFields {

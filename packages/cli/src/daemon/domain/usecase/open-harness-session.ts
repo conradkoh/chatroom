@@ -93,7 +93,7 @@ export interface OpenSessionDeps {
   readonly spawnerProvider: SpawnerProvider;
   readonly journalFactory: JournalFactory;
   readonly chunkExtractor: (event: DirectHarnessSessionEvent) => ExtractedChunk | null;
-  readonly nowFn?:( () => number) | undefined;
+  readonly nowFn?: (() => number) | undefined;
 }
 
 // ─── Input / Result ───────────────────────────────────────────────────────────

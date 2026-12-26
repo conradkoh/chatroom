@@ -1,5 +1,5 @@
 import { computeBackoff } from '../../../../infrastructure/services/workspace/git-workspace-change-source.js';
-import type { WorkspaceSyncPolicy } from '../domain/workspace-sync-policy.js';
+import type { WorkspaceSyncPolicy } from '../../../domain/usecase/workspace-sync-policy.js';
 
 export type RemoteCadenceInput = {
   now: number;

@@ -54,7 +54,31 @@ async function clearRowsForMachine() {
   });
 }
 
+/**
+ * Seeds one legacy numbered-less marked stop, as rows written before the action
+ * stream have no `seq` and stay on the claim path.
+ */
 async function putMarked(
+  sessionId: SessionId,
+  now = Date.now()
+): Promise<{ id: Id<'chatroom_machineCommandInbox'>; chatroomId: Id<'chatroom_rooms'> }> {
+  const chatroomId = await newRoom(sessionId);
+  const id = await t.run((ctx) =>
+    ctx.db.insert('chatroom_machineCommandInbox', {
+      machineId,
+      command: { type: 'agent.stop', chatroomId },
+      createdAt: now,
+      deadline: Number.MAX_SAFE_INTEGER,
+      attemptCount: 0,
+      status: 'pending',
+      teamSwitchChatroomId: chatroomId,
+    })
+  );
+  return { id, chatroomId };
+}
+
+/** Enqueues one stream-numbered marked stop through the write use case. */
+async function enqueueMarked(
   sessionId: SessionId,
   now = Date.now()
 ): Promise<{ id: Id<'chatroom_machineCommandInbox'>; chatroomId: Id<'chatroom_rooms'> }> {
@@ -263,6 +287,68 @@ describe.sequential('daemon.machineCommandInbox', () => {
     expect(claimed?.teamSwitchChatroomId).toBe(chatroomId);
   });
 
+  test('claims never return a row with a stream position', async () => {
+    const sessionId = await owner();
+    const chatroomId = await newRoom(sessionId);
+    await enqueueMarked(sessionId);
+    await t.run(async (ctx) => {
+      await enqueueMachineCommand(ctx, {
+        machineId,
+        command: {
+          type: 'agent.requestStart',
+          requestId: 'claim-exclusion-start',
+          chatroomId,
+          role: 'builder',
+          agentHarness: 'opencode-sdk',
+          model: 'test-model',
+          workingDir: '/tmp/claim-exclusion',
+          reason: 'user.start',
+          wantResume: false,
+        },
+      });
+      await enqueueMachineCommand(ctx, {
+        machineId,
+        command: { type: 'agent.stop', chatroomId },
+      });
+    });
+
+    expect(
+      await t.query(api.daemon.machineCommandInbox.watchNext, { sessionId, machineId })
+    ).toEqual({ commandId: null });
+    expect(
+      await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId })
+    ).toBeNull();
+    expect(
+      await t.mutation(api.daemon.machineCommandInbox.claimNextBatch, {
+        sessionId,
+        machineId,
+        limit: 10,
+      })
+    ).toEqual([]);
+
+    // A legacy unnumbered row still claims while the numbered rows stay put.
+    const legacy = await put();
+    const claimed = await t.mutation(api.daemon.machineCommandInbox.claimNextBatch, {
+      sessionId,
+      machineId,
+      limit: 10,
+    });
+    expect(claimed.map((row) => row.commandId)).toEqual([legacy]);
+  });
+
+  test('a stream-numbered marked stop is not leased or acknowledged by a claim', async () => {
+    const sessionId = await owner();
+    const { id } = await enqueueMarked(sessionId);
+
+    expect(
+      await t.mutation(api.daemon.machineCommandInbox.claimNext, { sessionId, machineId })
+    ).toBeNull();
+    const stored = await t.run((ctx) => ctx.db.get(id));
+    expect(stored?.status).toBe('pending');
+    expect(stored?.attemptCount).toBe(0);
+    expect(stored?.seq).toEqual(expect.any(Number));
+  });
+
   test('lease recovery re-inserts a marked stop in place with the same id', async () => {
     const sessionId = await owner();
     const { id } = await putMarked(sessionId);
@@ -362,12 +448,17 @@ describe.sequential('daemon.machineCommandInbox', () => {
       chatroomId: Id<'chatroom_rooms'>,
       now: number
     ) =>
+      // Legacy unnumbered marked stops keep the claim order under test; a
+      // numbered stop belongs to the action stream and is never claimed.
       t.run((ctx) =>
-        enqueueMachineCommand(ctx, {
+        ctx.db.insert('chatroom_machineCommandInbox', {
           machineId: targetMachine,
-          now,
-          teamSwitchChatroomId: chatroomId,
           command: { type: 'agent.stop', chatroomId },
+          createdAt: now,
+          deadline: Number.MAX_SAFE_INTEGER,
+          attemptCount: 0,
+          status: 'pending',
+          teamSwitchChatroomId: chatroomId,
         })
       );
     const enqueuePing = (targetMachine: string, now: number) =>

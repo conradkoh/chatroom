@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { HarnessStreamEvent, StreamHub } from './stream-hub.js';
-import type { PersistenceStore } from '../../infrastructure/persistence/index.js';
+import type { PersistenceStore } from '../../infrastructure/repository/persistence/index.js';
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'Content-Type': 'application/json' });

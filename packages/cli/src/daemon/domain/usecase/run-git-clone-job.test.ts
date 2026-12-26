@@ -68,7 +68,7 @@ function makeDeps(overrides: DepOverrides = {}) {
     reportResult:
       overrides.reportResult ??
       vi.fn<(r: GitCloneResultReport) => Promise<unknown>>(async () => ({ ok: true })),
-    runClone: overrides.runClone,
+    runClone: overrides.runClone ?? vi.fn(() => new Promise<GitCloneOutcome>(() => {})),
     now: overrides.now ?? clock().now,
     setIntervalFn: overrides.setIntervalFn ?? fakeSetInterval(),
   };

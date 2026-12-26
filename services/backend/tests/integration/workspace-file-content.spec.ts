@@ -97,15 +97,6 @@ describe('workspace file content requests', () => {
         truncated: false,
         fetchedAt: now,
       });
-      await ctx.db.insert('chatroom_workspaceFileContent', {
-        machineId,
-        workingDir: normalizedWorkingDir,
-        filePath: targetFilePath,
-        content: 'target v1',
-        encoding: 'utf8',
-        truncated: false,
-        fetchedAt: now,
-      });
       await ctx.db.insert('chatroom_workspaceFileContentRequests', {
         machineId,
         workingDir: normalizedWorkingDir,
@@ -119,15 +110,6 @@ describe('workspace file content requests', () => {
         workingDir: normalizedWorkingDir,
         filePath: otherFilePath,
         data: gzipContent('other v2'),
-        encoding: 'utf8',
-        truncated: false,
-        fetchedAt: now,
-      });
-      await ctx.db.insert('chatroom_workspaceFileContent', {
-        machineId,
-        workingDir: normalizedWorkingDir,
-        filePath: otherFilePath,
-        content: 'other v1',
         encoding: 'utf8',
         truncated: false,
         fetchedAt: now,
@@ -159,15 +141,6 @@ describe('workspace file content requests', () => {
             .eq('filePath', targetFilePath)
         )
         .collect();
-      const targetV1 = await ctx.db
-        .query('chatroom_workspaceFileContent')
-        .withIndex('by_machine_workingDir_path', (q) =>
-          q
-            .eq('machineId', machineId)
-            .eq('workingDir', normalizedWorkingDir)
-            .eq('filePath', targetFilePath)
-        )
-        .collect();
       const targetRequests = await ctx.db
         .query('chatroom_workspaceFileContentRequests')
         .withIndex('by_machine_workingDir_path', (q) =>
@@ -186,15 +159,6 @@ describe('workspace file content requests', () => {
             .eq('filePath', otherFilePath)
         )
         .collect();
-      const otherV1 = await ctx.db
-        .query('chatroom_workspaceFileContent')
-        .withIndex('by_machine_workingDir_path', (q) =>
-          q
-            .eq('machineId', machineId)
-            .eq('workingDir', normalizedWorkingDir)
-            .eq('filePath', otherFilePath)
-        )
-        .collect();
       const otherRequests = await ctx.db
         .query('chatroom_workspaceFileContentRequests')
         .withIndex('by_machine_workingDir_path', (q) =>
@@ -206,10 +170,8 @@ describe('workspace file content requests', () => {
         .collect();
 
       expect(targetV2).toHaveLength(0);
-      expect(targetV1).toHaveLength(0);
       expect(targetRequests).toHaveLength(0);
       expect(otherV2).toHaveLength(1);
-      expect(otherV1).toHaveLength(1);
       expect(otherRequests).toHaveLength(1);
     });
 

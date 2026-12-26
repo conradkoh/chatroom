@@ -14,6 +14,10 @@ import {
   type AgentLifecycleFact,
 } from '../../../domain/entities/agent-lifecycle-fact.js';
 import type { AssignedTask } from '../../../domain/entities/assigned-task.js';
+import {
+  TASK_WORK_EVIDENCE_FRESHNESS_MS,
+  type TaskWorkEvidence,
+} from '../../../domain/usecase/task-work-evidence.js';
 import { TaskInboxState } from '../../../infrastructure/inbox/task-inbox-state.js';
 import {
   createAgentLifecycleOutboxRegistry,
@@ -23,10 +27,6 @@ import { createStagedTaskDeliveryReader } from '../../task-service/infrastructur
 import { createInMemoryTaskDeliverySnapshotStore } from '../../task-service/infrastructure/repository/in-memory-task-delivery-snapshot-store.js';
 import { getRoleDeliveryState } from '../../task-service/service/native-delivery/role-delivery-state.js';
 import { NativeTaskDeliveryQueue } from '../../task-service/service/native-task-delivery-queue.js';
-import {
-  TASK_WORK_EVIDENCE_FRESHNESS_MS,
-  type TaskWorkEvidence,
-} from '../../task-service/service/watchers/task-read-discrepancy-watcher.js';
 import { createAgentTaskStateService } from '../index.js';
 
 function createService(
@@ -77,6 +77,7 @@ function createService(
     readonly stopAgent?: ReturnType<typeof vi.fn>;
     readonly recoverInFlightTasks?: ReturnType<typeof vi.fn>;
     readonly clearRoleDeliveryState?: ReturnType<typeof vi.fn>;
+    readonly reconcileTasksFromBackend?: ReturnType<typeof vi.fn>;
     readonly rehydrateRoleTasks?: ReturnType<typeof vi.fn>;
     readonly configState?: () => 'ready' | 'syncing' | 'absent';
   } = {}
@@ -140,7 +141,10 @@ function createService(
       isNativeHarness: () => true,
       loadAssignedTaskForAction:
         options.loadAssignedTaskForAction ??
-        (async ({ taskId }: { taskId: string }) => ({ taskId })),
+        (async ({ taskId }: { taskId: string }) => ({
+          kind: 'found' as const,
+          task: { taskId },
+        })),
       forgetStaleTask: options.forgetStaleTask ?? vi.fn(),
       recordDeliveryFailure: options.recordDeliveryFailure ?? vi.fn(),
       clearDeliveryFailure: vi.fn(async () => true),
@@ -149,6 +153,7 @@ function createService(
       recoverInFlightTasks:
         options.recoverInFlightTasks ?? (async () => ({ released: 0, skipped: 0 })),
       clearRoleDeliveryState: options.clearRoleDeliveryState ?? vi.fn(),
+      reconcileTasksFromBackend: options.reconcileTasksFromBackend ?? vi.fn(async () => undefined),
       rehydrateRoleTasks: options.rehydrateRoleTasks ?? vi.fn(async () => []),
       releaseTaskAfterTurnFailure: (options.releaseTaskAfterTurnFailure ??
         (async () => ({ released: true, status: 'pending', updatedAt: Date.now() }))) as never,
@@ -383,6 +388,60 @@ describe('AgentWorkManager', () => {
       sessionKey: '42:sess-1',
     });
     service.dispose();
+  });
+
+  test('holds the role delivery mutex during the nudge send and releases it after success', async () => {
+    const heldDuringSend: boolean[] = [];
+    const resumeTurnForSlot = vi.fn(async () => {
+      heldDuringSend.push(getRoleDeliveryState().isDeliveryInFlight('room-1', 'builder'));
+    });
+    const service = createService({
+      initialTasks: [pendingTask('task-1')],
+      resumeTurnForSlot,
+      getSlot: runningSlot,
+    });
+    service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
+
+    await service.handleAgentTurnEnded(completedTurnEvent() as never);
+    await vi.waitFor(() => expect(resumeTurnForSlot).toHaveBeenCalledTimes(1));
+    await flushTimers();
+
+    expect(heldDuringSend).toEqual([true]);
+    expect(getRoleDeliveryState().isDeliveryInFlight('room-1', 'builder')).toBe(false);
+    service.dispose();
+  });
+
+  test('a failed nudge releases the mutex and logs the ladder failure with the action context', async () => {
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const decideUncoveredTurnEnd = vi
+        .fn()
+        .mockResolvedValueOnce({ action: 'nudge' as const })
+        .mockRejectedValueOnce(new Error('decision backend down'));
+      const service = createService({
+        initialTasks: [pendingTask('task-1')],
+        getSlot: runningSlot,
+        decideUncoveredTurnEnd,
+        resumeTurnForSlot: vi.fn(async () => {
+          throw new Error('send failed');
+        }),
+      });
+      service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
+
+      await service.handleAgentTurnEnded(completedTurnEvent() as never);
+      await vi.waitFor(() =>
+        expect(errorLog.mock.calls.join('\n')).toContain('uncovered-action-error')
+      );
+
+      const logged = errorLog.mock.calls.map((call) => String(call[0])).join('\n');
+      expect(logged).toContain('action=nudge chatroom=room-1 role=builder task=task-1');
+      expect(logged).toContain('send failed');
+      expect(logged).toContain('decision backend down');
+      expect(getRoleDeliveryState().isDeliveryInFlight('room-1', 'builder')).toBe(false);
+      service.dispose();
+    } finally {
+      errorLog.mockRestore();
+    }
   });
 
   test('a nudge commits nothing when the delivery mutex is busy', async () => {
@@ -1351,7 +1410,7 @@ describe('AgentWorkManager', () => {
         releaseTaskAfterTurnFailure,
         clearTurnFailureReleasePending,
       });
-      inbox.remove('room-1', 'builder', 'task-1', 2_000);
+      inbox.remove('room-1', 'builder', 'task-1');
 
       await service.handleTaskServiceNotification({
         kind: 'feed-changed',
@@ -1621,6 +1680,32 @@ describe('AgentWorkManager', () => {
     service.dispose();
   });
 
+  test('a delivery reset during recovery suppresses the late reconcile callback', async () => {
+    let resolveRecovery!: (value: { released: number; skipped: number }) => void;
+    const recovery = new Promise<{ released: number; skipped: number }>((resolve) => {
+      resolveRecovery = resolve;
+    });
+    const recoverInFlightTasks = vi.fn(() => recovery);
+    const service = createService({ recoverInFlightTasks });
+    const requestReconcile = vi.spyOn(service, 'requestReconcile').mockResolvedValue([]);
+    await service.prepareRoleRecovery({ chatroomId: 'room-1', role: 'builder' });
+
+    const running = service.recoverStoppedRole({
+      chatroomId: 'room-1',
+      role: 'builder',
+      mode: 'automatic',
+    });
+    await vi.waitFor(() => expect(recoverInFlightTasks).toHaveBeenCalledTimes(1));
+    // A delivery reset lands while recovery is in flight.
+    getRoleDeliveryState().resetDeliveryState('room-1', 'builder');
+    resolveRecovery({ released: 0, skipped: 0 });
+    await running;
+    await Promise.resolve();
+
+    expect(requestReconcile).not.toHaveBeenCalled();
+    service.dispose();
+  });
+
   test('an explicit recovery without a gate does not cancel the waiting release', async () => {
     await withFakeTimersAndNeutralJitter(async () => {
       const releaseTaskAfterTurnFailure = vi.fn(async () => ({
@@ -1799,6 +1884,41 @@ describe('AgentWorkManager', () => {
     });
   });
 
+  test('a failed turn whose task the ladder already parked cancels the pending release', async () => {
+    await withFakeTimersAndNeutralJitter(async () => {
+      const releaseTaskAfterTurnFailure = vi.fn(async () => ({
+        released: true,
+        status: 'pending' as const,
+        updatedAt: 1700000000000,
+      }));
+      const recordTurnFailure = vi
+        .fn()
+        .mockResolvedValueOnce({ attempts: 1, parked: false })
+        .mockResolvedValueOnce({ attempts: 2, parked: true });
+      const clearTurnFailureReleasePending = vi.fn();
+      const { service } = await armFailedTurnRelease({
+        recordTurnFailure,
+        releaseTaskAfterTurnFailure,
+        clearTurnFailureReleasePending,
+      });
+      service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
+
+      const disposition = await service.handleAgentTurnEnded(failedTurnEvent() as never);
+
+      expect(disposition).toEqual({ kind: 'release-slot' });
+      expect(service.agentTaskState.get({ chatroomId: 'room-1', role: 'builder' })).toBeUndefined();
+      expect(clearTurnFailureReleasePending).toHaveBeenCalledWith({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+      });
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(releaseTaskAfterTurnFailure).not.toHaveBeenCalled();
+      service.dispose();
+    });
+  });
+
   test('skips the release when the task is no longer current when the timer fires', async () => {
     await withFakeTimersAndNeutralJitter(async () => {
       const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -1810,7 +1930,7 @@ describe('AgentWorkManager', () => {
         }));
         const { service, inbox } = await armFailedTurnRelease({ releaseTaskAfterTurnFailure });
 
-        inbox.remove('room-1', 'builder', 'task-1', Date.now());
+        inbox.remove('room-1', 'builder', 'task-1');
         await vi.advanceTimersByTimeAsync(60_000);
 
         expect(releaseTaskAfterTurnFailure).not.toHaveBeenCalled();
@@ -1822,10 +1942,13 @@ describe('AgentWorkManager', () => {
     });
   });
 
-  test('a user.start agent start clears role delivery state, rehydrates, then reconciles', async () => {
+  test('a user.start agent start clears role delivery state, reconciles the snapshot, rehydrates, then reconciles', async () => {
     let startedHandler: ((event: never) => Promise<void>) | undefined;
     const order: string[] = [];
     const clearRoleDeliveryState = vi.fn(() => order.push('clearRoleDeliveryState'));
+    const reconcileTasksFromBackend = vi.fn(async () => {
+      order.push('reconcileTasksFromBackend');
+    });
     const rehydrateRoleTasks = vi.fn(async () => {
       order.push('rehydrateRoleTasks');
       return [];
@@ -1835,6 +1958,7 @@ describe('AgentWorkManager', () => {
         startedHandler = handler as never;
       },
       clearRoleDeliveryState,
+      reconcileTasksFromBackend,
       rehydrateRoleTasks,
     });
     vi.spyOn(service, 'requestReconcile').mockImplementation(async () => {
@@ -1857,7 +1981,12 @@ describe('AgentWorkManager', () => {
       chatroomId: 'room-1',
       role: 'builder',
     });
-    expect(order).toEqual(['clearRoleDeliveryState', 'rehydrateRoleTasks', 'requestReconcile']);
+    expect(order).toEqual([
+      'clearRoleDeliveryState',
+      'reconcileTasksFromBackend',
+      'rehydrateRoleTasks',
+      'requestReconcile',
+    ]);
     service.dispose();
   });
 
@@ -1977,6 +2106,42 @@ describe('AgentWorkManager', () => {
     }
   });
 
+  test('a failed start snapshot reconcile still rehydrates and reconciles known tasks', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      let startedHandler: ((event: never) => Promise<void>) | undefined;
+      const reconcileTasksFromBackend = vi.fn(async () => {
+        throw new Error('snapshot unavailable');
+      });
+      const rehydrateRoleTasks = vi.fn(async () => []);
+      const service = createService({
+        onAgentStarted: (handler) => {
+          startedHandler = handler as never;
+        },
+        reconcileTasksFromBackend,
+        rehydrateRoleTasks,
+      });
+      const requestReconcile = vi.spyOn(service, 'requestReconcile').mockResolvedValue([]);
+
+      await startedHandler?.({ chatroomId: 'room-1', role: 'builder' } as never);
+
+      expect(reconcileTasksFromBackend).toHaveBeenCalledWith();
+      expect(rehydrateRoleTasks).toHaveBeenCalledWith({
+        chatroomId: 'room-1',
+        role: 'builder',
+      });
+      expect(requestReconcile).toHaveBeenCalledWith({
+        chatroomId: 'room-1',
+        role: 'builder',
+        source: 'agent-started',
+      });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('start snapshot reconcile failed'));
+      service.dispose();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   test('does not release an active task covered by the latest handoff', async () => {
     const releaseTaskAfterTurnFailure = vi.fn();
     const decideUncoveredTurnEnd = vi.fn();
@@ -2027,7 +2192,7 @@ describe('AgentWorkManager', () => {
     const service = createService({
       initialTasks: [task],
       getSlot: () => ({ state: 'running', pid: 42 }),
-      loadAssignedTaskForAction: async () => null,
+      loadAssignedTaskForAction: async () => ({ kind: 'missing' as const }),
       forgetStaleTask,
     });
     const requestReconcile = vi.spyOn(service, 'requestReconcile');
@@ -2146,11 +2311,12 @@ describe('AgentWorkManager', () => {
     );
     const forgetStaleTask = vi.fn();
     const acquireNativeDeliverySlot = vi.fn();
+    const feedTask = { ...task, updatedAt: 99 };
     const inbox = new TaskInboxState();
-    inbox.upsert([task]);
+    inbox.upsert([feedTask]);
     const service = createService({
       taskInboxState: inbox,
-      initialTasks: [task],
+      initialTasks: [feedTask],
       getSlot: () => ({ state: 'running', pid: 42 }),
       loadAssignedTaskForAction: loadAssignedTaskForAction as never,
       forgetStaleTask,
@@ -2162,7 +2328,7 @@ describe('AgentWorkManager', () => {
       kind: 'feed-changed',
       chatroomId: 'room-1',
       role: 'builder',
-      tasks: [{ ...task, updatedAt: 99 }],
+      tasks: [feedTask],
     });
 
     expect(loadAssignedTaskForAction).toHaveBeenCalledWith({
@@ -2243,7 +2409,7 @@ describe('AgentWorkManager', () => {
     const forgetStaleTask = vi.fn();
     const service = createService({
       getSlot: () => ({ state: 'running', pid: 42 }),
-      loadAssignedTaskForAction: async () => null,
+      loadAssignedTaskForAction: async () => ({ kind: 'missing' as const }),
       forgetStaleTask,
     });
     const requestReconcile = vi.spyOn(service, 'requestReconcile');
@@ -2278,7 +2444,10 @@ describe('AgentWorkManager', () => {
       const task = pendingTask('task-stopped-event');
       const inbox = new TaskInboxState();
       inbox.upsert([task]);
-      const loadAssignedTaskForAction = vi.fn(async () => task);
+      const loadAssignedTaskForAction = vi.fn(async () => ({
+        kind: 'found' as const,
+        task,
+      }));
       const acquireNativeDeliverySlot = vi.fn();
       const recordDeliveryFailure = vi.fn();
       const service = createService({
@@ -2355,7 +2524,7 @@ describe('AgentWorkManager', () => {
     const task = pendingTask('task-stopped-periodic');
     const inbox = new TaskInboxState();
     inbox.upsert([task]);
-    const loadAssignedTaskForAction = vi.fn(async () => task);
+    const loadAssignedTaskForAction = vi.fn(async () => ({ kind: 'found' as const, task }));
     const acquireNativeDeliverySlot = vi.fn();
     const service = createService({
       taskInboxState: inbox,
@@ -3471,7 +3640,7 @@ describe('AgentWorkManager', () => {
 describe('handoff-committed local wake', () => {
   test('reconciles the target role with source handoff after authoritative hydration', async () => {
     const task = pendingTask('task-handoff');
-    const loadAssignedTaskForAction = vi.fn(async () => task);
+    const loadAssignedTaskForAction = vi.fn(async () => ({ kind: 'found' as const, task }));
     const service = createService({
       initialTasks: [task],
       getSlot: runningSlot,
@@ -3505,7 +3674,7 @@ describe('handoff-committed local wake', () => {
     const task = pendingTask('task-no-agent');
     const inbox = new TaskInboxState();
     inbox.upsert([task]);
-    const loadAssignedTaskForAction = vi.fn(async () => task);
+    const loadAssignedTaskForAction = vi.fn(async () => ({ kind: 'found' as const, task }));
     const service = createService({
       taskInboxState: inbox,
       getSlot: () => undefined,
@@ -3528,7 +3697,7 @@ describe('handoff-committed local wake', () => {
 
   test('does nothing when the local inbox does not hold the handoff task yet', async () => {
     const task = pendingTask('task-not-staged');
-    const loadAssignedTaskForAction = vi.fn(async () => task);
+    const loadAssignedTaskForAction = vi.fn(async () => ({ kind: 'found' as const, task }));
     const service = createService({
       initialTasks: [],
       getSlot: runningSlot,
@@ -3593,7 +3762,7 @@ describe('handoff-committed local wake', () => {
     const service = createService({
       initialTasks: [task],
       getSlot: runningSlot,
-      loadAssignedTaskForAction: async () => task,
+      loadAssignedTaskForAction: async () => ({ kind: 'found' as const, task }),
     });
     const requestReconcile = vi.spyOn(service, 'requestReconcile').mockResolvedValue([]);
 
@@ -3680,7 +3849,7 @@ describe('handoff-committed local wake', () => {
       const service = createService({
         initialTasks: [task],
         getSlot: runningSlot,
-        loadAssignedTaskForAction: async () => null,
+        loadAssignedTaskForAction: async () => ({ kind: 'missing' as const }),
         forgetStaleTask,
       });
       const requestReconcile = vi.spyOn(service, 'requestReconcile');
@@ -3703,6 +3872,136 @@ describe('handoff-committed local wake', () => {
       service.dispose();
     } finally {
       consoleWarn.mockRestore();
+    }
+  });
+
+  test('keeps a feed task when authoritative hydration reports a stale revision', async () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const task = pendingTask('task-stale-revision');
+      const forgetStaleTask = vi.fn();
+      const service = createService({
+        initialTasks: [task],
+        getSlot: runningSlot,
+        loadAssignedTaskForAction: async () => ({ kind: 'stale_revision' as const }),
+        forgetStaleTask,
+      });
+      const requestReconcile = vi.spyOn(service, 'requestReconcile');
+
+      await service.handleTaskServiceNotification({
+        kind: 'feed-changed',
+        chatroomId: 'room-1',
+        role: 'builder',
+        tasks: [task],
+      });
+
+      expect(forgetStaleTask).not.toHaveBeenCalled();
+      expect(requestReconcile).not.toHaveBeenCalled();
+      expect(consoleWarn).not.toHaveBeenCalled();
+      service.dispose();
+    } finally {
+      consoleWarn.mockRestore();
+    }
+  });
+
+  test('validates a feed notification against the local row revision', async () => {
+    const feedTask = pendingTask('task-feed-lag');
+    const localTask = {
+      ...feedTask,
+      status: 'acknowledged' as const,
+      updatedAt: 500,
+    };
+    const inbox = new TaskInboxState();
+    inbox.upsert([localTask]);
+    const loadAssignedTaskForAction = vi.fn(async () => ({
+      kind: 'found' as const,
+      task: localTask,
+    }));
+    const service = createService({
+      taskInboxState: inbox,
+      getSlot: runningSlot,
+      loadAssignedTaskForAction,
+    });
+    const requestReconcile = vi.spyOn(service, 'requestReconcile').mockResolvedValue([]);
+
+    await service.handleTaskServiceNotification({
+      kind: 'feed-changed',
+      chatroomId: 'room-1',
+      role: 'builder',
+      tasks: [feedTask],
+    });
+
+    expect(loadAssignedTaskForAction).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      role: 'builder',
+      taskId: 'task-feed-lag',
+      expectedRevision: { status: 'acknowledged', updatedAt: 500 },
+    });
+    expect(requestReconcile).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      role: 'builder',
+      source: 'feed-changed',
+    });
+    service.dispose();
+  });
+
+  test('recoverStoppedRole rejects with a tagged error when no gate is prepared', async () => {
+    const service = createService();
+
+    await expect(
+      service.recoverStoppedRole({ chatroomId: 'room-1', role: 'builder', mode: 'automatic' })
+    ).rejects.toMatchObject({
+      _tag: 'RoleRecoveryGateMissingError',
+      message: 'role recovery gate not prepared for builder@room-1',
+    });
+    service.dispose();
+  });
+
+  test('recoverStoppedRole rejects with RoleRecoveryFailedError carrying the cause message', async () => {
+    const service = createService({
+      recoverInFlightTasks: vi.fn(async () => {
+        throw new Error('backend unavailable');
+      }),
+    });
+    await service.prepareRoleRecovery({ chatroomId: 'room-1', role: 'builder' });
+
+    await expect(
+      service.recoverStoppedRole({ chatroomId: 'room-1', role: 'builder', mode: 'automatic' })
+    ).rejects.toMatchObject({
+      _tag: 'RoleRecoveryFailedError',
+      message: 'backend unavailable',
+    });
+    service.dispose();
+  });
+
+  test('logs a warning when turn-progress handling rejects', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      let progressHandler: ((event: never) => void) | undefined;
+      const service = createService({
+        getSlot: runningSlot,
+        onTurnProgress: (handler) => {
+          progressHandler = handler;
+        },
+        handleAgentTurnProgress: vi.fn(async () => {
+          throw new Error('progress failed');
+        }),
+      });
+      service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
+
+      progressHandler?.({
+        chatroomId: 'room-1',
+        role: 'builder',
+        isFirstForTurn: true,
+      } as never);
+
+      await vi.waitFor(() =>
+        expect(warn.mock.calls.join('\n')).toContain('turn-progress handling failed')
+      );
+      expect(warn.mock.calls.join('\n')).toContain('progress failed');
+      service.dispose();
+    } finally {
+      warn.mockRestore();
     }
   });
 });

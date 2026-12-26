@@ -2,6 +2,7 @@ import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/age
 import { describe, expect, it, vi } from 'vitest';
 
 import { startAgent, type StartAgentDeps, type StartAgentInput } from './start-agent.js';
+import { AGENT_START_DISPOSITION } from '../entities/agent-slot.js';
 
 const baseInput: StartAgentInput = {
   commandId: 'cmd-1',
@@ -18,7 +19,7 @@ const baseInput: StartAgentInput = {
 function makeDeps(overrides?: Partial<StartAgentDeps>): StartAgentDeps {
   return {
     agentProcessManager: {
-      startAgent: vi.fn().mockResolvedValue(undefined),
+      startAgent: vi.fn().mockResolvedValue({ disposition: AGENT_START_DISPOSITION.STARTED }),
     },
     session: {
       sessionId: 'sess-1',
@@ -62,6 +63,35 @@ describe('startAgent', () => {
       registeredBy: 'builder',
     });
     expect(deps.session.emitAgentStartFailed).not.toHaveBeenCalled();
+  });
+
+  it('skips registerWorkspace when ensureRunning reports already_started', async () => {
+    const deps = makeDeps();
+    deps.agentProcessManager.startAgent = vi
+      .fn()
+      .mockResolvedValue({ disposition: AGENT_START_DISPOSITION.ALREADY_STARTED });
+
+    await startAgent(deps, baseInput);
+
+    expect(deps.session.registerWorkspace).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['started', { disposition: AGENT_START_DISPOSITION.STARTED }],
+    ['start_in_progress', { disposition: AGENT_START_DISPOSITION.START_IN_PROGRESS }],
+    ['absent disposition', {}],
+    ['legacy void', undefined],
+  ])('registers workspace for a %s outcome', async (_label, outcome) => {
+    const deps = makeDeps();
+    deps.agentProcessManager.startAgent = vi.fn().mockResolvedValue(outcome);
+
+    await startAgent(deps, baseInput);
+
+    expect(deps.session.registerWorkspace).toHaveBeenCalledWith({
+      chatroomId: 'room-1',
+      workingDir: '/workspace',
+      registeredBy: 'builder',
+    });
   });
 
   it('emits startFailed when startAgent fails', async () => {

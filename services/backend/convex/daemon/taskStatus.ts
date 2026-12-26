@@ -1,10 +1,16 @@
 import { v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
+import {
+  taskProjectionStatusValidator,
+  taskSyncFailureReasonValidator,
+  taskSyncFailureValidator,
+} from '../../src/domain/entities/task-projection';
 import { clearTaskDeliveryFailure } from '../../src/domain/usecase/machine/clear-task-delivery-failure';
+import { clearTaskSyncFailure } from '../../src/domain/usecase/machine/clear-task-sync-failure';
 import { listAssignedTaskStatusForMachine } from '../../src/domain/usecase/machine/list-assigned-task-status-for-machine';
 import { recordTaskDeliveryFailure } from '../../src/domain/usecase/machine/record-task-delivery-failure';
-import { releaseTasksOnDaemonShutdown } from '../../src/domain/usecase/task/release-tasks-on-daemon-shutdown';
+import { recordTaskSyncFailure } from '../../src/domain/usecase/machine/record-task-sync-failure';
 import { mutation, query } from '../_generated/server';
 import { requireMachineOwner } from '../auth/cli/machineAccess';
 
@@ -91,18 +97,43 @@ export const recordDeliveryFailure = mutation({
   },
 });
 
-/**
- * Daemon shutdown: move every non-pending task the machine's roles hold back
- * to `pending`. A later explicit agent start can deliver the task; boot alone
- * does not start an agent from a recovered task. No agent on the machine can
- * be processing tasks once the daemon has exited.
- */
-export const releaseMachineTasks = mutation({
-  args: { ...SessionIdArg, machineId: v.string() },
+export const recordSyncFailure = mutation({
+  args: {
+    ...SessionIdArg,
+    machineId: v.string(),
+    taskId: v.id('chatroom_tasks'),
+    failure: taskSyncFailureValidator,
+    revision: v.number(),
+    daemonStatus: taskProjectionStatusValidator,
+  },
   handler: async (ctx, args) => {
     const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
-    return releaseTasksOnDaemonShutdown(ctx, {
+    return recordTaskSyncFailure(ctx, {
+      taskId: args.taskId,
+      failure: args.failure,
+      revision: args.revision,
+      daemonStatus: args.daemonStatus,
       machineId: args.machineId,
+      actorUserId: auth.userId,
+    });
+  },
+});
+
+export const clearSyncFailure = mutation({
+  args: {
+    ...SessionIdArg,
+    machineId: v.string(),
+    taskId: v.id('chatroom_tasks'),
+    expectedReason: v.optional(taskSyncFailureReasonValidator),
+    expectedFirstFailureAt: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    return clearTaskSyncFailure(ctx, {
+      taskId: args.taskId,
+      machineId: args.machineId,
+      expectedReason: args.expectedReason,
+      expectedFirstFailureAt: args.expectedFirstFailureAt,
       actorUserId: auth.userId,
     });
   },

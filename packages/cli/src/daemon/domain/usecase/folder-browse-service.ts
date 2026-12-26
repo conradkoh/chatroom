@@ -15,41 +15,15 @@
  * One (browseId, navSeq) lists one directory or searches one subtree, chosen by `request`.
  */
 
-import type { FolderBrowseSearchKind } from '@workspace/shared/domain/folder-browse';
-
+import { getErrorMessage } from '../../../utils/error-message.js';
+import { formatTimestamp } from '../../../utils/format-timestamp.js';
 import type {
   ListBrowseDirectoryInput,
   ListBrowseDirectoryResult,
-} from '../../../infrastructure/local-actions/list-browse-directory.js';
-import type {
+  PendingFolderBrowse,
   SearchBrowseEntriesInput,
   SearchBrowseEntriesResult,
-} from '../../../infrastructure/local-actions/search-browse-entries.js';
-import { getErrorMessage } from '../../../utils/convex-error.js';
-
-/** A pending listing request. `path` is the browse path, or null for the daemon's home directory. */
-export interface PendingListingRow {
-  request: 'listing';
-  browseId: string;
-  navSeq: number;
-  path: string | null;
-  showHidden: boolean;
-  filter: string | null;
-}
-
-/** A pending search request. `path` is the search root. */
-export interface PendingSearchRow {
-  request: 'search';
-  browseId: string;
-  navSeq: number;
-  path: string;
-  showHidden: boolean;
-  query: string;
-  kind: FolderBrowseSearchKind;
-}
-
-/** One pending row. `request` selects the field set and the local action to run. */
-export type PendingFolderBrowse = PendingListingRow | PendingSearchRow;
+} from '../entities/folder-browse-request.js';
 
 export type FolderBrowseReportResult = ListBrowseDirectoryResult | SearchBrowseEntriesResult;
 
@@ -73,8 +47,8 @@ export interface FolderBrowseServiceOptions {
 }
 
 export interface FolderBrowseService {
-  /** Feeds one pending snapshot. Never throws. */
-  onPending: (rows: readonly PendingFolderBrowse[] | null) => void;
+  /** Feeds one accepted pending snapshot. Never throws. */
+  onPending: (rows: readonly PendingFolderBrowse[]) => void;
   /** Stops accepting work, drops queued rows, and cancels any pending retry delay. */
   stop: () => void;
 }
@@ -83,12 +57,6 @@ const DEFAULT_CONCURRENCY = 2;
 const DEFAULT_REPORT_RETRY_DELAY_MS = 1_000;
 /** One initial attempt plus one retry. */
 const REPORT_ATTEMPTS = 2;
-
-/** Same format as the entry layer's `formatTimestamp`. Domain code does not import from entry. */
-// fallow-ignore-next-line code-duplication
-function formatTimestamp(): string {
-  return new Date().toISOString().replace('T', ' ').substring(0, 19);
-}
 
 function warn(message: string): void {
   console.warn(`[${formatTimestamp()}] ⚠️  ${message}`);
@@ -135,9 +103,9 @@ export function createFolderBrowseService(
 
   /** Dedup, latest-wins and cancellation in one pass over the newest snapshot. */
   // fallow-ignore-next-line complexity
-  function applySnapshot(rows: readonly PendingFolderBrowse[] | null): void {
+  function applySnapshot(rows: readonly PendingFolderBrowse[]): void {
     present.clear();
-    for (const row of rows ?? []) present.add(row.browseId);
+    for (const row of rows) present.add(row.browseId);
 
     for (const browseId of [...handled.keys()]) {
       if (!present.has(browseId)) handled.delete(browseId);
@@ -146,7 +114,7 @@ export function createFolderBrowseService(
       if (!present.has(browseId)) queued.delete(browseId);
     }
 
-    for (const row of rows ?? []) {
+    for (const row of rows) {
       if (row.navSeq <= (handled.get(row.browseId) ?? 0)) continue;
       handled.set(row.browseId, row.navSeq);
       queued.set(row.browseId, row);

@@ -214,6 +214,38 @@ describe('useHandoffNotification', () => {
     });
   });
 
+  it('titles the notification with the parent name and branch for an ephemeral child', () => {
+    const initialMessages = [makeMessage({ _id: 'init-1' })];
+    const { rerender } = renderHook(
+      ({ msgs }) =>
+        useHandoffNotification(msgs, 'child-1', {
+          name: 'fix-login',
+          parentName: 'Billing',
+          branch: 'feat/invoices',
+        }),
+      { initialProps: { msgs: initialMessages } }
+    );
+
+    setDocumentHidden(true);
+
+    rerender({
+      msgs: [
+        ...initialMessages,
+        makeMessage({ _id: 'child-handoff-1', type: 'handoff', targetRole: 'user' }),
+      ],
+    });
+
+    expect(swPostMessage).toHaveBeenCalledWith({
+      type: 'SHOW_NOTIFICATION',
+      payload: {
+        title: 'Billing · feat/invoices',
+        body: 'Tasks complete',
+        tag: 'chatroom-handoff-child-1',
+        chatroomId: 'child-1',
+      },
+    });
+  });
+
   it('falls back to Notification API when SW is not available', () => {
     disableServiceWorker();
 

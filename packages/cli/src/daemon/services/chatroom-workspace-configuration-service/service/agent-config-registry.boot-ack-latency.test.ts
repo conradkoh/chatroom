@@ -1,40 +1,26 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { getFunctionName } from 'convex/server';
 import { describe, expect, test } from 'vitest';
 
 import { createAgentConfigRegistry } from './agent-config-registry.js';
+import { createAgentConfigStreamApplier } from './agent-config-stream-applier.js';
 import { api } from '../../../../api.js';
+import {
+  createConvexMachineActionStreamGateway,
+  createMachineActionStream,
+  createNodeMachineActionRuntime,
+} from '../../../action-stream/index.js';
+import { createInboxStateStore } from '../../../infrastructure/repository/inbox-state/index.js';
 
 const ACK_DELAY_MS = 10;
-const ROW_COUNT = 40;
+const APPLIED_SEQ = 40;
 
-interface Row {
-  _id: string;
-  _creationTime: number;
-  machineId: string;
-  chatroomId: string;
-  role: string;
-  agentType: 'remote';
-  agentHarness: string;
-  model: string;
-  workingDir: string;
-  status: 'pending' | 'processed';
-  createdAt: number;
-}
-
-function processedRow(index: number): Row {
-  return {
-    _id: `event-${index}`,
-    _creationTime: index + 1,
-    machineId: 'machine-1',
-    chatroomId: `room-${index}`,
-    role: 'builder',
-    agentType: 'remote',
-    agentHarness: 'opencode-sdk',
-    model: 'model-default',
-    workingDir: `/tmp/workspace-${index}`,
-    status: 'processed',
-    createdAt: index + 1,
-  };
+function tempDbPath(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'chatroom-agent-config-boot-'));
+  return join(dir, 'inboxes.sqlite');
 }
 
 function sleep(ms: number): Promise<void> {
@@ -42,41 +28,66 @@ function sleep(ms: number): Promise<void> {
 }
 
 describe('AgentConfigRegistry boot acknowledgement cost', () => {
-  test('boot replay does not pay one round trip per already-processed event', async () => {
-    const rows = Array.from({ length: ROW_COUNT }, (_, index) => processedRow(index));
+  test('boot from durable state pays no acknowledgement at or below appliedSeq', async () => {
+    const store = createInboxStateStore(tempDbPath());
+    store.save(
+      { inboxType: 'agent-config', scopeKey: 'machine-1' },
+      { configs: {}, latestSlotKeyByRole: {} }
+    );
+    store.save(
+      { inboxType: 'machine-action-stream', scopeKey: 'machine-1' },
+      { streamId: 'stream-1', appliedSeq: APPLIED_SEQ }
+    );
     const acknowledged: unknown[] = [];
+    const afterSeqRequests: number[] = [];
     const backend = {
-      query: async (fn: unknown) => {
+      query: async (fn: unknown, args: Record<string, unknown>) => {
         const name = getFunctionName(fn as never);
-        if (name === getFunctionName(api.daemon.agentConfigInbox.listLatest)) return rows;
-        if (name === getFunctionName(api.daemon.agentConfigInbox.listPending)) return [];
+        if (name === getFunctionName(api.daemon.machineActionStream.getHead)) {
+          return { streamId: 'stream-1', seq: APPLIED_SEQ, acknowledgedSeq: APPLIED_SEQ };
+        }
+        if (name === getFunctionName(api.daemon.machineActionStream.listAfterSeq)) {
+          afterSeqRequests.push(Number(args.afterSeq));
+          return { streamId: 'stream-1', entries: [], hasMore: false };
+        }
         throw new Error(`unexpected query ${name}`);
       },
       mutation: async (fn: unknown, args: Record<string, unknown>) => {
         if (
           getFunctionName(fn as never) ===
-          getFunctionName(api.daemon.agentConfigInbox.markProcessed)
+          getFunctionName(api.daemon.machineActionStream.acknowledge)
         ) {
-          acknowledged.push(args.eventId);
+          expect(args.streamId).toBe('stream-1');
+          acknowledged.push(args.appliedSeq);
           await sleep(ACK_DELAY_MS);
-          return { processed: false };
+          return { streamId: 'stream-1', acknowledgedSeq: Number(args.appliedSeq) };
         }
         throw new Error('unexpected mutation');
       },
     };
     const registry = createAgentConfigRegistry({
-      sessionId: 'session-1',
       machineId: 'machine-1',
-      backend,
+      store,
+    });
+    const stream = createMachineActionStream({
+      machineId: 'machine-1',
+      runtime: createNodeMachineActionRuntime(),
+      gateway: createConvexMachineActionStreamGateway(backend, 'session-1', 'machine-1'),
+      store,
+      applier: createAgentConfigStreamApplier(registry),
     });
 
     const startedAt = Date.now();
-    await registry.start();
+    await stream.start();
     const elapsedMs = Date.now() - startedAt;
 
-    // Processed rows are already acknowledged: replay must not call markProcessed.
+    // The cursor is at the acknowledged head: nothing applies and nothing is re-acked.
     expect(acknowledged).toEqual([]);
-    // One round trip per processed row costs ROW_COUNT * ACK_DELAY_MS (400ms).
+    expect(afterSeqRequests).toEqual([APPLIED_SEQ]);
+    // One round trip per already-applied entry would cost APPLIED_SEQ * ACK_DELAY_MS.
     expect(elapsedMs).toBeLessThan(ACK_DELAY_MS * 4);
+    expect(registry.state?.('room-1', 'builder')).toBe('absent');
+    stream.stop();
+    store.close();
   });
 });

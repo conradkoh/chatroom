@@ -305,6 +305,7 @@ describe('listSessions', () => {
       prevSessionId: null,
       nextSessionId: null,
       hasTimelineMessages: true,
+      preSession: { endExclusive: null, nextSessionId: null },
     });
   });
 
@@ -320,6 +321,80 @@ describe('listSessions', () => {
       prevSessionId: null,
       nextSessionId: null,
       hasTimelineMessages: false,
+      preSession: null,
+    });
+  });
+
+  test('reports preSession with the first marker time and id when rows precede it', async () => {
+    const { sessionId } = await createTestSession('conversation-sessions-pre-session');
+    const chatroomId = await createChatroom(sessionId);
+
+    await insertMessage(chatroomId, 'user', 'before any marker', { targetRole: 'planner' });
+    const m1 = await insertMarker(chatroomId, 'session one');
+    const m1Time = await getMessageCreationTime(m1);
+    await insertMessage(chatroomId, 'planner', 'one reply', { type: 'handoff' });
+
+    const result = await t.query(api.conversation.listSessions, { sessionId, chatroomId });
+
+    expect(result.preSession).toEqual({ endExclusive: m1Time, nextSessionId: m1 });
+    expect(result.sessions.map((session) => session.sessionId)).toEqual([m1]);
+  });
+
+  test('reports preSession: null when the first timeline row is the first marker', async () => {
+    const { sessionId } = await createTestSession('conversation-sessions-no-pre-session');
+    const chatroomId = await createChatroom(sessionId);
+
+    // A non-timeline row before the marker is not a pre-session row.
+    await insertMessage(chatroomId, 'planner', 'progress only', { type: 'progress' });
+    await insertMarker(chatroomId, 'session one');
+
+    const result = await t.query(api.conversation.listSessions, { sessionId, chatroomId });
+
+    expect(result.preSession).toBeNull();
+  });
+
+  test('falls back to the latest session when fallbackToLatest is true', async () => {
+    const { sessionId } = await createTestSession('conversation-sessions-fallback');
+    const chatroomId = await createChatroom(sessionId);
+    const otherChatroomId = await createChatroom(sessionId);
+
+    const m1 = await insertMarker(chatroomId, 'one');
+    const m2 = await insertMarker(chatroomId, 'two');
+    const plainUser = await insertMessage(chatroomId, 'user', 'no marker', {
+      targetRole: 'planner',
+    });
+    const foreignMarker = await insertMarker(otherChatroomId, 'foreign marker');
+    const deletedMarker = await insertMarker(chatroomId, 'deleted marker');
+    await t.run((ctx) => ctx.db.delete('chatroom_messages', deletedMarker));
+
+    for (const selectedSessionMarkerId of [plainUser, foreignMarker, deletedMarker]) {
+      const result = await t.query(api.conversation.listSessions, {
+        sessionId,
+        chatroomId,
+        selectedSessionMarkerId,
+        fallbackToLatest: true,
+      });
+      expect(result.selectedSessionId).toBe(m2);
+      expect(result.sessions.map((session) => session.sessionId)).toEqual([m2]);
+      expect(result.prevSessionId).toBe(m1);
+    }
+
+    // Without a marker anywhere, the fallback returns the pre-session window.
+    const markerlessRoomId = await createChatroom(sessionId);
+    await insertMessage(markerlessRoomId, 'user', 'orphan row', { targetRole: 'planner' });
+    const empty = await t.query(api.conversation.listSessions, {
+      sessionId,
+      chatroomId: markerlessRoomId,
+      selectedSessionMarkerId: plainUser,
+      fallbackToLatest: true,
+    });
+    expect(empty).toEqual({
+      sessions: [],
+      selectedSessionId: null,
+      prevSessionId: null,
+      nextSessionId: null,
+      hasTimelineMessages: true,
+      preSession: { endExclusive: null, nextSessionId: null },
     });
   });
 });
@@ -544,5 +619,200 @@ describe('listSessionMessages', () => {
       }),
       'SESSION_NOT_FOUND'
     );
+  });
+});
+
+describe('listPreSessionMessages', () => {
+  test('returns only timeline rows before the first marker', async () => {
+    const { sessionId } = await createTestSession('conversation-pre-session-range');
+    const chatroomId = await createChatroom(sessionId);
+
+    const preMessage = await insertMessage(chatroomId, 'user', 'before any marker', {
+      targetRole: 'planner',
+    });
+    const preReply = await insertMessage(chatroomId, 'planner', 'pre reply', { type: 'handoff' });
+    await insertMessage(chatroomId, 'planner', 'progress row', { type: 'progress' });
+    await insertMessage(chatroomId, 'planner', 'join row', { type: 'join' });
+    const m1 = await insertMarker(chatroomId, 'session one');
+    await insertMessage(chatroomId, 'planner', 'session reply', { type: 'handoff' });
+
+    const result = await t.query(api.conversation.listPreSessionMessages, {
+      sessionId,
+      chatroomId,
+      endExclusive: null,
+      paginationOpts: { numItems: 50, cursor: null },
+    });
+
+    expect(result.page.map((message) => message._id)).toEqual([preMessage, preReply]);
+    expect(result.page.map((message) => message.type)).toEqual(['message', 'handoff']);
+    expect(result.page.map((message) => message._id)).not.toContain(m1);
+    expect(result.isDone).toBe(true);
+  });
+
+  test('clamps a wide or null endExclusive to the first marker and lets a narrow one narrow', async () => {
+    const { sessionId } = await createTestSession('conversation-pre-session-clamp');
+    const chatroomId = await createChatroom(sessionId);
+
+    const preMessage = await insertMessage(chatroomId, 'user', 'before any marker', {
+      targetRole: 'planner',
+    });
+    const m1 = await insertMarker(chatroomId, 'session one');
+    await insertMessage(chatroomId, 'planner', 'session reply', { type: 'handoff' });
+
+    const [preTime, m1Time] = await Promise.all([
+      getMessageCreationTime(preMessage),
+      getMessageCreationTime(m1),
+    ]);
+    const paginationOpts = { numItems: 50, cursor: null };
+
+    const wide = await t.query(api.conversation.listPreSessionMessages, {
+      sessionId,
+      chatroomId,
+      endExclusive: m1Time + 1_000_000,
+      paginationOpts,
+    });
+    expect(wide.page.map((message) => message._id)).toEqual([preMessage]);
+    expect(wide.page.map((message) => message._id)).not.toContain(m1);
+
+    const open = await t.query(api.conversation.listPreSessionMessages, {
+      sessionId,
+      chatroomId,
+      endExclusive: null,
+      paginationOpts,
+    });
+    expect(open.page.map((message) => message._id)).toEqual([preMessage]);
+
+    const narrow = await t.query(api.conversation.listPreSessionMessages, {
+      sessionId,
+      chatroomId,
+      endExclusive: preTime,
+      paginationOpts,
+    });
+    expect(narrow.page).toEqual([]);
+    expect(narrow.isDone).toBe(true);
+  });
+
+  test('returns every timeline row when the chatroom has no marker', async () => {
+    const { sessionId } = await createTestSession('conversation-pre-session-no-marker');
+    const chatroomId = await createChatroom(sessionId);
+
+    const first = await insertMessage(chatroomId, 'user', 'one', { targetRole: 'planner' });
+    const second = await insertMessage(chatroomId, 'planner', 'two', { type: 'handoff' });
+    await insertMessage(chatroomId, 'planner', 'progress', { type: 'progress' });
+
+    const result = await t.query(api.conversation.listPreSessionMessages, {
+      sessionId,
+      chatroomId,
+      endExclusive: null,
+      paginationOpts: { numItems: 50, cursor: null },
+    });
+
+    expect(result.page.map((message) => message._id)).toEqual([first, second]);
+    expect(result.isDone).toBe(true);
+  });
+
+  test('returns an empty page when no row precedes the first marker', async () => {
+    const { sessionId } = await createTestSession('conversation-pre-session-empty');
+    const chatroomId = await createChatroom(sessionId);
+
+    await insertMarker(chatroomId, 'session one');
+    await insertMessage(chatroomId, 'planner', 'session reply', { type: 'handoff' });
+
+    const result = await t.query(api.conversation.listPreSessionMessages, {
+      sessionId,
+      chatroomId,
+      endExclusive: null,
+      paginationOpts: { numItems: 50, cursor: null },
+    });
+
+    expect(result.page).toEqual([]);
+    expect(result.isDone).toBe(true);
+  });
+
+  test('paginates the pre-session range without duplicates or gaps', async () => {
+    const { sessionId } = await createTestSession('conversation-pre-session-pagination');
+    const chatroomId = await createChatroom(sessionId);
+
+    const expected: Id<'chatroom_messages'>[] = [];
+    for (let index = 0; index < 24; index += 1) {
+      expected.push(
+        await insertMessage(chatroomId, 'user', `pre ${index}`, { targetRole: 'planner' })
+      );
+      await insertMessage(chatroomId, 'planner', `progress ${index}`, { type: 'progress' });
+    }
+    const m1 = await insertMarker(chatroomId, 'session one');
+    await insertMessage(chatroomId, 'planner', 'session reply', { type: 'handoff' });
+
+    const collected: Id<'chatroom_messages'>[] = [];
+    let cursor: string | null = null;
+    let isDone = false;
+    while (!isDone) {
+      const batch = await t.query(api.conversation.listPreSessionMessages, {
+        sessionId,
+        chatroomId,
+        endExclusive: null,
+        paginationOpts: { numItems: 10, cursor },
+      });
+      collected.push(...batch.page.map((message) => message._id));
+      cursor = batch.continueCursor;
+      isDone = batch.isDone;
+    }
+
+    expect(collected).toEqual(expected);
+    expect(new Set(collected).size).toBe(collected.length);
+    expect(collected).not.toContain(m1);
+  });
+});
+
+describe('subscribePageTail', () => {
+  test('bounds a session tail at the next marker from listSessions', async () => {
+    const { sessionId } = await createTestSession('conversation-tail-session');
+    const chatroomId = await createChatroom(sessionId);
+
+    const m1 = await insertMarker(chatroomId, 'session one');
+    const replyOne = await insertMessage(chatroomId, 'planner', 'one reply', { type: 'handoff' });
+    const m2 = await insertMarker(chatroomId, 'session two');
+    await insertMessage(chatroomId, 'planner', 'two reply', { type: 'handoff' });
+
+    const window = await t.query(api.conversation.listSessions, {
+      sessionId,
+      chatroomId,
+      selectedSessionMarkerId: m1,
+    });
+    const m1Time = await getMessageCreationTime(m1);
+
+    const tail = await t.query(api.conversation.subscribePageTail, {
+      sessionId,
+      chatroomId,
+      afterCreationTime: m1Time,
+      endExclusive: window.sessions[0]!.endExclusive,
+    });
+
+    expect(tail?.map((message) => message._id)).toEqual([replyOne]);
+    expect(tail?.map((message) => message._id)).not.toContain(m2);
+  });
+
+  test('bounds a pre-session tail at the first marker from listSessions', async () => {
+    const { sessionId } = await createTestSession('conversation-tail-pre-session');
+    const chatroomId = await createChatroom(sessionId);
+
+    const preMessage = await insertMessage(chatroomId, 'user', 'before any marker', {
+      targetRole: 'planner',
+    });
+    const preReply = await insertMessage(chatroomId, 'planner', 'pre reply', { type: 'handoff' });
+    await insertMarker(chatroomId, 'session one');
+    await insertMessage(chatroomId, 'planner', 'session reply', { type: 'handoff' });
+
+    const window = await t.query(api.conversation.listSessions, { sessionId, chatroomId });
+    const preTime = await getMessageCreationTime(preMessage);
+
+    const tail = await t.query(api.conversation.subscribePageTail, {
+      sessionId,
+      chatroomId,
+      afterCreationTime: preTime,
+      endExclusive: window.preSession!.endExclusive,
+    });
+
+    expect(tail?.map((message) => message._id)).toEqual([preReply]);
   });
 });

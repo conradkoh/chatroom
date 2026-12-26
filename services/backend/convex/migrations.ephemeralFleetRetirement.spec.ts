@@ -1,10 +1,10 @@
 /**
  * Migration: ephemeral machine fleet retirement (Phase 1)
  *
- * Deletes retired ephemeral machine credentials and ephemeral machine rows,
- * unsets the retired setup machine id and clears Docker capability fields. The
- * spec runs on the real schema from `../test.setup`, so every insert also proves
- * that Phase 1 accepts the legacy shapes.
+ * Deletes retired ephemeral machine rows, unsets the retired setup machine id
+ * and clears Docker capability fields. The spec runs on the real schema from
+ * `../test.setup`, so every insert also proves that Phase 1 accepts the legacy
+ * shapes.
  */
 
 import { beforeAll, describe, expect, test, vi } from 'vitest';
@@ -15,65 +15,15 @@ import type { Id } from './_generated/dataModel';
 import { createTestSession } from '../tests/helpers/machine-credentials';
 
 let ownerId: Id<'users'>;
-let cliSessionDocId: Id<'cliSessions'>;
 
 beforeAll(async () => {
-  const { sessionId, userId } = await createTestSession('migration-ephemeral-fleet');
+  const { userId } = await createTestSession('migration-ephemeral-fleet');
   ownerId = userId;
-  cliSessionDocId = await t.run((ctx) =>
-    ctx.db.insert('cliSessions', {
-      sessionId: `cli-${sessionId}`,
-      userId,
-      isActive: true,
-      createdAt: 1,
-    })
-  );
 });
 
 function insertRoom(name: string) {
   return t.run((ctx) => ctx.db.insert('chatroom_rooms', { status: 'active', ownerId, name }));
 }
-
-describe('migration: purgeEphemeralMachineCredentials', () => {
-  test('deletes every credential row and is idempotent', async () => {
-    const firstId = await t.run((ctx) =>
-      ctx.db.insert('chatroom_machineCredentials', {
-        machineId: 'retired-machine-a',
-        userId: ownerId,
-        tokenHash: 'hash-a',
-        delegatingCliSessionId: cliSessionDocId,
-        createdAt: 1,
-        revokedAt: 2,
-        revokedReason: 'machine-deleted',
-      })
-    );
-    const secondId = await t.run((ctx) =>
-      ctx.db.insert('chatroom_machineCredentials', {
-        machineId: 'retired-machine-b',
-        userId: ownerId,
-        tokenHash: 'hash-b',
-        delegatingCliSessionId: cliSessionDocId,
-        createdAt: 1,
-      })
-    );
-
-    await t.mutation(internal.migrations.purgeEphemeralMachineCredentials, {
-      cursor: null,
-      batchSize: 100,
-      reset: true,
-    });
-
-    expect(await t.run((ctx) => ctx.db.get('chatroom_machineCredentials', firstId))).toBeNull();
-    expect(await t.run((ctx) => ctx.db.get('chatroom_machineCredentials', secondId))).toBeNull();
-
-    await t.mutation(internal.migrations.purgeEphemeralMachineCredentials, {
-      cursor: null,
-      batchSize: 100,
-      reset: true,
-    });
-    expect(await t.run((ctx) => ctx.db.query('chatroom_machineCredentials').collect())).toEqual([]);
-  });
-});
 
 describe('migration: purgeEphemeralFleetMachines', () => {
   test('deletes ephemeral rows and their scoped data while keeping registered machines', async () => {

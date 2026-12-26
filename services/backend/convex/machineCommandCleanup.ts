@@ -15,6 +15,9 @@ export const recoverExpiredClaims = internalMutation({
       )
       .take(200);
     for (const row of rows) {
+      // A stream-numbered row stays on the action stream; the claim path owns
+      // only unnumbered legacy rows.
+      if (row.seq !== undefined) continue;
       if (row.teamSwitchChatroomId !== undefined) {
         // A marked stop is never dropped by lease recovery. Replace the claimed
         // row with its pending form to preserve the command ID and attempt count,
@@ -74,6 +77,9 @@ export const cleanupExpiredMachineCommands = internalMutation({
       // Marked stops use the max-safe deadline, so this can never match one; keep
       // the guard so a corrupted sentinel can never erase the barrier.
       if (row.teamSwitchChatroomId !== undefined) continue;
+      // A numbered row belongs to the action stream; deleting it would leave a
+      // stream gap. The start handler checks its own deadline.
+      if (row.seq !== undefined) continue;
       await ctx.db.delete('chatroom_machineCommandInbox', row._id);
     }
     if (rows.length === 2000)

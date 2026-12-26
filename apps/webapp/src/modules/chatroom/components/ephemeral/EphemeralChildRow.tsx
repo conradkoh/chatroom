@@ -2,7 +2,15 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
-import { Archive, Mail, MailOpen, MoreVertical, RotateCcw, type LucideIcon } from 'lucide-react';
+import {
+  Archive,
+  GitBranch,
+  Mail,
+  MailOpen,
+  MoreVertical,
+  RotateCcw,
+  type LucideIcon,
+} from 'lucide-react';
 import {
   useCallback,
   useId,
@@ -50,6 +58,12 @@ const DENSITY = {
   nested: {
     row: 'group/child pl-3 pr-3 py-1.5 flex items-center gap-2 border-b border-chatroom-border',
     name: 'min-w-0 flex-1 truncate text-[11px] font-bold uppercase tracking-wide text-chatroom-text-primary',
+    nameStacked:
+      'min-w-0 truncate text-[11px] font-bold uppercase tracking-wide text-chatroom-text-primary',
+    branch:
+      'flex min-w-0 items-center gap-1 leading-3 text-[9px] font-mono uppercase tracking-wider text-chatroom-text-secondary',
+    branchText: 'min-w-0 flex-1 truncate',
+    branchIcon: 10,
     state: 'flex-shrink-0 text-[9px] font-bold uppercase tracking-wide',
     actions: 'flex flex-shrink-0 items-center gap-0.5',
     action:
@@ -60,6 +74,11 @@ const DENSITY = {
   panel: {
     row: 'group/child flex min-h-14 items-center gap-3 border-b border-chatroom-border px-4 py-2',
     name: 'min-w-0 flex-1 truncate text-[13px] font-bold text-chatroom-text-primary',
+    nameStacked: 'min-w-0 truncate text-[13px] font-bold text-chatroom-text-primary',
+    branch:
+      'flex min-w-0 items-center gap-1.5 leading-4 text-[10px] font-mono uppercase tracking-wider text-chatroom-text-secondary',
+    branchText: 'min-w-0 flex-1 truncate',
+    branchIcon: 12,
     state: 'shrink-0 text-[10px] font-bold uppercase tracking-wide',
     actions: 'flex flex-shrink-0 items-center gap-1',
     action:
@@ -70,6 +89,12 @@ const DENSITY = {
   listing: {
     row: 'group/child flex min-h-11 items-center gap-2 px-3 py-2',
     name: 'min-w-0 flex-1 truncate text-xs font-bold uppercase tracking-wide text-chatroom-text-primary',
+    nameStacked:
+      'min-w-0 truncate text-xs font-bold uppercase tracking-wide text-chatroom-text-primary',
+    branch:
+      'flex min-w-0 items-center gap-1 leading-3 text-[10px] font-mono uppercase tracking-wider text-chatroom-text-secondary',
+    branchText: 'min-w-0 flex-1 truncate',
+    branchIcon: 11,
     state: 'shrink-0 text-[10px] font-bold uppercase tracking-wider',
     actions: 'flex shrink-0 items-center gap-0.5',
     action:
@@ -371,7 +396,23 @@ function RowIdentity({
       {...navigation}
       className={`flex min-w-0 flex-1 items-center gap-2 ${navigation.role ? 'cursor-pointer' : ''}`}
     >
-      <span className={styles.name}>{name}</span>
+      {model.branch === null ? (
+        <span className={styles.name}>{name}</span>
+      ) : (
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className={styles.nameStacked}>{name}</span>
+          <span className={styles.branch}>
+            <GitBranch
+              size={styles.branchIcon}
+              aria-hidden
+              className="shrink-0 text-chatroom-text-muted"
+            />
+            <span data-testid="ephemeral-child-branch" className={styles.branchText}>
+              {model.branch}
+            </span>
+          </span>
+        </span>
+      )}
       {child.hasUnread && <span className="w-1.5 h-1.5 flex-shrink-0 bg-chatroom-accent" />}
       {model.word && (
         <span

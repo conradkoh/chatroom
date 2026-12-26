@@ -9,14 +9,13 @@
 import { api } from '../../../../api.js';
 import { scanFileTree } from '../../../../infrastructure/services/workspace/file-tree-scanner.js';
 import type { GitRootSnapshotReader } from '../../../../infrastructure/services/workspace/git-workspace-change-source.js';
-import { normalizeWorkingDirForLookup } from '../../../../infrastructure/services/workspace/normalize-working-dir.js';
 import {
   startWorkspaceFileTreeCoordinator,
   type WorkspaceFileTreeCoordinator,
 } from '../../../../infrastructure/services/workspace/workspace-file-tree-coordinator.js';
 import { getErrorMessage, isFileTreeSyncDisabledError } from '../../../../utils/convex-error.js';
-import type { DaemonSessionServiceShape } from '../../../entry/daemon-services.js';
-import { formatTimestamp } from '../../../entry/daemon-utils.js';
+import { formatTimestamp } from '../../../../utils/format-timestamp.js';
+import { normalizeWorkingDirForLookup } from '../../../domain/entities/workspace.js';
 import {
   createWorkspaceFileTreeCheckpointOutboxRegistry,
   createWorkspaceFileTreeDeltaOutboxRegistry,
@@ -25,8 +24,9 @@ import {
 } from '../../../infrastructure/outbox/index.js';
 import { createWorkspaceFileTreeCheckpointSend } from '../../../infrastructure/outbox/workspace-file-tree-checkpoint-send.js';
 import { createWorkspaceFileTreeDeltaSend } from '../../../infrastructure/outbox/workspace-file-tree-delta-send.js';
+import type { DaemonSessionIdentity } from '../../../infrastructure/session-identity.js';
 
-type FileTreeSession = Pick<DaemonSessionServiceShape, 'sessionId' | 'machineId' | 'backend'>;
+type FileTreeSession = DaemonSessionIdentity;
 
 type CoordinatorMap = Map<string, Promise<WorkspaceFileTreeCoordinator>>;
 

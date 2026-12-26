@@ -14,7 +14,8 @@ export type RoleStateService =
   | 'AgentProcessManager'
   | 'RoleDeliveryState'
   | 'TaskHandoffRepository'
-  | 'AgentConfigRegistry';
+  | 'TaskStateRepository'
+  | 'MachineActionStream';
 
 export type RoleStateReset =
   'clearRoleDeliveryState' | 'resetRole' | 'apm.reset' | 'resetDeliveryState' | 'survives';
@@ -24,25 +25,27 @@ export const OWNED_STATE_FILES = {
   taskService: 'packages/cli/src/daemon/services/task-service/service/task-service.ts',
   perTaskIntervalWatcher:
     'packages/cli/src/daemon/services/task-service/service/watchers/per-task-interval-watcher.ts',
-  taskReadDiscrepancyWatcher:
-    'packages/cli/src/daemon/services/task-service/service/watchers/task-read-discrepancy-watcher.ts',
   nativeTaskDeliveryQueue:
     'packages/cli/src/daemon/services/task-service/service/native-task-delivery-queue.ts',
   roleDeliveryState:
     'packages/cli/src/daemon/services/task-service/service/native-delivery/role-delivery-state.ts',
   inMemoryTaskDeliverySnapshots:
     'packages/cli/src/daemon/services/task-service/infrastructure/repository/in-memory-task-delivery-snapshot-store.ts',
-  taskInboxState: 'packages/cli/src/daemon/infrastructure/inbox/task-inbox-state.ts',
+  taskStateRepository: 'packages/cli/src/daemon/infrastructure/inbox/task-state-repository.ts',
   agentWorkManager:
     'packages/cli/src/daemon/services/agent-process-service/service/agent-work-manager.ts',
   agentProcessManagerService:
     'packages/cli/src/daemon/services/agent-process-service/service/agent-process-manager-service.ts',
-  agentProcessManager:
-    'packages/cli/src/daemon/services/agent-process-service/infrastructure/agent-process-manager.ts',
+  agentSlotRegistry:
+    'packages/cli/src/daemon/services/agent-process-service/infrastructure/agent-slot-registry.ts',
+  agentProcessExit:
+    'packages/cli/src/daemon/services/agent-process-service/infrastructure/agent-process-exit.ts',
+  agentProcessStop:
+    'packages/cli/src/daemon/services/agent-process-service/infrastructure/agent-process-stop.ts',
   taskHandoffRepository:
-    'packages/cli/src/daemon/services/task-service/infrastructure/repository/task-handoff-repository.ts',
-  agentConfigRegistry:
-    'packages/cli/src/daemon/services/chatroom-workspace-configuration-service/service/agent-config-registry.ts',
+    'packages/cli/src/daemon/services/task-service/infrastructure/repository/task-handoff/task-handoff-repository.ts',
+  machineActionStream:
+    'packages/cli/src/daemon/action-stream/domain/usecase/sync-machine-action-stream.ts',
 } as const;
 
 export type OwnedStateFile = (typeof OWNED_STATE_FILES)[keyof typeof OWNED_STATE_FILES];
@@ -106,16 +109,17 @@ export function findUnclassifiedStateDeclarations(
 
 const TASK_SERVICE = OWNED_STATE_FILES.taskService;
 const PER_TASK_INTERVAL_WATCHER = OWNED_STATE_FILES.perTaskIntervalWatcher;
-const READ_DISCREPANCY_WATCHER = OWNED_STATE_FILES.taskReadDiscrepancyWatcher;
 const DELIVERY_QUEUE = OWNED_STATE_FILES.nativeTaskDeliveryQueue;
 const ROLE_DELIVERY_STATE = OWNED_STATE_FILES.roleDeliveryState;
 const IN_MEMORY_SNAPSHOTS = OWNED_STATE_FILES.inMemoryTaskDeliverySnapshots;
-const TASK_INBOX_STATE = OWNED_STATE_FILES.taskInboxState;
+const TASK_STATE_REPOSITORY = OWNED_STATE_FILES.taskStateRepository;
 const WORK_MANAGER = OWNED_STATE_FILES.agentWorkManager;
 const PROCESS_MANAGER_SERVICE = OWNED_STATE_FILES.agentProcessManagerService;
-const PROCESS_MANAGER = OWNED_STATE_FILES.agentProcessManager;
+const SLOT_REGISTRY = OWNED_STATE_FILES.agentSlotRegistry;
+const PROCESS_EXIT = OWNED_STATE_FILES.agentProcessExit;
+const PROCESS_STOP = OWNED_STATE_FILES.agentProcessStop;
 const HANDOFF_REPOSITORY = OWNED_STATE_FILES.taskHandoffRepository;
-const CONFIG_REGISTRY = OWNED_STATE_FILES.agentConfigRegistry;
+const MACHINE_ACTION_STREAM = OWNED_STATE_FILES.machineActionStream;
 
 const LOCAL_TEMPORARY = 'local temporary within one call';
 const REGISTERED_LISTENERS = 'daemon-scoped listener set, not role-scoped';
@@ -123,24 +127,6 @@ const LOCAL_TIMER_HANDLE = 'local timer handle owned by its enclosing holder';
 
 export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   // ─── TaskService ──────────────────────────────────────────────────────────
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'turnFailureCounts',
-    reset: 'clearRoleDeliveryState',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'uncoveredLadder',
-    reset: 'clearRoleDeliveryState',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'redeliveryExhaustedKeys',
-    reset: 'clearRoleDeliveryState',
-  },
   {
     service: 'TaskService',
     file: TASK_SERVICE,
@@ -162,19 +148,7 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   {
     service: 'TaskService',
     file: TASK_SERVICE,
-    holder: 'backendTaskStatuses',
-    reset: 'clearRoleDeliveryState',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
     holder: 'workEvidence',
-    reset: 'clearRoleDeliveryState',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'taskReadIntentTokens',
     reset: 'clearRoleDeliveryState',
   },
   {
@@ -201,30 +175,9 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   {
     service: 'TaskService',
     file: TASK_SERVICE,
-    holder: 'taskReadDiscrepancyWatcher',
-    reset: 'clearRoleDeliveryState',
-    reason: 'clearRole clears the role evidence it evaluates',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
     holder: 'snapshots',
     reset: 'clearRoleDeliveryState',
     reason: 'evictRole removes the role snapshots',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'taskInboxState (entries)',
-    reset: 'survives',
-    reason: 'pending entries stay; release sets in-flight to pending',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_SERVICE,
-    holder: 'taskInboxState (tombstones)',
-    reset: 'survives',
-    reason: 'removed-task tombstones stay',
   },
   {
     service: 'TaskService',
@@ -239,6 +192,41 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
     holder: 'bootstrapRecoveryTimer',
     reset: 'survives',
     reason: 'daemon-scoped boot recovery timer, not role-scoped',
+  },
+  {
+    service: 'TaskService',
+    file: TASK_SERVICE,
+    holder: 'projectionReconcileTimer',
+    reset: 'survives',
+    reason: 'daemon-scoped projection reconcile timer, cleared on stop, not role-scoped',
+  },
+  {
+    service: 'TaskService',
+    file: TASK_SERVICE,
+    holder: 'periodicMirrorReconcileTimer',
+    reset: 'survives',
+    reason: 'daemon-scoped task mirror reconcile interval, cleared on stop, not role-scoped',
+  },
+  {
+    service: 'TaskService',
+    file: TASK_SERVICE,
+    holder: 'streamResetReconcileTimer',
+    reset: 'survives',
+    reason: 'daemon-scoped stream reset reconcile timer, cleared on stop, not role-scoped',
+  },
+  {
+    service: 'TaskService',
+    file: TASK_SERVICE,
+    holder: 'previousByKey',
+    reset: 'survives',
+    reason: LOCAL_TEMPORARY,
+  },
+  {
+    service: 'TaskService',
+    file: TASK_SERVICE,
+    holder: 'nextByKey',
+    reset: 'survives',
+    reason: LOCAL_TEMPORARY,
   },
   {
     service: 'TaskService',
@@ -291,6 +279,28 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   },
   {
     service: 'TaskService',
+    file: TASK_SERVICE,
+    holder: 'localStatusByTaskId',
+    reset: 'survives',
+    reason: LOCAL_TEMPORARY,
+  },
+  {
+    service: 'TaskService',
+    file: TASK_SERVICE,
+    holder: 'snapshotStatusByTaskId',
+    reset: 'survives',
+    reason: LOCAL_TEMPORARY,
+  },
+  {
+    service: 'TaskService',
+    file: TASK_SERVICE,
+    holder: 'syncFailureTasks',
+    reset: 'survives',
+    reason:
+      'daemon-scoped tracked sync failures, cleared on convergence and on stop, not role-scoped',
+  },
+  {
+    service: 'TaskService',
     file: PER_TASK_INTERVAL_WATCHER,
     holder: 'timers',
     reset: 'clearRoleDeliveryState',
@@ -305,38 +315,10 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   },
   {
     service: 'TaskService',
-    file: READ_DISCREPANCY_WATCHER,
-    holder: 'timer',
-    reset: 'survives',
-    reason: 'daemon-scoped interval; role evidence lives in TaskService maps',
-  },
-  {
-    service: 'TaskService',
     file: IN_MEMORY_SNAPSHOTS,
     holder: 'entries',
     reset: 'clearRoleDeliveryState',
     reason: 'evictRole removes the role snapshots',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_INBOX_STATE,
-    holder: 'tasks',
-    reset: 'survives',
-    reason: 'pending entries stay; release sets in-flight to pending',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_INBOX_STATE,
-    holder: 'tombstones',
-    reset: 'survives',
-    reason: 'removed-task tombstones stay',
-  },
-  {
-    service: 'TaskService',
-    file: TASK_INBOX_STATE,
-    holder: 'byKey',
-    reset: 'survives',
-    reason: LOCAL_TEMPORARY,
   },
 
   // ─── AgentWorkManager ─────────────────────────────────────────────────────
@@ -431,102 +413,102 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   // ─── AgentProcessManager ──────────────────────────────────────────────────
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: SLOT_REGISTRY,
     holder: 'slots',
     reset: 'apm.reset',
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: PROCESS_EXIT,
     holder: 'exitRetryQueue',
     reset: 'apm.reset',
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: PROCESS_EXIT,
     holder: 'exitRetryTimer',
     reset: 'apm.reset',
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: PROCESS_EXIT,
     holder: 'livenessSweepTimer',
     reset: 'survives',
     reason: 'daemon-scoped liveness sweep, not role-scoped',
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: SLOT_REGISTRY,
     holder: 'agentTurnEndedHandlers',
     reset: 'survives',
     reason: REGISTERED_LISTENERS,
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: SLOT_REGISTRY,
     holder: 'agentTurnProgressHandlers',
     reset: 'survives',
     reason: REGISTERED_LISTENERS,
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: SLOT_REGISTRY,
     holder: 'agentStartedHandlers',
     reset: 'survives',
     reason: REGISTERED_LISTENERS,
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: SLOT_REGISTRY,
     holder: 'agentSessionLostHandlers',
     reset: 'survives',
     reason: REGISTERED_LISTENERS,
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: SLOT_REGISTRY,
     holder: 'agentPresenceChangedHandlers',
     reset: 'survives',
     reason: REGISTERED_LISTENERS,
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: SLOT_REGISTRY,
     holder: 'typedCompletionSeenPids',
     reset: 'survives',
     reason: 'pid-scoped; cleared on the next start of the pid',
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: SLOT_REGISTRY,
     holder: 'serializedOperationTails',
     reset: 'survives',
     reason: 'in-flight operation tails settle on their own',
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: PROCESS_STOP,
     holder: 'targets',
     reset: 'survives',
     reason: LOCAL_TEMPORARY,
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: PROCESS_STOP,
     holder: 'byPid',
     reset: 'survives',
     reason: LOCAL_TEMPORARY,
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: PROCESS_STOP,
     holder: 'timer',
     reset: 'survives',
     reason: LOCAL_TIMER_HANDLE,
   },
   {
     service: 'AgentProcessManager',
-    file: PROCESS_MANAGER,
+    file: PROCESS_STOP,
     holder: 'knownEntries',
     reset: 'survives',
     reason: LOCAL_TEMPORARY,
@@ -568,6 +550,49 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
 
   // ─── Surviving durable stores ─────────────────────────────────────────────
   {
+    service: 'TaskStateRepository',
+    file: TASK_STATE_REPOSITORY,
+    holder: 'byKey',
+    reset: 'survives',
+    reason: LOCAL_TEMPORARY,
+  },
+  {
+    service: 'TaskStateRepository',
+    file: TASK_STATE_REPOSITORY,
+    holder: 'incomingIds',
+    reset: 'survives',
+    reason: LOCAL_TEMPORARY,
+  },
+  {
+    service: 'TaskStateRepository',
+    file: TASK_STATE_REPOSITORY,
+    holder: 'tasks',
+    reset: 'survives',
+    reason: 'durable task state; the daemon uses task-state.sqlite, Maps are the test default',
+  },
+  {
+    service: 'TaskStateRepository',
+    file: TASK_STATE_REPOSITORY,
+    holder: 'attempts',
+    reset: 'survives',
+    reason:
+      'durable failure counts, uncovered ladder, and parked keys; the daemon uses task-state.sqlite',
+  },
+  {
+    service: 'TaskStateRepository',
+    file: TASK_STATE_REPOSITORY,
+    holder: 'markers',
+    reset: 'survives',
+    reason: 'durable active-task markers; the daemon uses task-state.sqlite',
+  },
+  {
+    service: 'TaskStateRepository',
+    file: TASK_STATE_REPOSITORY,
+    holder: 'pendingSync',
+    reset: 'survives',
+    reason: 'durable dirty sync set; the daemon uses task-state.sqlite',
+  },
+  {
     service: 'TaskHandoffRepository',
     file: HANDOFF_REPOSITORY,
     holder: 'task_handoffs',
@@ -582,59 +607,59 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
     reason: 'coverage evidence (in-memory repository)',
   },
   {
-    service: 'AgentConfigRegistry',
-    file: CONFIG_REGISTRY,
-    holder: 'configs',
+    service: 'MachineActionStream',
+    file: MACHINE_ACTION_STREAM,
+    holder: 'cursor',
     reset: 'survives',
-    reason: 'launch configuration',
+    reason: 'durable machine action cursor in inboxes.sqlite; rehydrated at boot',
   },
   {
-    service: 'AgentConfigRegistry',
-    file: CONFIG_REGISTRY,
-    holder: 'latestEventTimes',
+    service: 'MachineActionStream',
+    file: MACHINE_ACTION_STREAM,
+    holder: 'boundStreamId',
     reset: 'survives',
-    reason: 'launch configuration ordering',
+    reason: 'durable cursor stream identity; rehydrated at boot and rebound on reset',
   },
   {
-    service: 'AgentConfigRegistry',
-    file: CONFIG_REGISTRY,
-    holder: 'latestSlotKeyByRole',
+    service: 'MachineActionStream',
+    file: MACHINE_ACTION_STREAM,
+    holder: 'knownHeadSeq',
     reset: 'survives',
-    reason: 'launch configuration lookup',
+    reason: 'stream head position; re-read on every sync',
   },
   {
-    service: 'AgentConfigRegistry',
-    file: CONFIG_REGISTRY,
-    holder: 'pendingEventIds',
+    service: 'MachineActionStream',
+    file: MACHINE_ACTION_STREAM,
+    holder: 'acknowledgedSeq',
     reset: 'survives',
-    reason: 'config inbox acknowledgement bookkeeping',
+    reason: 'backend-confirmed cursor; re-read from getHead on boot',
   },
   {
-    service: 'AgentConfigRegistry',
-    file: CONFIG_REGISTRY,
-    holder: 'pendingConfigKeys',
+    service: 'MachineActionStream',
+    file: MACHINE_ACTION_STREAM,
+    holder: 'ackRetryTimer',
     reset: 'survives',
-    reason: 'config inbox acknowledgement bookkeeping',
+    reason: 'cursor acknowledgement retry, cleared on stop',
   },
   {
-    service: 'AgentConfigRegistry',
-    file: CONFIG_REGISTRY,
-    holder: 'pendingEventKeys',
+    service: 'MachineActionStream',
+    file: MACHINE_ACTION_STREAM,
+    holder: 'syncRetryTimer',
     reset: 'survives',
-    reason: 'config inbox acknowledgement bookkeeping',
+    reason: 'failed sync retry, cleared on stop',
   },
   {
-    service: 'AgentConfigRegistry',
-    file: CONFIG_REGISTRY,
-    holder: 'ackRetryTimers',
-    reset: 'survives',
-    reason: 'config inbox acknowledgement retries',
-  },
-  {
-    service: 'AgentConfigRegistry',
-    file: CONFIG_REGISTRY,
+    service: 'MachineActionStream',
+    file: MACHINE_ACTION_STREAM,
     holder: 'timer',
     reset: 'survives',
     reason: LOCAL_TIMER_HANDLE,
+  },
+  {
+    service: 'MachineActionStream',
+    file: MACHINE_ACTION_STREAM,
+    holder: 'lanes',
+    reset: 'survives',
+    reason: LOCAL_TEMPORARY,
   },
 ];

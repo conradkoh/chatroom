@@ -22,14 +22,14 @@ Agents without a harness (`agentType: 'custom'`) are not native. They keep the `
 
 **Current native harnesses:** `cursor-sdk`, `opencode-sdk`, `pi-sdk`, `claude-sdk`, `codex-sdk`, `antigravity-sdk`, `deepseek-sdk`.
 
-`deepseek-sdk` is direct-harness only: its `RemoteAgentService` defines `spawn()` and `resumeTurn()` to throw `DIRECT_HARNESS_ONLY_REFUSAL`, and main-room choices exclude it with `isMainRoomHarness`. Keep it in the machine report, `chatroom harness status`, and the direct-harness, workspace, and agentic-query controls.
+`deepseek-sdk` is direct-harness only: its `RemoteAgentService` defines `spawn()` and `resumeTurn()` to throw `DIRECT_HARNESS_ONLY_REFUSAL`, and main-room choices exclude it with `isMainRoomHarness`. A main-room surface that receives a machine report of an excluded harness must name it and print this sentence: DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only. Keep it in the machine report, `chatroom harness status`, and the direct-harness, workspace, and agentic-query controls.
 
 **Turn-end policy:** Native harnesses idle in-process after each turn. The daemon emits `native:waiting` without calling `resumeTurn` when the agent has no active assigned work (`task.acknowledged` / `task.inProgress`). Task injection uses `resumeTurn` only when delivering user work.
 
 **Participant heartbeat actions** (emitted by the daemon):
 
 - **Native harnesses:** `native:waiting` → WAITING; `native:task-injected` when a task is injected → ACKNOWLEDGED (`task.acknowledged`)
-- **All harnesses:** daemon-local turn progress calls `TaskService.handleAgentTurnProgress`, which records work evidence and enqueues a revision-guarded `task_read` lifecycle fact through the durable lifecycle outbox; `projectAgentLifecycleFact` projects it to `in_progress` / UI **WORKING** through `transitionTask`. A discrepancy watcher repeats the intent when evidence stays fresh and the task stays `acknowledged` past the threshold.
+- **All harnesses:** daemon-local turn progress calls `TaskService.handleAgentTurnProgress`, which records work evidence and starts the task in the durable task store; the task projection outbox publishes `in_progress` with `startedAt`, and the projection writer is the single Convex task-status writer. A discrepancy watcher repeats the intent when evidence stays fresh and the task stays `acknowledged` past the threshold.
 
 Native SDK harnesses with a typed activity emitter report once per turn via `wireTokenActivityReporting`. Used by `AgentProcessManager` (multi-agent team roles only). The enhancer daemon is a one-off worker. It registers an ephemeral `enhancer` participant when `claimForSpawn` starts the job. Then task `pending → in_progress` happens through the same task lifecycle use cases as team agents. Team agents do **not** need to run `task read` to mark work as in progress — producing harness output is the signal.
 
@@ -311,6 +311,8 @@ Inject optional deps (`sessionMetadataStore`, etc.) for opencode-sdk isolation t
 - [ ] `index.ts` barrel export
 - [ ] Registered in `init-registry.ts`
 - [ ] `init-registry.test.ts` updated
+- [ ] Decide if the harness runs as a main-room agent or direct-harness only. For direct-harness only, add it to `MAIN_ROOM_EXCLUDED_HARNESSES` in `services/backend/src/domain/entities/agent.ts` and confirm the main-room surfaces exclude it and print the `directHarnessOnlyInstalledNotice` sentence: `services/backend/src/domain/usecase/agent/get-agent-model-options.ts`, `services/backend/src/domain/usecase/agent/get-agent-config-for-start.ts`, `chatroom agent config models` (`packages/cli/src/commands/agent/index.ts`), the setup and switch-workspace steps, and the agent controls.
+- [ ] Add the harness surface assertions to `apps/webapp/tests/e2e/specs/downstream/deepseek-harness-surfaces.spec.ts`.
 - [ ] Unit tests with mocked `deps` (and mocked SDK if applicable)
 - [ ] No changes to daemon/use-case layers unless the contract requires it
 
@@ -340,7 +342,7 @@ When a new `agent.requestStart` arrives for the same chatroom+role, the daemon t
 
 Native harnesses (`cursor-sdk`, `opencode-sdk`, `pi-sdk`, `claude-sdk`, `codex-sdk`, `antigravity-sdk`) idle in-process after each turn; the daemon injects tasks via `resumeTurnForSlot` instead of turn-end auto-resume.
 
-`deepseek-sdk` is direct-harness only: it refuses main-room `spawn` and `resumeTurn` with `DIRECT_HARNESS_ONLY_REFUSAL` and is excluded from main-room choices with `filterMainRoomHarnesses`.
+`deepseek-sdk` is direct-harness only: it refuses main-room `spawn` and `resumeTurn` with `DIRECT_HARNESS_ONLY_REFUSAL` and is excluded from main-room choices with `filterMainRoomHarnesses`. A main-room surface that receives a machine report of an excluded harness must name it and print this sentence: DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only.
 
 A **restart** always kills via `doStop` regardless of resume state; a repeated
 `requestStart` is an idempotent ensure when the daemon still tracks a live PID.

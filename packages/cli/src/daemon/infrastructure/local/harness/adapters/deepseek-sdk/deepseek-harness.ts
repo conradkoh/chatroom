@@ -15,13 +15,6 @@ import { homedir } from 'node:os';
 import { DeepseekSdkSession } from './deepseek-session.js';
 import { buildAgentSpawnEnv } from '../../../../../../infrastructure/convex/spawn-env.js';
 import { getMachineId } from '../../../../../../infrastructure/machine/storage.js';
-import {
-  assertGatewayModelSelection,
-  getActiveAIGatewayDeepseekModels,
-  getActiveAIGatewayDeepseekPatchPath,
-  getActiveAIGatewayRouting,
-} from '../../../../../ai-gateway/index.js';
-import { GATEWAY_PROVIDER_ID } from '../../../../../ai-gateway/types.js';
 import type {
   BoundHarness,
   BoundHarnessFactory,
@@ -36,6 +29,13 @@ import type {
   PublishedAgent,
   PublishedProvider,
 } from '../../../../../domain/entities/machine-capabilities.js';
+import {
+  getActiveAIGatewayDeepseekModels,
+  getActiveAIGatewayDeepseekPatchPath,
+  getActiveAIGatewayRouting,
+} from '../../gateway-routing/active-routing.js';
+import { GATEWAY_PROVIDER_ID } from '../../gateway-routing/constants.js';
+import { assertGatewayModelSelection } from '../../gateway-routing/selection.js';
 import {
   listDeepseekModelInfos,
   listDeepseekProviders,

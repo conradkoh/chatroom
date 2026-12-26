@@ -15,11 +15,11 @@ import type {
   SavedCommandUpdateInput,
 } from '../types/savedCommand';
 import {
-  SAVED_COMMAND_SCOPE_HINTS,
-  SAVED_COMMAND_SCOPE_LABELS,
   SAVED_COMMAND_SCOPES,
   SAVED_COMMAND_TYPE_LABELS,
   SAVED_COMMAND_TYPES,
+  savedCommandScopeHint,
+  savedCommandScopeLabel,
 } from '../types/savedCommand';
 import { checkDuplicateSavedCommandName } from '../utils/savedCommandValidation';
 
@@ -38,6 +38,8 @@ interface SavedCommandModalProps {
   existingNamesByScope: Record<SavedCommandScope, string[]>;
   /** Default scope in create mode (ignored in edit mode). */
   defaultScope?: SavedCommandScope;
+  /** True in an ephemeral chatroom. The chatroom scope then names the main chatroom. */
+  isEphemeralChatroom?: boolean;
 }
 
 /**
@@ -68,6 +70,7 @@ export function SavedCommandModal({
   initial,
   existingNamesByScope = { user: [], chatroom: [] },
   defaultScope,
+  isEphemeralChatroom = false,
 }: SavedCommandModalProps) {
   if (!isOpen) return null;
   return (
@@ -80,6 +83,7 @@ export function SavedCommandModal({
       initial={initial}
       existingNamesByScope={existingNamesByScope}
       defaultScope={defaultScope}
+      isEphemeralChatroom={isEphemeralChatroom}
     />
   );
 }
@@ -92,6 +96,7 @@ function SavedCommandForm({
   initial,
   existingNamesByScope = { user: [], chatroom: [] },
   defaultScope,
+  isEphemeralChatroom = false,
 }: SavedCommandModalProps) {
   const isEditMode = Boolean(initial);
   const [type, setType] = useState<SavedCommandType>(initial?.type ?? 'prompt');
@@ -297,10 +302,10 @@ function SavedCommandForm({
         role="dialog"
         aria-modal="true"
         aria-labelledby="saved-command-modal-title"
-        className="relative bg-chatroom-bg-tertiary border-2 border-chatroom-border w-full max-w-md mx-4 flex flex-col"
+        className="relative bg-chatroom-bg-tertiary border-2 border-chatroom-border w-full max-w-md mx-4 flex flex-col max-h-[calc(100dvh-1rem)]"
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b-2 border-chatroom-border">
+        <div className="flex shrink-0 items-center justify-between px-4 py-3 border-b-2 border-chatroom-border">
           <h2
             id="saved-command-modal-title"
             className="text-sm font-bold uppercase tracking-wider text-chatroom-text-primary"
@@ -316,91 +321,98 @@ function SavedCommandForm({
           </button>
         </div>
 
-        {/* Content */}
-        <div className="flex flex-col gap-4 px-4 py-4 bg-chatroom-bg-primary">
-          {/* Type selector */}
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor="command-type"
-              className="text-xs font-medium text-chatroom-text-secondary uppercase tracking-wider"
-            >
-              Type
-            </label>
-            <select
-              id="command-type"
-              value={type}
-              onChange={(e) => setType(e.target.value as SavedCommandType)}
-              disabled={isEditMode || isSubmitting}
-              className="w-full px-3 py-2 text-sm bg-chatroom-bg-primary border border-chatroom-border text-chatroom-text-primary focus:outline-none focus:border-chatroom-border-strong transition-colors rounded-none disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              {SAVED_COMMAND_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {SAVED_COMMAND_TYPE_LABELS[t]}
-                </option>
-              ))}
-            </select>
+        {/* Body */}
+        <div className="flex min-h-0 flex-1 flex-col bg-chatroom-bg-primary">
+          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
+            {/* Type selector */}
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="command-type"
+                className="text-xs font-medium text-chatroom-text-secondary uppercase tracking-wider"
+              >
+                Type
+              </label>
+              <select
+                id="command-type"
+                value={type}
+                onChange={(e) => setType(e.target.value as SavedCommandType)}
+                disabled={isEditMode || isSubmitting}
+                className="w-full px-3 py-2 text-sm bg-chatroom-bg-primary border border-chatroom-border text-chatroom-text-primary focus:outline-none focus:border-chatroom-border-strong transition-colors rounded-none disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {SAVED_COMMAND_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {SAVED_COMMAND_TYPE_LABELS[t]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Scope selector */}
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="command-scope"
+                className="text-xs font-medium text-chatroom-text-secondary uppercase tracking-wider"
+              >
+                Scope
+              </label>
+              <select
+                id="command-scope"
+                value={scope}
+                onChange={(e) => {
+                  setScope(e.target.value as SavedCommandScope);
+                  setNameError('');
+                }}
+                disabled={isSubmitting}
+                className="w-full px-3 py-2 text-sm bg-chatroom-bg-primary border border-chatroom-border text-chatroom-text-primary focus:outline-none focus:border-chatroom-border-strong transition-colors rounded-none disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {SAVED_COMMAND_SCOPES.map((s) => (
+                  <option key={s} value={s}>
+                    {savedCommandScopeLabel(s, isEphemeralChatroom)}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-chatroom-text-muted">
+                {savedCommandScopeHint(scope, isEphemeralChatroom)}
+              </p>
+            </div>
+
+            {/* Name field */}
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="command-name"
+                className="text-xs font-medium text-chatroom-text-secondary uppercase tracking-wider"
+              >
+                Name
+              </label>
+              <input
+                ref={nameInputRef}
+                id="command-name"
+                type="text"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setNameError('');
+                }}
+                onKeyDown={handleKeyDown}
+                placeholder="e.g. Summarize thread"
+                className="w-full px-3 py-2 text-sm bg-chatroom-bg-primary border border-chatroom-border text-chatroom-text-primary placeholder:text-chatroom-text-muted focus:outline-none focus:border-chatroom-border-strong transition-colors rounded-none"
+                disabled={isSubmitting}
+              />
+              {nameError && <p className="text-xs text-chatroom-status-error">{nameError}</p>}
+            </div>
+
+            {/* Type-specific body */}
+            {renderTypeBody()}
           </div>
-
-          {/* Scope selector */}
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor="command-scope"
-              className="text-xs font-medium text-chatroom-text-secondary uppercase tracking-wider"
-            >
-              Scope
-            </label>
-            <select
-              id="command-scope"
-              value={scope}
-              onChange={(e) => {
-                setScope(e.target.value as SavedCommandScope);
-                setNameError('');
-              }}
-              disabled={isSubmitting}
-              className="w-full px-3 py-2 text-sm bg-chatroom-bg-primary border border-chatroom-border text-chatroom-text-primary focus:outline-none focus:border-chatroom-border-strong transition-colors rounded-none disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              {SAVED_COMMAND_SCOPES.map((s) => (
-                <option key={s} value={s}>
-                  {SAVED_COMMAND_SCOPE_LABELS[s]}
-                </option>
-              ))}
-            </select>
-            <p className="text-xs text-chatroom-text-muted">{SAVED_COMMAND_SCOPE_HINTS[scope]}</p>
-          </div>
-
-          {/* Name field */}
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor="command-name"
-              className="text-xs font-medium text-chatroom-text-secondary uppercase tracking-wider"
-            >
-              Name
-            </label>
-            <input
-              ref={nameInputRef}
-              id="command-name"
-              type="text"
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                setNameError('');
-              }}
-              onKeyDown={handleKeyDown}
-              placeholder="e.g. Summarize thread"
-              className="w-full px-3 py-2 text-sm bg-chatroom-bg-primary border border-chatroom-border text-chatroom-text-primary placeholder:text-chatroom-text-muted focus:outline-none focus:border-chatroom-border-strong transition-colors rounded-none"
-              disabled={isSubmitting}
-            />
-            {nameError && <p className="text-xs text-chatroom-status-error">{nameError}</p>}
-          </div>
-
-          {/* Type-specific body */}
-          {renderTypeBody()}
-
-          <InlineFeedback feedback={saveFeedback} />
+          {saveFeedback ? (
+            <div className="shrink-0 px-4 pb-4">
+              <InlineFeedback feedback={saveFeedback} />
+            </div>
+          ) : null}
         </div>
 
         {/* Footer */}
-        <div className="flex items-center gap-2 px-4 py-3 border-t-2 border-chatroom-border bg-chatroom-bg-tertiary">
+        <div className="flex shrink-0 items-center gap-2 px-4 py-3 border-t-2 border-chatroom-border bg-chatroom-bg-tertiary">
           <button
             type="button"
             onClick={handleSubmit}

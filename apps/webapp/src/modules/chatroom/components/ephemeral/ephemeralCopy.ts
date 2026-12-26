@@ -34,6 +34,11 @@ export const EPHEMERAL_GROUP_LABEL = 'Ephemeral chatrooms';
 /** Shown when a child has no name yet, so a row never renders an empty label. */
 export const EPHEMERAL_CHILD_FALLBACK_NAME = 'Ephemeral chatroom';
 
+/** The branch label for a detached head. Matches WorkspaceBottomBar's branchDisplay. */
+export const EPHEMERAL_BRANCH_LABELS = {
+  detachedHead: 'detached HEAD',
+} as const;
+
 /** Shown when a retained request has no active failure category or step label. */
 export const EPHEMERAL_FAILURE_FALLBACK = 'Setup failed';
 export const EPHEMERAL_STEP_FALLBACK = 'Unknown setup step';

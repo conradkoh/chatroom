@@ -12,6 +12,7 @@ import { RECOVERY_GRACE_PERIOD_MS } from '../config/reliability';
 import type { Id } from './_generated/dataModel';
 import { mutation, query } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
+import { requireMachineOwner } from './auth/cli/machineAccess';
 import { getSession } from './auth/session';
 import { withActiveTeamStructure } from './lib/chatroomTeam';
 import { areAllAgentsWaiting, getAndIncrementQueuePosition } from './lib/chatroomUtils';
@@ -24,7 +25,10 @@ import {
   withMarkdownContent,
 } from '../src/domain/entities/markdown-content';
 import { getTeamEntryPoint } from '../src/domain/entities/team';
+import { resolveRolePlacement } from '../src/domain/usecase/agent/get-role-placement';
+import { authorizeRoomOwnerMachine } from '../src/domain/usecase/agent/room-owner-machine';
 import { assertTeamSwitchStopComplete } from '../src/domain/usecase/agent/team-switch-stop';
+import { enqueueMachineCommand } from '../src/domain/usecase/machine/enqueue-machine-command';
 import { writeWorkspaceTaskInboxEvent } from '../src/domain/usecase/machine/write-workspace-task-inbox-event';
 import { acknowledgePendingTask } from '../src/domain/usecase/task/acknowledge-pending-task';
 import { syncActiveTaskHeader } from '../src/domain/usecase/task/active-task-header';
@@ -35,8 +39,10 @@ import {
 } from '../src/domain/usecase/task/create-task';
 import { fetchTaskSourceAttachments } from '../src/domain/usecase/task/fetch-task-source-attachments';
 import { promoteNextTask as promoteNextTaskUsecase } from '../src/domain/usecase/task/promote-next-task';
-import { readTask as readTaskUsecase } from '../src/domain/usecase/task/read-task';
-import { releaseTaskAfterTurnFailure as releaseTaskAfterTurnFailureUsecase } from '../src/domain/usecase/task/release-task-after-turn-failure';
+import {
+  getTaskReadView as getTaskReadViewUsecase,
+  readTask as readTaskUsecase,
+} from '../src/domain/usecase/task/read-task';
 import { requireTaskBacklogChatroom } from '../src/domain/usecase/task/require-task-backlog-chatroom';
 import {
   countActiveTasksFromSource,
@@ -47,6 +53,7 @@ import {
   transitionTask,
   type TransitionTaskOptions,
 } from '../src/domain/usecase/task/transition-task';
+import { writeMachineTaskChange } from '../src/domain/usecase/task/write-machine-task-change';
 
 /** Maximum number of active tasks per chatroom. */
 const MAX_ACTIVE_TASKS = 100;
@@ -169,6 +176,11 @@ export const updateTaskStartInNewSession = mutation({
     const updatedTask = await ctx.db.get('chatroom_tasks', args.taskId);
     if (updatedTask) {
       await writeWorkspaceTaskInboxEvent(ctx, WorkspaceTaskInboxEventType.TaskUpdated, updatedTask);
+      await writeMachineTaskChange(ctx, {
+        previous: task,
+        next: updatedTask,
+        origin: 'ingress',
+      });
     }
   },
 });
@@ -203,6 +215,11 @@ export const redeliverTask = mutation({
     const refreshedTask = await ctx.db.get('chatroom_tasks', task._id);
     if (!refreshedTask) throw new Error('Task disappeared during redelivery');
     await syncActiveTaskHeader(ctx, refreshedTask);
+    await writeMachineTaskChange(ctx, {
+      previous: task,
+      next: refreshedTask,
+      origin: 'ingress',
+    });
     return { taskId: task._id, updatedAt: refreshedTask.updatedAt };
   },
 });
@@ -229,6 +246,20 @@ export const claimTask = mutation({
     // A room that still owes the previous team's stop cannot hand work to an
     // old process, including an idempotent re-claim of an already-held task.
     await assertTeamSwitchStopComplete(ctx, args.chatroomId);
+
+    // For every role with a machine placement the daemon owns the claim: it
+    // claims locally and publishes a task projection fact. Only the custom
+    // role path without a placement still claims through this mutation.
+    const placement = await resolveRolePlacement(ctx, {
+      chatroomId: args.chatroomId,
+      role: args.role,
+    });
+    if (placement !== null) {
+      throw new ConvexError({
+        code: 'TASK_CLAIM_DAEMON_OWNED',
+        message: 'Task claims for placed roles are owned by the daemon task projection',
+      });
+    }
 
     const rawChatroom = await ctx.db.get('chatroom_rooms', args.chatroomId);
     if (!rawChatroom) {
@@ -325,15 +356,26 @@ export const readTask = mutation({
   },
 });
 
-/** Releases a single in-flight task back to pending after a native turn failure. */
-export const releaseTaskAfterTurnFailure = mutation({
+/**
+ * Returns the task view for the daemon CLI gateway without a status change.
+ * The daemon applies the start transition locally and projects it.
+ */
+export const getTaskReadView = query({
   args: singleTaskMutationArgs,
   handler: async (ctx, args) => {
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-    return releaseTaskAfterTurnFailureUsecase(ctx, {
+    const task = await ctx.db.get('chatroom_tasks', args.taskId);
+    const backlogChatroomId = await requireTaskBacklogChatroom(
+      ctx,
+      args.sessionId,
+      args.chatroomId,
+      task ? [task] : []
+    );
+    return getTaskReadViewUsecase(ctx, {
       chatroomId: args.chatroomId,
       role: args.role,
       taskId: args.taskId,
+      backlogChatroomId,
     });
   },
 });
@@ -344,6 +386,13 @@ export const completeTaskById = mutation({
     ...SessionIdArg,
     taskId: v.id('chatroom_tasks'),
     force: v.optional(v.boolean()),
+    /**
+     * Complete the task directly in Convex and send no machine command.
+     * Valid only for `acknowledged` tasks. Omitted keeps placement routing:
+     * an online placed machine receives one `task_complete` command; an
+     * offline or unplaced role completes directly.
+     */
+    direct: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const task = await ctx.db.get('chatroom_tasks', args.taskId);
@@ -364,11 +413,65 @@ export const completeTaskById = mutation({
         throw new Error(`Task is ${task.status}. Use --force to complete an active task.`);
       }
 
-      // Use FSM for transition.
+      if (args.direct === true) {
+        // The Close All Acknowledged exception: write completion here and
+        // send no machine command. Keep the exception to acknowledged tasks
+        // so a stale UI selection cannot close in-progress work.
+        if (task.status !== 'acknowledged') {
+          throw new ConvexError({
+            code: 'INVALID_TASK_STATUS',
+            message: 'Direct completion is only valid for acknowledged tasks',
+          });
+        }
+      } else {
+        const placement = task.assignedTo
+          ? await resolveRolePlacement(ctx, {
+              chatroomId: task.chatroomId,
+              role: task.assignedTo,
+            })
+          : null;
+        let machineOnline = false;
+        if (placement !== null) {
+          const machineStatus = await ctx.db
+            .query('chatroom_machineStatus')
+            .withIndex('by_machineId', (q) => q.eq('machineId', placement.machineId))
+            .first();
+          machineOnline = machineStatus?.status === 'online';
+        }
+
+        // The daemon owns completion for a placed role while its machine is online:
+        // it completes locally and projects `completed` with `completedAt`.
+        // A machine with no live daemon cannot apply the action, so Convex completes
+        // the task directly and the machine stream receives a task_change delete.
+        // Only the custom-role path without a placement and an offline machine
+        // reach the direct completion below.
+        if (placement !== null && machineOnline) {
+          await enqueueMachineCommand(ctx, {
+            machineId: placement.machineId,
+            command: {
+              type: 'task_complete',
+              chatroomId: task.chatroomId,
+              role: placement.role,
+              taskId: task._id,
+            },
+          });
+          return { success: true, taskId: args.taskId, wasForced: true };
+        }
+      }
+
+      // Use FSM for transition. This direct completion covers an explicit
+      // `direct: true` call, a custom role with no placement, and a placed role
+      // whose machine has no live daemon.
       // Pass skipAgentStatusUpdate=true to suppress the task.completed event and participant
       // status patch. The agent process may still be running — it will update its own status
       // naturally when it calls get-next-task (→ agent.waiting) or crashes (→ agent.exited).
       // Emitting agent status events here would mislead the UI.
+      // Only a user-origin task keeps automatic promotion on the direct path;
+      // an agent-origin completion leaves promotion to the next trigger.
+      // Do not set skipWorkspaceTaskInbox: its header sync removes the slim
+      // active-task header row that daemon.taskStatus.listActive reads.
+      // autoPromoteUnplacedRoom returns daemon_owned for a placed room, so a
+      // placed room promotes nothing after a direct close.
       await transitionTask(ctx, args.taskId, 'completed', 'completeTaskById', undefined, {
         skipAgentStatusUpdate: true,
         skipAutoPromotion: task.createdBy !== 'user',
@@ -382,9 +485,10 @@ export const completeTaskById = mutation({
         );
       }
 
-      // Queue promotion is not triggered by completeTask. Promotion happens on
-      // handoff-to-user, force-complete of user-origin tasks, or manual promote.
-
+      // Queue promotion for a placed room is daemon-owned: the force-complete
+      // routes through the daemon, which requests promotion after the local
+      // completion. The direct transition above runs the guarded helper, which
+      // returns `daemon_owned` for a placed room.
       return { success: true, taskId: args.taskId, wasForced: true };
     }
 
@@ -546,118 +650,18 @@ export const listTasks = query({
   },
 });
 
-/** Returns all active (pending, acknowledged, in_progress) tasks in a chatroom, sorted by queue position. */
-export const listActiveTasks = query({
-  args: {
-    ...SessionIdArg,
-    chatroomId: v.id('chatroom_rooms'),
-    limit: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    // Validate session and check chatroom access
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-
-    // Get active tasks using the by_chatroom_status index to avoid full table scans
-    const [pendingTasks, acknowledgedTasks, inProgressTasks] = await Promise.all([
-      ctx.db
-        .query('chatroom_tasks')
-        .withIndex('by_chatroom_status', (q) =>
-          q.eq('chatroomId', args.chatroomId).eq('status', 'pending')
-        )
-        .collect(),
-      ctx.db
-        .query('chatroom_tasks')
-        .withIndex('by_chatroom_status', (q) =>
-          q.eq('chatroomId', args.chatroomId).eq('status', 'acknowledged')
-        )
-        .collect(),
-      ctx.db
-        .query('chatroom_tasks')
-        .withIndex('by_chatroom_status', (q) =>
-          q.eq('chatroomId', args.chatroomId).eq('status', 'in_progress')
-        )
-        .collect(),
-    ]);
-    const tasks = [...pendingTasks, ...acknowledgedTasks, ...inProgressTasks];
-
-    // Sort by queuePosition for active queue items
-    tasks.sort((a, b) => a.queuePosition - b.queuePosition);
-
-    // Apply limit if specified
-    if (args.limit) {
-      return tasks.slice(0, args.limit).map(withMarkdownContent);
-    }
-
-    return tasks.map(withMarkdownContent);
-  },
-});
-
-/** Returns completed tasks in a chatroom, sorted by most recently updated. */
-export const listArchivedTasks = query({
-  args: {
-    ...SessionIdArg,
-    chatroomId: v.id('chatroom_rooms'),
-    limit: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    // Validate session and check chatroom access
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-
-    // Get completed tasks using the by_chatroom_status index to avoid a full table scan
-    const tasks = await ctx.db
-      .query('chatroom_tasks')
-      .withIndex('by_chatroom_status', (q) =>
-        q.eq('chatroomId', args.chatroomId).eq('status', 'completed')
-      )
-      .collect();
-
-    // Sort by updatedAt descending (most recently updated first)
-    tasks.sort((a, b) => b.updatedAt - a.updatedAt);
-
-    // Apply limit if specified
-    if (args.limit) {
-      return tasks.slice(0, args.limit).map(withMarkdownContent);
-    }
-
-    return tasks.map(withMarkdownContent);
-  },
-});
-
-/** Returns the current in_progress or pending task for a chatroom. */
-export const getActiveTask = query({
-  args: {
-    ...SessionIdArg,
-    chatroomId: v.id('chatroom_rooms'),
-  },
-  handler: async (ctx, args) => {
-    // Validate session and check chatroom access (chatroom not needed)
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-
-    // First check for in_progress
-    const inProgress = await ctx.db
-      .query('chatroom_tasks')
-      .withIndex('by_chatroom_status', (q) =>
-        q.eq('chatroomId', args.chatroomId).eq('status', 'in_progress')
-      )
-      .first();
-
-    if (inProgress) {
-      return withMarkdownContent(inProgress);
-    }
-
-    // Then check for pending
-    const pending = await ctx.db
-      .query('chatroom_tasks')
-      .withIndex('by_chatroom_status', (q) =>
-        q.eq('chatroomId', args.chatroomId).eq('status', 'pending')
-      )
-      .first();
-
-    return pending ? withMarkdownContent(pending) : null;
-  },
-});
-
-/** Promotes the oldest queued task to pending if no active task exists and all agents are ready. */
+/**
+ * Promotes the oldest queued message in a chatroom.
+ *
+ * The daemon owns the promotion decision. When the room entry point has a
+ * machine placement, this mutation enqueues one `task_promote` action on that
+ * machine's action stream and returns `promotion_requested`. The daemon then
+ * checks its durable store and calls `promoteNextTaskForDaemon` when the room
+ * shows no active task.
+ *
+ * Custom-role rooms have no daemon and keep the legacy guarded synchronous
+ * path.
+ */
 export const promoteNextTask = mutation({
   args: {
     ...SessionIdArg,
@@ -667,7 +671,59 @@ export const promoteNextTask = mutation({
     // Validate session and check chatroom access (chatroom not needed)
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
 
-    // Delegate to the promote-next-task usecase with deps wired from ctx
+    const rawChatroom = await ctx.db.get('chatroom_rooms', args.chatroomId);
+    const chatroom = rawChatroom ? await withActiveTeamStructure(ctx, rawChatroom) : null;
+    const entryPoint = getTeamEntryPoint(chatroom ?? {});
+    const placement = entryPoint
+      ? await resolveRolePlacement(ctx, { chatroomId: args.chatroomId, role: entryPoint })
+      : null;
+
+    if (placement !== null) {
+      await enqueueMachineCommand(ctx, {
+        machineId: placement.machineId,
+        command: { type: 'task_promote', chatroomId: args.chatroomId },
+      });
+      return { promoted: false, reason: 'promotion_requested', taskId: null };
+    }
+
+    // Legacy custom-role path: the shared usecase guards the room-wide active
+    // task record, so an active task blocks promotion.
+    const result = await promoteNextTaskUsecase(args.chatroomId, makePromoteNextTaskDeps(ctx));
+
+    return result.promoted
+      ? { promoted: true, reason: 'success', taskId: result.promoted }
+      : { promoted: false, reason: result.reason, taskId: null };
+  },
+});
+
+/**
+ * Daemon-callable ingress promotion: promotes the oldest queued message in a
+ * room to a pending task.
+ *
+ * The shared usecase guards the room: it returns `active_task_exists` when any
+ * machine holds an active task. The daemon pre-checks its local durable store
+ * as a cheap filter; Convex stays authoritative across machines. Only the room
+ * owner's machine may call it.
+ */
+export const promoteNextTaskForDaemon = mutation({
+  args: {
+    ...SessionIdArg,
+    machineId: v.string(),
+    chatroomId: v.id('chatroom_rooms'),
+  },
+  handler: async (ctx, args) => {
+    const auth = await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    const scope = await authorizeRoomOwnerMachine(ctx, {
+      actorUserId: auth.userId,
+      machineId: args.machineId,
+      chatroomId: args.chatroomId,
+    });
+    if (scope === null) {
+      throw new ConvexError({
+        code: 'NOT_AUTHORIZED',
+        message: 'Not authorized to promote work in this chatroom',
+      });
+    }
     const result = await promoteNextTaskUsecase(args.chatroomId, makePromoteNextTaskDeps(ctx));
 
     return result.promoted
@@ -700,8 +756,7 @@ export const checkQueueHealth = query({
     // Only existence is needed, so the indexed lookup uses .first().
     const hasQueuedTasks = firstQueuedMessage !== null;
     // needsPromotion is a UI hint for the manual promote button only.
-    // Do not wire daemon idle detection to auto-call promoteNextTask — duplicate
-    // promotion paths cause race conditions with handoff-to-user.
+    // The daemon owns automatic promotion after terminal transitions.
     // Agent readiness remains diagnostic; explicit manual recovery uses occupancy only.
     const needsPromotion = needsManualQueuePromotion({
       hasActiveTask,
@@ -1033,6 +1088,7 @@ export const getTasksByIds = query({
         status: task.status,
         createdAt: task.createdAt,
         createdBy: task.createdBy,
+        syncFailure: task.syncFailure,
       }));
   },
 });
@@ -1065,17 +1121,7 @@ export const getTask = query({
       status: task.status,
       createdAt: task.createdAt,
       createdBy: task.createdBy,
-    };
-  },
-});
-
-/** Returns the configured task count and list limits. */
-export const getTaskLimits = query({
-  args: {},
-  handler: async () => {
-    return {
-      maxActiveTasks: MAX_ACTIVE_TASKS,
-      maxTaskListLimit: MAX_TASK_LIST_LIMIT,
+      syncFailure: task.syncFailure,
     };
   },
 });

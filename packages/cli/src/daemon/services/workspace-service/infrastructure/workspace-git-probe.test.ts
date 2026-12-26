@@ -26,7 +26,7 @@ import {
   type GitBranchHeader,
   type GitPorcelainEntry,
 } from '../../../../infrastructure/services/workspace/git-workspace-porcelain.js';
-import { LOCAL_KINDS } from '../domain/workspace-state-unit.js';
+import { LOCAL_KINDS } from '../../../domain/usecase/workspace-state-unit.js';
 
 const BRANCH: GitBranchHeader = {
   oid: 'aaa111',

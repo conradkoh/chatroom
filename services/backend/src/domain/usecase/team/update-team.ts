@@ -3,9 +3,12 @@
  *
  * A real switch is a lifecycle operation: it records a durable room-wide stop
  * for every registered owner machine, activates the target team with a
- * monotonic assignment token, purges departed-role projections, marks retained
- * live rows as stopping, and reroutes in-flight tasks to the new entry point.
- * It deliberately starts nothing: the new team waits for an explicit start.
+ * monotonic assignment token, and queues a `team_switch` action so each daemon
+ * reassigns its in-flight tasks to the new entry point. It deliberately starts
+ * nothing: the new team waits for an explicit start.
+ *
+ * Convex writes no status row. The daemon's marked stop projects the stopped
+ * roles offline when its completion fact arrives.
  *
  * The physical stop completes later, on an authenticated daemon shutdown fact.
  * While that marked stop is outstanding, starts, restart authorization and task
@@ -29,12 +32,10 @@ import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { AGENT_MODEL_PRESET_SELECTION_CLEANUP_LIMIT } from '../../entities/agent-model-preset';
 import { getTeamStructure } from '../../entities/team-presets';
-import { AGENT_OPERATION_BUDGET, operationLimitError } from '../agent/agent-operation-limits';
 import {
   planChatroomTeamSwitchStop,
   requestChatroomWorkspaceAgentStop,
 } from '../agent/request-chatroom-workspace-agent-stop';
-import { reassignInFlightTasksOnTeamSwitch } from '../task/release-tasks-on-agent-exit';
 
 export type SwitchConfirmation = 'if-idle' | 'confirmed' | 'explicit';
 
@@ -51,7 +52,6 @@ export type UpdateTeamResult =
       activeTeam: AssignmentToken;
       commandIds: Id<'chatroom_machineCommandInbox'>[];
       unavailableMachineCount: number;
-      reassignedTaskCount: number;
     });
 
 export interface UpdateTeamInput {
@@ -62,15 +62,6 @@ export interface UpdateTeamInput {
   /** undefined = no expectation; null = expect the room to be unassigned. */
   expectedTeam?: AssignmentToken | null | undefined;
 }
-
-type RetainedRowStatus = 'offline' | 'starting' | 'waiting' | 'working' | 'stopping' | 'error';
-
-const RETAINED_LIVE_STATUSES: ReadonlySet<RetainedRowStatus> = new Set([
-  'starting',
-  'waiting',
-  'working',
-  'stopping',
-]);
 
 function noOpContext(activeTeam: AssignmentToken | null): ConfirmContext {
   return { activeTeam, hadRunningOrStarting: false, activeAgentCount: 0 };
@@ -142,23 +133,6 @@ export async function updateTeam(
     };
   }
 
-  // Validate the pre-switch task set before writes; the reroute binds to this
-  // exact set so it cannot silently touch a different task.
-  const validatedTaskIds: Id<'chatroom_tasks'>[] = [];
-  for (const status of ['acknowledged', 'in_progress', 'pending'] as const) {
-    const remaining = AGENT_OPERATION_BUDGET.activeTasks - validatedTaskIds.length;
-    // Bound each status at the remaining allowance: an extreme historical queue
-    // becomes the typed error instead of a full collection.
-    const tasks = await ctx.db
-      .query('chatroom_tasks')
-      .withIndex('by_chatroom_status', (q) =>
-        q.eq('chatroomId', input.chatroomId).eq('status', status)
-      )
-      .take(remaining + 1);
-    if (tasks.length > remaining) throw operationLimitError('active task');
-    validatedTaskIds.push(...tasks.map((task) => task._id));
-  }
-
   // Plan the Trio to Trio v2 favourite copy before any write. A budget overflow
   // throws here and leaves the room on Trio with no favourite changed.
   const favouriteCarryover: TrioFavouriteCarryoverWrite[] = isTrioToTrioV2Switch
@@ -166,10 +140,12 @@ export async function updateTeam(
     : [];
 
   // 3. Record the stop intent first so the assignment is never active without
-  //    a durable barrier for the previous team's processes.
+  //    a durable barrier for the previous team's processes. The action payload
+  //    carries the new entry point so the daemon reassigns its in-flight tasks.
   const stop = await requestChatroomWorkspaceAgentStop(ctx, {
     chatroomId: input.chatroomId,
     scope: 'team-switch',
+    teamSwitchEntryPointRole: structure.entryPoint,
     plan,
   });
 
@@ -203,50 +179,7 @@ export async function updateTeam(
     await ctx.db.delete('chatroom_agentModelPresetSelections', selection._id);
   }
 
-  // 5. Prune departed roles, clear unavailable machines' stale projections,
-  //    and mark retained live rows as stopping.
-  const memberRoles = new Set(structure.roles.map(({ role }) => role.toLowerCase()));
-  const unavailableMachines = new Set(plan.unavailableMachineIds);
-  const workspaceMachineById = new Map(
-    plan.workspaces.map((workspace) => [workspace._id, workspace.machineId])
-  );
-  for (const row of plan.statusRows) {
-    const departed = !memberRoles.has(row.role.trim().toLowerCase());
-    const unavailableMachine =
-      row.machineId !== undefined && unavailableMachines.has(row.machineId);
-    if (departed || unavailableMachine) {
-      await ctx.db.delete('chatroom_agentRoleStatusReadModel', row._id);
-      continue;
-    }
-    if (RETAINED_LIVE_STATUSES.has(row.status)) {
-      // Legacy rows may omit the machine id. Resolve it through the row's own
-      // workspace so the daemon's completion can reconcile it; a row whose
-      // machine cannot be resolved would stay stuck in `stopping` and refuse
-      // every later start, so remove the stale projection instead.
-      let machineId = row.machineId;
-      if (machineId === undefined) {
-        machineId =
-          row.workspaceId === undefined ? undefined : workspaceMachineById.get(row.workspaceId);
-        if (machineId === undefined || unavailableMachines.has(machineId)) {
-          await ctx.db.delete('chatroom_agentRoleStatusReadModel', row._id);
-          continue;
-        }
-      }
-      await ctx.db.patch('chatroom_agentRoleStatusReadModel', row._id, {
-        status: 'stopping',
-        activeWork: undefined,
-        ...(row.machineId === undefined ? { machineId } : {}),
-      });
-    }
-  }
-
-  // 6. Reroute in-flight work to the new entry point. No daemon nudge: the
-  //    switch itself must not start anything.
-  const reassignedTaskCount = await reassignInFlightTasksOnTeamSwitch(ctx, input.chatroomId, {
-    validatedTaskIds,
-  });
-
-  // 7. Copy mapped Trio favourites into empty Trio v2 scopes and record the
+  // 5. Copy mapped Trio favourites into empty Trio v2 scopes and record the
   //    owner's one-time answer. The transaction keeps the switch atomic with
   //    the copy: any throw rolls every write back.
   if (isTrioToTrioV2Switch) {
@@ -261,7 +194,6 @@ export async function updateTeam(
     activeTeam: { teamStructureId: active.teamStructureId, updatedAt: active.updatedAt },
     commandIds: stop.commandIds,
     unavailableMachineCount: plan.unavailableMachineIds.length,
-    reassignedTaskCount,
     hadRunningOrStarting: plan.hadRunningOrStarting,
     activeAgentCount: plan.activeAgentCount,
   };

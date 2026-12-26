@@ -129,6 +129,17 @@ Builtin role lifecycle and team membership belong in shared role metadata; promp
 - **Friction**: Good defaults with few props beat many mandatory props
 - **Testing**: Simple functions are easier to test than complex classes
 
+### Daemon layers (packages/cli/src/daemon)
+
+- domain/entities: pure types; no I/O, no daemon layer imports.
+- domain/usecase: stateless orchestration and pure policy; ports co-located; entities only.
+- inbound/: one Convex source per file; owns watch, delivery policy, normalization; calls one injected handler.
+- services/: long-lived stateful owners. No domain/ subfolder; pure policy goes to domain/usecase.
+- infrastructure/: shared outbound and machine-local adapters; no policy.
+- entry/: composition root only; no feature logic.
+- Never add wsClient.onUpdate outside inbound/. Never add module-level handler slots.
+- See packages/cli/src/daemon/README.md.
+
 ### Error handling
 
 - Backend throws expected failures with `new ConvexError({ code, message, fields? })` and a code from `services/backend/config/errorCodes.ts`; `services/backend/tests/unit/error-codes-registry.spec.ts` enforces it.
@@ -272,6 +283,8 @@ Hooks are destination-aware — a branch is cheap, `master` is fully checked:
 | `.husky/pre-commit`              | every commit        | upstream-template guard, Convex codegen, `lint-staged` (eslint `--fix` + prettier `--write`), `fallow audit` (new findings only) |
 | `.husky/pre-push`, branch push   | pushing a branch    | **nothing** — lint/autofix/fallow already ran at commit time, and the pull request runs CI                                       |
 | `.husky/pre-push`, `master` push | pushing to `master` | `bun run test:scripts`, then `scripts/pre-push-checks.sh`: `typecheck` + `test` in **every** workspace                           |
+
+At commit time, Convex codegen runs in the Docker container first. It falls back to host codegen when Docker is unreachable and a deployment selection exists. Without either, it prints one warning and skips. See [docs/developer/convex-codegen-container.md](docs/developer/convex-codegen-container.md).
 
 `.husky/pre-push` decides by reading git's ref-update lines (`scripts/push-target.ts`), so a push that updates `master` runs the gate and a branch push does not. E2E never runs locally — it needs a live backend. `.github/workflows/e2e.yml` owns it: a pull request runs the `@main` suite, and a nightly run, a manual run and a push to `master` run the full `@downstream` suite.
 

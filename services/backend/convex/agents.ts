@@ -33,7 +33,6 @@ import {
   getLastSentLaunchRequestForRole,
   listLastSentLaunchRequestsForChatroom,
 } from '../src/domain/usecase/agent/get-last-sent-launch-request';
-import { resolveMessageWakeTarget } from '../src/domain/usecase/agent/message-wake-target';
 import { pickBestRoleStatusRow } from '../src/domain/usecase/agent/pick-role-status-row';
 import { requestAgentRestart } from '../src/domain/usecase/agent/request-agent-restart';
 import { requestChatroomAgentOperation as requestChatroomAgentOperationUseCase } from '../src/domain/usecase/agent/request-chatroom-agent-operation';
@@ -41,14 +40,11 @@ import {
   requestChatroomWorkspaceAgentStop,
   requestWorkspaceAgentStop,
 } from '../src/domain/usecase/agent/request-chatroom-workspace-agent-stop';
+import { requestMessageWake } from '../src/domain/usecase/agent/request-message-wake';
 import { resolveAgentConfigTarget } from '../src/domain/usecase/agent/resolve-agent-config-target';
 import { saveAgentConfig } from '../src/domain/usecase/agent/save-agent-config';
 import { startAgent as startAgentUseCase } from '../src/domain/usecase/agent/start-agent';
-import {
-  startAgentFromCurrentWorkspaceConfig,
-  startAgentsFromCurrentConfig,
-  type StartAgentsResult,
-} from '../src/domain/usecase/agent/start-agent-from-current-config';
+import { startAgentFromCurrentWorkspaceConfig } from '../src/domain/usecase/agent/start-agent-from-current-config';
 import {
   applyTopAgentFavorites as applyTopAgentFavoritesUseCase,
   getAgentFavoritePlan as getAgentFavoritePlanUseCase,
@@ -57,15 +53,9 @@ import type {
   FavoriteApplyModeArgs,
   FavoritePlanModeArgs,
 } from '../src/domain/usecase/agent/top-agent-favorites';
-import {
-  normalizeWorkingDir,
-  requestBelongsToWorkspace,
-} from '../src/domain/usecase/agent/workspace-match';
+import { requestBelongsToWorkspace } from '../src/domain/usecase/agent/workspace-match';
 import { getAgentViewStatus } from '../src/domain/usecase/chatroom/get-agent-view-status';
-import {
-  getActiveTeamStructure,
-  resolveActiveTeam,
-} from '../src/domain/usecase/team/active-team-structure';
+import { resolveActiveTeam } from '../src/domain/usecase/team/active-team-structure';
 
 const assignmentTokenValidator = v.object({
   teamStructureId: v.string(),
@@ -297,23 +287,13 @@ export const applyTopAgentFavorites = mutation({
 });
 
 /**
- * Message-triggered wake-up. Starts every configured role in the chatroom's
- * primary workspace that is not running, permanent or ephemeral. The status read
- * model is only a filter; the daemon decides whether each queued request is
- * already satisfied.
+ * Message-triggered wake-up. Convex appends one `agent_wake` action for every
+ * configured role on the room's routing machine. The daemon decides per role
+ * whether to start or skip from its applied configuration and local slots.
  */
 export const startNonRunningAgentsForChatroom = internalMutation({
   args: { chatroomId: v.id('chatroom_rooms') },
-  handler: async (ctx, args): Promise<StartAgentsResult> => {
-    const target = await resolveMessageWakeTarget(ctx, args.chatroomId);
-    if (!target) return { started: [], skipped: [], failed: [] };
-    return startAgentsFromCurrentConfig(ctx, {
-      chatroomId: args.chatroomId,
-      workspaceId: target.workspace._id,
-      roles: target.roles,
-      requestedBy: target.ownerId,
-    });
-  },
+  handler: async (ctx, args) => requestMessageWake(ctx, { chatroomId: args.chatroomId }),
 });
 
 /** Canonical one-time restart command from the webapp. */
@@ -386,7 +366,7 @@ export const requestRestart = mutation({
 
 /**
  * Save-only: persists an agent configuration without starting or restarting anything. The
- * start-with-favourites flow relies on this. Use `applyConfig` to save and restart a changed agent.
+ * start-with-favourites flow relies on this. Use `applyConfig` to save a changed agent and request a start.
  */
 export const saveConfig = mutation({
   args: {
@@ -425,8 +405,9 @@ export const saveConfig = mutation({
 });
 
 /**
- * Saves a role's harness and model and restarts the agent only when the effective harness or model
- * changed. Unchanged → no write; changed and not running → saved; changed and running → restarted.
+ * Saves a role's harness and model and appends a start request only when the effective harness or
+ * model changed. Unchanged → no write; first configuration → saved; changed configuration →
+ * requested, and the daemon decides no-op or restart from its local slot.
  */
 export const applyConfig = mutation({
   args: {
@@ -553,59 +534,6 @@ export const getStartFormData = query({
       role: args.role,
       userId: session.session.userId,
     });
-  },
-});
-
-export const getStatus = query({
-  args: {
-    ...SessionIdArg,
-    chatroomId: v.id('chatroom_rooms'),
-    role: v.string(),
-    workspaceId: v.optional(v.id('chatroom_workspaces')),
-  },
-  handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-    const row = args.workspaceId
-      ? await ctx.db
-          .query('chatroom_agentRoleStatusReadModel')
-          .withIndex('by_chatroom_workspace_role', (q) =>
-            q
-              .eq('chatroomId', args.chatroomId)
-              .eq('workspaceId', args.workspaceId)
-              .eq('role', args.role.trim().toLowerCase())
-          )
-          .first()
-      : await ctx.db
-          .query('chatroom_agentRoleStatusReadModel')
-          .withIndex('by_chatroom_role', (q) =>
-            q.eq('chatroomId', args.chatroomId).eq('role', args.role.trim().toLowerCase())
-          )
-          .first();
-    if (!row) return null;
-    if (args.workspaceId) {
-      const workspace = await ctx.db.get('chatroom_workspaces', args.workspaceId);
-      if (
-        !workspace ||
-        workspace.chatroomId !== args.chatroomId ||
-        workspace.removedAt !== undefined ||
-        row.machineId !== workspace.machineId ||
-        row.workingDir === undefined ||
-        normalizeWorkingDir(row.workingDir) !== normalizeWorkingDir(workspace.workingDir)
-      )
-        return null;
-    }
-    return {
-      role: row.role,
-      status: row.status,
-      isRunning: row.status !== 'offline',
-      lastSeenAt: row.lastSeenAt ?? null,
-      lastSeenAction: row.lastSeenAction ?? null,
-      activeWork: row.activeWork?.kind === 'task' ? row.activeWork : null,
-      error: row.error ?? null,
-      projectedAt: row.projectedAt,
-      workingDir: row.workingDir ?? '',
-      teamId: (await getActiveTeamStructure(ctx, args.chatroomId))?.teamStructureId ?? null,
-    };
   },
 });
 

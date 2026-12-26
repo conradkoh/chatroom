@@ -2,9 +2,11 @@
  * Proves that the message-wake plan and scheduled wake share the same role set.
  */
 
+import { getBuiltinRolesForTeam } from '@workspace/shared/domain/agent-role';
 import { describe, expect, test, vi } from 'vitest';
 
 import { api } from '../../convex/_generated/api';
+import type { Id } from '../../convex/_generated/dataModel';
 import { buildMachineFavoriteScopeKey } from '../../convex/utils/machineFavoriteScopeKey';
 import { registerWorkspace } from '../../src/domain/usecase/workspace/register-workspace';
 import { t } from '../../test.setup';
@@ -12,6 +14,7 @@ import { createTestSession, registerMachineWithDaemon } from '../helpers/integra
 import { TEST_MODEL_OPENCODE } from '../helpers/test-models';
 
 const TRIO_ROLES = ['coordinator', 'specifier', 'builder'] as const;
+const TRIO_TEAM_ROLES = getBuiltinRolesForTeam('trio');
 const SAVED_MODEL = 'older-model';
 
 async function seedStoppedTrio(suffix: string) {
@@ -56,25 +59,31 @@ async function seedStoppedTrio(suffix: string) {
   return { sessionId, machineId, chatroomId, workspaceId };
 }
 
-async function queuedStarts(machineId: string) {
+async function wakeCommands(machineId: string) {
   return t.run(async (ctx) => {
     const rows = await ctx.db
       .query('chatroom_machineCommandInbox')
       .withIndex('by_machine_status_deadline', (q) => q.eq('machineId', machineId))
       .collect();
-    return rows.flatMap((row) =>
-      row.command.type === 'agent.requestStart'
-        ? [{ role: row.command.role, model: row.command.model, workingDir: row.command.workingDir }]
-        : []
-    );
+    return rows.filter((row) => row.command.type === 'agent_wake').map((row) => row.command);
+  });
+}
+
+async function savedLaunchModels(chatroomId: Id<'chatroom_rooms'>) {
+  return t.run(async (ctx) => {
+    const rows = await ctx.db
+      .query('chatroom_agentLastSentLaunchRequests')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+      .collect();
+    return rows.map((row) => row.model);
   });
 }
 
 describe('message wake favourites plan', () => {
-  test('a stopped trio offers and starts the same roles with reviewed favourites', async () => {
+  test('a stopped trio offers the roles and the wake action names the whole team', async () => {
     vi.useFakeTimers();
     try {
-      const { sessionId, machineId, chatroomId } = await seedStoppedTrio('agreement');
+      const { sessionId, machineId, chatroomId, workspaceId } = await seedStoppedTrio('agreement');
 
       const plan = await t.query(api.agents.getAgentFavoritePlan, {
         sessionId: sessionId as never,
@@ -110,15 +119,24 @@ describe('message wake favourites plan', () => {
       });
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
 
-      const starts = await queuedStarts(machineId);
-      expect(starts.map((start) => start.role).sort()).toEqual([...TRIO_ROLES].sort());
-      expect(starts.every((start) => start.model === TEST_MODEL_OPENCODE)).toBe(true);
+      // The wake carries the whole team role set; the daemon decides per role
+      // from its applied configuration.
+      const wakes = await wakeCommands(machineId);
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]).toEqual({
+        type: 'agent_wake',
+        chatroomId,
+        workspaceId,
+        workingDir: '/repo/trio',
+        roles: [...TRIO_TEAM_ROLES],
+      });
+      expect(wakes[0].roles).toEqual(expect.arrayContaining([...TRIO_ROLES]));
     } finally {
       vi.useRealTimers();
     }
   });
 
-  test('sending with current queues the saved models', async () => {
+  test('sending with current appends one wake action and keeps the saved models', async () => {
     vi.useFakeTimers();
     try {
       const { sessionId, machineId, chatroomId } = await seedStoppedTrio('current-config');
@@ -135,15 +153,24 @@ describe('message wake favourites plan', () => {
         type: 'message',
       });
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
-      const starts = await queuedStarts(machineId);
-      expect(starts).toHaveLength(3);
-      expect(starts.every((start) => start.model === SAVED_MODEL)).toBe(true);
+      const wakes = await wakeCommands(machineId);
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]).toMatchObject({
+        type: 'agent_wake',
+        chatroomId,
+        workingDir: '/repo/trio',
+      });
+      // The wake never rewrites the saved configuration; the daemon starts from
+      // its applied configuration stream.
+      expect(await savedLaunchModels(chatroomId)).toEqual(
+        Array.from({ length: TRIO_ROLES.length }, () => SAVED_MODEL)
+      );
     } finally {
       vi.useRealTimers();
     }
   });
 
-  test('the wake plan excludes an online role', async () => {
+  test('the wake plan ignores the status projection and still offers an online role', async () => {
     const { sessionId, chatroomId, workspaceId, machineId } = await seedStoppedTrio('online-role');
     await t.run((ctx) =>
       ctx.db.insert('chatroom_agentRoleStatusReadModel', {
@@ -162,10 +189,14 @@ describe('message wake favourites plan', () => {
       chatroomId,
       mode: 'wake',
     });
-    expect(plan.offers.map((offer) => offer.role).sort()).toEqual(['coordinator', 'specifier']);
+    expect(plan.offers.map((offer) => offer.role).sort()).toEqual([
+      'builder',
+      'coordinator',
+      'specifier',
+    ]);
   });
 
-  test('wake plans only the primary workspace and the wake starts there', async () => {
+  test('wake plans only the primary workspace and the wake names it', async () => {
     vi.useFakeTimers();
     try {
       const { sessionId, chatroomId, workspaceId, machineId } =
@@ -215,9 +246,14 @@ describe('message wake favourites plan', () => {
         type: 'message',
       });
       await t.finishAllScheduledFunctions(() => vi.runAllTimers());
-      const starts = await queuedStarts(machineId);
-      expect(starts).toHaveLength(3);
-      expect(starts.every((start) => start.workingDir === '/repo/trio')).toBe(true);
+      const wakes = await wakeCommands(machineId);
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]).toMatchObject({
+        type: 'agent_wake',
+        chatroomId,
+        workspaceId,
+        workingDir: '/repo/trio',
+      });
     } finally {
       vi.useRealTimers();
     }
@@ -249,28 +285,20 @@ describe('message wake favourites plan', () => {
     ).rejects.toThrow(/Validator error: Expected one of literal, literal, got `.*wake.*`/);
   });
 
-  test('an empty wake returns the active assignment and no offers', async () => {
-    const { sessionId, chatroomId, workspaceId, machineId } = await seedStoppedTrio('empty-wake');
+  test('a wake for a room without an assignment returns no offers', async () => {
+    const { sessionId, chatroomId } = await seedStoppedTrio('empty-wake');
     await t.run(async (ctx) => {
-      for (const role of TRIO_ROLES) {
-        await ctx.db.insert('chatroom_agentRoleStatusReadModel', {
-          chatroomId,
-          workspaceId,
-          role,
-          roleKind: 'persistent',
-          status: 'working',
-          machineId,
-          workingDir: '/repo/trio',
-          projectedAt: Date.now(),
-        });
-      }
+      const active = await ctx.db
+        .query('chatroom_activeTeamStructures')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .first();
+      if (active) await ctx.db.delete('chatroom_activeTeamStructures', active._id);
     });
     const plan = await t.query(api.agents.getAgentFavoritePlan, {
       sessionId: sessionId as never,
       chatroomId,
       mode: 'wake',
     });
-    expect(plan.activeTeam).not.toBeNull();
-    expect(plan.offers).toEqual([]);
+    expect(plan).toEqual({ activeTeam: null, workspaceCount: 0, offers: [] });
   });
 });

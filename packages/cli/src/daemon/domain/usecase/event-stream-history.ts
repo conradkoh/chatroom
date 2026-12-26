@@ -1,4 +1,4 @@
-import type { EventStreamEntry } from '../../../infrastructure/log-server/log-store.js';
+import type { EventStreamEntry } from '../entities/event-stream-entry.js';
 import type { EventStreamQuery } from '../entities/event-stream-query.js';
 
 export type EventStreamReader = {

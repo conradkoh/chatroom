@@ -99,7 +99,6 @@ const MAX_DIR_LISTING_BYTES = 200 * 1024;
 
 /** Max rows deleted per purgeFileTreeV2 invocation to stay under Convex read limits. */
 const PURGE_FILE_TREE_BATCH_SIZE = 200;
-const MAX_SEARCH_BYTES = 200 * 1024;
 const DIR_LISTING_STALENESS_MS = 10 * 1000; // 10 seconds — align with @ / explorer freshness budget
 const FILE_SEARCH_STALENESS_MS = 10 * 1000; // 10 seconds — align with @ / explorer freshness budget
 const MAX_SEARCH_QUERY_LENGTH = 200;
@@ -134,72 +133,6 @@ function validateSearchQuery(query: string): void {
   if (query.includes('\0')) throw new Error('Invalid search query');
   // Empty query is allowed — returns up to maxResults workspace files
 }
-
-// ─── File Tree Sync (daemon → backend) ──────────────────────────────────────
-
-/**
- * Upserts the file tree for a workspace.
- * Called by the daemon after scanning the working directory.
- */
-export const syncFileTree = mutation({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    workingDir: v.string(),
-    treeJson: v.string(),
-    treeHash: v.optional(v.string()),
-    scannedAt: v.number(),
-  },
-  handler: async () => {
-    throw new Error(
-      '[DEPRECATED] syncFileTree is no longer supported. Please upgrade your CLI to v1.27.0 or later. ' +
-        'Run: npm install -g chatroom-cli@latest'
-    );
-  },
-});
-
-// ─── File Tree Query (frontend) ─────────────────────────────────────────────
-
-/**
- * Returns the file tree for a workspace.
- * Auth-gated: verifies chatroom membership.
- */
-export const getFileTree = query({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    workingDir: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) {
-      return null;
-    }
-
-    try {
-      await requireMachineAccess(ctx, args.machineId, auth.userId);
-    } catch {
-      return null;
-    }
-
-    const tree = await ctx.db
-      .query('chatroom_workspaceFileTree')
-      .withIndex('by_machine_workingDir', (q) =>
-        q.eq('machineId', args.machineId).eq('workingDir', args.workingDir)
-      )
-      .first();
-
-    if (!tree) {
-      return null;
-    }
-
-    // Return compressed data when available, otherwise uncompressed
-    return {
-      treeJson: tree.treeJson,
-      scannedAt: tree.scannedAt,
-    };
-  },
-});
 
 // ─── File Content Request (frontend → daemon) ──────────────────────────────
 
@@ -277,54 +210,6 @@ export const requestFileContent = mutation({
   },
 });
 
-// ─── File Content Query (frontend) ──────────────────────────────────────────
-
-/**
- * Returns cached file content if available.
- */
-export const getFileContent = query({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    workingDir: v.string(),
-    filePath: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) {
-      return null;
-    }
-
-    try {
-      await requireMachineAccess(ctx, args.machineId, auth.userId);
-    } catch {
-      return null;
-    }
-
-    const content = await ctx.db
-      .query('chatroom_workspaceFileContent')
-      .withIndex('by_machine_workingDir_path', (q) =>
-        q
-          .eq('machineId', args.machineId)
-          .eq('workingDir', args.workingDir)
-          .eq('filePath', args.filePath)
-      )
-      .first();
-
-    if (!content) {
-      return null;
-    }
-
-    // Return all fields
-    return {
-      content: content.content,
-      encoding: content.encoding,
-      truncated: content.truncated,
-      fetchedAt: content.fetchedAt,
-    };
-  },
-});
-
 // ─── Daemon: Pending File Content Requests ──────────────────────────────────
 
 /**
@@ -361,30 +246,6 @@ export const getPendingFileContentRequests = query({
       filePath: r.filePath,
       updatedAt: r.updatedAt,
     }));
-  },
-});
-
-// ─── Daemon: Fulfill File Content ───────────────────────────────────────────
-
-/**
- * Uploads file content from the daemon (session-authed).
- * Upserts content and marks the request as done.
- */
-export const fulfillFileContent = mutation({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    workingDir: v.string(),
-    filePath: v.string(),
-    content: v.string(),
-    encoding: v.string(),
-    truncated: v.boolean(),
-  },
-  handler: async () => {
-    throw new Error(
-      '[DEPRECATED] fulfillFileContent is no longer supported. Please upgrade your CLI to v1.27.0 or later. ' +
-        'Run: npm install -g chatroom-cli@latest'
-    );
   },
 });
 
@@ -472,7 +333,7 @@ export const getPendingFileTreeRequests = query({
 
 /**
  * Marks a file tree request as fulfilled.
- * Called by the daemon after scanning and uploading the tree via syncFileTree.
+ * Called by the daemon after it uploads the tree with the V2 or V3 sync mutations.
  */
 export const fulfillFileTreeRequest = mutation({
   args: {
@@ -785,91 +646,6 @@ export const fulfillFileTreeReleaseRequest = mutation({
         status: 'done',
         updatedAt: Date.now(),
       });
-    }
-  },
-});
-
-// ─── Purge Workspace Data ───────────────────────────────────────────────────
-
-/**
- * Purge file tree data for a specific workspace (machineId + workingDir).
- * Deletes the stored tree and any pending requests.
- */
-export const purgeFileTree = mutation({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    workingDir: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) {
-      throw new Error('Authentication required');
-    }
-
-    await requireMachineAccess(ctx, args.machineId, auth.userId);
-
-    // Delete stored file tree
-    const tree = await ctx.db
-      .query('chatroom_workspaceFileTree')
-      .withIndex('by_machine_workingDir', (q) =>
-        q.eq('machineId', args.machineId).eq('workingDir', args.workingDir)
-      )
-      .first();
-    if (tree) {
-      await ctx.db.delete('chatroom_workspaceFileTree', tree._id);
-    }
-
-    // Delete pending requests
-    const requests = await ctx.db
-      .query('chatroom_workspaceFileTreeRequests')
-      .withIndex('by_machine_workingDir', (q) =>
-        q.eq('machineId', args.machineId).eq('workingDir', args.workingDir)
-      )
-      .collect();
-    for (const req of requests) {
-      await ctx.db.delete('chatroom_workspaceFileTreeRequests', req._id);
-    }
-
-    const watch = await ctx.db
-      .query('chatroom_workspaceFileTreeWatches')
-      .withIndex('by_machine_workingDir', (q) =>
-        q.eq('machineId', args.machineId).eq('workingDir', args.workingDir)
-      )
-      .first();
-    if (watch) {
-      await ctx.db.delete('chatroom_workspaceFileTreeWatches', watch._id);
-    }
-
-    const releaseRequests = await ctx.db
-      .query('chatroom_workspaceFileTreeReleaseRequests')
-      .withIndex('by_machine_workingDir', (q) =>
-        q.eq('machineId', args.machineId).eq('workingDir', args.workingDir)
-      )
-      .collect();
-    for (const req of releaseRequests) {
-      await ctx.db.delete('chatroom_workspaceFileTreeReleaseRequests', req._id);
-    }
-
-    // Delete file content cache
-    const contents = await ctx.db
-      .query('chatroom_workspaceFileContent')
-      .withIndex('by_machine_workingDir_path', (q) =>
-        q.eq('machineId', args.machineId).eq('workingDir', args.workingDir)
-      )
-      .collect();
-    for (const content of contents) {
-      await ctx.db.delete('chatroom_workspaceFileContent', content._id);
-    }
-
-    // Delete file content requests (uses different index)
-    const contentRequests = await ctx.db
-      .query('chatroom_workspaceFileContentRequests')
-      .withIndex('by_machine_status', (q) => q.eq('machineId', args.machineId))
-      .filter((q) => q.eq(q.field('workingDir'), args.workingDir))
-      .collect();
-    for (const req of contentRequests) {
-      await ctx.db.delete('chatroom_workspaceFileContentRequests', req._id);
     }
   },
 });
@@ -1930,7 +1706,7 @@ export const discardUnattachedWorkspaceUpload = mutation({
 // ─── Purge V2 Functions ─────────────────────────────────────────────────────
 
 /**
- * Purges all file tree data for a workspace (v1 + v2 + requests).
+ * Purges all file tree data for a workspace (v2 + v3 + requests).
  * Batched across invocations to stay under Convex read limits.
  */
 export const purgeFileTreeV2 = mutation({
@@ -2021,15 +1797,6 @@ export const purgeFileTreeV2 = mutation({
     }
     if (deltaOperations.length === PURGE_FILE_TREE_BATCH_SIZE) hitBatchLimit = true;
 
-    // Delete v1 file tree (singleton)
-    const treeV1 = await ctx.db
-      .query('chatroom_workspaceFileTree')
-      .withIndex('by_machine_workingDir', (q) =>
-        q.eq('machineId', args.machineId).eq('workingDir', workingDir)
-      )
-      .first();
-    if (treeV1) await ctx.db.delete('chatroom_workspaceFileTree', treeV1._id);
-
     // Delete pending requests (batched)
     const requests = await ctx.db
       .query('chatroom_workspaceFileTreeRequests')
@@ -2045,7 +1812,7 @@ export const purgeFileTreeV2 = mutation({
 });
 
 /**
- * Purges all file content data for a workspace (v1 + v2 + requests).
+ * Purges all file content data for a workspace (v2 + requests).
  */
 export const purgeFileContentV2 = mutation({
   args: {
@@ -2069,15 +1836,6 @@ export const purgeFileContentV2 = mutation({
       .collect();
     for (const c of contentsV2) await ctx.db.delete('chatroom_workspaceFileContentV2', c._id);
 
-    // Delete v1 file content
-    const contentsV1 = await ctx.db
-      .query('chatroom_workspaceFileContent')
-      .withIndex('by_machine_workingDir_path', (q) =>
-        q.eq('machineId', args.machineId).eq('workingDir', args.workingDir)
-      )
-      .collect();
-    for (const c of contentsV1) await ctx.db.delete('chatroom_workspaceFileContent', c._id);
-
     // Delete file content requests
     const requests = await ctx.db
       .query('chatroom_workspaceFileContentRequests')
@@ -2090,7 +1848,7 @@ export const purgeFileContentV2 = mutation({
 });
 
 /**
- * Purges a single file's content cache and request rows (v1 + v2).
+ * Purges a single file's content cache and request rows (v2).
  * Works without a registered workspace so users can dismiss registration errors.
  */
 export const purgeFileContentEntryV2 = mutation({
@@ -2117,16 +1875,6 @@ export const purgeFileContentEntryV2 = mutation({
       .collect();
     for (const row of contentsV2) {
       await ctx.db.delete('chatroom_workspaceFileContentV2', row._id);
-    }
-
-    const contentsV1 = await ctx.db
-      .query('chatroom_workspaceFileContent')
-      .withIndex('by_machine_workingDir_path', (q) =>
-        q.eq('machineId', args.machineId).eq('workingDir', workingDir).eq('filePath', args.filePath)
-      )
-      .collect();
-    for (const row of contentsV1) {
-      await ctx.db.delete('chatroom_workspaceFileContent', row._id);
     }
 
     const requests = await ctx.db
@@ -2367,70 +2115,6 @@ export const requestDirListing = mutation({
   },
 });
 
-/** @deprecated Superseded by unified file tree (V2/V3). Retained for backward compatibility; do not use in new code. */
-export const getDirListingV2 = query({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    workingDir: v.string(),
-    dirPath: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) return null;
-    try {
-      await requireMachineAccess(ctx, args.machineId, auth.userId);
-    } catch {
-      return null;
-    }
-
-    const row = await ctx.db
-      .query('chatroom_workspaceDirListingV2')
-      .withIndex('by_machine_workingDir_dirPath', (q) =>
-        q
-          .eq('machineId', args.machineId)
-          .eq('workingDir', args.workingDir)
-          .eq('dirPath', args.dirPath)
-      )
-      .first();
-
-    if (!row) return null;
-    return {
-      data: row.data,
-      scannedAt: row.scannedAt,
-      truncated: row.truncated,
-      totalCount: row.totalCount,
-    };
-  },
-});
-
-/** @deprecated Superseded by unified file tree (V2/V3). Retained for backward compatibility; do not use in new code. */
-export const getPendingDirListingRequests = query({
-  args: { ...SessionIdArg, machineId: v.string() },
-  handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) return [];
-    try {
-      await requireMachineAccess(ctx, args.machineId, auth.userId);
-    } catch {
-      return [];
-    }
-
-    const requests = await ctx.db
-      .query('chatroom_workspaceDirListingRequests')
-      .withIndex('by_machine_status', (q) =>
-        q.eq('machineId', args.machineId).eq('status', 'pending')
-      )
-      .take(MAX_PENDING_REQUESTS);
-
-    return requests.map((r) => ({
-      _id: r._id,
-      workingDir: r.workingDir,
-      dirPath: r.dirPath,
-    }));
-  },
-});
-
 /** Shared upsert logic for one dir listing row. Returns whether a write occurred. */
 async function upsertDirListingV2Row(
   ctx: MutationCtx,
@@ -2555,39 +2239,6 @@ export const syncDirListingV2Batch = mutation({
   },
 });
 
-/** @deprecated Superseded by unified file tree (V2/V3). Retained for backward compatibility; do not use in new code. */
-/** @deprecated Superseded by unified file tree (V2/V3). Retained for backward compatibility; do not use in new code. */
-export const fulfillDirListingRequest = mutation({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    workingDir: v.string(),
-    dirPath: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) throw new Error('Authentication required');
-    await requireMachineAccess(ctx, args.machineId, auth.userId);
-
-    const request = await ctx.db
-      .query('chatroom_workspaceDirListingRequests')
-      .withIndex('by_machine_workingDir_dirPath', (q) =>
-        q
-          .eq('machineId', args.machineId)
-          .eq('workingDir', args.workingDir)
-          .eq('dirPath', args.dirPath)
-      )
-      .first();
-
-    if (request) {
-      await ctx.db.patch('chatroom_workspaceDirListingRequests', request._id, {
-        status: 'done',
-        updatedAt: Date.now(),
-      });
-    }
-  },
-});
-
 // ─── File Search V2 ─────────────────────────────────────────────────────────
 
 /** @deprecated Superseded by unified file tree (V2/V3). Retained for backward compatibility; do not use in new code. */
@@ -2650,198 +2301,5 @@ export const requestFileSearch = mutation({
       });
     }
     return { status: 'requested' as const };
-  },
-});
-
-/** @deprecated Superseded by unified file tree (V2/V3). Retained for backward compatibility; do not use in new code. */
-export const getFileSearchV2 = query({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    workingDir: v.string(),
-    query: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) return null;
-    try {
-      await requireMachineAccess(ctx, args.machineId, auth.userId);
-    } catch {
-      return null;
-    }
-
-    const row = await ctx.db
-      .query('chatroom_workspaceFileSearchV2')
-      .withIndex('by_machine_workingDir_query', (q) =>
-        q.eq('machineId', args.machineId).eq('workingDir', args.workingDir).eq('query', args.query)
-      )
-      .first();
-
-    if (!row) return null;
-    return {
-      data: row.data,
-      scannedAt: row.scannedAt,
-      truncated: row.truncated,
-      totalCount: row.totalCount,
-    };
-  },
-});
-
-/** @deprecated Superseded by unified file tree (V2/V3). Retained for backward compatibility; do not use in new code. */
-export const getPendingFileSearchRequests = query({
-  args: { ...SessionIdArg, machineId: v.string() },
-  handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) return [];
-    try {
-      await requireMachineAccess(ctx, args.machineId, auth.userId);
-    } catch {
-      return [];
-    }
-
-    const requests = await ctx.db
-      .query('chatroom_workspaceFileSearchRequests')
-      .withIndex('by_machine_status', (q) =>
-        q.eq('machineId', args.machineId).eq('status', 'pending')
-      )
-      .take(MAX_PENDING_REQUESTS);
-
-    return requests.map((r) => ({
-      _id: r._id,
-      workingDir: r.workingDir,
-      query: r.query,
-    }));
-  },
-});
-
-/** @deprecated Superseded by unified file tree (V2/V3). Retained for backward compatibility; do not use in new code. */
-export const syncFileSearchV2 = mutation({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    workingDir: v.string(),
-    query: v.string(),
-    data: v.object({
-      compression: v.literal('gzip'),
-      content: v.string(),
-    }),
-    dataHash: v.string(),
-    scannedAt: v.number(),
-    truncated: v.boolean(),
-    totalCount: v.number(),
-  },
-  handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) throw new Error('Authentication required');
-    await requireMachineAccess(ctx, args.machineId, auth.userId);
-    validateSearchQuery(args.query);
-
-    const sizeBytes = new TextEncoder().encode(args.data.content).length;
-    if (sizeBytes > MAX_SEARCH_BYTES) {
-      throw new Error('File search result too large');
-    }
-
-    const existing = await ctx.db
-      .query('chatroom_workspaceFileSearchV2')
-      .withIndex('by_machine_workingDir_query', (q) =>
-        q.eq('machineId', args.machineId).eq('workingDir', args.workingDir).eq('query', args.query)
-      )
-      .first();
-
-    if (existing && existing.dataHash === args.dataHash) return;
-
-    const row = {
-      machineId: args.machineId,
-      workingDir: args.workingDir,
-      query: args.query,
-      data: args.data,
-      dataHash: args.dataHash,
-      scannedAt: args.scannedAt,
-      truncated: args.truncated,
-      totalCount: args.totalCount,
-    };
-
-    if (existing) {
-      await ctx.db.patch('chatroom_workspaceFileSearchV2', existing._id, row);
-    } else {
-      await ctx.db.insert('chatroom_workspaceFileSearchV2', row);
-    }
-  },
-});
-
-/** @deprecated Superseded by unified file tree (V2/V3). Retained for backward compatibility; do not use in new code. */
-/** @deprecated Superseded by unified file tree (V2/V3). Retained for backward compatibility; do not use in new code. */
-export const fulfillFileSearchRequest = mutation({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    workingDir: v.string(),
-    query: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) throw new Error('Authentication required');
-    await requireMachineAccess(ctx, args.machineId, auth.userId);
-
-    const request = await ctx.db
-      .query('chatroom_workspaceFileSearchRequests')
-      .withIndex('by_machine_workingDir_query', (q) =>
-        q.eq('machineId', args.machineId).eq('workingDir', args.workingDir).eq('query', args.query)
-      )
-      .first();
-
-    if (request) {
-      await ctx.db.patch('chatroom_workspaceFileSearchRequests', request._id, {
-        status: 'done',
-        updatedAt: Date.now(),
-      });
-    }
-  },
-});
-
-export const purgeDirListingsV2 = mutation({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    workingDir: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) throw new Error('Authentication required');
-    await requireMachineAccess(ctx, args.machineId, auth.userId);
-
-    const listings = await ctx.db
-      .query('chatroom_workspaceDirListingV2')
-      .withIndex('by_machine_workingDir_dirPath', (q) =>
-        q.eq('machineId', args.machineId).eq('workingDir', args.workingDir)
-      )
-      .collect();
-    for (const row of listings) await ctx.db.delete('chatroom_workspaceDirListingV2', row._id);
-
-    const listingRequests = await ctx.db
-      .query('chatroom_workspaceDirListingRequests')
-      .withIndex('by_machine_workingDir_dirPath', (q) =>
-        q.eq('machineId', args.machineId).eq('workingDir', args.workingDir)
-      )
-      .collect();
-    for (const row of listingRequests)
-      await ctx.db.delete('chatroom_workspaceDirListingRequests', row._id);
-
-    const searches = await ctx.db
-      .query('chatroom_workspaceFileSearchV2')
-      .withIndex('by_machine_workingDir_query', (q) =>
-        q.eq('machineId', args.machineId).eq('workingDir', args.workingDir)
-      )
-      .collect();
-    for (const row of searches) await ctx.db.delete('chatroom_workspaceFileSearchV2', row._id);
-
-    const searchRequests = await ctx.db
-      .query('chatroom_workspaceFileSearchRequests')
-      .withIndex('by_machine_workingDir_query', (q) =>
-        q.eq('machineId', args.machineId).eq('workingDir', args.workingDir)
-      )
-      .collect();
-    for (const row of searchRequests)
-      await ctx.db.delete('chatroom_workspaceFileSearchRequests', row._id);
   },
 });

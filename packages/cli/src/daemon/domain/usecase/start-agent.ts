@@ -1,5 +1,11 @@
-import type { AgentStartReason } from '@workspace/backend/src/domain/entities/agent.js';
+/**
+ * Spawns an agent from a validated start input. The caller decides admission
+ * from the local slot; `request-start-agent` owns the reason-based restart
+ * branch. The process manager no-ops a second start for a running slot.
+ */
 
+import { AGENT_START_DISPOSITION, type AgentStartDisposition } from '../entities/agent-slot.js';
+import type { AgentStartReason } from '../entities/agent-start-reason.js';
 import type { AgentHarness } from '../entities/harness-shared-types.js';
 
 export interface StartAgentInput {
@@ -14,6 +20,10 @@ export interface StartAgentInput {
   wantResume: boolean;
 }
 
+export type AgentStartOutcome = {
+  readonly disposition?: AgentStartDisposition | undefined;
+};
+
 export interface AgentProcessManagerPort {
   startAgent(args: {
     chatroomId: string;
@@ -23,7 +33,7 @@ export interface AgentProcessManagerPort {
     workingDir: string;
     reason: AgentStartReason;
     wantResume: boolean;
-  }): Promise<void>;
+  }): Promise<AgentStartOutcome | void>;
 }
 
 export interface StartAgentSessionPort {
@@ -55,8 +65,9 @@ export async function startAgent(deps: StartAgentDeps, input: StartAgentInput): 
     return;
   }
   log(`[daemon] Processing agent.requestStart (id: ${input.commandId})`);
+  let disposition: AgentStartDisposition | undefined;
   try {
-    await deps.agentProcessManager.startAgent({
+    const result = await deps.agentProcessManager.startAgent({
       chatroomId: input.chatroomId,
       role: input.role,
       agentHarness: input.agentHarness,
@@ -65,6 +76,7 @@ export async function startAgent(deps: StartAgentDeps, input: StartAgentInput): 
       reason: input.reason,
       wantResume: input.wantResume,
     });
+    disposition = result?.disposition;
   } catch (error) {
     const message =
       error instanceof Error
@@ -80,6 +92,7 @@ export async function startAgent(deps: StartAgentDeps, input: StartAgentInput): 
     });
     return;
   }
+  if (disposition === AGENT_START_DISPOSITION.ALREADY_STARTED) return;
   await deps.session.registerWorkspace({
     chatroomId: input.chatroomId,
     workingDir: input.workingDir,

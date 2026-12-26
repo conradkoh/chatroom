@@ -392,9 +392,15 @@ describe('daemon lifecycle room-owner authorization', () => {
     );
     const marker = marked.find((m) => m.machineId === seeded.ownerMachine);
     if (!marker) throw new Error('expected owner marker');
-    await t.mutation(api.daemon.machineCommandInbox.claimNext, {
+    const head = await t.query(api.daemon.machineActionStream.getHead, {
       sessionId: seeded.owner.sessionId,
       machineId: seeded.ownerMachine,
+    });
+    await t.mutation(api.daemon.machineActionStream.acknowledge, {
+      sessionId: seeded.owner.sessionId,
+      machineId: seeded.ownerMachine,
+      streamId: head.streamId,
+      appliedSeq: head.seq,
     });
 
     const foreign = await t.mutation(api.machines.projectAgentLifecycleFact, {
@@ -406,6 +412,7 @@ describe('daemon lifecycle room-owner authorization', () => {
         chatroomId: seeded.chatroomId,
         commandId: marker._id,
         stopProof: 'verified-targets',
+        stoppedTargets: [{ role: 'builder' }],
         revisionKey: 'foreign-complete',
         emittedAt: 800,
       },
@@ -423,6 +430,7 @@ describe('daemon lifecycle room-owner authorization', () => {
         chatroomId: seeded.chatroomId,
         commandId: marker._id,
         stopProof: 'verified-targets',
+        stoppedTargets: [{ role: 'builder' }],
         revisionKey: 'owned-complete',
         emittedAt: 800,
       },

@@ -93,7 +93,7 @@ describe('useApplyTopFavoriteModels', () => {
           workspaceId: 'ws-1',
           workspaceLabel: 'm1:/repo',
           role: 'planner',
-          outcome: 'restarted',
+          outcome: 'requested',
         },
         {
           workspaceId: 'ws-1',
@@ -142,7 +142,7 @@ describe('useApplyTopFavoriteModels', () => {
         {
           role: 'planner',
           entry: { agentHarness: 'claude-sdk', model: 'opus' },
-          outcome: 'restarted',
+          outcome: 'requested',
         },
         {
           role: 'builder',

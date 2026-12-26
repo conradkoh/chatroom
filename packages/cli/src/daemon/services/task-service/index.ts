@@ -18,14 +18,13 @@ export {
   isNativeHarness,
   shouldDeliverNativeTask,
   type NativeDeliveryReadinessOptions,
-} from './domain/usecase/native-task-injector-logic.js';
+} from '../../domain/usecase/native-task-injector-logic.js';
 export {
   createTaskService,
   type HandoffWakeOutcome,
   type HandoffWakeSkipReason,
   type TaskService,
   type TaskServiceCompositionDependencies,
-  type TaskLifecycleOutboxPort,
   type TaskServiceDeliveryConfirmation,
   type TaskServiceNotification,
 } from './service/task-service.js';
@@ -43,12 +42,14 @@ export type {
   TaskDeliverySnapshotStats,
   TaskDeliverySnapshotStore,
 } from './service/ports/task-delivery-snapshot.js';
+export type { AssignedTaskLookupResult } from '../../domain/entities/assigned-task.js';
 export {
   createTaskHandoffRepository,
   createInMemoryTaskHandoffRepository,
   type TaskHandoffRecord,
   type TaskHandoffRepository,
-} from './infrastructure/repository/task-handoff-repository.js';
+} from './infrastructure/repository/task-handoff/index.js';
+export { createTaskStateRepository } from './infrastructure/repository/task-state/index.js';
 export { createDaemonAuditPort } from './infrastructure/adapters/daemon-audit-port.js';
 export {
   type NativeDeliveryDelivered,

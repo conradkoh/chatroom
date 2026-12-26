@@ -5,19 +5,21 @@ import {
 } from './workspace-file-tree-host.js';
 import { createWorkspaceMonitor, type WorkspaceMonitor } from './workspace-monitor.js';
 import type { GitRootSnapshotReader } from '../../../../infrastructure/services/workspace/git-workspace-change-source.js';
-import { normalizeWorkingDirForLookup } from '../../../../infrastructure/services/workspace/normalize-working-dir.js';
-import type { DaemonSessionServiceShape } from '../../../entry/daemon-services.js';
-import type { AgentWorkspacePresence } from '../../agent-process-service/domain/entities/agent-process.js';
+import type { AgentWorkspacePresence } from '../../../domain/entities/agent-process.js';
+import type { WorkspaceStateUnit } from '../../../domain/entities/workspace-state-unit.js';
+import { normalizeWorkingDirForLookup } from '../../../domain/entities/workspace.js';
 import {
   activeWorkingDirs,
   diffMembership,
   type WorkspaceActivity,
-} from '../domain/workspace-activity.js';
-import type { LocalKind, WorkspaceStateUnit } from '../domain/workspace-state-unit.js';
+} from '../../../domain/usecase/workspace-activity.js';
+import type { LocalKind } from '../../../domain/usecase/workspace-state-unit.js';
 import {
   DEFAULT_WORKSPACE_SYNC_POLICY,
   type WorkspaceSyncPolicy,
-} from '../domain/workspace-sync-policy.js';
+} from '../../../domain/usecase/workspace-sync-policy.js';
+import type { WorkspaceMembershipFeed } from '../../../inbound/state-feed/workspace-membership-feed.js';
+import type { DaemonSessionIdentity } from '../../../infrastructure/session-identity.js';
 import {
   collectLocalUnits,
   type LocalCollectResult,
@@ -32,7 +34,6 @@ import {
   toRootChangeSourceSnapshot,
   type WorkspaceGitProbe,
 } from '../infrastructure/workspace-git-probe.js';
-import type { WorkspaceMembershipSource } from '../infrastructure/workspace-membership-source.js';
 
 /** The part of the workspace-state outbox this service drives. Keys are per working directory. */
 export type WorkspaceServiceOutbox = {
@@ -51,16 +52,16 @@ export type WorkspaceAgentPresenceSource = {
 };
 
 /** The daemon session identity that file-tree sync acts for. */
-type FileTreeSessionDeps = Pick<DaemonSessionServiceShape, 'sessionId' | 'machineId' | 'backend'>;
+type FileTreeSessionDeps = DaemonSessionIdentity;
 
 type OptionalDeps = Omit<
   WorkspaceServiceDeps,
-  keyof FileTreeSessionDeps | 'membershipSource' | 'agentPresence' | 'outbox'
+  keyof FileTreeSessionDeps | 'membershipFeed' | 'agentPresence' | 'outbox'
 >;
 
 export type WorkspaceServiceDeps = FileTreeSessionDeps & {
-  /** Which directories are members. The service keeps one monitor per member. */
-  membershipSource: WorkspaceMembershipSource;
+  /** Feed of registered working directories. The service keeps one monitor per member. */
+  membershipFeed: WorkspaceMembershipFeed;
   /** Which agents run where. A member with a present agent in its directory is active. */
   agentPresence: WorkspaceAgentPresenceSource;
   outbox: WorkspaceServiceOutbox;
@@ -163,8 +164,8 @@ export function createWorkspaceService(deps: WorkspaceServiceDeps): WorkspaceSer
 
     start() {
       if (state.stopped || unsubscribeMembership !== null) return;
-      unsubscribeMembership = deps.membershipSource.subscribe((workingDirs) =>
-        applyMembership(state, workingDirs)
+      unsubscribeMembership = deps.membershipFeed.subscribe((notification) =>
+        applyMembership(state, notification.workingDirs)
       );
       unsubscribePresence = deps.agentPresence.subscribe(() => scheduleActivityReconcile(state));
       reconcileActivity(state);

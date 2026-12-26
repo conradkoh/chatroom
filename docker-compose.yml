@@ -1,0 +1,40 @@
+# Codegen runs against the bundled self-hosted Convex backend.
+# Usage: docker compose run --rm --build codegen
+services:
+  convex-backend:
+    # Pinned to the same image digest as .github/workflows/e2e.yml.
+    image: ghcr.io/convex/convex-backend@sha256:d715e9ec088784407ca4ba2d3db592702cd328d02c76cdca3852c0018f2a76b4
+    environment:
+      CONVEX_CLOUD_ORIGIN: http://convex-backend:3210
+      CONVEX_SITE_ORIGIN: http://convex-backend:3211
+      DISABLE_BEACON: 'true'
+      DISABLE_METRICS_ENDPOINT: 'true'
+      DO_NOT_REQUIRE_SSL: 'true'
+      DOCUMENT_RETENTION_DELAY: '1'
+      INDEX_RETENTION_DELAY: '1'
+      RETENTION_DELETE_FREQUENCY: '10'
+    volumes:
+      - convex-data:/convex/data
+    healthcheck:
+      test: ['CMD', 'curl', '--fail', '--silent', 'http://127.0.0.1:3210/version']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  codegen:
+    build:
+      context: .
+      dockerfile: docker/codegen.Dockerfile
+    environment:
+      CONVEX_SELF_HOSTED_URL: http://convex-backend:3210
+    volumes:
+      # Read the backend instance name and secret to mint a valid admin key.
+      - convex-data:/convex/data
+      # Write regenerated bindings back to the host working tree.
+      - ./services/backend/convex/_generated:/workspace/services/backend/convex/_generated
+    depends_on:
+      convex-backend:
+        condition: service_healthy
+
+volumes:
+  convex-data:

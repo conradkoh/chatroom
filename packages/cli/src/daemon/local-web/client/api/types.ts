@@ -40,14 +40,20 @@ export type LogHistoryInput = {
   source?: string | undefined;
   role?: string | undefined;
   harness?: string | undefined;
-  fromTimestamp?: number | undefined;
-  toTimestamp?: number | undefined;
+  fromTimestamp: number;
+  toTimestamp: number;
   limit?: number | undefined;
 };
 export type ChatroomListItem = { id: string; displayName: string };
 export type ChatroomsListResult = { chatrooms: ChatroomListItem[] };
 export type ChatroomsListAck = SocketAck<ChatroomsListResult>;
 export type LogDimensionsResult = { roles: string[]; harnesses: string[] };
+export type LogDimensionsInput = {
+  chatroomId: string;
+  fromTimestamp: number;
+  toTimestamp: number;
+  limit?: number | undefined;
+};
 export type LogsDimensionsAck = SocketAck<LogDimensionsResult>;
 export type LogHistoryResult = { entries: LogLine[] };
 export type LogSourcesResult = { sources: string[] };

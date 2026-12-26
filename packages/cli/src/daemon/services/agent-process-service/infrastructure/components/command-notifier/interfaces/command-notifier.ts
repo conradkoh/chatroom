@@ -3,16 +3,16 @@ import type {
   CommandNotificationFilter,
 } from '../entities/command-notification.js';
 
-export type CommandNotificationListener<T> = (
-  event: CommandNotification<T>
+export type CommandNotificationListener<T, TResult = unknown> = (
+  event: CommandNotification<T, TResult>
 ) => void | Promise<void>;
 export type CommandNotificationErrorHandler = (error: unknown) => void;
 
-export interface CommandNotifier<T = unknown> {
-  publish(event: CommandNotification<T>): void;
+export interface CommandNotifier<T = unknown, TResult = unknown> {
+  publish(event: CommandNotification<T, TResult>): void;
   subscribe(
     filter: CommandNotificationFilter,
-    listener: CommandNotificationListener<T>
+    listener: CommandNotificationListener<T, TResult>
   ): () => void;
 }
 

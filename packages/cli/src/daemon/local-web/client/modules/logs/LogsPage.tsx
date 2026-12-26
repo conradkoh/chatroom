@@ -19,7 +19,7 @@ export function LogsPage() {
     () => new Map(chatrooms.map((c) => [c.id, c.displayName])),
     [chatrooms]
   );
-  const { lines, dimensions, isLoading, error } = useDaemonLogs(filters);
+  const { lines, dimensions, dimensionsStatus, isLoading, error } = useDaemonLogs(filters);
   const getChatroomName = (id: string) => chatroomNameById.get(id);
   const selectedChatroomName = selectedLine
     ? getChatroomName(getLogChatroomId(selectedLine) ?? '')
@@ -34,6 +34,7 @@ export function LogsPage() {
             chatroomsError={chatroomsQuery.isError}
             roles={dimensions.roles}
             harnesses={dimensions.harnesses}
+            dimensionsStatus={dimensionsStatus}
             values={filters}
             onChange={setFilters}
             disabled={isLoading}
@@ -48,6 +49,10 @@ export function LogsPage() {
             isLoading={isLoading}
             error={error}
             hasChatroom={Boolean(filters.chatroomId)}
+            role={filters.role}
+            harness={filters.harness}
+            onClearRole={() => setFilters({ ...filters, role: undefined })}
+            onClearHarness={() => setFilters({ ...filters, harness: undefined })}
             selectedLine={selectedLine}
             onSelectLine={setSelectedLine}
             getChatroomName={getChatroomName}

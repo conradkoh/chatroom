@@ -2,8 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { createAgentLifecycleOutboxRegistry } from './agent-lifecycle-outbox.js';
-import { openDurableFifoQueueStore } from './lib/durable-fifo-queue-store.js';
+import { agentLifecycleKey, createAgentLifecycleOutboxRegistry } from './agent-lifecycle-outbox.js';
 import { resolveOutboxDbPath } from './outbox-db-path.js';
 import type { LifecycleOutboxOrder } from './outbox-order.js';
 import type { Id } from '../../../api.js';
@@ -11,6 +10,7 @@ import type {
   AgentLifecycleFact,
   DecodedAgentLifecycleFact,
 } from '../../domain/entities/agent-lifecycle-fact.js';
+import { openDurableFifoQueueStore } from '../repository/fifo-outbox/index.js';
 
 const snapshotId = 'fixture-snapshot' as Id<'chatroom_agentLastSentLaunchRequests'>;
 const workspaceId = 'fixture-workspace' as Id<'chatroom_workspaces'>;
@@ -31,6 +31,23 @@ const currentFact = (role: string): AgentLifecycleFact => ({
   emittedAt: 1_000,
 });
 
+describe('agentLifecycleKey', () => {
+  it('keys a turn failure fact by role', () => {
+    const fact: AgentLifecycleFact = {
+      kind: 'turn_failed',
+      chatroomId: 'room',
+      role: 'Builder',
+      taskId: 'task-1',
+      turnId: 'turn-1',
+      status: 'failed',
+      source: 'provider',
+      revisionKey: 'turn_failed:1',
+      emittedAt: 5_000,
+    };
+    expect(agentLifecycleKey('machine', fact)).toBe('machine:room:builder');
+  });
+});
+
 const legacySpawnFact = (): DecodedAgentLifecycleFact => ({
   kind: 'spawned',
   chatroomId: 'room',
@@ -41,16 +58,15 @@ const legacySpawnFact = (): DecodedAgentLifecycleFact => ({
   emittedAt: 500,
 });
 
-const taskReadFact = (): AgentLifecycleFact => ({
-  kind: 'task_read',
+const turnFailedFact = (): AgentLifecycleFact => ({
+  kind: 'turn_failed',
   chatroomId: 'room',
   role: 'builder',
   taskId: 'task-1',
-  expectedStatus: 'acknowledged',
-  expectedUpdatedAt: 10_000,
-  reason: 'turn_progress',
-  revisionKey:
-    'task_read:chatroomId=room:role=builder:taskId=task-1:expectedStatus=acknowledged:expectedUpdatedAt=10000:reason=turn_progress:emittedAt=1000',
+  turnId: 'turn-1',
+  status: 'failed',
+  source: 'provider',
+  revisionKey: 'turn_failed:chatroomId=room:role=builder:taskId=task-1:emittedAt=1000',
   emittedAt: 1_000,
 });
 
@@ -189,11 +205,11 @@ describe('agent lifecycle outbox', () => {
     vi.useRealTimers();
   });
 
-  it('replays a persisted task_read row and marks a skipped result done', async () => {
+  it('replays a persisted turn_failed row and marks a skipped result done', async () => {
     const machineId = `test-task-read-replay-${Date.now()}-${Math.random()}`;
     const key = 'machine:room:builder';
     const path = resolveOutboxDbPath(machineId, 'agent-lifecycle');
-    const fact = taskReadFact();
+    const fact = turnFailedFact();
     const store = openDurableFifoQueueStore(path);
     const journalId = store.getOrCreateJournalId();
     const sequence = store.enqueue(key, JSON.stringify(fact));
@@ -220,14 +236,85 @@ describe('agent lifecycle outbox', () => {
     reopened.close();
   });
 
-  it('retries a transient send failure for task_read and keeps the row pending', async () => {
+  it('retries a shutdown fact rejected until the stream cursor acknowledges', async () => {
+    vi.useFakeTimers();
+    try {
+      const machineId = `test-shutdown-ack-${Date.now()}-${Math.random()}`;
+      const fact: AgentLifecycleFact = {
+        kind: 'chatroom_shutdown_complete',
+        chatroomId: 'room',
+        commandId: 'cmd-1',
+        revisionKey: 'shutdown:cmd-1',
+        emittedAt: 1_000,
+        stopProof: 'verified-targets',
+      };
+      const key = agentLifecycleKey(machineId, fact);
+      let attempts = 0;
+      const send = vi.fn(async () => {
+        attempts++;
+        return attempts === 1
+          ? { success: true as const, skipped: true, rejectionReason: 'command_not_claimed' }
+          : { success: true as const };
+      });
+      const registry = createAgentLifecycleOutboxRegistry(machineId, () => send);
+
+      await registry.enqueue(key, fact);
+      await vi.runOnlyPendingTimersAsync();
+      expect(attempts).toBe(1);
+      const pending = openDurableFifoQueueStore(resolveOutboxDbPath(machineId, 'agent-lifecycle'));
+      expect(pending.listPendingForRecovery(key)).toHaveLength(1);
+      pending.close();
+
+      await vi.advanceTimersByTimeAsync(500);
+      expect(attempts).toBe(2);
+      const delivered = openDurableFifoQueueStore(
+        resolveOutboxDbPath(machineId, 'agent-lifecycle')
+      );
+      expect(delivered.listPendingForRecovery(key)).toEqual([]);
+      delivered.close();
+      await registry.stopAll();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('marks a shutdown fact skipped for a permanent reason done', async () => {
+    const machineId = `test-shutdown-stale-${Date.now()}-${Math.random()}`;
+    const fact: AgentLifecycleFact = {
+      kind: 'chatroom_shutdown_complete',
+      chatroomId: 'room',
+      commandId: 'cmd-2',
+      revisionKey: 'shutdown:cmd-2',
+      emittedAt: 1_000,
+      stopProof: 'verified-targets',
+    };
+    const key = agentLifecycleKey(machineId, fact);
+    const send = vi.fn(async () => ({
+      success: true as const,
+      skipped: true,
+      rejectionReason: 'stale_order',
+    }));
+    const registry = createAgentLifecycleOutboxRegistry(machineId, () => send);
+
+    await registry.enqueue(key, fact);
+    await registry.flushNow(key);
+    await registry.flushNow(key);
+    await registry.stopAll();
+
+    expect(send).toHaveBeenCalledTimes(1);
+    const reopened = openDurableFifoQueueStore(resolveOutboxDbPath(machineId, 'agent-lifecycle'));
+    expect(reopened.listPendingForRecovery(key)).toEqual([]);
+    reopened.close();
+  });
+
+  it('retries a transient send failure for turn_failed and keeps the row pending', async () => {
     vi.useFakeTimers();
     try {
       const machineId = `test-task-read-retry-${Date.now()}-${Math.random()}`;
       const key = 'machine:room:builder';
       const path = resolveOutboxDbPath(machineId, 'agent-lifecycle');
       const store = openDurableFifoQueueStore(path);
-      store.enqueue(key, JSON.stringify(taskReadFact()));
+      store.enqueue(key, JSON.stringify(turnFailedFact()));
       store.close();
 
       let attempts = 0;

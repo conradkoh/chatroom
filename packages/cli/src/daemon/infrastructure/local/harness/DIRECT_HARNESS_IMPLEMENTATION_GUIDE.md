@@ -261,6 +261,19 @@ No harness-specific tables. Sessions use `chatroom_harnessSessions` with `openco
 
 Ensure `requireDirectHarnessWorkers()` guards remain (feature flag in `services/backend/config/featureFlags.ts`).
 
+### 7. Main-room surfaces
+
+Decide if the harness runs as a main-room agent or direct-harness only. For direct-harness only, add it to `MAIN_ROOM_EXCLUDED_HARNESSES` in `services/backend/src/domain/entities/agent.ts`. The table below applies to direct-harness-only harnesses.
+
+| File                                                                       | Change                                                                                                                                                   |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `services/backend/src/domain/usecase/agent/get-agent-model-options.ts`     | Confirm `filterMainRoomHarnesses` removes the harness from `harnesses` and `filterDirectHarnessOnlyHarnesses` returns it in `directHarnessOnlyHarnesses` |
+| `services/backend/src/domain/usecase/agent/get-agent-config-for-start.ts`  | Confirm `filterMainRoomHarnesses` removes the harness from `availableHarnesses`                                                                          |
+| `packages/cli/src/commands/agent/index.ts`                                 | Confirm `listAgentModels` prints the `directHarnessOnlyInstalledNotice` sentence for `directHarnessOnlyHarnesses`                                        |
+| `apps/webapp/tests/e2e/specs/downstream/deepseek-harness-surfaces.spec.ts` | Add surface assertions for the harness                                                                                                                   |
+
+A main-room surface that receives a machine report of an excluded harness must call `directHarnessOnlyInstalledNotice` from `services/backend/src/domain/entities/agent.ts` and print the returned sentence. Do not write the sentence by hand in a surface. The webapp setup and switch-workspace steps, and the agent controls, must exclude the harness and show this notice. For example, DeepSeek (SDK) gets: DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only.
+
 ---
 
 ## Testing
@@ -315,7 +328,7 @@ Once the harness capabilities publish succeeds:
 
 ## Direct-harness-only harnesses
 
-A harness that runs direct-harness sessions only is listed in `MAIN_ROOM_EXCLUDED_HARNESSES` in `services/backend/src/domain/entities/agent.ts`. Main-room surfaces call `isMainRoomHarness` or `filterMainRoomHarnesses` from that module. Its `RemoteAgentService` defines `spawn()` and `resumeTurn()` to throw `DIRECT_HARNESS_ONLY_REFUSAL`, so a persisted or directly configured main-room start or turn resume refuses before any child process starts. Keep the harness in `AGENT_HARNESSES`, the machine report, `chatroom harness status`, the direct-harness selector, and the workspace and agentic-query controls.
+A harness that runs direct-harness sessions only is listed in `MAIN_ROOM_EXCLUDED_HARNESSES` in `services/backend/src/domain/entities/agent.ts`. Main-room surfaces call `isMainRoomHarness` or `filterMainRoomHarnesses` from that module. A main-room surface that receives a machine report of an excluded harness must name it and print this sentence: DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only. Its `RemoteAgentService` defines `spawn()` and `resumeTurn()` to throw `DIRECT_HARNESS_ONLY_REFUSAL`, so a persisted or directly configured main-room start or turn resume refuses before any child process starts. Keep the harness in `AGENT_HARNESSES`, the machine report, `chatroom harness status`, the direct-harness selector, and the workspace and agentic-query controls.
 
 ## Design notes from production harnesses
 

@@ -1,11 +1,11 @@
 {
   "name": "@workspace/backend",
-  "version": "1.179.0",
+  "version": "1.181.3",
   "description": "",
   "main": "index.js",
   "scripts": {
     "dev": "bun ../../scripts/start-convex-dev.ts",
-    "codegen": "bun ../../scripts/convex-codegen.ts",
+    "codegen": "bun ../../scripts/convex-codegen.ts --host",
     "deploy": "convex deploy",
     "typecheck": "tsc --build",
     "test": "bash ../../scripts/kill-stale-vitest.sh \"$PWD\" && vitest run",

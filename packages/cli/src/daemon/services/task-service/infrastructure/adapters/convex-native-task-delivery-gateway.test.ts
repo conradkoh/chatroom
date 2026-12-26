@@ -289,3 +289,235 @@ describe('prompt observation', () => {
     expect(mutation).toHaveBeenCalledOnce();
   });
 });
+
+describe('createConvexNativeTaskDeliveryGateway.applyTaskProjection', () => {
+  const fact = {
+    machineId: 'machine_1',
+    taskId: 'task_1',
+    status: 'acknowledged' as const,
+    updatedAt: 1000,
+    assignedTo: 'builder',
+    acknowledgedAt: 1000,
+  };
+
+  test('pushes one fact batch to daemon.taskProjection.apply and returns the results', async () => {
+    const mutation = vi.fn(async () => ({ results: ['applied'] }));
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation,
+      query: vi.fn(async () => undefined),
+    });
+
+    await expect(
+      gateway.applyTaskProjection({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        facts: [fact],
+      })
+    ).resolves.toEqual(['applied']);
+
+    expect(mutation).toHaveBeenCalledWith(api.daemon.taskProjection.apply, {
+      sessionId: 'session_1',
+      machineId: 'machine_1',
+      facts: [fact],
+    });
+  });
+
+  test('rejects a malformed result payload instead of dropping facts', async () => {
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation: vi.fn(async () => ({ results: ['unknown'] })),
+      query: vi.fn(async () => undefined),
+    });
+
+    await expect(
+      gateway.applyTaskProjection({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        facts: [fact],
+      })
+    ).rejects.toThrow('Invalid daemon.taskProjection.apply payload');
+  });
+
+  test('rejects a result list that does not match the fact count', async () => {
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation: vi.fn(async () => ({ results: [] })),
+      query: vi.fn(async () => undefined),
+    });
+
+    await expect(
+      gateway.applyTaskProjection({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        facts: [fact],
+      })
+    ).rejects.toThrow('expected 1 results, got 0');
+  });
+
+  test('has no legacy backend claim mutation', () => {
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation: vi.fn(async () => undefined),
+      query: vi.fn(async () => undefined),
+    });
+
+    expect(gateway).not.toHaveProperty('claimPendingTask');
+  });
+
+  test('has no legacy backend release mutation', () => {
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation: vi.fn(async () => undefined),
+      query: vi.fn(async () => undefined),
+    });
+
+    expect(gateway).not.toHaveProperty('releaseTaskAfterTurnFailure');
+  });
+});
+
+describe('createConvexNativeTaskDeliveryGateway.promoteNextTask', () => {
+  test('calls the daemon ingress promotion endpoint and returns the parsed outcome', async () => {
+    const mutation = vi.fn(async () => ({
+      promoted: true,
+      reason: 'success',
+      taskId: 'task-promoted',
+    }));
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation,
+      query: vi.fn(async () => undefined),
+    });
+
+    await expect(
+      gateway.promoteNextTask({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        chatroomId: 'room_1',
+      })
+    ).resolves.toEqual({ promoted: true, reason: 'success', taskId: 'task-promoted' });
+
+    expect(mutation).toHaveBeenCalledWith(api.tasks.promoteNextTaskForDaemon, {
+      sessionId: 'session_1',
+      machineId: 'machine_1',
+      chatroomId: 'room_1',
+    });
+  });
+
+  test('rejects a malformed promotion payload', async () => {
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation: vi.fn(async () => ({ promoted: 'yes' })),
+      query: vi.fn(async () => undefined),
+    });
+
+    await expect(
+      gateway.promoteNextTask({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        chatroomId: 'room_1',
+      })
+    ).rejects.toThrow('Invalid tasks.promoteNextTaskForDaemon payload');
+  });
+});
+
+describe('createConvexNativeTaskDeliveryGateway sync-failure reporting', () => {
+  const failure = {
+    state: 'failed' as const,
+    reason: 'backend_rejected' as const,
+    error: 'daemon.taskProjection.apply returned rejected',
+    attempts: 1,
+    firstFailureAt: 1_000,
+    lastAttemptAt: 1_000,
+  };
+  const revision = 1_000;
+
+  test('recordSyncFailure targets the recordSyncFailure mutation and returns the recorded flag', async () => {
+    const mutation = vi.fn(async () => ({ recorded: true }));
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation,
+      query: vi.fn(async () => undefined),
+    });
+
+    await expect(
+      gateway.recordSyncFailure({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        taskId: 'task_1',
+        failure,
+        revision,
+        daemonStatus: 'in_progress',
+      })
+    ).resolves.toBe(true);
+
+    expect(mutation).toHaveBeenCalledWith(api.daemon.taskStatus.recordSyncFailure, {
+      sessionId: 'session_1',
+      machineId: 'machine_1',
+      taskId: 'task_1',
+      failure,
+      revision,
+      daemonStatus: 'in_progress',
+    });
+  });
+
+  test('recordSyncFailure treats a false or missing recorded flag as not recorded', async () => {
+    for (const response of [{ recorded: false }, {}]) {
+      const gateway = createConvexNativeTaskDeliveryGateway({
+        mutation: vi.fn(async () => response),
+        query: vi.fn(async () => undefined),
+      });
+
+      await expect(
+        gateway.recordSyncFailure({
+          sessionId: 'session_1',
+          machineId: 'machine_1',
+          taskId: 'task_1',
+          failure,
+          revision,
+          daemonStatus: 'in_progress',
+        })
+      ).resolves.toBe(false);
+    }
+  });
+
+  test('clearSyncFailure sends the tracked expectations and returns the cleared flag', async () => {
+    const mutation = vi.fn(async () => ({ cleared: true }));
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation,
+      query: vi.fn(async () => undefined),
+    });
+
+    await expect(
+      gateway.clearSyncFailure({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        taskId: 'task_1',
+        expectedReason: 'backend_rejected',
+        expectedFirstFailureAt: 1_000,
+      })
+    ).resolves.toBe(true);
+
+    expect(mutation).toHaveBeenCalledWith(api.daemon.taskStatus.clearSyncFailure, {
+      sessionId: 'session_1',
+      machineId: 'machine_1',
+      taskId: 'task_1',
+      expectedReason: 'backend_rejected',
+      expectedFirstFailureAt: 1_000,
+    });
+  });
+
+  test('clearSyncFailure omits undefined expectations and coerces a missing flag to false', async () => {
+    const mutation = vi.fn(async () => ({}));
+    const gateway = createConvexNativeTaskDeliveryGateway({
+      mutation,
+      query: vi.fn(async () => undefined),
+    });
+
+    await expect(
+      gateway.clearSyncFailure({
+        sessionId: 'session_1',
+        machineId: 'machine_1',
+        taskId: 'task_1',
+      })
+    ).resolves.toBe(false);
+
+    expect(mutation).toHaveBeenCalledWith(api.daemon.taskStatus.clearSyncFailure, {
+      sessionId: 'session_1',
+      machineId: 'machine_1',
+      taskId: 'task_1',
+    });
+  });
+});

@@ -1,4 +1,9 @@
-import { openDurableFifoQueueStore } from './lib/durable-fifo-queue-store.js';
+import type { FunctionArgs } from 'convex/server';
+
+import {
+  agentLifecycleFactSchema,
+  normalizeAgentLifecycleFact,
+} from './agent-lifecycle-fact-schema.js';
 import {
   createKeyedFifoBatchedOutboxRegistry,
   type KeyedFifoBatchedOutboxRegistry,
@@ -6,15 +11,28 @@ import {
 import { isOutboxArgumentValidationError, type OutboxErrorLogger } from './lib/outbox-failure.js';
 import { resolveOutboxDbPath } from './outbox-db-path.js';
 import type { LifecycleOutboxOrder } from './outbox-order.js';
-import { agentLifecycleFactSchema } from '../../domain/entities/agent-lifecycle-fact-schema.js';
-import {
-  agentLifecycleDeliveryKey,
-  normalizeAgentLifecycleFact,
-} from '../../domain/entities/agent-lifecycle-fact.js';
+import type { api } from '../../../api.js';
 import type {
   AgentLifecycleFact,
   DecodedAgentLifecycleFact,
 } from '../../domain/entities/agent-lifecycle-fact.js';
+import { openDurableFifoQueueStore } from '../repository/fifo-outbox/index.js';
+
+/**
+ * Compile-time compatibility check: the local domain fact union and the backend
+ * wire fact union must keep the same `kind` set. A backend or domain rename
+ * fails the build here.
+ */
+type BackendLifecycleFact = FunctionArgs<typeof api.machines.projectAgentLifecycleFact>['fact'];
+type FactKind<T> = T extends { kind: infer Kind } ? Kind : never;
+type LocalFactKind = FactKind<DecodedAgentLifecycleFact>;
+type BackendFactKind = FactKind<BackendLifecycleFact>;
+type AssertNoMember<T extends never> = T;
+// fallow-ignore-next-line unused-type
+export type LocalKindCompatibility = [
+  AssertNoMember<Exclude<BackendFactKind, LocalFactKind>>,
+  AssertNoMember<Exclude<LocalFactKind, BackendFactKind>>,
+];
 
 export const AGENT_LIFECYCLE_OUTBOX_BATCH_SIZE = 1;
 /** Durable local acknowledgement, not confirmation of backend delivery. */
@@ -22,6 +40,7 @@ export type AgentLifecycleOutboxResult = { success: true };
 export type AgentLifecycleDeliveryResult = {
   success: true;
   skipped?: boolean | undefined;
+  rejectionReason?: string | undefined;
   clearedCount?: number | undefined;
 };
 
@@ -84,7 +103,14 @@ export function createAgentLifecycleOutboxRegistry(
     onError: options?.onError,
     logger: options?.logger,
     isPermanentError: isOutboxArgumentValidationError,
-    classifyOutcome: () => ({ kind: 'success' }),
+    classifyOutcome: (result, item) =>
+      // A numbered marked stop enqueues its completion fact while the stream
+      // handler still runs, so the fact can reach Convex before the cursor
+      // acknowledgement. The barrier rejects it as `command_not_claimed` until
+      // that acknowledgement lands. Keep the fact pending and retry it.
+      result.skipped === true && result.rejectionReason === 'command_not_claimed'
+        ? { kind: 'retry', item }
+        : { kind: 'success' },
   });
   return {
     ...registry,
@@ -94,6 +120,13 @@ export function createAgentLifecycleOutboxRegistry(
     },
     enqueueAndWait: async (key, fact) => registry.enqueueAndWait(key, { fact }),
   };
+}
+
+function agentLifecycleDeliveryKey(machineId: string, fact: AgentLifecycleFact): string {
+  if (fact.kind === 'cleared_all_pids') return `${machineId}:__machine__`;
+  if (fact.kind === 'chatroom_shutdown_complete')
+    return `${machineId}:${fact.chatroomId}:shutdown:${fact.commandId}`;
+  return `${machineId}:${fact.chatroomId}:${fact.role.toLowerCase()}`;
 }
 
 export function agentLifecycleKey(machineId: string, fact: AgentLifecycleFact): string {

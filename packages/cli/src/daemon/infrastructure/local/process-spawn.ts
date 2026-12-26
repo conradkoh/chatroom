@@ -1,4 +1,4 @@
-import { spawnCommandProcess, type SpawnDeps } from '../../entry/handlers/process/spawner.js';
+import { spawnCommandProcess, type SpawnDeps } from './process/spawner.js';
 
 export type { SpawnDeps };
 

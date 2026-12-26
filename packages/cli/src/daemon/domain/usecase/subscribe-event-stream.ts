@@ -1,6 +1,10 @@
-import type { EventStreamEntry } from '../../../infrastructure/log-server/log-store.js';
-import type { EventStreamHub } from '../../local-web/server/event-stream-hub.js';
+import type { EventStreamEntry } from '../entities/event-stream-entry.js';
 
-export function createSubscribeEventStreamUseCase(deps: { hub: EventStreamHub }) {
+/** Subscription port for the local event stream. */
+export interface EventStreamSubscriberPort {
+  subscribe(listener: (event: EventStreamEntry) => void): () => void;
+}
+
+export function createSubscribeEventStreamUseCase(deps: { hub: EventStreamSubscriberPort }) {
   return (onEvent: (event: EventStreamEntry) => void): (() => void) => deps.hub.subscribe(onEvent);
 }

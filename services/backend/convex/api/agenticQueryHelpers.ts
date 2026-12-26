@@ -8,7 +8,6 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import type { AuthenticatedChatroomAccess } from '../auth/chatroomAccess';
 import { requireChatroomAccess } from '../auth/chatroomAccess';
-import { type MachineAuth, requireMachineOwner } from '../auth/cli/machineAccess';
 
 export async function getNextRunTurnSeq(
   ctx: { db: MutationCtx['db'] },
@@ -60,29 +59,4 @@ export async function getRunWithAccess(
   const { run, workspace } = await loadRunAndWorkspace(ctx, runId);
   const chatroomAccess = await requireChatroomAccess(ctx, sessionId, workspace.chatroomId);
   return { ...chatroomAccess, run, workspace };
-}
-
-export interface RunOnMachineAccess {
-  auth: MachineAuth;
-  run: Doc<'chatroom_agenticQueryRuns'>;
-  workspace: Doc<'chatroom_workspaces'>;
-}
-
-export async function requireRunOnOwnedMachine(
-  ctx: QueryCtx | MutationCtx,
-  sessionId: string,
-  machineId: string,
-  runId: Id<'chatroom_agenticQueryRuns'>
-): Promise<RunOnMachineAccess> {
-  const auth = await requireMachineOwner(ctx, sessionId, machineId);
-  const { run, workspace } = await loadRunAndWorkspace(ctx, runId);
-
-  if (workspace.machineId !== machineId) {
-    throw new ConvexError({
-      code: 'NOT_AUTHORIZED_MACHINE',
-      message: 'Run does not belong to this machine',
-    });
-  }
-
-  return { auth, run, workspace };
 }

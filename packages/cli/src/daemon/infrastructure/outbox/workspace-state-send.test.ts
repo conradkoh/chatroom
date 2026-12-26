@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { WorkspaceStateUnit } from './workspace-state-outbox-schema.js';
-import { encodeWorkspaceStateKey, type WorkspaceStateKind } from './workspace-state-outbox.js';
+import { encodeWorkspaceStateKey } from './workspace-state-outbox.js';
 import { createWorkspaceStateSend } from './workspace-state-send.js';
 import { api } from '../../../api.js';
 import type { BackendOps } from '../../../infrastructure/deps/index.js';
+import type {
+  WorkspaceStateKind,
+  WorkspaceStateUnit,
+} from '../../domain/entities/workspace-state-unit.js';
 
 const SESSION = { sessionId: 'session-1', machineId: 'machine-1' };
 const HEAD: WorkspaceStateUnit = { kind: 'head', status: 'available', branch: 'main' };

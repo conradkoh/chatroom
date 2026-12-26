@@ -1,4 +1,4 @@
-import type { EventStreamEntry } from '../../../infrastructure/log-server/log-store.js';
+import type { EventStreamEntry } from '../../infrastructure/repository/log/index.js';
 
 export type EventStreamHub = {
   publish(event: EventStreamEntry): void;

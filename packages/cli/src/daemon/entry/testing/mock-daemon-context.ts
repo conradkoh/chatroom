@@ -10,13 +10,13 @@
 import { vi } from 'vitest';
 
 import { createMockDaemonDeps } from './mock-daemon-deps.js';
+import { createInMemoryTaskStateRepository } from '../../infrastructure/inbox/task-state-repository.js';
 import {
   createAgentProcessService,
   createInMemoryTaskDeliverySnapshotStore,
 } from '../../services/service-interfaces.js';
 import type { WorkspaceService } from '../../services/workspace-service/index.js';
 import type { DaemonSessionInit, ConvexClient } from '../daemon-types.js';
-import { DaemonEventBus } from '../events/event-bus.js';
 
 /** A WorkspaceService whose methods are spies. Every directory is registered by default. */
 export function createFakeWorkspaceService(
@@ -60,15 +60,22 @@ export function createMockDaemonSessionInit(
     agentProcessManager: deps.agentProcessManager,
     agentProcessManagerService: undefined,
     snapshots: createInMemoryTaskDeliverySnapshotStore(),
+    taskStateRepository: createInMemoryTaskStateRepository(),
     agentLifecycleOutbox: {
       enqueue: async () => ({ success: true }),
       get: () => ({ enqueue: async () => ({ success: true }), flushNow: async () => undefined }),
       stop: async () => undefined,
       stopAll: async () => undefined,
     } as never,
-    events: new DaemonEventBus(),
     agentServices: new Map(),
+    machineActionStream: {
+      start: vi.fn(async () => undefined),
+      stop: vi.fn(),
+      appliedSeq: vi.fn(() => 0),
+    },
+    machineActionStreamFeed: { subscribe: vi.fn(() => () => undefined) },
     workspaceService: createFakeWorkspaceService(),
+    workspaceMembershipFeed: { subscribe: vi.fn(() => () => undefined) },
     workspaceStateOutbox: {
       enqueueAndWait: async () => ({ applied: true }),
       enqueue: async () => undefined,

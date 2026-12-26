@@ -349,59 +349,6 @@ export const touchSession = mutation({
   },
 });
 
-/** Revokes a CLI session, preventing further use. */
-export const revokeSession = mutation({
-  args: {
-    cliSessionId: v.string(),
-    webSessionId: v.string(), // The user's web session ID for auth verification
-    reason: v.optional(v.string()),
-  },
-  returns: v.union(
-    v.object({
-      success: v.literal(true),
-    }),
-    v.object({
-      success: v.literal(false),
-      error: v.string(),
-    })
-  ),
-  handler: async (ctx, args) => {
-    // Verify the user is authenticated
-    const webSession = await ctx.db
-      .query('sessions')
-      .withIndex('by_sessionId', (q) => q.eq('sessionId', args.webSessionId))
-      .unique();
-
-    if (!webSession) {
-      return { success: false as const, error: 'Not authenticated' };
-    }
-
-    // Get the CLI session
-    const cliSession = await ctx.db
-      .query('cliSessions')
-      .withIndex('by_sessionId', (q) => q.eq('sessionId', args.cliSessionId))
-      .unique();
-
-    if (!cliSession) {
-      return { success: false as const, error: 'CLI session not found' };
-    }
-
-    // Verify ownership
-    if (cliSession.userId !== webSession.userId) {
-      return { success: false as const, error: 'Not authorized to revoke this session' };
-    }
-
-    // Revoke the session
-    await ctx.db.patch('cliSessions', cliSession._id, {
-      isActive: false,
-      revokedAt: Date.now(),
-      revokedReason: args.reason || 'Manually revoked',
-    });
-
-    return { success: true as const };
-  },
-});
-
 /**
  * Revokes the calling CLI session.
  * Idempotent: an unknown or already revoked token returns `revoked: false`, so

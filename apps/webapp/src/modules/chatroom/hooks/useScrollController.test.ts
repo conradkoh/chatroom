@@ -55,6 +55,33 @@ describe('ScrollController composer resize pinning', () => {
     expect(controller.isPinned).toBe(false);
   });
 
+  test('snapToBottom pins an unpinned feed and snaps to the bottom', () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    );
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      cb(0);
+      return 1;
+    });
+    const onPinnedChange = vi.fn();
+    const el = feed(400, 1200, 100);
+    const controller = new ScrollController(onPinnedChange);
+    controller.attach(el);
+    el.dispatchEvent(new Event('scroll'));
+    expect(controller.isPinned).toBe(false);
+
+    controller.snapToBottom();
+
+    expect(controller.isPinned).toBe(true);
+    expect(onPinnedChange).toHaveBeenCalledWith(true);
+    expect(el.scrollTop).toBe(800);
+    frame.mockRestore();
+  });
+
   test('re-pins when a user reaches the bottom', () => {
     vi.stubGlobal(
       'ResizeObserver',

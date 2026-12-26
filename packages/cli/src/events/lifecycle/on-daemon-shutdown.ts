@@ -7,8 +7,7 @@ import {
   DaemonSessionService,
 } from '../../daemon/entry/daemon-services.js';
 import type { DaemonAgentProcessManagerServiceShape } from '../../daemon/entry/daemon-services.js';
-import { formatTimestamp } from '../../daemon/entry/daemon-utils.js';
-import { shutdownAllCommandsEffect } from '../../daemon/entry/handlers/command-runner.js';
+import { formatTimestamp } from '../../utils/format-timestamp.js';
 
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -78,12 +77,40 @@ const stopActiveAgents = (
     return { stopped, failed };
   });
 
+interface ShutdownTaskService {
+  recoverInFlightTasks(args: { mode: 'automatic' }): Promise<{ released: number }>;
+  flushTaskProjections(): Promise<void>;
+}
+
+/** Releases local in-flight tasks and queues their `pending` projection facts. */
+async function releaseTasksAfterShutdown(taskService: ShutdownTaskService): Promise<void> {
+  try {
+    // TaskService applies the authoritative selector, including automatic
+    // recovery exclusions. Run it with no local slots as well.
+    const { released } = await taskService.recoverInFlightTasks({ mode: 'automatic' });
+    if (released > 0) {
+      console.log(`[${formatTimestamp()}] Released ${released} in-flight task(s) to pending`);
+    }
+  } catch (error) {
+    console.warn(
+      `[${formatTimestamp()}] Failed to recover in-flight tasks on shutdown: ${errorMessage(error)}`
+    );
+  }
+}
+
+/** Sends queued `pending` projection facts before the daemon exits. */
+async function flushTaskProjectionsAfterShutdown(taskService: ShutdownTaskService): Promise<void> {
+  try {
+    await taskService.flushTaskProjections();
+  } catch (error) {
+    console.warn(
+      `[${formatTimestamp()}] Failed to flush task projections on shutdown: ${errorMessage(error)}`
+    );
+  }
+}
+
 const recoverTasksAfterStops = (
-  session: {
-    taskService: {
-      recoverInFlightTasks(args: { mode: 'automatic' }): Promise<{ released: number }>;
-    };
-  },
+  session: { taskService: ShutdownTaskService },
   failedStops: number
 ): Effect.Effect<void> =>
   Effect.promise(async () => {
@@ -91,51 +118,47 @@ const recoverTasksAfterStops = (
       console.warn(`[shutdown] Skipped task recovery because ${failedStops} agent stop(s) failed`);
       return;
     }
-
-    // TaskService applies the authoritative selector, including automatic
-    // recovery exclusions. Run it with no local slots as well.
-    try {
-      const { released } = await session.taskService.recoverInFlightTasks({ mode: 'automatic' });
-      if (released > 0) {
-        console.log(`[${formatTimestamp()}] Released ${released} in-flight task(s) to pending`);
-      }
-    } catch (error) {
-      console.warn(
-        `[${formatTimestamp()}] Failed to recover in-flight tasks on shutdown: ${errorMessage(error)}`
-      );
-    }
+    await releaseTasksAfterShutdown(session.taskService);
+    await flushTaskProjectionsAfterShutdown(session.taskService);
   });
 
-export const onDaemonShutdownEffect: Effect.Effect<
-  void,
-  never,
-  DaemonAgentProcessManagerService | DaemonSessionService
-> = Effect.gen(function* () {
-  const agentPm = yield* DaemonAgentProcessManagerService;
-  const session = yield* DaemonSessionService;
+/** Ports the shutdown effect needs beyond the daemon services. */
+export interface DaemonShutdownPorts {
+  /** Stops every tracked imperative command process before agents stop. */
+  shutdownAllCommands: () => Promise<void>;
+}
 
-  // Kill all running command processes before stopping agents.
-  yield* shutdownAllCommandsEffect;
+export const onDaemonShutdownEffect = (
+  ports: DaemonShutdownPorts
+): Effect.Effect<void, never, DaemonAgentProcessManagerService | DaemonSessionService> =>
+  Effect.gen(function* () {
+    const agentPm = yield* DaemonAgentProcessManagerService;
+    const session = yield* DaemonSessionService;
 
-  // Give any in-progress agent turn time to end gracefully.
-  yield* Effect.race(
-    agentPm.whenTurnEndsIdle(),
-    Effect.sleep(SCOPE_TARGET_STOP_TIMEOUT_MS).pipe(
-      Effect.tap(() => Effect.sync(() => console.log('[shutdown] idle wait timed out, proceeding')))
-    )
-  );
+    // Kill all running command processes before stopping agents.
+    yield* Effect.promise(() => ports.shutdownAllCommands());
 
-  const activeAgents = agentPm.listActive();
-  const { failed } = yield* stopActiveAgents(agentPm, activeAgents);
-  yield* recoverTasksAfterStops(session, failed);
+    // Give any in-progress agent turn time to end gracefully.
+    yield* Effect.race(
+      agentPm.whenTurnEndsIdle(),
+      Effect.sleep(SCOPE_TARGET_STOP_TIMEOUT_MS).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => console.log('[shutdown] idle wait timed out, proceeding'))
+        )
+      )
+    );
 
-  // Mark daemon offline (best-effort).
-  yield* Effect.promise(() =>
-    session.backend
-      .mutation(api.machines.markDaemonOffline, {
-        sessionId: session.sessionId,
-        machineId: session.machineId,
-      })
-      .catch(() => {})
-  );
-});
+    const activeAgents = agentPm.listActive();
+    const { failed } = yield* stopActiveAgents(agentPm, activeAgents);
+    yield* recoverTasksAfterStops(session, failed);
+
+    // Mark daemon offline (best-effort).
+    yield* Effect.promise(() =>
+      session.backend
+        .mutation(api.machines.markDaemonOffline, {
+          sessionId: session.sessionId,
+          machineId: session.machineId,
+        })
+        .catch(() => {})
+    );
+  });

@@ -136,7 +136,7 @@ const COMPLETE = {
   outcome: 'complete' as const,
   presetId: 'preset-deep',
   appliedCount: 1,
-  slots: [{ role: 'planner', outcome: 'restarted' as const }],
+  slots: [{ role: 'planner', outcome: 'requested' as const }],
 };
 
 const baseProps = {

@@ -7,7 +7,7 @@ import {
   setActiveAIGatewayAvailability,
   setActiveAIGatewayRouting,
 } from '../../../../../ai-gateway/index.js';
-import { createSpawnPrompt } from '../spawn-prompt.js';
+import { createSpawnPrompt } from '../../../../../domain/entities/spawn-prompt.js';
 import type { TurnCompletionResult } from '../turn-completion.js';
 
 const mockCreateAgentSession = vi.fn();

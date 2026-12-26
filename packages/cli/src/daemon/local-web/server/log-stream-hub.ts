@@ -1,4 +1,4 @@
-import type { LogEntry } from '../../../infrastructure/log-server/log-store.js';
+import type { LogEntry } from '../../infrastructure/repository/log/index.js';
 
 export type LogStreamEvent = LogEntry;
 export type LogStreamHub = {

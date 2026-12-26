@@ -81,6 +81,11 @@
       "file": "**/cli/grounding/reference.ts",
       "exports": ["GROUNDING_REFERENCE_HEADING"],
     },
+    // Part of the P1 inbound contract vocabulary; pending-row sources consume it in P2.
+    {
+      "file": "packages/cli/src/daemon/inbound/contract.ts",
+      "exports": ["PendingRowHandler"],
+    },
     {
       "file": "**/commands/machine/daemon-start/init.ts",
       "exports": ["discoverModels", "initDaemonEffect"],
@@ -165,6 +170,11 @@
         "readRootVersion",
         "syncAllPackageVersions",
       ],
+    },
+    // Exported for the daemon wire-vocabulary parity spec. Spec files are not analysis entries.
+    {
+      "file": "**/src/domain/entities/machine-task-change.ts",
+      "exports": ["MACHINE_TASK_CHANGE_ORIGINS"],
     },
     // Exported for the chatroom transfer specs. Spec files are not analysis entries.
     {

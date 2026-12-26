@@ -17,7 +17,6 @@
  * - migrateStopReasonToActorPrefixed
  * - migrateEventReasonsToActorPrefixed
  * - deduplicateTeamAgentConfigs
- * - purgeWorkspaceCommitDetails
  */
 
 // File intentionally empty — all migrations now live in migrations.ts

@@ -1,6 +1,11 @@
+import { bumpMachineActionSeqHead } from './bump-machine-action-seq-head';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
-import { MACHINE_COMMAND_TTL_MS, type MachineCommandPayload } from '../../entities/machine-command';
+import {
+  isActionStreamCommand,
+  MACHINE_COMMAND_TTL_MS,
+  type MachineCommandPayload,
+} from '../../entities/machine-command';
 import { assertTeamSwitchStopComplete } from '../agent/team-switch-stop';
 
 /**
@@ -64,9 +69,13 @@ export async function enqueueMachineCommand(ctx: MutationCtx, input: EnqueueMach
   // Reject a malformed marker before any insert, including anything that would
   // otherwise be caught by the start/restart barrier below.
   assertMarkedCommandIsRoomWideStop(input);
-  // Every new start/restart for a room has to cross the same durable barrier as
-  // the switch itself. Checking here covers non-bulk callers too.
-  if (input.command.type === 'agent.requestStart' || input.command.type === 'agent.restart') {
+  // Every new start, restart, or wake for a room has to cross the same durable
+  // barrier as the switch itself. Checking here covers non-bulk callers too.
+  if (
+    input.command.type === 'agent.requestStart' ||
+    input.command.type === 'agent.restart' ||
+    input.command.type === 'agent_wake'
+  ) {
     await assertTeamSwitchStopComplete(ctx, input.command.chatroomId);
   }
   const now = input.now ?? Date.now();
@@ -74,6 +83,12 @@ export async function enqueueMachineCommand(ctx: MutationCtx, input: EnqueueMach
     input.teamSwitchChatroomId !== undefined
       ? TEAM_SWITCH_STOP_DEADLINE
       : now + MACHINE_COMMAND_TTL_MS[input.command.type];
+  // Every action-stream command joins the shared per-machine stream. The
+  // position is allocated in this write mutation so the daemon applies every
+  // numbered row in strict `seq` order.
+  const seq = isActionStreamCommand(input.command)
+    ? await bumpMachineActionSeqHead(ctx, input.machineId)
+    : undefined;
   return await ctx.db.insert('chatroom_machineCommandInbox', {
     machineId: input.machineId,
     command: input.command,
@@ -81,6 +96,7 @@ export async function enqueueMachineCommand(ctx: MutationCtx, input: EnqueueMach
     deadline,
     attemptCount: 0,
     status: 'pending',
+    ...(seq === undefined ? {} : { seq }),
     ...(input.teamSwitchChatroomId === undefined
       ? {}
       : { teamSwitchChatroomId: input.teamSwitchChatroomId }),

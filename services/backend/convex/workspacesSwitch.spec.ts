@@ -559,7 +559,7 @@ describe('workspaces.switchWorkspace — launch configs', () => {
 // ─── Role status and file-tree sync side effects ─────────────────────────────
 
 describe('workspaces.switchWorkspace — status and file-tree side effects', () => {
-  test('deletes status rows for the departing workspace only', async () => {
+  test('deletes no status row for the departing workspace', async () => {
     const { sessionId, chatroomId } = await setupChatroom('switch-status-cleanup');
     const { sessionId: otherSessionId } = await createTestSession('switch-status-other');
     const otherChatroomId = await createDuoTeamChatroom(otherSessionId);
@@ -593,10 +593,12 @@ describe('workspaces.switchWorkspace — status and file-tree side effects', () 
       workingDir: '/work/b',
     });
 
+    // The switch writes no status row: the daemon stop completion projects the
+    // stopped rows offline.
     const statuses = await t.run((ctx) =>
       ctx.db.query('chatroom_agentRoleStatusReadModel').collect()
     );
-    expect(statuses.filter((row) => row.chatroomId === chatroomId)).toHaveLength(0);
+    expect(statuses.filter((row) => row.chatroomId === chatroomId)).toHaveLength(1);
     expect(statuses.filter((row) => row.chatroomId === otherChatroomId)).toHaveLength(1);
   });
 

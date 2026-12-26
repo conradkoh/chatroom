@@ -1,4 +1,5 @@
 import { buildAgentStopTargetKey } from '@workspace/shared/domain/agent-stop-command';
+import { Cause, Data, Effect } from 'effect';
 
 import { isProcessAlive } from '../../../../infrastructure/deps/process.js';
 import type { AgentHarness } from '../../../../infrastructure/machine/types.js';
@@ -38,18 +39,37 @@ export interface ConfirmedStopAdapterDeps {
   strictLiveness?: boolean | undefined;
 }
 
+/** A strict OS liveness probe failed with a value other than ESRCH. */
+class ProcessLivenessProbeError extends Data.TaggedError('ProcessLivenessProbeError')<{
+  readonly cause: unknown;
+}> {}
+
+/** Recording the confirmed agent stop audit event rejected. */
+class ConfirmedStopAuditError extends Data.TaggedError('ConfirmedStopAuditError')<{
+  readonly cause: unknown;
+}> {}
+
 /** Strict OS liveness probe shared by exact execution and final verification. */
+// fallow-ignore-next-line complexity
 export function isProcessAliveStrict(
   kill: (pid: number, signal?: number | Signals) => void,
   pid: number
 ): boolean {
-  try {
-    kill(pid, 0);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
-    throw error;
-  }
+  const exit = Effect.runSyncExit(
+    Effect.try({
+      try: () => {
+        kill(pid, 0);
+        return true;
+      },
+      catch: (cause) => new ProcessLivenessProbeError({ cause }),
+    })
+  );
+  if (exit._tag === 'Success') return exit.value;
+  const error = Cause.squash(exit.cause);
+  const cause = error instanceof ProcessLivenessProbeError ? error.cause : error;
+  if ((cause as NodeJS.ErrnoException).code === 'ESRCH') return false;
+  // Caller-facing contract: an uncertain probe throws so a stop cannot be acknowledged.
+  throw cause;
 }
 
 export function buildStopTargetDescriptor(args: {
@@ -95,8 +115,19 @@ export function createStopAgentConfirmedDeps(
           stopReason: reason,
           agentHarness: target.agentHarness,
         };
-        void logDaemonAuditEvent(deps.logEvent, { type: 'agent.exited', ...exitArgs }).catch(
-          (error: unknown) => console.warn('[daemon] Failed to log confirmed agent stop', error)
+        void Effect.runPromise(
+          Effect.tryPromise({
+            try: () => logDaemonAuditEvent(deps.logEvent, { type: 'agent.exited', ...exitArgs }),
+            catch: (cause) => new ConfirmedStopAuditError({ cause }),
+          }).pipe(
+            Effect.catchCause((cause) => {
+              const error = Cause.squash(cause);
+              const detail = error instanceof ConfirmedStopAuditError ? error.cause : error;
+              return Effect.sync(() =>
+                console.warn('[daemon] Failed to log confirmed agent stop', detail)
+              );
+            })
+          )
         );
         // Confirm local persistence; backend delivery is retried independently.
         const result = await deps.lifecycleOutbox.enqueue({

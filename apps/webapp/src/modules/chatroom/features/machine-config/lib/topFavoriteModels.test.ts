@@ -6,10 +6,10 @@ const plannerTop = { agentHarness: 'claude-sdk' as const, model: 'opus' };
 const builderTop = { agentHarness: 'opencode-sdk' as const, model: 'gpt' };
 
 describe('describeApplyTopFavoritesResult', () => {
-  it('reports success with restarted and saved counts', () => {
+  it('reports success with requested and saved counts', () => {
     const result: ApplyTopFavoritesResult = {
       applied: [
-        { role: 'planner', entry: plannerTop, outcome: 'restarted' },
+        { role: 'planner', entry: plannerTop, outcome: 'requested' },
         { role: 'builder', entry: builderTop, outcome: 'saved' },
         { role: 'reviewer', entry: builderTop, outcome: 'unchanged' },
       ],
@@ -19,22 +19,22 @@ describe('describeApplyTopFavoritesResult', () => {
     expect(describeApplyTopFavoritesResult(result)).toEqual({
       kind: 'success',
       message:
-        'Applied top favourite model to 3 agent(s): 1 restarted, 1 saved (not running), 1 already up to date.',
+        'Applied top favourite model to 3 agent(s): 1 requested, 1 saved, 1 already up to date.',
     });
   });
 
-  it('reports two restarted agents', () => {
+  it('reports two requested agents', () => {
     const result: ApplyTopFavoritesResult = {
       applied: [
-        { role: 'planner', entry: plannerTop, outcome: 'restarted' },
-        { role: 'builder', entry: builderTop, outcome: 'restarted' },
+        { role: 'planner', entry: plannerTop, outcome: 'requested' },
+        { role: 'builder', entry: builderTop, outcome: 'requested' },
       ],
       failed: [],
     };
 
     expect(describeApplyTopFavoritesResult(result)).toEqual({
       kind: 'success',
-      message: 'Applied top favourite model to 2 agent(s): 2 restarted.',
+      message: 'Applied top favourite model to 2 agent(s): 2 requested.',
     });
   });
 
@@ -55,14 +55,14 @@ describe('describeApplyTopFavoritesResult', () => {
 
   it('reports a partial failure with the outcome breakdown of other agents', () => {
     const result: ApplyTopFavoritesResult = {
-      applied: [{ role: 'builder', entry: builderTop, outcome: 'restarted' }],
+      applied: [{ role: 'builder', entry: builderTop, outcome: 'requested' }],
       failed: [{ role: 'planner', message: 'boom' }],
     };
 
     expect(describeApplyTopFavoritesResult(result)).toEqual({
       kind: 'error',
       message:
-        'Failed to apply top favourite model for planner (boom). Applied to 1 other agent(s): 1 restarted.',
+        'Failed to apply top favourite model for planner (boom). Applied to 1 other agent(s): 1 requested.',
     });
   });
 

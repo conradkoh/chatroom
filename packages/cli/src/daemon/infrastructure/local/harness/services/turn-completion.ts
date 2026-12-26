@@ -1,17 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
-/** Terminal states for one provider turn. Process lifetime is tracked separately. */
-export type TurnCompletionStatus =
-  'completed' | 'failed' | 'aborted' | 'timed_out' | 'process_exited';
+import type {
+  TurnCompletionResult,
+  TurnCompletionStatus,
+} from '../../../../domain/entities/turn-completion.js';
 
-export interface TurnCompletionResult {
-  readonly turnId: string;
-  readonly status: TurnCompletionStatus;
-  /** Provider/transport observation that caused the terminal decision. */
-  readonly source: string;
-  readonly providerTurnId?: string | undefined;
-  readonly error?: string | undefined;
-}
+export type { TurnCompletionResult } from '../../../../domain/entities/turn-completion.js';
 
 export type TurnCompletionInput = Omit<TurnCompletionResult, 'turnId'>;
 

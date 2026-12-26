@@ -1,12 +1,11 @@
 /**
- * P4 start contract and P5 reactive feed — end-to-end over the real
+ * P4 start contract and task-change ingress — end-to-end over the real
  * AgentWorkManager and the real TaskService.
  *
- * A start must rehydrate the role's tasks from the backend feed before reconcile,
- * even when the local read model is empty and no inbox event was written, and it
- * must clear the role's delivery state. A reconnecting feed must deliver tasks
- * created while the daemon was offline, adopt a new task id, and dedup a
- * duplicate emit.
+ * A start reconciles the authoritative machine snapshot into the durable task
+ * store, rehydrates the role from the store, and can clear the role's delivery
+ * state. Later task state arrives as ordered `task_change` entries. A new task
+ * id is adopted and a duplicate emit is deduped.
  */
 
 import { AgentStartReasonCode } from '@workspace/backend/src/domain/entities/agent.js';
@@ -15,13 +14,14 @@ import { Effect } from 'effect';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { api } from '../../../../../api.js';
+import { createTaskChangeFeed } from '../../../../action-stream/domain/usecase/test-fixtures/task-change-feed.js';
 import type { AssignedTask } from '../../../../domain/entities/assigned-task.js';
 import {
   AgentWorkManager,
   createAgentTaskStateService,
   type AgentStartedEvent,
 } from '../../../agent-process-service/index.js';
-import { createInMemoryTaskHandoffRepository } from '../../infrastructure/repository/task-handoff-repository.js';
+import { createInMemoryTaskHandoffRepository } from '../../infrastructure/repository/task-handoff/index.js';
 import { createTaskService } from '../task-service.js';
 
 const CHATROOM = 'room-1';
@@ -53,12 +53,15 @@ function createHarness(
   const getTaskPresenceName = getFunctionName(api.daemon.taskStatus.getTaskPresence);
   const assignedTaskName = getFunctionName(api.machines.getAssignedTaskForAction);
   const deliveryPromptName = getFunctionName(api.messages.getTaskDeliveryPrompt);
+  const taskProjectionApplyName = getFunctionName(api.daemon.taskProjection.apply);
   const mutations: { name: string; args: Record<string, unknown> }[] = [];
   const queries: { name: string; args: Record<string, unknown> }[] = [];
   const stopAgent = vi.fn(async () => ({ success: true }));
   const backend = {
     mutation: vi.fn(async (fn: unknown, args: Record<string, unknown>) => {
-      mutations.push({ name: getFunctionName(fn as never), args });
+      const name = getFunctionName(fn as never);
+      mutations.push({ name, args });
+      if (name === taskProjectionApplyName) return { results: ['applied'] };
       return {
         cleared: true,
         recorded: true,
@@ -110,7 +113,6 @@ function createHarness(
     configurationService: { get: () => CONFIG } as never,
     handoffRepository: createInMemoryTaskHandoffRepository(),
     backend: backend as never,
-    lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
   });
 
   const manager = new AgentWorkManager({
@@ -139,17 +141,19 @@ function createHarness(
     machineId: MACHINE,
     taskInboxState: taskService.taskInboxState,
     agentTaskState: createAgentTaskStateService(),
-    lifecycleOutbox: { enqueue: async () => undefined },
     resetProcessScope: async () => undefined,
     taskService,
+    lifecycleOutbox: { enqueue: vi.fn(async () => undefined) },
   });
 
   return {
     manager,
     taskService,
+    taskChangeFeed: createTaskChangeFeed(taskService),
     feed,
     prompts,
     mutations,
+    taskProjectionApplyName,
     queries,
     stopAgent,
     listActiveQueries: () => queries.filter((query) => query.name === listActiveName),
@@ -168,11 +172,15 @@ describe('agent start rehydrates the role before reconciling', () => {
     vi.restoreAllMocks();
   });
 
-  test('a start with a pending task and an empty read model delivers the task without an inbox event', async () => {
+  test('a start reconciles the snapshot, rehydrates the role, and delivers known tasks', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const harness = createHarness();
+    const harness = createHarness({ feed: [activeTask()] });
     try {
       expect(harness.taskService.listTasksForRole(CHATROOM, ROLE)).toEqual([]);
+      harness.taskChangeFeed.pushStatuses([activeTask()]);
+      expect(harness.taskService.listTasksForRole(CHATROOM, ROLE)).toMatchObject([
+        { taskId: TASK_ID, status: 'pending' },
+      ]);
 
       await harness.manager.handleAgentStarted({
         chatroomId: CHATROOM,
@@ -181,20 +189,45 @@ describe('agent start rehydrates the role before reconciling', () => {
       } as AgentStartedEvent);
       await vi.waitFor(() => expect(harness.prompts).toHaveLength(1));
 
-      expect(harness.listActiveQueries()).toEqual([
-        {
-          name: getFunctionName(api.daemon.taskStatus.listActive),
-          args: {
-            sessionId: 'session-1',
-            machineId: MACHINE,
-            chatroomId: CHATROOM,
-            role: ROLE,
-          },
-        },
+      expect(harness.listActiveQueries()).toHaveLength(1);
+      expect(harness.listActiveQueries()[0]?.args).toMatchObject({
+        sessionId: 'session-1',
+        machineId: MACHINE,
+      });
+      expect(harness.prompts[0]).toContain('DELIVERY OUTPUT');
+    } finally {
+      harness.dispose();
+      log.mockRestore();
+    }
+  });
+
+  test('a start discovers and delivers a pending task missing from a non-empty local store', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const harness = createHarness({ feed: [activeTask()] });
+    try {
+      // The local store already has another task, but not the pending backend task.
+      harness.taskChangeFeed.pushStatuses([
+        activeTask({
+          taskId: 'task-local-other',
+          updatedAt: TASK_TIME - 1,
+          createdAt: TASK_TIME - 1,
+        }),
       ]);
       expect(harness.taskService.listTasksForRole(CHATROOM, ROLE)).toMatchObject([
-        { taskId: TASK_ID, status: 'pending' },
+        { taskId: 'task-local-other' },
       ]);
+
+      await harness.manager.handleAgentStarted({
+        chatroomId: CHATROOM,
+        role: ROLE,
+        reason: AgentStartReasonCode.PLATFORM_PENDING_TASK_WAKE,
+      } as AgentStartedEvent);
+      await vi.waitFor(() => expect(harness.prompts).toHaveLength(1));
+
+      expect(harness.listActiveQueries()).toHaveLength(1);
+      expect(
+        harness.taskService.listTasksForRole(CHATROOM, ROLE).find((task) => task.taskId === TASK_ID)
+      ).toMatchObject({ status: 'acknowledged' });
       expect(harness.prompts[0]).toContain('DELIVERY OUTPUT');
     } finally {
       harness.dispose();
@@ -213,9 +246,21 @@ describe('agent start rehydrates the role before reconciling', () => {
       await harness.taskService.startTaskInbox();
       await vi.waitFor(() => expect(harness.prompts).toHaveLength(1));
 
+      // The daemon claims locally; the backend sees one acknowledged projection fact.
       expect(harness.taskService.listTasksForRole(CHATROOM, ROLE)).toMatchObject([
-        { taskId: TASK_ID, status: 'pending' },
+        { taskId: TASK_ID, status: 'acknowledged' },
       ]);
+      await vi.waitFor(() =>
+        expect(
+          harness.mutations.filter((mutation) => mutation.name === harness.taskProjectionApplyName)
+        ).toEqual([
+          expect.objectContaining({
+            args: expect.objectContaining({
+              facts: [expect.objectContaining({ taskId: TASK_ID, status: 'acknowledged' })],
+            }),
+          }),
+        ])
+      );
       expect(harness.prompts[0]).toContain('DELIVERY OUTPUT');
     } finally {
       harness.dispose();
@@ -223,36 +268,28 @@ describe('agent start rehydrates the role before reconciling', () => {
     }
   });
 
-  test('a new task id is adopted from a later feed emission and a duplicate emit is deduped', async () => {
+  test('a new task id is adopted from a later task change and a duplicate emit is deduped', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const harness = createHarness({ feed: [] });
     try {
-      let onFeed: ((tasks: readonly unknown[]) => void) | undefined;
-      const wsClient = {
-        onUpdate: vi.fn(
-          (_fn: unknown, _args: unknown, callback: (tasks: readonly unknown[]) => void) => {
-            onFeed = callback;
-            return () => undefined;
-          }
-        ),
-      };
-      await harness.taskService.startTaskInbox(wsClient as never);
+      await harness.taskService.startTaskInbox();
       expect(harness.prompts).toEqual([]);
 
       const created = activeTask({ updatedAt: TASK_TIME + 1, createdAt: TASK_TIME + 1 });
       harness.feed.push(created);
-      onFeed?.([created]);
+      harness.taskChangeFeed.pushStatuses([created]);
       await vi.waitFor(() => expect(harness.prompts).toHaveLength(1));
       expect(harness.taskService.listTasksForRole(CHATROOM, ROLE)).toMatchObject([
-        { taskId: TASK_ID, status: 'pending' },
+        { taskId: TASK_ID, status: 'acknowledged' },
       ]);
-      const claimsAfterFirst = harness.mutations.filter(
-        (mutation) => mutation.name === getFunctionName(api.tasks.claimTask)
-      ).length;
-      expect(claimsAfterFirst).toBe(1);
+      await vi.waitFor(() =>
+        expect(
+          harness.mutations.filter((mutation) => mutation.name === harness.taskProjectionApplyName)
+        ).toHaveLength(1)
+      );
 
       // A duplicate emit for the active delivery must not inject again.
-      onFeed?.([created]);
+      harness.taskChangeFeed.pushStatuses([created]);
       await harness.manager.handleTaskServiceNotification({
         kind: 'feed-changed',
         chatroomId: CHATROOM,
@@ -262,10 +299,11 @@ describe('agent start rehydrates the role before reconciling', () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(harness.prompts).toHaveLength(1);
       expect(
-        harness.mutations.filter(
-          (mutation) => mutation.name === getFunctionName(api.tasks.claimTask)
-        )
+        harness.mutations.filter((mutation) => mutation.name === harness.taskProjectionApplyName)
       ).toHaveLength(1);
+      expect(
+        harness.mutations.filter((mutation) => mutation.name === 'tasks:claimTask')
+      ).toHaveLength(0);
     } finally {
       harness.dispose();
       log.mockRestore();
@@ -378,23 +416,14 @@ describe('agent start rehydrates the role before reconciling', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const harness = createHarness({ feed: [activeTask()], taskExists: () => false });
     try {
-      let onFeed: ((tasks: readonly unknown[]) => void) | undefined;
-      const wsClient = {
-        onUpdate: vi.fn(
-          (_fn: unknown, _args: unknown, callback: (tasks: readonly unknown[]) => void) => {
-            onFeed = callback;
-            return () => undefined;
-          }
-        ),
-      };
-      await harness.taskService.startTaskInbox(wsClient as never);
+      await harness.taskService.startTaskInbox();
       await vi.waitFor(() => expect(harness.prompts).toHaveLength(1));
       expect(harness.manager.agentTaskState.get({ chatroomId: CHATROOM, role: ROLE })?.taskId).toBe(
         TASK_ID
       );
 
       harness.feed.splice(0);
-      onFeed?.([]);
+      harness.taskChangeFeed.pushStatuses([]);
 
       await vi.waitFor(() =>
         expect(harness.stopAgent).toHaveBeenCalledWith(
@@ -419,20 +448,11 @@ describe('agent start rehydrates the role before reconciling', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const harness = createHarness({ feed: [activeTask()], taskExists: () => true });
     try {
-      let onFeed: ((tasks: readonly unknown[]) => void) | undefined;
-      const wsClient = {
-        onUpdate: vi.fn(
-          (_fn: unknown, _args: unknown, callback: (tasks: readonly unknown[]) => void) => {
-            onFeed = callback;
-            return () => undefined;
-          }
-        ),
-      };
-      await harness.taskService.startTaskInbox(wsClient as never);
+      await harness.taskService.startTaskInbox();
       await vi.waitFor(() => expect(harness.prompts).toHaveLength(1));
 
       harness.feed.splice(0);
-      onFeed?.([]);
+      harness.taskChangeFeed.pushStatuses([]);
 
       await vi.waitFor(() =>
         expect(

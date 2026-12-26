@@ -1,5 +1,6 @@
 // fallow-ignore-file complexity
 
+import { writeMachineTaskChange } from './write-machine-task-change';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { normalizePersistedTaskEnvelope } from '../../../../convex/lib/taskEnvelope';
@@ -38,6 +39,11 @@ export async function consumeTaskStartInNewSession(
   const updatedTask = await ctx.db.get('chatroom_tasks', taskId);
   if (updatedTask) {
     await writeWorkspaceTaskInboxEvent(ctx, WorkspaceTaskInboxEventType.TaskUpdated, updatedTask);
+    await writeMachineTaskChange(ctx, {
+      previous: task,
+      next: updatedTask,
+      origin: 'ingress',
+    });
   }
   return true;
 }

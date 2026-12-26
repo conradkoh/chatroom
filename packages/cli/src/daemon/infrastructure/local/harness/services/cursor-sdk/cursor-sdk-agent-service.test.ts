@@ -8,8 +8,8 @@ import {
   type CursorSdkAgentServiceDeps,
 } from './cursor-sdk-agent-service.js';
 import { TEST_MODEL_CURSOR } from '../../../../../../testing/test-models.js';
-import { wireTokenActivityReporting } from '../native-spawn-presence.js';
-import { createSpawnPrompt } from '../spawn-prompt.js';
+import { createSpawnPrompt } from '../../../../../domain/entities/spawn-prompt.js';
+import { wireTokenActivityReporting } from '../../../../../services/agent-process-service/index.js';
 
 const sharedAgentCreateFn = vi.fn();
 const sharedAgentResumeFn = vi.fn();

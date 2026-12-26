@@ -28,6 +28,7 @@ import {
 import type { ConvexClient } from './daemon-types.js';
 import { createFakeWorkspaceService, createMockDaemonSessionInit } from './testing/index.js';
 import { createMockDaemonDeps } from './testing/mock-daemon-deps.js';
+import { createInMemoryTaskStateRepository } from '../infrastructure/inbox/task-state-repository.js';
 
 // ---------------------------------------------------------------------------
 // A. DaemonMachineService
@@ -173,13 +174,15 @@ describe('DaemonSessionService', () => {
       backend: { mutation: vi.fn(), query: vi.fn() } as any,
       fs: { stat: vi.fn() } as any,
       agentServices: new Map(),
-      events: {} as any,
       workspaceService: createFakeWorkspaceService(),
       lastPushedModels: null,
       lastPushedHarnessFingerprint: null,
       logEvent: async () => undefined,
       taskService: {} as never,
+      taskStateRepository: {} as never,
       agentConfigRegistry: { get: () => undefined } as never,
+      machineActionStream: { start: vi.fn(), stop: vi.fn(), appliedSeq: () => 0 } as never,
+      commandStreamHandlerSlot: { set: vi.fn(), clear: vi.fn(), dispatch: vi.fn() } as never,
     });
 
     const { sessionId, machineId } = Effect.runSync(
@@ -206,13 +209,15 @@ describe('DaemonSessionService', () => {
       backend: backendMock,
       fs: fsMock,
       agentServices: new Map(),
-      events: {} as any,
       workspaceService: createFakeWorkspaceService(),
       lastPushedModels: null,
       lastPushedHarnessFingerprint: null,
       logEvent: async () => undefined,
       taskService: {} as never,
+      taskStateRepository: {} as never,
       agentConfigRegistry: { get: () => undefined } as never,
+      machineActionStream: { start: vi.fn(), stop: vi.fn(), appliedSeq: () => 0 } as never,
+      commandStreamHandlerSlot: { set: vi.fn(), clear: vi.fn(), dispatch: vi.fn() } as never,
     });
 
     const { backend, fs } = Effect.runSync(
@@ -238,13 +243,15 @@ describe('DaemonSessionService', () => {
       backend: { mutation: vi.fn(), query: vi.fn() } as any,
       fs: { stat: vi.fn() } as any,
       agentServices: new Map(),
-      events: {} as any,
       workspaceService,
       lastPushedModels: null,
       lastPushedHarnessFingerprint: null,
       logEvent: async () => undefined,
       taskService: {} as never,
+      taskStateRepository: {} as never,
       agentConfigRegistry: { get: () => undefined } as never,
+      machineActionStream: { start: vi.fn(), stop: vi.fn(), appliedSeq: () => 0 } as never,
+      commandStreamHandlerSlot: { set: vi.fn(), clear: vi.fn(), dispatch: vi.fn() } as never,
     });
 
     const result = Effect.runSync(
@@ -349,5 +356,28 @@ describe('daemonSessionToLayers', () => {
     );
 
     expect(service).toBe(workspaceService);
+  });
+
+  it('passes the init task state repository through by reference', async () => {
+    const deps = createMockDaemonDeps();
+    const taskStateRepository = createInMemoryTaskStateRepository();
+    const init = createMockDaemonSessionInit({
+      backend: deps.backend,
+      fs: deps.fs,
+      machine: deps.machine,
+      spawning: deps.spawning,
+      agentProcessManager: deps.agentProcessManager,
+      taskStateRepository,
+    });
+
+    const layer = daemonSessionToLayers(init);
+    const service = await Effect.runPromise(
+      Effect.gen(function* () {
+        const svc = yield* DaemonSessionService;
+        return svc.taskStateRepository;
+      }).pipe(Effect.provide(layer))
+    );
+
+    expect(service).toBe(taskStateRepository);
   });
 });

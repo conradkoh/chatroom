@@ -399,6 +399,13 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
       acknowledgedAt: { rule: 'reset', note: 'Cleared; no participant has acknowledged it yet.' },
       startedAt: { rule: 'reset', note: 'Cleared; no participant has started it yet.' },
       deliveryFailure: { rule: 'reset', note: 'Cleared; delivery starts fresh.' },
+      syncFailure: {
+        rule: 'reset',
+        note: 'Cleared; the imported room has no daemon task sync state.',
+      },
+      projectionOrder: dropDeprecated(
+        'Retired daemon projection order; the per-task updatedAt revision replaces it.'
+      ),
       sessionPolicyConsumedAt: {
         rule: 'reset',
         note: 'Cleared; the session policy is unconsumed.',
@@ -641,20 +648,10 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
     keyedBy: 'chatroomId',
     reason: 'Live connection control messages; not portable.',
   },
-  chatroom_agentRuntimeStates: {
-    classification: 'excluded',
-    keyedBy: 'chatroomId',
-    reason: 'Live agent process state; rebuilt by the daemon on the target machine.',
-  },
   chatroom_agentRestartMetrics: {
     classification: 'excluded',
     keyedBy: 'chatroomId',
     reason: 'Runtime restart telemetry; not portable.',
-  },
-  chatroom_agentDesiredConfigs: {
-    classification: 'excluded',
-    keyedBy: 'chatroomId',
-    reason: 'Deprecated desired-config rows; replaced by launch requests.',
   },
   chatroom_observation: {
     classification: 'excluded',
@@ -701,6 +698,11 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
     keyedBy: 'chatroomId',
     reason: 'Machine inbox events are runtime delivery state.',
     rollback: byChatroom('chatroomWorkspaceAgentConfigInbox', 'by_chatroom_role').rollback(1),
+  },
+  chatroom_machineTaskChanges: {
+    classification: 'excluded',
+    keyedBy: 'chatroomId',
+    reason: 'Machine action stream task changes are runtime delivery state.',
   },
 
   // ── Excluded per-user state ────────────────────────────────────────────
@@ -749,11 +751,6 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
     keyedBy: 'chatroomId',
     reason: 'Deprecated workflow feature.',
   },
-  chatroom_workflow_steps: {
-    classification: 'excluded',
-    keyedBy: 'chatroomId',
-    reason: 'Deprecated workflow feature.',
-  },
   chatroom_applyToMachineJobs: {
     classification: 'excluded',
     keyedBy: 'chatroomId',
@@ -770,21 +767,16 @@ export const CHATROOM_SCOPED_FAMILIES: Readonly<Record<string, TransferFamily>> 
     reason: 'Workspace caches are rebuilt by the target daemon.',
     rebuiltBy: 'daemon refresh nudged by registerWorkspace',
     members: [
-      'chatroom_workspaceGitState',
       'chatroom_workspaceGitHead',
       'chatroom_workspaceGitWorktree',
       'chatroom_workspaceGitUpstream',
       'chatroom_workspaceGitRemotes',
       'chatroom_workspaceGitPullRequests',
       'chatroom_workspaceGitChecks',
-      'chatroom_workspaceFullDiff',
       'chatroom_workspacePRDiffs',
       'chatroom_workspacePRCommits',
       'chatroom_workspaceAllPullRequests',
       'chatroom_workspaceRecentCommits',
-      'chatroom_workspaceCommitDetail',
-      'chatroom_workspaceFileTree',
-      'chatroom_workspaceFileContent',
       'chatroom_workspaceFileTreeV2',
       'chatroom_workspaceFileTreeShardV3',
       'chatroom_workspaceFileTreeManifestV3',

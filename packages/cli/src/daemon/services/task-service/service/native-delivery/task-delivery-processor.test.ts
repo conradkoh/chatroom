@@ -1,3 +1,4 @@
+import { NATIVE_DELIVERY_SLOT_WAIT_MS } from '@workspace/backend/config/reliability.js';
 import { NATIVE_TASK_INJECTED_ACTION } from '@workspace/backend/src/domain/entities/participant.js';
 import { describe, expect, test, vi } from 'vitest';
 
@@ -47,7 +48,7 @@ describe('task-delivery-processor exact-task hydration', () => {
     const onTaskDeliveryStarted = vi.fn(() => order.push('started'));
     const onTaskDeliveryFailed = vi.fn();
     const onTaskDelivered = vi.fn();
-    const loadAssignedTaskForAction = vi.fn(async () => full);
+    const loadAssignedTaskForAction = vi.fn(async () => ({ kind: 'found' as const, task: full }));
     const deliverNativeTask = vi.fn(async (_task, _session, onDelivered) => {
       order.push('deliver');
       onDelivered?.({
@@ -138,7 +139,7 @@ describe('task-delivery-processor exact-task hydration', () => {
     const row = snapshotRow();
     const onTaskDeliveryStarted = vi.fn();
     const onTaskDeliveryFailed = vi.fn();
-    const loadAssignedTaskForAction = vi.fn(async () => null);
+    const loadAssignedTaskForAction = vi.fn(async () => ({ kind: 'missing' as const }));
     const deliverNativeTask = vi.fn(async () => undefined);
     const forgetStaleTask = vi.fn();
     const acquireNativeDeliverySlot = vi.fn(async () => ({ harnessSessionId: 'harness-1' }));
@@ -187,12 +188,180 @@ describe('task-delivery-processor exact-task hydration', () => {
     }
   });
 
+  test('returns task-unavailable on a stale revision without forgetting the local row', async () => {
+    const row = snapshotRow();
+    const loadAssignedTaskForAction = vi.fn(async () => ({ kind: 'stale_revision' as const }));
+    const deliverNativeTask = vi.fn(async () => undefined);
+    const forgetStaleTask = vi.fn();
+    const acquireNativeDeliverySlot = vi.fn(async () => ({ harnessSessionId: 'harness-1' }));
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let capturedDeliver: ((task: never, agentConfig: never) => Promise<unknown>) | undefined;
+    const reconcileSpy = vi
+      .spyOn(NativeTaskDeliveryCoordinator.prototype, 'reconcileRoleTasks')
+      .mockImplementation(async (params) => {
+        capturedDeliver = params.executors.deliverTask as never;
+        return [];
+      });
+
+    try {
+      await processTasksUpdate(
+        {
+          deliverNativeTask,
+          loadAssignedTaskForAction,
+          forgetStaleTask,
+          isNativeHarness: () => true,
+          explainNativeDeliveryBlock: () => null,
+        } as never,
+        { get: () => config } as never,
+        'bootstrap',
+        () => false,
+        { tasks: [row] },
+        acquireNativeDeliverySlot as never
+      );
+
+      const result = await capturedDeliver?.(row, config as never);
+      expect(result).toEqual({ kind: 'task-unavailable', stale: true });
+      expect(forgetStaleTask).not.toHaveBeenCalled();
+      expect(acquireNativeDeliverySlot).not.toHaveBeenCalled();
+      expect(deliverNativeTask).not.toHaveBeenCalled();
+      expect(consoleWarn).not.toHaveBeenCalled();
+    } finally {
+      reconcileSpy.mockRestore();
+      consoleWarn.mockRestore();
+    }
+  });
+
+  test('returns task-unavailable on a stale revision after slot acquisition', async () => {
+    const row = snapshotRow();
+    const loadAssignedTaskForAction = vi
+      .fn()
+      .mockResolvedValueOnce({ kind: 'found' as const, task: fullTask() })
+      .mockResolvedValueOnce({ kind: 'stale_revision' as const });
+    const deliverNativeTask = vi.fn(async () => undefined);
+    const forgetStaleTask = vi.fn();
+    const acquireNativeDeliverySlot = vi.fn(async () => ({ harnessSessionId: 'harness-1' }));
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let capturedDeliver: ((task: never, agentConfig: never) => Promise<unknown>) | undefined;
+    const reconcileSpy = vi
+      .spyOn(NativeTaskDeliveryCoordinator.prototype, 'reconcileRoleTasks')
+      .mockImplementation(async (params) => {
+        capturedDeliver = params.executors.deliverTask as never;
+        return [];
+      });
+
+    try {
+      await processTasksUpdate(
+        {
+          deliverNativeTask,
+          loadAssignedTaskForAction,
+          forgetStaleTask,
+          isNativeHarness: () => true,
+          explainNativeDeliveryBlock: () => null,
+        } as never,
+        { get: () => config } as never,
+        'bootstrap',
+        () => false,
+        { tasks: [row] },
+        acquireNativeDeliverySlot as never
+      );
+
+      const result = await capturedDeliver?.(row, config as never);
+      expect(result).toEqual({ kind: 'task-unavailable', stale: true });
+      expect(loadAssignedTaskForAction).toHaveBeenCalledTimes(2);
+      expect(acquireNativeDeliverySlot).toHaveBeenCalledExactlyOnceWith({
+        chatroomId: CHATROOM_ID,
+        role: ROLE,
+        timeoutMs: NATIVE_DELIVERY_SLOT_WAIT_MS,
+      });
+      expect(forgetStaleTask).not.toHaveBeenCalled();
+      expect(deliverNativeTask).not.toHaveBeenCalled();
+      expect(consoleWarn).not.toHaveBeenCalled();
+    } finally {
+      reconcileSpy.mockRestore();
+      consoleWarn.mockRestore();
+    }
+  });
+
+  test('a stale cached ephemeral assignee model cannot change the slot request', async () => {
+    const staleRow = {
+      ...(snapshotRow() as unknown as Record<string, unknown>),
+      assignee: {
+        type: 'ephemeral' as const,
+        ephemeral: { agentHarness: 'claude-sdk', model: 'stale-model', workingDir: '/test' },
+      },
+    } as never;
+    const authoritative = {
+      ...(staleRow as unknown as Record<string, unknown>),
+      taskContent: 'Do the thing',
+      assignee: {
+        type: 'ephemeral' as const,
+        ephemeral: { agentHarness: 'cursor-sdk', model: 'model-1', workingDir: '/test' },
+      },
+    } as never;
+    const loadAssignedTaskForAction = vi.fn(async () => ({
+      kind: 'found' as const,
+      task: authoritative,
+    }));
+    const deliverNativeTask = vi.fn(async (_task, _session, onDelivered) => {
+      onDelivered?.({
+        chatroomId: CHATROOM_ID,
+        role: ROLE,
+        taskId: TASK_ID,
+        harnessSessionId: 'harness-1',
+      });
+    });
+    const acquireNativeDeliverySlot = vi.fn(async () => ({ harnessSessionId: 'harness-1' }));
+    let capturedDeliver: ((task: never, agentConfig: never) => Promise<unknown>) | undefined;
+    const reconcileSpy = vi
+      .spyOn(NativeTaskDeliveryCoordinator.prototype, 'reconcileRoleTasks')
+      .mockImplementation(async (params) => {
+        capturedDeliver = params.executors.deliverTask as never;
+        return [];
+      });
+
+    try {
+      await processTasksUpdate(
+        {
+          deliverNativeTask,
+          loadAssignedTaskForAction,
+          isNativeHarness: () => true,
+          explainNativeDeliveryBlock: () => null,
+        } as never,
+        { get: () => config } as never,
+        'bootstrap',
+        () => false,
+        { tasks: [staleRow], agentConfigOverride: config },
+        acquireNativeDeliverySlot as never
+      );
+
+      const result = await capturedDeliver?.(staleRow, config as never);
+      expect(result).toMatchObject({ kind: 'delivered' });
+      expect(acquireNativeDeliverySlot).toHaveBeenCalledExactlyOnceWith({
+        chatroomId: CHATROOM_ID,
+        role: ROLE,
+        timeoutMs: NATIVE_DELIVERY_SLOT_WAIT_MS,
+      });
+      expect(deliverNativeTask).toHaveBeenCalledWith(
+        authoritative,
+        'harness-1',
+        expect.any(Function),
+        expect.any(Function),
+        config
+      );
+    } finally {
+      reconcileSpy.mockRestore();
+    }
+  });
+
   test('returns waiting when slot acquisition reports no running agent', async () => {
     const row = snapshotRow();
     const onTaskDeliveryStarted = vi.fn();
     const onTaskDeliveryFailed = vi.fn();
     const onTaskDelivered = vi.fn();
-    const loadAssignedTaskForAction = vi.fn(async () => fullTask());
+    const loadAssignedTaskForAction = vi.fn(async () => ({
+      kind: 'found' as const,
+      task: fullTask(),
+    }));
     const deliverNativeTask = vi.fn();
     const acquireNativeDeliverySlot = vi.fn(async () => null);
     const forgetStaleTask = vi.fn();
@@ -255,7 +424,10 @@ describe('task-delivery-processor exact-task hydration', () => {
       await processTasksUpdate(
         {
           deliverNativeTask,
-          loadAssignedTaskForAction: vi.fn(async () => fullTask()),
+          loadAssignedTaskForAction: vi.fn(async () => ({
+            kind: 'found' as const,
+            task: fullTask(),
+          })),
           isNativeHarness: () => true,
           explainNativeDeliveryBlock: () => null,
         } as never,
@@ -282,7 +454,7 @@ describe('task-delivery-processor exact-task hydration', () => {
     const full = fullTask();
     const onTaskDeliveryStarted = vi.fn();
     const onTaskDeliveryFailed = vi.fn();
-    const loadAssignedTaskForAction = vi.fn(async () => full);
+    const loadAssignedTaskForAction = vi.fn(async () => ({ kind: 'found' as const, task: full }));
     const deliverNativeTask = vi.fn(async () => undefined);
     let capturedDeliver: ((task: never, agentConfig: never) => Promise<unknown>) | undefined;
     const reconcileSpy = vi
@@ -339,7 +511,7 @@ describe('task-delivery-processor exact-task hydration', () => {
     const onTaskDeliveryStarted = vi.fn();
     const onTaskDeliveryFailed = vi.fn();
     const error = new Error('injection failed');
-    const loadAssignedTaskForAction = vi.fn(async () => full);
+    const loadAssignedTaskForAction = vi.fn(async () => ({ kind: 'found' as const, task: full }));
     const deliverNativeTask = vi.fn(async () => {
       throw error;
     });
@@ -385,7 +557,7 @@ describe('task-delivery-processor exact-task hydration', () => {
   test('returns waiting when native slot acquisition is unavailable', async () => {
     const row = snapshotRow();
     const full = fullTask();
-    const loadAssignedTaskForAction = vi.fn(async () => full);
+    const loadAssignedTaskForAction = vi.fn(async () => ({ kind: 'found' as const, task: full }));
     const forgetStaleTask = vi.fn();
     let capturedDeliver: ((task: never, agentConfig: never) => Promise<unknown>) | undefined;
     const reconcileSpy = vi
@@ -443,7 +615,7 @@ describe('task-delivery-processor staged target delivery', () => {
       role: string;
       taskId: string;
       expectedRevision?: { status: string; updatedAt: number };
-    }) => Promise<never | null>;
+    }) => Promise<unknown>;
     deliverNativeTask: ReturnType<typeof vi.fn>;
     row?: unknown;
     forgetStaleTask?: ReturnType<typeof vi.fn>;

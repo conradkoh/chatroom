@@ -29,7 +29,6 @@ import {
 import { syncCommands as handleSyncCommands } from './commands/process/sync';
 import {
   handleListCommands,
-  handleListActiveRuns,
   handleListRunsV2,
   handleGetRunOutputV2,
   handleGetRunStatus,
@@ -287,25 +286,6 @@ export const listCommands = query({
     });
 
     return await handleListCommands(ctx, args);
-  },
-});
-
-export const listActiveRuns = query({
-  args: {
-    ...SessionIdArg,
-    machineId: v.string(),
-    workingDir: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const auth = await getSession(ctx, args.sessionId);
-    if (!auth) return [];
-    await requireAccess(ctx, {
-      accessor: { type: 'user', id: auth.userId },
-      resource: { type: 'machine', id: args.machineId },
-      permission: 'write-access',
-    });
-
-    return await handleListActiveRuns(ctx, args);
   },
 });
 

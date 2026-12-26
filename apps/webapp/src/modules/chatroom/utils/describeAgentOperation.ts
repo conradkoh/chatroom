@@ -158,7 +158,7 @@ function describeStartReport(
  * Maps one agent operation result to the feedback to show, or `null` when nothing needs showing.
  * - A stale start: one inline error.
  * - Start with a `startReport`: permanent `not_requested` slots become items, with the
- *   partial/all-skipped headlines; already-online or requested slots are handled quietly.
+ *   partial/all-skipped headlines; requested slots are handled quietly.
  * - Some failed: error draft. Title is the headline, `message` is the requested summary (only when
  *   some were requested), `items` is one `role: error` line per failure, plus start-report items.
  * - Nothing requested, nothing failed: for start and restart, the skip reasons, or the

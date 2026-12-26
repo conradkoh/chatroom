@@ -6,6 +6,30 @@ import { ChatroomTitleEditor } from './ChatroomTitleEditor';
 
 import { getLocalManagerUrl } from '@/lib/environment';
 
+const mocks = vi.hoisted(() => ({
+  getLifecycleImpacts: vi.fn(),
+  archive: vi.fn(),
+  useSessionQuery: vi.fn((_query: unknown, args: unknown) => {
+    if (args === 'skip') return undefined;
+    return mocks.getLifecycleImpacts();
+  }),
+}));
+
+vi.mock('convex-helpers/react/sessions', () => ({
+  useSessionQuery: (query: unknown, args: unknown) => mocks.useSessionQuery(query, args),
+  useSessionMutation: (mutation: unknown) =>
+    String(mutation).split('.').pop() === 'archive' ? mocks.archive : vi.fn(),
+}));
+
+vi.mock('@workspace/backend/convex/_generated/api', () => ({
+  api: {
+    chatrooms: {
+      getLifecycleImpacts: 'chatrooms.getLifecycleImpacts',
+      archive: 'chatrooms.archive',
+    },
+  },
+}));
+
 vi.mock('@/lib/environment', () => ({
   getLocalManagerUrl: vi.fn(),
 }));
@@ -37,6 +61,7 @@ describe('ChatroomTitleEditor menu', () => {
     displayName: 'Demo Room',
     chatroomId: 'room1',
     activityStatus: 'active' as const,
+    canArchive: true,
     onOpenSettings: vi.fn(),
     onSwitchChatrooms: vi.fn(),
     onOpenProfile: vi.fn(),
@@ -45,6 +70,8 @@ describe('ChatroomTitleEditor menu', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockedGetLocalManagerUrl.mockReturnValue(null);
+    mocks.getLifecycleImpacts.mockReturnValue({ action: 'archive', impacts: [] });
+    mocks.archive.mockResolvedValue({ success: true, disabledPromptCount: 0 });
   });
 
   it('shows shared items and calls switcher + profile', async () => {
@@ -226,5 +253,72 @@ describe('ChatroomTitleEditor menu', () => {
 
     await openMenu();
     expect(screen.queryByText('View Ephemeral Chatrooms')).not.toBeInTheDocument();
+  });
+
+  it('shows Archive Chat directly after Settings in the error color', async () => {
+    render(<ChatroomTitleEditor {...base} isDesktop />);
+
+    await openMenu();
+    const labels = screen.getAllByRole('menuitem').map((item) => item.textContent?.trim());
+    expect(labels.indexOf('Archive Chat')).toBe(labels.indexOf('Settings') + 1);
+
+    const archiveItem = screen.getByRole('menuitem', { name: 'Archive Chat' });
+    expect(archiveItem).toHaveClass('text-chatroom-status-error');
+    expect(archiveItem).toBeEnabled();
+    expect(archiveItem.querySelector('svg.lucide-archive')).not.toBeNull();
+    expect(document.querySelectorAll('[data-slot="dropdown-menu-separator"]')).toHaveLength(2);
+  });
+
+  it('hides Archive Chat for a completed chatroom without a disabled item', async () => {
+    render(<ChatroomTitleEditor {...base} canArchive={false} isDesktop />);
+
+    await openMenu();
+    expect(screen.queryByRole('menuitem', { name: 'Archive Chat' })).toBeNull();
+    expect(document.querySelectorAll('[data-slot="dropdown-menu-separator"]')).toHaveLength(1);
+    for (const item of screen.getAllByRole('menuitem')) {
+      expect(item).toBeEnabled();
+    }
+  });
+
+  it('opens the main-room confirmation dialog from Archive Chat without archiving', async () => {
+    render(<ChatroomTitleEditor {...base} isDesktop />);
+    const user = await openMenu();
+
+    await user.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
+
+    await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    expect(screen.getByText('Archive this chat?')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'This chat will be moved to the Completed tab. You can still view its history.'
+      )
+    ).toBeInTheDocument();
+    expect(mocks.archive).not.toHaveBeenCalled();
+  });
+
+  it('returns focus to the header trigger after cancelling the archive dialog', async () => {
+    render(<ChatroomTitleEditor {...base} isDesktop />);
+    const trigger = screen.getByRole('button', { name: /Chatroom: Demo Room\. Open menu/i });
+    const user = await openMenu();
+
+    await user.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
+    await screen.findByRole('alertdialog');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(mocks.archive).not.toHaveBeenCalled();
+  });
+
+  it('opens the ephemeral-child dialog copy and skips lifecycle impacts', async () => {
+    render(<ChatroomTitleEditor {...base} isDesktop archiveVariant="ephemeral-child" />);
+    const user = await openMenu();
+
+    await user.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
+
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    expect(screen.getByText('Archive this ephemeral chatroom?')).toBeInTheDocument();
+    expect(mocks.getLifecycleImpacts).not.toHaveBeenCalled();
   });
 });

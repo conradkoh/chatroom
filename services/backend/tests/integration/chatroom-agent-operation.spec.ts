@@ -496,7 +496,7 @@ describe('agents.requestChatroomAgentOperation — startReport', () => {
     expect(result.commandIds).toHaveLength(6);
   });
 
-  test('reports an already-online slot without queueing, and deduplicates repeats onto the same command ids', async () => {
+  test('requests every configured slot regardless of the projection, and deduplicates repeats onto the same command ids', async () => {
     const online = await seedTeamWorkspaces('start-report-online', ['/workspace/online']);
     await saveConfig(online, 'coordinator', online.workspaces[0], '/workspace/online');
     await saveConfig(online, 'builder', online.workspaces[0], '/workspace/online');
@@ -517,7 +517,7 @@ describe('agents.requestChatroomAgentOperation — startReport', () => {
     if (onlineResult.startReport?.outcome !== 'complete') throw new Error('missing report');
     expect(onlineResult.startReport.permanent).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ role: 'builder', outcome: 'already_online' }),
+        expect.objectContaining({ role: 'builder', outcome: 'requested' }),
         expect.objectContaining({
           role: 'specifier',
           outcome: 'not_requested',
@@ -525,8 +525,8 @@ describe('agents.requestChatroomAgentOperation — startReport', () => {
         }),
       ])
     );
-    // Only coordinator queues; builder is online and specifier has no config.
-    expect(onlineResult.commandIds).toHaveLength(1);
+    // Both configured slots queue; the daemon no-ops a builder that is already running.
+    expect(onlineResult.commandIds).toHaveLength(2);
 
     const repeated = await seedTeamWorkspaces('start-report-dedup', ['/workspace/dedup']);
     for (const role of TRIO_PERMANENT_ROLES) {
@@ -633,8 +633,9 @@ describe('agents.requestChatroomAgentOperation — startReport', () => {
     expect(await snapshots(seed)).toEqual([]);
   });
 
-  test('bounds the room status read before writing', async () => {
+  test('ignores an oversize status table and still requests the configured slot', async () => {
     const seed = await seedTeamWorkspaces('start-report-status-budget', ['/workspace/status']);
+    await saveConfig(seed, 'builder', seed.workspaces[0], '/workspace/status');
     await t.run(async (ctx) => {
       for (let i = 0; i < 513; i++) {
         await ctx.db.insert('chatroom_agentRoleStatusReadModel', {
@@ -648,10 +649,12 @@ describe('agents.requestChatroomAgentOperation — startReport', () => {
       }
     });
 
-    await expect(requestStart(seed)).rejects.toMatchObject({
-      data: { code: 'AGENT_OPERATION_LIMIT' },
-    });
-    expect(await startCommandCount(seed)).toBe(0);
+    const result = await requestStart(seed);
+    if (result.startReport?.outcome !== 'complete') throw new Error('missing report');
+    expect(result.startReport.permanent).toEqual(
+      expect.arrayContaining([expect.objectContaining({ role: 'builder', outcome: 'requested' })])
+    );
+    expect(await startCommandCount(seed)).toBe(1);
   });
 
   test('a deduplicated start never cites an expired command', async () => {

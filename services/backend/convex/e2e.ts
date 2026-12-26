@@ -34,6 +34,8 @@ import {
   resolveActiveTeam,
   upsertActiveTeamStructure,
 } from '../src/domain/usecase/team/active-team-structure';
+import { deleteChatroomWorkspaceRows } from '../src/domain/usecase/workspace/delete-chatroom-workspace-rows';
+import { deleteWorkspaceGitUnitRows } from '../src/domain/usecase/workspace/workspace-git-unit-rows';
 
 /** Fail closed unless the deployment opted into e2e seeding. */
 function assertE2eSeedingEnabled(): void {
@@ -291,6 +293,7 @@ const seededAgentStatusValidator = v.union(
 interface SeedEphemeralChildSpec {
   phase: 'preparing' | 'starting' | 'ready' | 'failed' | 'deleting' | 'delete-failed';
   name?: string | undefined;
+  branch?: string | undefined;
   errorCategory?: EphemeralStartError | undefined;
   failedStep?: EphemeralStartStepId | undefined;
   deleteError?: string | undefined;
@@ -350,7 +353,7 @@ async function deleteSeededMachine(
   await ctx.db.delete('chatroom_machines', existing._id);
 }
 
-/** Remove every seeded child of one parent, with its setup, request and machine. */
+/** Remove every seeded child of one parent, with its setup, request, workspace and machine. */
 async function deleteSeededChildren(
   ctx: MutationCtx,
   parentChatroomId: Id<'chatroom_rooms'>
@@ -371,6 +374,15 @@ async function deleteSeededChildren(
       await deleteSeededMachine(ctx, { userId: setup.userId, machineId: setup.machineId });
       await ctx.db.delete('chatroom_ephemeralSetups', setup._id);
     }
+    const workspaces = await ctx.db
+      .query('chatroom_workspaces')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', child._id))
+      .collect();
+    for (const workspace of workspaces) {
+      await deleteWorkspaceGitUnitRows(ctx, workspace.machineId, workspace.workingDir);
+      await deleteSeededMachine(ctx, { userId: child.ownerId, machineId: workspace.machineId });
+    }
+    await deleteChatroomWorkspaceRows(ctx, child._id);
     await ctx.db.delete('chatroom_rooms', child._id);
   }
 }
@@ -460,6 +472,47 @@ async function seedEligibilityScenario(
     // no real host writes this row.
     lastSeenAt: input.now + 10 * 60_000,
     createdAt: input.now,
+  });
+}
+
+/** Write the child's primary workspace and head branch so the UI reads a live branch. */
+async function seedChildWorkspace(
+  ctx: MutationCtx,
+  input: {
+    userId: Id<'users'>;
+    chatroomId: Id<'chatroom_rooms'>;
+    branch: string;
+    now: number;
+  }
+): Promise<void> {
+  const machineId = `e2e-ephemeral-child-${crypto.randomUUID()}`;
+  const hostname = 'e2e-ephemeral-child-host';
+  const workingDir = `/tmp/e2e-seed-child-${input.chatroomId}`;
+  await registerSeededMachine(ctx, {
+    userId: input.userId,
+    machineId,
+    hostname,
+    registeredAt: input.now,
+  });
+  const workspaceId = await ctx.db.insert('chatroom_workspaces', {
+    chatroomId: input.chatroomId,
+    machineId,
+    workingDir,
+    hostname,
+    registeredAt: input.now,
+    registeredBy: 'e2e',
+  });
+  await ctx.db.insert('chatroom_primaryWorkspaces', {
+    chatroomId: input.chatroomId,
+    workspaceId,
+    updatedAt: input.now,
+  });
+  await ctx.db.insert('chatroom_workspaceGitHead', {
+    machineId,
+    workingDir,
+    status: 'available',
+    branch: input.branch,
+    updatedAt: input.now,
   });
 }
 
@@ -580,6 +633,14 @@ async function seedOneEphemeralChild(
         }
       : {}),
   });
+  if (spec.branch !== undefined) {
+    await seedChildWorkspace(ctx, {
+      userId: input.userId,
+      chatroomId,
+      branch: spec.branch,
+      now,
+    });
+  }
   await seedChildPresentation(ctx, { userId: input.userId, chatroomId, machineId, now, spec });
   return chatroomId;
 }
@@ -670,6 +731,7 @@ export const seedEphemeralChatroomSurfaces = mutation({
         v.object({
           phase: seededEphemeralPhaseValidator,
           name: v.optional(v.string()),
+          branch: v.optional(v.string()),
           errorCategory: v.optional(ephemeralStartErrorValidator),
           failedStep: v.optional(ephemeralStartStepIdValidator),
           deleteError: v.optional(v.string()),

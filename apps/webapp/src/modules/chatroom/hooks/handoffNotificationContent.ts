@@ -1,14 +1,26 @@
+import { formatBranchLabel } from '../components/ephemeral/ephemeralRowState';
 import type { HandoffNotificationTarget } from '../context/ChatroomListingContext';
 
-export function buildHandoffNotificationContent(
-  chatroom: Pick<HandoffNotificationTarget, 'name' | 'teamName'>
-): { title: string; body: string } {
+export type HandoffNotificationContentInput = Pick<
+  HandoffNotificationTarget,
+  'name' | 'teamName' | 'parentName' | 'branch' | 'missingParent'
+>;
+
+const BODY = 'Tasks complete';
+const FALLBACK_TITLE = 'Chatroom';
+const FALLBACK_PARENT_NAME = 'Chatroom';
+const TITLE_SEPARATOR = ' · ';
+
+export function buildHandoffNotificationContent(chatroom: HandoffNotificationContentInput): {
+  title: string;
+  body: string;
+} {
+  const branch = formatBranchLabel(chatroom.branch);
+  if (branch !== null && chatroom.missingParent !== true) {
+    const parent = chatroom.parentName?.trim() || FALLBACK_PARENT_NAME;
+    return { title: `${parent}${TITLE_SEPARATOR}${branch}`, body: BODY };
+  }
   const name = chatroom.name?.trim();
   const teamName = chatroom.teamName?.trim();
-  const displayName = name || teamName;
-  const title = displayName || 'Chatroom';
-  return {
-    title,
-    body: 'Tasks complete',
-  };
+  return { title: name || teamName || FALLBACK_TITLE, body: BODY };
 }

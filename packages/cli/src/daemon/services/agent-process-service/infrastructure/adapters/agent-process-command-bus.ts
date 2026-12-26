@@ -8,6 +8,7 @@ import {
   assertStopSucceeded,
 } from '../../service/operation-result-assertions.js';
 import type { AgentProcessCommandBus } from '../../service/ports/agent-process-command-bus.js';
+import type { AgentProcessOperationResult } from '../../service/ports/agent-process-lifecycle.js';
 import type { AgentProcessNotifier } from '../../service/ports/agent-process-notifier.js';
 import {
   CommandQueueConsumer,
@@ -19,7 +20,7 @@ import {
 export interface AgentProcessCommandBusDependencies {
   readonly execution: AgentProcessManagerExecutionPort;
   readonly restartAgent?: ((input: RestartAgentInput) => Promise<void>) | undefined;
-  readonly notifier: AgentProcessNotifier<AgentProcessManagerCommand>;
+  readonly notifier: AgentProcessNotifier<AgentProcessManagerCommand, AgentProcessOperationResult>;
   readonly consumer?: CommandQueueConsumerOptions | undefined;
 }
 
@@ -28,7 +29,10 @@ export function createAgentProcessCommandBus(
   deps: AgentProcessCommandBusDependencies
 ): AgentProcessCommandBus {
   const queue = createCommandQueue<AgentProcessManagerCommand>();
-  const consumer = new CommandQueueConsumer({
+  const consumer = new CommandQueueConsumer<
+    AgentProcessManagerCommand,
+    AgentProcessOperationResult
+  >({
     queue,
     notifier: deps.notifier,
     ...deps.consumer,
@@ -36,17 +40,21 @@ export function createAgentProcessCommandBus(
     dispatch: async (message: ReceivedCommandMessage<AgentProcessManagerCommand>) => {
       const { type, input } = message.body;
       switch (type) {
-        case 'start':
-          assertStartSucceeded(await deps.execution.ensureRunning(input));
-          return;
-        case 'stop':
-          assertStopSucceeded(await deps.execution.stop(input));
-          return;
+        case 'start': {
+          const result = await deps.execution.ensureRunning(input);
+          assertStartSucceeded(result);
+          return result;
+        }
+        case 'stop': {
+          const result = await deps.execution.stop(input);
+          assertStopSucceeded(result);
+          return result;
+        }
         case 'restart':
           if (!deps.restartAgent)
             throw new Error('Agent process manager restart execution is not wired yet');
           await deps.restartAgent(input);
-          return;
+          return undefined;
       }
     },
   });

@@ -1,7 +1,12 @@
+import {
+  AGENT_OPERATION_BUDGET,
+  operationLimitError,
+  takeWithinLimit,
+} from './agent-operation-limits';
 import { projectAgentRoleStatusReadModel } from './project-agent-role-status-read-model';
 import type { LifecycleOutboxOrder } from './team-switch-observation';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
-import type { MutationCtx } from '../../../../convex/_generated/server';
+import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import { normalizeWorkingDir } from '../../../../convex/workspacePathSecurity';
 
 type RoleStatusRow = Doc<'chatroom_agentRoleStatusReadModel'>;
@@ -14,9 +19,9 @@ const LIVE_CLAIM_STATUSES: ReadonlySet<RoleStatusRow['status']> = new Set([
   'stopping',
 ]);
 
-export interface StopScope {
-  chatroomId: Id<'chatroom_rooms'>;
-  role?: string | undefined;
+/** One role and optional directory that the daemon reported as stopped. */
+export interface StopTarget {
+  role: string;
   workingDir?: string | undefined;
 }
 
@@ -29,15 +34,49 @@ function isSameWorkingDir(rowDir: string | undefined, scopeDir: string): boolean
   }
 }
 
-// fallow-ignore-next-line complexity
-function isInStopScope(row: RoleStatusRow, scope: StopScope): boolean {
-  if (scope.role && row.role !== scope.role.trim().toLowerCase()) return false;
-  if (scope.workingDir && !isSameWorkingDir(row.workingDir, scope.workingDir)) return false;
-  return true;
-}
-
 function claimsLiveProcess(row: RoleStatusRow): boolean {
   return LIVE_CLAIM_STATUSES.has(row.status) || row.observedPid !== undefined;
+}
+
+/**
+ * Bounded status rows for the targets a marked team-switch stop reported.
+ *
+ * Each target reads one role through `by_chatroom_role`, so unrelated roles are
+ * never read and their row count cannot block the stop. A row is kept when it
+ * belongs to the reporting machine, or when it is a legacy row with no machine
+ * id (no machine can claim it, so the reporting machine's completion resets
+ * it). When the target names a directory, the row's directory must match. The
+ * role `user` is never a stopped agent target.
+ */
+export async function readStatusRowsForTargets(
+  ctx: QueryCtx | MutationCtx,
+  args: {
+    chatroomId: Id<'chatroom_rooms'>;
+    machineId: string;
+    targets: readonly StopTarget[];
+  }
+): Promise<RoleStatusRow[]> {
+  const rows = new Map<Id<'chatroom_agentRoleStatusReadModel'>, RoleStatusRow>();
+  for (const target of args.targets) {
+    const role = target.role.trim().toLowerCase();
+    if (role === '') continue;
+    if (role === 'user') continue;
+    const candidates = await takeWithinLimit(
+      ctx.db
+        .query('chatroom_agentRoleStatusReadModel')
+        .withIndex('by_chatroom_role', (q) => q.eq('chatroomId', args.chatroomId).eq('role', role)),
+      AGENT_OPERATION_BUDGET.statusRows,
+      'status row'
+    );
+    for (const row of candidates) {
+      if (row.machineId !== undefined && row.machineId !== args.machineId) continue;
+      if (target.workingDir !== undefined && !isSameWorkingDir(row.workingDir, target.workingDir))
+        continue;
+      rows.set(row._id, row);
+    }
+    if (rows.size > AGENT_OPERATION_BUDGET.statusRows) throw operationLimitError('status row');
+  }
+  return [...rows.values()];
 }
 
 /**
@@ -45,27 +84,33 @@ function claimsLiveProcess(row: RoleStatusRow): boolean {
  * a live process. Called only after the daemon confirmed every process in scope
  * is stopped (`chatroom_shutdown_complete`). Ordering and machine guards live in
  * `projectAgentRoleStatusReadModel`.
+ *
+ * The fact names its exact stopped targets, so only those target rows are read
+ * and reset. No room scan runs.
  */
 // fallow-ignore-next-line complexity
 export async function reconcileAgentStatusAfterStop(
   ctx: MutationCtx,
   args: {
     machineId: string;
-    scope: StopScope;
+    chatroomId: Id<'chatroom_rooms'>;
+    /** Exact targets the stop reported. */
+    targets: readonly StopTarget[];
     emittedAt: number;
     revisionKey: string;
+    /** Durable causal position from the daemon outbox, when the fact carries one. */
+    outboxOrder?: LifecycleOutboxOrder | undefined;
   }
 ): Promise<{ reconciledCount: number }> {
-  const rows = await ctx.db
-    .query('chatroom_agentRoleStatusReadModel')
-    .withIndex('by_chatroom', (q) => q.eq('chatroomId', args.scope.chatroomId))
-    .collect();
+  const rows = await readStatusRowsForTargets(ctx, {
+    chatroomId: args.chatroomId,
+    machineId: args.machineId,
+    targets: args.targets,
+  });
 
   let reconciledCount = 0;
   for (const row of rows) {
-    if (row.machineId !== args.machineId) continue;
     if (!claimsLiveProcess(row)) continue;
-    if (!isInStopScope(row, args.scope)) continue;
     const result = await projectAgentRoleStatusReadModel(ctx, {
       chatroomId: row.chatroomId,
       workspaceId: row.workspaceId,
@@ -74,6 +119,7 @@ export async function reconcileAgentStatusAfterStop(
       sourceMachineId: args.machineId,
       sourceEventAt: args.emittedAt,
       sourceRevisionKey: args.revisionKey,
+      ...(args.outboxOrder === undefined ? {} : { sourceOutboxOrder: args.outboxOrder }),
       clearObservedPid: true,
       observedAt: args.emittedAt,
     });

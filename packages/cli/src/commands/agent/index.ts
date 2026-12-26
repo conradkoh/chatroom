@@ -1,10 +1,17 @@
 // fallow-ignore-file complexity code-duplication
-import type { AgentHarness } from '@workspace/backend/src/domain/entities/agent.js';
+import {
+  directHarnessOnlyInstalledNotice,
+  type AgentHarness,
+} from '@workspace/backend/src/domain/entities/agent.js';
 import type { ApplyAgentConfigResult } from '@workspace/backend/src/domain/usecase/agent/apply-agent-config.js';
 import type { AgentModelOptions } from '@workspace/backend/src/domain/usecase/agent/get-agent-model-options.js';
 
 import type { AgentDeps } from './deps.js';
 import { api, type Id } from '../../api.js';
+import {
+  DEEPSEEK_DISPLAY_NAME,
+  DEEPSEEK_HARNESS_ID,
+} from '../../daemon/infrastructure/local/harness/services/deepseek-sdk/deepseek-sdk-package.js';
 import { getSessionId } from '../../infrastructure/auth/storage.js';
 import { getConvexClient } from '../../infrastructure/convex/client.js';
 import { getMachineId, loadMachineConfig } from '../../infrastructure/machine/storage.js';
@@ -92,17 +99,17 @@ interface StatusRow {
   workingDir: string | null;
 }
 
-/** Runs the server-side apply decision and prints what it did. */
+/** Prints what `agents.applyConfig` requested the daemon to do. */
 function printApplyResult(result: ApplyAgentConfigResult): void {
-  const { role, outcome, running, previous, effective } = result;
+  const { role, outcome, previous, effective } = result;
   if (outcome === 'unchanged') {
     console.log(
       `No change: ${role} already uses ${effective.agentHarness} / ${effective.model}; not restarted`
     );
-  } else if (outcome === 'restarted') {
-    console.log(`✅ Restart requested for ${role}`);
+  } else if (outcome === 'requested') {
+    console.log(`✅ Start requested for ${role}`);
   } else {
-    console.log(running ? `✅ Saved ${role}` : `✅ Saved ${role} (not running)`);
+    console.log(`✅ Saved ${role}`);
   }
   // "(was …)" only when something changed; "none" when there was no previous config.
   const was = (old: string | undefined) =>
@@ -112,17 +119,15 @@ function printApplyResult(result: ApplyAgentConfigResult): void {
   console.log(`  Machine ID: ${effective.machineId}`);
   console.log(`  Working directory: ${effective.workingDir}`);
   const note =
-    outcome === 'restarted'
-      ? 'Agent restarted with the new configuration.'
-      : outcome === 'saved' && !running
-        ? 'The agent is not running; the new configuration is used the next time it starts.'
-        : outcome === 'saved'
-          ? 'The running agent has no managed configuration and was not restarted.'
-          : null;
+    outcome === 'requested'
+      ? 'The daemon restarts a running agent with the new configuration.'
+      : outcome === 'saved'
+        ? 'The new configuration is used the next time the agent starts.'
+        : null;
   if (note) console.log(`  ${note}`);
 }
 
-/** Sets a role's harness and model; the backend decides save, restart or no-op. */
+/** Sets a role's harness and model; the backend saves the config and requests a start. */
 export async function setAgentConfig(
   chatroomId: string,
   options: { role: string; harness: string; model: string },
@@ -173,6 +178,15 @@ export async function listAgents(chatroomId: string, deps?: AgentDeps): Promise<
   }
 }
 
+/** Display names for harnesses the CLI names in output. Other harnesses print their id. */
+const HARNESS_DISPLAY_NAMES: Readonly<Record<string, string>> = {
+  [DEEPSEEK_HARNESS_ID]: DEEPSEEK_DISPLAY_NAME,
+};
+
+function harnessDisplayName(harness: string): string {
+  return HARNESS_DISPLAY_NAMES[harness] ?? harness;
+}
+
 /** Lists the harnesses and models the role's machine offers, marking the current harness. */
 export async function listAgentModels(
   chatroomId: string,
@@ -199,6 +213,10 @@ export async function listAgentModels(
     if (option.models.length === 0) console.log('  (no models reported; any model id is accepted)');
     for (const model of option.models) console.log(`  ${model}`);
   }
+  // Older backends omit the field, so treat it as an empty list.
+  const directHarnessOnly = result.directHarnessOnlyHarnesses ?? [];
+  const notice = directHarnessOnlyInstalledNotice(directHarnessOnly.map(harnessDisplayName));
+  if (notice !== null) console.log(notice);
 }
 
 // fallow-ignore-next-line complexity

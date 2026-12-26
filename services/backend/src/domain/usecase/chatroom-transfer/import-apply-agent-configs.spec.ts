@@ -166,13 +166,6 @@ async function startCommands(): Promise<{ command: { type: string } }[]> {
   });
 }
 
-async function runtimeStatesOf(chatroomId: Id<'chatroom_rooms'>) {
-  return await t.run(async (ctx) => {
-    const rows = await ctx.db.query('chatroom_agentRuntimeStates').collect();
-    return rows.filter((row) => row.chatroomId === chatroomId);
-  });
-}
-
 async function participantsOf(chatroomId: Id<'chatroom_rooms'>) {
   return await t.run((ctx) =>
     ctx.db
@@ -215,7 +208,6 @@ describe('agent configs', () => {
     expect(inbox[0]).toMatchObject({ chatroomId, machineId, role: 'planner', model: 'model-x' });
 
     expect(await startCommands()).toEqual([]);
-    expect(await runtimeStatesOf(chatroomId)).toEqual([]);
     expect(await participantsOf(chatroomId)).toEqual([]);
   });
 

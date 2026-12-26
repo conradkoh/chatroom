@@ -14,7 +14,7 @@ import { Readable, Transform } from 'node:stream';
 
 import { BACKUP_UPLOAD_CONTENT_TYPE } from '@workspace/shared/domain/machine-backup';
 
-import type { DirFile, FileStat } from '../../domain/usecase/machine-backup-service.js';
+import type { DirFile, FileStat } from '../../domain/entities/machine-backup.js';
 
 /** lstat: a symlink reports `isSymlink: true` and is never followed. */
 export async function statBackupFile(path: string): Promise<FileStat> {

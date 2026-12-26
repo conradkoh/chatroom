@@ -1,6 +1,7 @@
 /**
  * agents.applyConfig / agents.getAgentModelOptions — the single decision point for saving a role's
- * harness and model: unchanged (no write), saved (not running), restarted (changed and running).
+ * harness and model: unchanged (no write), saved (first configuration), requested (one start action
+ * appended for the daemon). Convex reads no daemon-fed status projection to decide.
  *
  * Driven through public functions. `t.run` is used only to seed status rows, the custom-agent launch
  * request, an unreachable-through-public-mutations workspace for the ownership case, and to read
@@ -13,6 +14,7 @@ import { describe, expect, test } from 'vitest';
 import { t } from '../test.setup';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import type { AgentHarness } from '../src/domain/entities/agent';
 import { registerWorkspace as registerWorkspaceUseCase } from '../src/domain/usecase/workspace/register-workspace';
 
 type ChatroomId = Id<'chatroom_rooms'>;
@@ -26,7 +28,7 @@ interface Seeded {
   machineId: string;
 }
 
-interface RestartCommand {
+interface StartCommand {
   type: string;
   requestId?: string;
   chatroomId?: string;
@@ -34,7 +36,7 @@ interface RestartCommand {
   agentHarness?: string;
   model?: string;
   workingDir?: string;
-  correlationId?: string;
+  reason?: string;
   wantResume?: boolean;
 }
 
@@ -50,17 +52,24 @@ async function login(sessionId: SessionId): Promise<void> {
 }
 
 /** Registers a machine, creates a trio chatroom and its primary workspace. */
+interface SeedTrioOptions {
+  availableHarnesses?: AgentHarness[];
+  availableModels?: Record<string, string[]>;
+}
+
+/** Registers a machine, creates a trio chatroom and its primary workspace. */
 async function seedTrio(
   sessionId: SessionId,
-  machineId: string
+  machineId: string,
+  options: SeedTrioOptions = {}
 ): Promise<{ chatroomId: ChatroomId; workspaceId: WorkspaceId }> {
   await t.mutation(api.machines.register, {
     sessionId,
     machineId,
     hostname: `${machineId}-host`,
     os: 'linux',
-    availableHarnesses: ['opencode-sdk', 'codex-sdk'],
-    availableModels: AVAILABLE_MODELS,
+    availableHarnesses: options.availableHarnesses ?? ['opencode-sdk', 'codex-sdk'],
+    availableModels: options.availableModels ?? AVAILABLE_MODELS,
   });
   const chatroomId = await t.mutation(api.chatrooms.create, {
     sessionId,
@@ -152,13 +161,13 @@ async function applyConfig(
   });
 }
 
-/** `agent.restart` commands queued for one test's machine (the shared DB holds other tests' rows). */
-async function restartCommands(seeded: Seeded): Promise<RestartCommand[]> {
+/** `agent.requestStart` commands queued for one test's machine (the shared DB holds other tests' rows). */
+async function startCommands(seeded: Seeded): Promise<StartCommand[]> {
   const rows = await t.run(async (ctx) => ctx.db.query('chatroom_machineCommandInbox').collect());
   return rows
     .filter((row) => row.machineId === seeded.machineId)
-    .map((row) => row.command as unknown as RestartCommand)
-    .filter((command) => command.type === 'agent.restart');
+    .map((row) => row.command as unknown as StartCommand)
+    .filter((command) => command.type === 'agent.requestStart');
 }
 
 /** Config-inbox rows for one test's machine, so counts are independent of other tests. */
@@ -212,7 +221,7 @@ async function expectCode(promise: Promise<unknown>, code: string): Promise<void
 }
 
 describe('agents.applyConfig', () => {
-  test('unchanged harness and model performs no write and no restart', async () => {
+  test('unchanged harness and model performs no write and no start request', async () => {
     const seeded = await setup('unchanged');
     await saveAs(seeded, { model: 'openai/gpt-4' });
     await setStatus(seeded, 'builder', 'working');
@@ -221,7 +230,7 @@ describe('agents.applyConfig', () => {
       async (ctx) =>
         (await ctx.db.get('chatroom_agentLastSentLaunchRequests', launchId))!.requestedAt
     );
-    const restartsBefore = (await restartCommands(seeded)).length;
+    const startsBefore = (await startCommands(seeded)).length;
     const inboxBefore = await configInboxCount(seeded);
 
     const result = await applyConfig(seeded, {
@@ -230,9 +239,8 @@ describe('agents.applyConfig', () => {
     });
 
     expect(result.outcome).toBe('unchanged');
-    expect(result.running).toBe(true);
     expect(result.previous).toEqual({ agentHarness: 'opencode-sdk', model: 'openai/gpt-4' });
-    expect(await restartCommands(seeded)).toHaveLength(restartsBefore);
+    expect(await startCommands(seeded)).toHaveLength(startsBefore);
     expect(await configInboxCount(seeded)).toBe(inboxBefore);
     const launchAfter = await t.run(async (ctx) =>
       ctx.db.get('chatroom_agentLastSentLaunchRequests', launchId)
@@ -259,7 +267,8 @@ describe('agents.applyConfig', () => {
 
       // The remote config equals the request but is no longer usable, so it is
       // repaired (rewritten) rather than treated as unchanged.
-      expect(result.outcome).toBe('saved');
+      expect(result.outcome).toBe('requested');
+      expect(await startCommands(seeded)).toHaveLength(1);
       const latest = await t.run(async (ctx) => {
         const rows = await ctx.db
           .query('chatroom_agentLastSentLaunchRequests')
@@ -278,31 +287,31 @@ describe('agents.applyConfig', () => {
     }
   );
 
-  test.each(['working', 'waiting', 'starting', 'stopping'] as const)(
-    'changed config on a %s agent restarts exactly once',
+  test.each(['working', 'waiting', 'starting', 'stopping', 'offline', 'error'] as const)(
+    'a changed config on a %s slot appends one start request for the daemon',
     async (status) => {
-      const seeded = await setup(`restart-${status}`);
+      const seeded = await setup(`request-${status}`);
       await saveAs(seeded, { agentHarness: 'opencode-sdk', model: 'openai/gpt-4' });
       await setStatus(seeded, 'builder', status);
+      const startsBefore = (await startCommands(seeded)).length;
 
       const result = await applyConfig(seeded, {
         agentHarness: 'codex-sdk',
         model: 'gpt-5.6-luna[reasoning=low]',
       });
 
-      expect(result.outcome).toBe('restarted');
-      expect(result.running).toBe(true);
-      expect(result.correlationId).toBeDefined();
+      expect(result.outcome).toBe('requested');
+      expect(result.commandId).toBeDefined();
 
-      const restarts = await restartCommands(seeded);
-      expect(restarts).toHaveLength(1);
-      expect(restarts[0]).toMatchObject({
-        type: 'agent.restart',
+      const starts = await startCommands(seeded);
+      expect(starts).toHaveLength(startsBefore + 1);
+      expect(starts.at(-1)).toMatchObject({
+        type: 'agent.requestStart',
         agentHarness: 'codex-sdk',
         model: 'gpt-5.6-luna[reasoning=low]',
         role: 'builder',
         workingDir: '/work/repo',
-        correlationId: result.correlationId,
+        reason: 'user.restart',
       });
       expect(await storedConfig(seeded)).toEqual({
         agentHarness: 'codex-sdk',
@@ -311,61 +320,7 @@ describe('agents.applyConfig', () => {
     }
   );
 
-  test('a legacy online row from another workspace does not force a restart', async () => {
-    const seeded = await setup('legacy-other-workspace');
-    await saveAs(seeded, { agentHarness: 'opencode-sdk', model: 'openai/gpt-4' });
-    // Legacy shape: no workspace id, same machine, a different directory. It must
-    // not qualify as this workspace's liveness.
-    await t.run((ctx) =>
-      ctx.db.insert('chatroom_agentRoleStatusReadModel', {
-        chatroomId: seeded.chatroomId,
-        role: 'builder',
-        roleKind: 'persistent',
-        status: 'working',
-        machineId: seeded.machineId,
-        workingDir: '/work/elsewhere',
-        projectedAt: Date.now(),
-      })
-    );
-
-    const result = await applyConfig(seeded, {
-      agentHarness: 'codex-sdk',
-      model: 'gpt-5.6-luna[reasoning=low]',
-    });
-
-    expect(result.outcome).toBe('saved');
-    expect(result.running).toBe(false);
-    expect(await restartCommands(seeded)).toHaveLength(0);
-    expect(await storedConfig(seeded)).toEqual({
-      agentHarness: 'codex-sdk',
-      model: 'gpt-5.6-luna[reasoning=low]',
-    });
-  });
-
-  test.each(['offline', 'error', 'none'] as const)(
-    'changed config on a %s agent saves only',
-    async (status) => {
-      const seeded = await setup(`saved-${status}`);
-      await saveAs(seeded, { agentHarness: 'opencode-sdk', model: 'openai/gpt-4' });
-      if (status !== 'none') await setStatus(seeded, 'builder', status);
-      const restartsBefore = (await restartCommands(seeded)).length;
-
-      const result = await applyConfig(seeded, {
-        agentHarness: 'codex-sdk',
-        model: 'gpt-5.6-luna[reasoning=low]',
-      });
-
-      expect(result.outcome).toBe('saved');
-      expect(result.running).toBe(false);
-      expect(await restartCommands(seeded)).toHaveLength(restartsBefore);
-      expect(await storedConfig(seeded)).toEqual({
-        agentHarness: 'codex-sdk',
-        model: 'gpt-5.6-luna[reasoning=low]',
-      });
-    }
-  );
-
-  test('no previous config and not running saves with previous null', async () => {
+  test('no previous config saves with previous null and starts nothing', async () => {
     const seeded = await setup('first-save');
 
     const result = await applyConfig(seeded, {
@@ -374,12 +329,11 @@ describe('agents.applyConfig', () => {
     });
 
     expect(result.outcome).toBe('saved');
-    expect(result.running).toBe(false);
     expect(result.previous).toBeNull();
-    expect(await restartCommands(seeded)).toHaveLength(0);
+    expect(await startCommands(seeded)).toHaveLength(0);
   });
 
-  test('no previous config on a running agent saves without restarting', async () => {
+  test('no previous config ignores a running projection and starts nothing', async () => {
     const seeded = await setup('first-save-running');
     await setStatus(seeded, 'builder', 'working');
 
@@ -389,12 +343,11 @@ describe('agents.applyConfig', () => {
     });
 
     expect(result.outcome).toBe('saved');
-    expect(result.running).toBe(true);
     expect(result.previous).toBeNull();
-    expect(await restartCommands(seeded)).toHaveLength(0);
+    expect(await startCommands(seeded)).toHaveLength(0);
   });
 
-  test('is idempotent: re-applying the restarted config is a no-op', async () => {
+  test('is idempotent: re-applying the requested config is a no-op', async () => {
     const seeded = await setup('idempotent');
     await saveAs(seeded, { agentHarness: 'opencode-sdk', model: 'openai/gpt-4' });
     await setStatus(seeded, 'builder', 'working');
@@ -403,17 +356,17 @@ describe('agents.applyConfig', () => {
       agentHarness: 'codex-sdk',
       model: 'gpt-5.6-luna[reasoning=low]',
     });
-    expect(first.outcome).toBe('restarted');
+    expect(first.outcome).toBe('requested');
 
     const second = await applyConfig(seeded, {
       agentHarness: 'codex-sdk',
       model: 'gpt-5.6-luna[reasoning=low]',
     });
     expect(second.outcome).toBe('unchanged');
-    expect(await restartCommands(seeded)).toHaveLength(1);
+    expect(await startCommands(seeded)).toHaveLength(1);
   });
 
-  test('two different changes on a running agent queue two restarts', async () => {
+  test('two different changes queue two start requests in order', async () => {
     const seeded = await setup('two-changes');
     await saveAs(seeded, { agentHarness: 'opencode-sdk', model: 'openai/gpt-4' });
     await setStatus(seeded, 'builder', 'working');
@@ -427,19 +380,34 @@ describe('agents.applyConfig', () => {
       model: 'openai/gpt-4',
     });
 
-    expect(first.outcome).toBe('restarted');
-    expect(second.outcome).toBe('restarted');
-    expect((await restartCommands(seeded)).map((command) => command.model)).toEqual([
+    expect(first.outcome).toBe('requested');
+    expect(second.outcome).toBe('requested');
+    expect((await startCommands(seeded)).map((command) => command.model)).toEqual([
       'anthropic/claude',
       'openai/gpt-4',
     ]);
+    // Each appended start carries its stream position in issue order.
+    const seqs = await t.run(async (ctx) => {
+      const rows = await ctx.db.query('chatroom_machineCommandInbox').collect();
+      return rows
+        .filter(
+          (row) =>
+            row.machineId === seeded.machineId &&
+            row.command.type === 'agent.requestStart' &&
+            row.command.chatroomId === seeded.chatroomId
+        )
+        .map((row) => row.seq)
+        .sort((a, b) => (a ?? 0) - (b ?? 0));
+    });
+    expect(seqs.every((seq) => typeof seq === 'number')).toBe(true);
+    expect(seqs[0]!).toBeLessThan(seqs[1]!);
   });
 
   test('rejects a harness that is not on the machine', async () => {
     const seeded = await setup('bad-harness');
     await saveAs(seeded);
     const launchBefore = await launchRequestCount(seeded.chatroomId);
-    const restartsBefore = (await restartCommands(seeded)).length;
+    const restartsBefore = (await startCommands(seeded)).length;
 
     await expectCode(
       applyConfig(seeded, { agentHarness: 'pi-sdk', model: 'anything' }),
@@ -447,7 +415,7 @@ describe('agents.applyConfig', () => {
     );
 
     expect(await launchRequestCount(seeded.chatroomId)).toBe(launchBefore);
-    expect(await restartCommands(seeded)).toHaveLength(restartsBefore);
+    expect(await startCommands(seeded)).toHaveLength(restartsBefore);
   });
 
   test('rejects a model outside a non-empty catalog but accepts any model for an empty catalog', async () => {
@@ -511,7 +479,7 @@ describe('agents.applyConfig', () => {
     );
 
     expect(await launchRequestCount(seeded.chatroomId)).toBe(launchBefore + 1);
-    expect((await restartCommands(seeded)).length).toBe(0);
+    expect((await startCommands(seeded)).length).toBe(0);
   });
 
   test('rejects when the chatroom has no active workspace', async () => {
@@ -665,6 +633,39 @@ describe('agents.applyConfig', () => {
 });
 
 describe('agents.getAgentModelOptions', () => {
+  test('filters direct-harness-only harnesses from the offered list and reports them', async () => {
+    const sessionId = 'session-model-options-direct-only' as SessionId;
+    const machineId = 'machine-model-options-direct-only';
+    await login(sessionId);
+    const { chatroomId } = await seedTrio(sessionId, machineId, {
+      availableHarnesses: ['deepseek-sdk', 'cursor-sdk'],
+      availableModels: {
+        'deepseek-sdk': ['deepseek-official/deepseek-flash'],
+        'cursor-sdk': ['cursor/composer-2.5'],
+      },
+    });
+    const base = { sessionId, chatroomId, teamId: 'trio', role: 'builder' };
+
+    const options = await t.query(api.agents.getAgentModelOptions, base);
+    expect(options.harnesses).toEqual([
+      { harness: 'cursor-sdk', models: ['cursor/composer-2.5'], isCurrent: false },
+    ]);
+    expect(options.directHarnessOnlyHarnesses).toEqual(['deepseek-sdk']);
+    expect(options.current).toBeNull();
+
+    const cursorOnly = await t.query(api.agents.getAgentModelOptions, {
+      ...base,
+      harness: 'cursor-sdk',
+    });
+    expect(cursorOnly.harnesses.map((entry) => entry.harness)).toEqual(['cursor-sdk']);
+    expect(cursorOnly.directHarnessOnlyHarnesses).toEqual(['deepseek-sdk']);
+
+    await expectCode(
+      t.query(api.agents.getAgentModelOptions, { ...base, harness: 'deepseek-sdk' }),
+      'AGENT_CONFIG_HARNESS_UNAVAILABLE'
+    );
+  });
+
   test('lists available harnesses, their models and the current harness', async () => {
     const seeded = await setup('model-options');
     await saveAs(seeded, { agentHarness: 'opencode-sdk', model: 'openai/gpt-4' });

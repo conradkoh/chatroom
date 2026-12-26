@@ -8,12 +8,24 @@
 
 import type { GitCloneErrorCode } from '@workspace/shared/domain/git-clone';
 
-import {
-  runGitClone,
-  type GitCloneOutcome,
-  type GitCloneProgress,
-} from '../../../infrastructure/local-actions/git-clone.js';
-import { getErrorMessage } from '../../../utils/convex-error.js';
+import { getErrorMessage } from '../../../utils/error-message.js';
+import { formatTimestamp } from '../../../utils/format-timestamp.js';
+
+export interface GitCloneProgress {
+  phase: string;
+  percent?: number | undefined;
+}
+
+export type GitCloneOutcome =
+  | { ok: true; clonedPath: string }
+  | { ok: false; errorCode: GitCloneErrorCode; errorMessage: string };
+
+/** Runs `git clone` for one request; the adapter supplies the implementation. */
+export type GitCloneRunnerPort = (input: {
+  repoUrl: string;
+  targetPath: string;
+  onProgress: (progress: GitCloneProgress) => void;
+}) => Promise<GitCloneOutcome>;
 
 export type GitCloneResultReport =
   | { status: 'completed'; clonedPath: string }
@@ -24,7 +36,8 @@ export interface GitCloneJobDeps {
   reportProgress: (progress: GitCloneProgress) => Promise<unknown>;
   /** Backed by api.gitCloneRequests.reportResult. */
   reportResult: (result: GitCloneResultReport) => Promise<unknown>;
-  runClone?: typeof runGitClone | undefined;
+  /** Runs the clone implementation. */
+  runClone: GitCloneRunnerPort;
   now?: (() => number) | undefined;
   setIntervalFn?: typeof setInterval | undefined;
 }
@@ -35,11 +48,6 @@ const GIT_CLONE_PROGRESS_MIN_INTERVAL_MS = 1500;
 const GIT_CLONE_KEEPALIVE_MS = 30_000;
 /** Wait before each result-report retry. One initial attempt plus one retry per entry. */
 const RESULT_RETRY_DELAYS_MS = [1_000, 2_000, 4_000];
-
-/** Same format as the entry layer's `formatTimestamp`. Domain code does not import from entry. */
-function formatTimestamp(): string {
-  return new Date().toISOString().replace('T', ' ').substring(0, 19);
-}
 
 function warn(message: string): void {
   console.warn(`[${formatTimestamp()}] ⚠️  ${message}`);
@@ -118,7 +126,7 @@ function createProgressReporter(
 
 /** Runs the clone. An unexpected exception becomes an `unknown` outcome, so the job never rejects. */
 async function cloneOrUnknown(
-  runClone: typeof runGitClone,
+  runClone: GitCloneRunnerPort,
   input: { repoUrl: string; targetPath: string },
   onProgress: (progress: GitCloneProgress) => void
 ): Promise<GitCloneOutcome> {
@@ -148,11 +156,9 @@ export async function runGitCloneJob(
     GIT_CLONE_KEEPALIVE_MS
   );
 
-  const outcome = await cloneOrUnknown(
-    deps.runClone ?? runGitClone,
-    input,
-    progress.forward
-  ).finally(() => clearInterval(keepalive));
+  const outcome = await cloneOrUnknown(deps.runClone, input, progress.forward).finally(() =>
+    clearInterval(keepalive)
+  );
 
   await reportResultWithRetry(deps, toResultReport(outcome));
 }

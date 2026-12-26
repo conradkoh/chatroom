@@ -16,8 +16,9 @@
  *    is true. `join` and `progress` rows are never content.
  * 4. Sessions are ordered by marker `_creationTime`, ascending, which is unique
  *    per chatroom (the same assumption pages use).
- * 5. Rows before the first marker belong to no session. A queued message is not
- *    a marker until it is promoted to a `chatroom_messages` row.
+ * 5. Rows before the first marker belong to no session; the webapp groups them
+ *    into one pre-session page. A queued message is not a marker until it is
+ *    promoted to a `chatroom_messages` row.
  * 6. `messageCount` is the reported number of timeline rows,
  *    capped at {@link MAX_SESSION_MESSAGES}.
  *
@@ -63,6 +64,17 @@ export interface SessionMessageCount {
   capped: boolean;
 }
 
+/**
+ * The pre-session page: timeline rows before the first New Session marker.
+ * Present on a session window only when such rows exist.
+ */
+export interface PreSessionSummary {
+  /** First New Session marker `_creationTime`; `null` = no marker, so the page ends at the chatroom end. */
+  endExclusive: number | null;
+  /** First New Session marker `_id`; the session page after the pre-session page. `null` = no session exists. */
+  nextSessionId: Id<'chatroom_messages'> | null;
+}
+
 /** Resolved session window around the selected session; ids are marker message `_id`s. */
 export interface SessionWindow {
   sessions: SessionSummary[];
@@ -73,6 +85,8 @@ export interface SessionWindow {
   nextSessionId: Id<'chatroom_messages'> | null;
   /** False only when the chatroom has no timeline row at all. */
   hasTimelineMessages: boolean;
+  /** The pre-session page, or `null` when no timeline row precedes the first marker. */
+  preSession: PreSessionSummary | null;
 }
 
 /** Clamps a before/after count to [0, MAX_SESSION_SPAN]. Non-finite input is treated as 0. */

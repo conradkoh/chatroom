@@ -48,7 +48,8 @@ function seedRow(
   );
 }
 
-// Enqueue an agent.stop and claim it through the daemon inbox mutation so it is `processing`.
+// Enqueue an agent.stop. A stream-numbered stop stays pending until the daemon
+// acknowledges the cursor; the shutdown fact proves the daemon executed it.
 async function claimStop(s: Setup, scope: { role?: string; workingDir?: string } = {}) {
   const commandId = await t.run((ctx) =>
     enqueueMachineCommand(ctx, {
@@ -56,19 +57,23 @@ async function claimStop(s: Setup, scope: { role?: string; workingDir?: string }
       command: { type: 'agent.stop', chatroomId: s.chatroomId, ...scope },
     })
   );
-  const claimed = await t.mutation(api.daemon.machineCommandInbox.claimNext, {
-    sessionId: s.sessionId,
-    machineId: s.machineId,
-  });
-  expect(claimed?.commandId).toBe(commandId);
   return commandId;
 }
 
-function shutdownFact(s: Setup, commandId: Id<'chatroom_machineCommandInbox'>, emittedAt: number) {
+/** Default stopped scope for these tests: both duo roles. */
+const DEFAULT_TARGETS = [{ role: 'builder' }, { role: 'planner' }];
+
+function shutdownFact(
+  s: Setup,
+  commandId: Id<'chatroom_machineCommandInbox'>,
+  emittedAt: number,
+  stoppedTargets: { role: string; workingDir?: string }[] = DEFAULT_TARGETS
+) {
   return {
     kind: 'chatroom_shutdown_complete' as const,
     chatroomId: s.chatroomId,
     commandId,
+    stoppedTargets,
     revisionKey: `shutdown:${commandId}`,
     emittedAt,
   };
@@ -128,8 +133,21 @@ describe('reconcileAgentStatusAfterStop', () => {
       expect(row?.projectedAt).not.toBe(1);
     }
 
-    const command = await t.run((ctx) => ctx.db.get('chatroom_machineCommandInbox', cmd));
-    expect(command).toBeNull();
+    // A stream-numbered row stays for the cursor acknowledgement; the completion
+    // never deletes it, so a fact that arrives before the acknowledgement cannot
+    // leave a stream gap.
+    expect(await t.run((ctx) => ctx.db.get('chatroom_machineCommandInbox', cmd))).not.toBeNull();
+    const head = await t.query(api.daemon.machineActionStream.getHead, {
+      sessionId: s.sessionId,
+      machineId: s.machineId,
+    });
+    await t.mutation(api.daemon.machineActionStream.acknowledge, {
+      sessionId: s.sessionId,
+      machineId: s.machineId,
+      streamId: head.streamId,
+      appliedSeq: head.seq,
+    });
+    expect(await t.run((ctx) => ctx.db.get('chatroom_machineCommandInbox', cmd))).toBeNull();
   });
 
   test('newer rows, other machines, and rows without a pid are untouched', async () => {
@@ -184,7 +202,7 @@ describe('reconcileAgentStatusAfterStop', () => {
     });
 
     const cmd = await claimStop(s);
-    await project(s, shutdownFact(s, cmd, 2000));
+    await project(s, shutdownFact(s, cmd, 2000, [{ role: 'reviewer' }]));
 
     const row = await rowFor(s.chatroomId, 'reviewer');
     expect(row?.status).toBe('offline');
@@ -209,7 +227,7 @@ describe('reconcileAgentStatusAfterStop', () => {
     });
 
     const cmd = await claimStop(s, { role: 'Builder' });
-    const result = await project(s, shutdownFact(s, cmd, 2000));
+    const result = await project(s, shutdownFact(s, cmd, 2000, [{ role: 'Builder' }]));
 
     expect(result).toMatchObject({ success: true, reconciledRoleCount: 1 });
     expect((await rowFor(s.chatroomId, 'builder'))?.status).toBe('offline');
@@ -245,7 +263,10 @@ describe('reconcileAgentStatusAfterStop', () => {
     });
 
     const cmd = await claimStop(s, { workingDir: '/w/a' });
-    const result = await project(s, shutdownFact(s, cmd, 2000));
+    const result = await project(
+      s,
+      shutdownFact(s, cmd, 2000, [{ role: 'builder', workingDir: '/w/a' }])
+    );
 
     expect(result).toMatchObject({ success: true, reconciledRoleCount: 1 });
     expect((await rowFor(s.chatroomId, 'builder'))?.status).toBe('offline');
@@ -269,11 +290,8 @@ describe('reconcileAgentStatusAfterStop', () => {
     const afterFirst = await rowFor(s.chatroomId, 'builder');
 
     const replay = await project(s, shutdownFact(s, cmd1, 2000));
-    expect(replay).toEqual({
-      success: true,
-      skipped: true,
-      rejectionReason: 'command_not_found',
-    });
+    // A replay reconciles again and finds no live row to reset.
+    expect(replay).toEqual({ success: true, reconciledRoleCount: 0 });
     expect((await rowFor(s.chatroomId, 'builder'))?.projectedAt).toBe(afterFirst?.projectedAt);
 
     const cmd2 = await claimStop(s);
@@ -298,32 +316,5 @@ describe('reconcileAgentStatusAfterStop', () => {
     const row = await rowFor(s.chatroomId, 'builder');
     expect(row?.status).toBe('working');
     expect(row?.observedPid).toBe(9);
-  });
-
-  test('a command that is not processing is skipped', async () => {
-    const s = await setup();
-    await seedRow(s.chatroomId, {
-      role: 'builder',
-      status: 'waiting',
-      machineId: s.machineId,
-      observedPid: 1,
-      lastEventAt: 1000,
-    });
-
-    // Enqueue only; do not claim, so the command stays `pending`.
-    const cmd = await t.run((ctx) =>
-      enqueueMachineCommand(ctx, {
-        machineId: s.machineId,
-        command: { type: 'agent.stop', chatroomId: s.chatroomId },
-      })
-    );
-
-    const result = await project(s, shutdownFact(s, cmd, 2000));
-    expect(result).toEqual({
-      success: true,
-      skipped: true,
-      rejectionReason: 'command_not_processing',
-    });
-    expect((await rowFor(s.chatroomId, 'builder'))?.projectedAt).toBe(1);
   });
 });

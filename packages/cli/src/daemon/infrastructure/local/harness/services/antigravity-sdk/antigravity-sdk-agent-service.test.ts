@@ -22,8 +22,8 @@ import {
   waitUntil,
   type AntigravityFixtureSpawn,
 } from '../../../../../../testing/antigravity-sidecar-fixture.js';
+import { createSpawnPrompt } from '../../../../../domain/entities/spawn-prompt.js';
 import type { SpawnResult, SpawnOptions } from '../remote-agent-service.js';
-import { createSpawnPrompt } from '../spawn-prompt.js';
 import type { TurnCompletionResult } from '../turn-completion.js';
 import type { AntigravitySdkAgentServiceDeps } from './antigravity-sdk-agent-service.js';
 import { AntigravitySdkAgentService } from './index.js';

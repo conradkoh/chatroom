@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createLocalRecomputeScheduler } from './local-recompute-scheduler.js';
-import type { LocalKind } from '../domain/workspace-state-unit.js';
+import type { LocalKind } from '../../../domain/usecase/workspace-state-unit.js';
 
 const SETTLE_MS = 400;
 const MAX_WAIT_MS = 5_000;

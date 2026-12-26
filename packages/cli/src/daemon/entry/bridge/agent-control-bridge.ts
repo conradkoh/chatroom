@@ -1,19 +1,26 @@
+import { isAgentStartReason } from '@workspace/backend/src/domain/entities/agent.js';
+
+import { createRestartOrchestratorDeps } from './restart-orchestrator-bridge.js';
 import { api } from '../../../api.js';
 import type { Id } from '../../../api.js';
 import { buildAgentStatusFact } from '../../domain/entities/agent-lifecycle-fact.js';
+import type { NativeDeliveryPort } from '../../domain/usecase/request-restart-agent.js';
+import type {
+  RequestStartAgentDeps,
+  RequestStartAgentEvent,
+  RequestStartAgentSlotPort,
+} from '../../domain/usecase/request-start-agent.js';
 import type { RestartAgentDeps } from '../../domain/usecase/restart-agent.js';
+import { runRestartOrchestrator } from '../../domain/usecase/restart-orchestrator.js';
+import type { RestartOrchestratorInFlight } from '../../domain/usecase/restart-orchestrator.js';
 import type { StartAgentDeps } from '../../domain/usecase/start-agent.js';
 import { logDaemonAuditEvent } from '../../infrastructure/event-stream/daemon-event-emitter.js';
-import type {
-  AgentProcessManagerService,
-  AgentWorkManager,
-} from '../../services/service-interfaces.js';
+import type { AgentProcessManagerService } from '../../services/service-interfaces.js';
 import type {
   DaemonAgentProcessManagerServiceShape,
   DaemonSessionServiceShape,
 } from '../daemon-services.js';
 import type { AgentHarness } from '../daemon-types.js';
-import { runRestartOrchestrator } from '../restart-orchestrator.js';
 
 export function createStartAgentDeps(
   session: DaemonSessionServiceShape,
@@ -22,7 +29,7 @@ export function createStartAgentDeps(
   return {
     agentProcessManager: {
       startAgent: async (args) => {
-        await processManagerService.startAgent({
+        const operation = await processManagerService.startAgent({
           chatroomId: args.chatroomId as Id<'chatroom_rooms'>,
           role: args.role,
           agentHarness: args.agentHarness as AgentHarness,
@@ -31,6 +38,7 @@ export function createStartAgentDeps(
           reason: args.reason,
           wantResume: args.wantResume,
         });
+        return { disposition: operation.result?.disposition };
       },
     },
     session: {
@@ -84,28 +92,48 @@ export function createStartAgentDeps(
   };
 }
 
+/** Local slot and restart ports the start handler decides from. */
+export interface RequestStartAgentLocalPorts {
+  slot: RequestStartAgentSlotPort;
+  /** Restarts one running slot from the requested configuration. */
+  restart: (event: RequestStartAgentEvent) => Promise<void>;
+}
+
+/**
+ * Builds the start command ports. The wire reason guard stays on the backend vocabulary,
+ * so the adapter supplies it. The daemon decides no-op, start, or restart from its local slot.
+ */
+export function createRequestStartAgentDeps(
+  session: DaemonSessionServiceShape,
+  processManagerService: AgentProcessManagerService,
+  local: RequestStartAgentLocalPorts
+): RequestStartAgentDeps {
+  return {
+    ...createStartAgentDeps(session, processManagerService),
+    slot: local.slot,
+    restart: local.restart,
+    isValidStartReason: isAgentStartReason,
+  };
+}
+
 export function createRestartAgentDeps(
   agentMgr: DaemonAgentProcessManagerServiceShape,
   session: DaemonSessionServiceShape,
   processManagerService: AgentProcessManagerService,
-  nativeDelivery: Pick<AgentWorkManager, 'stopRole' | 'reconcileAfterAgentRestart'>
+  nativeDelivery: NativeDeliveryPort,
+  inFlight: RestartOrchestratorInFlight
 ): RestartAgentDeps {
   return {
     restartOrchestrator: {
       runRestart: async (input) =>
         runRestartOrchestrator(
-          {
-            session: {
-              sessionId: session.sessionId,
-              machineId: session.machineId,
-              convexUrl: session.convexUrl,
-              logEvent: session.logEvent,
-              backend: session.backend,
-            },
+          createRestartOrchestratorDeps({
+            session,
             agentMgr,
             runSerializedForAgent: processManagerService.runSerializedForAgent,
             nativeDelivery,
-          },
+            inFlight,
+          }),
           {
             chatroomId: input.chatroomId as Id<'chatroom_rooms'>,
             role: input.role,
