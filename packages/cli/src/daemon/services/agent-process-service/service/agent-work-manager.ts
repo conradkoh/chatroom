@@ -321,6 +321,95 @@ class UncoveredActionError extends Data.TaggedError('UncoveredActionError')<{
   readonly cause: unknown;
 }> {}
 
+/** The start-time snapshot reconcile failed; delivery of known tasks continues. */
+class StartSnapshotReconcileError extends Data.TaggedError('StartSnapshotReconcileError')<{
+  readonly cause: unknown;
+}> {}
+
+/** The start-time role rehydration failed; known local tasks remain deliverable. */
+class StartRehydrationError extends Data.TaggedError('StartRehydrationError')<{
+  readonly cause: unknown;
+}> {}
+
+/** Reporting turn progress to the task service failed. */
+class TurnProgressHandlingError extends Data.TaggedError('TurnProgressHandlingError')<{
+  readonly cause: unknown;
+}> {}
+
+/** An automatic session-loss recovery pass failed. */
+class AutomaticRecoveryError extends Data.TaggedError('AutomaticRecoveryError')<{
+  readonly cause: unknown;
+}> {}
+
+/** A recovery pass was requested without a prepared recovery gate. */
+class RoleRecoveryGateMissingError extends Data.TaggedError('RoleRecoveryGateMissingError')<{
+  readonly message: string;
+}> {}
+
+/** The recovery pass failed while draining or recovering in-flight tasks. */
+class RoleRecoveryFailedError extends Data.TaggedError('RoleRecoveryFailedError')<{
+  readonly cause: unknown;
+  readonly message: string;
+}> {}
+
+/** The post-recovery reconcile pass failed. */
+class PostRecoveryReconcileError extends Data.TaggedError('PostRecoveryReconcileError')<{
+  readonly cause: unknown;
+}> {}
+
+/** A scheduled automatic recovery retry failed. */
+class RecoveryRetryError extends Data.TaggedError('RecoveryRetryError')<{
+  readonly cause: unknown;
+}> {}
+
+/** Enqueueing the turn_failed lifecycle fact failed. */
+class TurnFailedOutboxError extends Data.TaggedError('TurnFailedOutboxError')<{
+  readonly cause: unknown;
+}> {}
+
+/** Enqueueing the waiting lifecycle fact for a finished turn failed. */
+class WaitingFactOutboxError extends Data.TaggedError('WaitingFactOutboxError')<{
+  readonly cause: unknown;
+}> {}
+
+/** The uncovered-turn restart request rejected. */
+class UncoveredRestartRequestError extends Data.TaggedError('UncoveredRestartRequestError')<{
+  readonly cause: unknown;
+}> {}
+
+/** One respawn start call rejected. */
+class RespawnStartAttemptError extends Data.TaggedError('RespawnStartAttemptError')<{
+  readonly cause: unknown;
+}> {}
+
+/** A scheduled respawn start retry rejected unexpectedly. */
+class RespawnRetryError extends Data.TaggedError('RespawnRetryError')<{
+  readonly cause: unknown;
+}> {}
+
+/** The post-turn reconcile pass failed. */
+class PostTurnDeliveryError extends Data.TaggedError('PostTurnDeliveryError')<{
+  readonly cause: unknown;
+}> {}
+
+/** The stop issued when a task was removed failed. */
+class TaskCancellationStopError extends Data.TaggedError('TaskCancellationStopError')<{
+  readonly cause: unknown;
+}> {}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Waits until a background promise settles; a rejection is discarded. */
+function settleInBackground(promise: Promise<unknown>): Promise<void> {
+  const settled = Effect.promise(() => promise).pipe(
+    Effect.catchCause(() => Effect.void),
+    Effect.asVoid
+  );
+  return Effect.runPromise(settled);
+}
+
 /** What the turn-ended handler does after it records a provider failure. */
 type TurnFailureRecoveryOutcome = { readonly kind: 'scheduled' } | { readonly kind: 'parked' };
 
@@ -446,18 +535,26 @@ export class AgentWorkManager {
     this.unsubscribeAgentTurnProgress = deps.agentMgr.subscribeAgentTurnProgress((event) => {
       const activeTask = this.deps.agentTaskState.get(event);
       if (!activeTask) return;
-      void this.deps.taskService
-        .handleAgentTurnProgress({
-          chatroomId: event.chatroomId,
-          role: event.role,
-          taskId: activeTask.taskId,
-          isFirstForTurn: event.isFirstForTurn,
+      const manager = this;
+      void Effect.runPromise(
+        Effect.gen(function* () {
+          const handled = yield* Effect.tryPromise({
+            try: () =>
+              manager.deps.taskService.handleAgentTurnProgress({
+                chatroomId: event.chatroomId,
+                role: event.role,
+                taskId: activeTask.taskId,
+                isFirstForTurn: event.isFirstForTurn,
+              }),
+            catch: (cause) => new TurnProgressHandlingError({ cause }),
+          }).pipe(Effect.result);
+          if (handled._tag === 'Failure') {
+            console.warn(
+              `[AgentProcessManager] turn-progress handling failed for ${event.role}@${event.chatroomId}: ${errorMessage(handled.failure.cause)}`
+            );
+          }
         })
-        .catch((error: unknown) => {
-          console.warn(
-            `[AgentProcessManager] turn-progress handling failed for ${event.role}@${event.chatroomId}: ${error instanceof Error ? error.message : String(error)}`
-          );
-        });
+      );
     });
     this.unsubscribeTaskService = deps.taskService.subscribe((notification) =>
       this.handleTaskServiceNotification(notification)
@@ -488,25 +585,34 @@ export class AgentWorkManager {
       role: event.role,
       mode,
     });
-    try {
-      // Discover tasks missing from the local mirror (created before the
-      // stream existed or missed while offline) before rehydration.
-      await this.deps.taskService.reconcileTasksFromBackend();
-    } catch (error) {
+    const reconciled = await Effect.runPromise(
+      Effect.tryPromise({
+        // Discover tasks missing from the local mirror (created before the
+        // stream existed or missed while offline) before rehydration.
+        try: () => this.deps.taskService.reconcileTasksFromBackend(),
+        catch: (cause) => new StartSnapshotReconcileError({ cause }),
+      }).pipe(Effect.result)
+    );
+    if (reconciled._tag === 'Failure') {
       // A failed snapshot reconcile must not block delivery of known tasks.
       console.warn(
-        `[AgentWorkManager] start snapshot reconcile failed room=${event.chatroomId} role=${event.role}: ${error instanceof Error ? error.message : String(error)}`
+        `[AgentWorkManager] start snapshot reconcile failed room=${event.chatroomId} role=${event.role}: ${errorMessage(reconciled.failure.cause)}`
       );
     }
-    try {
-      await this.deps.taskService.rehydrateRoleTasks({
-        chatroomId: event.chatroomId,
-        role: event.role,
-      });
-    } catch (error) {
+    const rehydrated = await Effect.runPromise(
+      Effect.tryPromise({
+        try: () =>
+          this.deps.taskService.rehydrateRoleTasks({
+            chatroomId: event.chatroomId,
+            role: event.role,
+          }),
+        catch: (cause) => new StartRehydrationError({ cause }),
+      }).pipe(Effect.result)
+    );
+    if (rehydrated._tag === 'Failure') {
       // A failed refresh must not block delivery of the tasks already known locally.
       console.warn(
-        `[AgentWorkManager] start rehydration failed room=${event.chatroomId} role=${event.role}: ${error instanceof Error ? error.message : String(error)}`
+        `[AgentWorkManager] start rehydration failed room=${event.chatroomId} role=${event.role}: ${errorMessage(rehydrated.failure.cause)}`
       );
     }
     // The configuration inbox updates independently and can lag behind this explicit start.
@@ -540,8 +646,9 @@ export class AgentWorkManager {
     // Let any automatic recovery pass already in flight settle before the stop
     // resets role state, so it cannot interleave with the explicit pass.
     const gate = this.recoveryGates.get(recoveryKey(args.chatroomId, args.role));
-    if (gate?.recoveryPromise) {
-      await gate.recoveryPromise.catch(() => undefined);
+    const pendingRecovery = gate?.recoveryPromise;
+    if (pendingRecovery) {
+      await settleInBackground(pendingRecovery);
     }
     await this.deps.runSerializedForAgent(
       { chatroomId: args.chatroomId, role: args.role },
@@ -678,17 +785,29 @@ export class AgentWorkManager {
     // Automatic session-loss recovery uses the same role-scoped stop contract in
     // automatic mode, so transient state and the dead slot reset while the
     // redelivery ladder and pending turn-failure releases survive.
-    void this.stopRole({
-      chatroomId: event.chatroomId,
-      role: event.role,
-      reason: AgentStopReasonEnum['daemon.respawn'],
-      mode: 'automatic',
-    }).catch((error: unknown) => {
-      console.warn(
-        `[AgentWorkManager] recovery failed room=${event.chatroomId} role=${event.role} phase=automatic error=${error instanceof Error ? error.message : String(error)}`
-      );
-      this.scheduleRecoveryRetry(event.chatroomId, event.role);
-    });
+    void Effect.runPromise(
+      Effect.tryPromise({
+        try: () =>
+          this.stopRole({
+            chatroomId: event.chatroomId,
+            role: event.role,
+            reason: AgentStopReasonEnum['daemon.respawn'],
+            mode: 'automatic',
+          }),
+        catch: (cause) => new AutomaticRecoveryError({ cause }),
+      }).pipe(
+        Effect.result,
+        Effect.flatMap((stopped) => {
+          if (stopped._tag === 'Success') return Effect.void;
+          return Effect.sync(() => {
+            console.warn(
+              `[AgentWorkManager] recovery failed room=${event.chatroomId} role=${event.role} phase=automatic error=${errorMessage(stopped.failure.cause)}`
+            );
+            this.scheduleRecoveryRetry(event.chatroomId, event.role);
+          });
+        })
+      )
+    );
   }
 
   async prepareRoleRecovery(args: { chatroomId: string; role: string }): Promise<void> {
@@ -724,68 +843,117 @@ export class AgentWorkManager {
     reconcile?: boolean | undefined;
   }): Promise<{ released: number }> {
     const key = recoveryKey(args.chatroomId, args.role);
-    let gate = this.recoveryGates.get(key);
-    if (!gate)
-      throw new Error(`role recovery gate not prepared for ${args.role}@${args.chatroomId}`);
+    const initialGate = this.recoveryGates.get(key);
+    if (!initialGate) return this.missingRecoveryGate(args);
+    let gate = initialGate;
 
     // An explicit request must not reuse an automatic run: the automatic selector
     // skipped tasks whose backoff marker was set, so its result is not an
     // explicit recovery. Let it finish, re-open the gate if it closed it, then
     // run a fresh explicit pass below.
     while (gate.recoveryPromise) {
-      if (args.mode !== 'explicit') return gate.recoveryPromise;
-      await gate.recoveryPromise.catch(() => undefined);
+      const pending = gate.recoveryPromise;
+      if (args.mode !== 'explicit') return pending;
+      await settleInBackground(pending);
       if (!this.recoveryGates.has(key)) {
         await this.prepareRoleRecovery({ chatroomId: args.chatroomId, role: args.role });
       }
       const nextGate = this.recoveryGates.get(key);
-      if (!nextGate)
-        throw new Error(`role recovery gate not prepared for ${args.role}@${args.chatroomId}`);
+      if (!nextGate) return this.missingRecoveryGate(args);
       gate = nextGate;
     }
 
-    gate.recoveryPromise = (async () => {
-      await gate.drainPromise;
-      // Capture the delivery generation this recovery belongs to. A stop that
-      // supersedes it while recovery is in flight must not let the late
-      // callback start reconciling (and delivering) for the next generation.
-      const generation = captureDeliveryGeneration(args.chatroomId, args.role);
-      const result = await this.deps.taskService.recoverInFlightTasks({
-        chatroomId: args.chatroomId,
-        role: args.role,
-        mode: args.mode,
-      });
-      // Only after an explicit recovery actually succeeded may its waiting
-      // releases be cancelled. A throw above leaves them armed.
-      if (args.mode === 'explicit') {
-        this.cancelTurnFailureReleasesForRole(args.chatroomId, args.role);
-      }
-      if (this.recoveryGates.get(key) === gate) {
-        if (gate.retryTimer) clearTimeout(gate.retryTimer);
-        this.recoveryGates.delete(key);
-        gate.resolveCompletion();
-        const superseded =
-          this.deps.agentMgr.isStopRequested(args.chatroomId, args.role) ||
-          !isDeliveryGenerationCurrent(generation);
-        if (!this.disposed && args.reconcile !== false && !superseded) {
-          void this.requestReconcile({
-            chatroomId: args.chatroomId,
-            role: args.role,
-            source: 'agent-session-lost',
-          }).catch((error: unknown) => {
-            console.warn(
-              `[AgentWorkManager] post-recovery reconcile failed room=${args.chatroomId} role=${args.role}: ${error instanceof Error ? error.message : String(error)}`
-            );
-          });
-        }
-      }
-      return { released: result.released };
-    })();
+    gate.recoveryPromise = Effect.runPromise(this.recoverStoppedRoleEffect(args, gate));
     try {
       return await gate.recoveryPromise;
     } finally {
       gate.recoveryPromise = undefined;
     }
+  }
+
+  private missingRecoveryGate(args: { chatroomId: string; role: string }): Promise<never> {
+    return Effect.runPromise(
+      Effect.fail(
+        new RoleRecoveryGateMissingError({
+          message: `role recovery gate not prepared for ${args.role}@${args.chatroomId}`,
+        })
+      )
+    );
+  }
+
+  private recoverStoppedRoleEffect(
+    args: {
+      chatroomId: string;
+      role: string;
+      mode: 'automatic' | 'explicit';
+      reconcile?: boolean | undefined;
+    },
+    gate: RoleRecoveryGate
+  ): Effect.Effect<{ released: number }, RoleRecoveryFailedError> {
+    const manager = this;
+    const key = recoveryKey(args.chatroomId, args.role);
+    return Effect.gen(function* () {
+      yield* Effect.tryPromise({
+        try: () => gate.drainPromise,
+        catch: (cause) => new RoleRecoveryFailedError({ cause, message: errorMessage(cause) }),
+      });
+      // Capture the delivery generation this recovery belongs to. A stop that
+      // supersedes it while recovery is in flight must not let the late
+      // callback start reconciling (and delivering) for the next generation.
+      const generation = captureDeliveryGeneration(args.chatroomId, args.role);
+      const result = yield* Effect.tryPromise({
+        try: () =>
+          manager.deps.taskService.recoverInFlightTasks({
+            chatroomId: args.chatroomId,
+            role: args.role,
+            mode: args.mode,
+          }),
+        catch: (cause) => new RoleRecoveryFailedError({ cause, message: errorMessage(cause) }),
+      });
+      // Only after an explicit recovery actually succeeded may its waiting
+      // releases be cancelled. A failure above leaves them armed.
+      if (args.mode === 'explicit') {
+        yield* Effect.sync(() =>
+          manager.cancelTurnFailureReleasesForRole(args.chatroomId, args.role)
+        );
+      }
+      if (manager.recoveryGates.get(key) === gate) {
+        yield* Effect.sync(() => {
+          if (gate.retryTimer) clearTimeout(gate.retryTimer);
+          manager.recoveryGates.delete(key);
+          gate.resolveCompletion();
+        });
+        const superseded =
+          manager.deps.agentMgr.isStopRequested(args.chatroomId, args.role) ||
+          !isDeliveryGenerationCurrent(generation);
+        if (!manager.disposed && args.reconcile !== false && !superseded) {
+          manager.schedulePostRecoveryReconcile(args);
+        }
+      }
+      return { released: result.released };
+    });
+  }
+
+  private schedulePostRecoveryReconcile(args: { chatroomId: string; role: string }): void {
+    const manager = this;
+    void Effect.runPromise(
+      Effect.gen(function* () {
+        const reconciled = yield* Effect.tryPromise({
+          try: () =>
+            manager.requestReconcile({
+              chatroomId: args.chatroomId,
+              role: args.role,
+              source: 'agent-session-lost',
+            }),
+          catch: (cause) => new PostRecoveryReconcileError({ cause }),
+        }).pipe(Effect.result);
+        if (reconciled._tag === 'Failure') {
+          console.warn(
+            `[AgentWorkManager] post-recovery reconcile failed room=${args.chatroomId} role=${args.role}: ${errorMessage(reconciled.failure.cause)}`
+          );
+        }
+      })
+    );
   }
 
   private async waitForRoleRecovery(chatroomId: string, role: string): Promise<void> {
@@ -802,13 +970,20 @@ export class AgentWorkManager {
     const delay = recoveryRetryDelay(gate.retryAttempts++ + 1);
     gate.retryTimer = setTimeout(() => {
       gate.retryTimer = undefined;
-      void this.recoverStoppedRole({ chatroomId, role, mode: 'automatic' }).catch(
-        (error: unknown) => {
-          console.warn(
-            `[AgentWorkManager] recovery retry failed room=${chatroomId} role=${role} phase=automatic error=${error instanceof Error ? error.message : String(error)}`
-          );
-          this.scheduleRecoveryRetry(chatroomId, role);
-        }
+      const manager = this;
+      void Effect.runPromise(
+        Effect.gen(function* () {
+          const retried = yield* Effect.tryPromise({
+            try: () => manager.recoverStoppedRole({ chatroomId, role, mode: 'automatic' }),
+            catch: (cause) => new RecoveryRetryError({ cause }),
+          }).pipe(Effect.result);
+          if (retried._tag === 'Failure') {
+            console.warn(
+              `[AgentWorkManager] recovery retry failed room=${chatroomId} role=${role} phase=automatic error=${errorMessage(retried.failure.cause)}`
+            );
+            manager.scheduleRecoveryRetry(chatroomId, role);
+          }
+        })
       );
     }, delay);
   }
@@ -1024,12 +1199,16 @@ export class AgentWorkManager {
         }),
         emittedAt: Date.now(),
       };
-      try {
-        // Await only local persistence. A projection failure cannot hold an idle slot.
-        await this.deps.lifecycleOutbox.enqueue(fact);
-      } catch (error) {
+      const enqueued = await Effect.runPromise(
+        Effect.tryPromise({
+          // Await only local persistence. A projection failure cannot hold an idle slot.
+          try: () => this.deps.lifecycleOutbox.enqueue(fact),
+          catch: (cause) => new TurnFailedOutboxError({ cause }),
+        }).pipe(Effect.result)
+      );
+      if (enqueued._tag === 'Failure') {
         console.error(
-          `[NativeDelivery:turn-failed-outbox-error] chatroom=${event.chatroomId} role=${event.role} turn=${completion.turnId} error=${failureDetail(error)}`
+          `[NativeDelivery:turn-failed-outbox-error] chatroom=${event.chatroomId} role=${event.role} turn=${completion.turnId} error=${failureDetail(enqueued.failure.cause)}`
         );
       }
       return { kind: 'release-slot' };
@@ -1145,17 +1324,22 @@ export class AgentWorkManager {
 
   /** Persists the 'waiting' status fact for a finished turn. Failures are logged, never thrown. */
   private async enqueueTurnEndedWaitingFact(event: AgentTurnEndedEvent): Promise<void> {
-    try {
-      await this.deps.lifecycleOutbox.enqueue(
-        buildAgentStatusFact({
-          chatroomId: event.chatroomId,
-          role: event.role,
-          status: 'waiting',
-        })
-      );
-    } catch (error) {
+    const enqueued = await Effect.runPromise(
+      Effect.tryPromise({
+        try: () =>
+          this.deps.lifecycleOutbox.enqueue(
+            buildAgentStatusFact({
+              chatroomId: event.chatroomId,
+              role: event.role,
+              status: 'waiting',
+            })
+          ),
+        catch: (cause) => new WaitingFactOutboxError({ cause }),
+      }).pipe(Effect.result)
+    );
+    if (enqueued._tag === 'Failure') {
       console.error(
-        `[NativeDelivery:turn-ended-outbox-error] chatroom=${event.chatroomId} role=${event.role} error=${failureDetail(error)}`
+        `[NativeDelivery:turn-ended-outbox-error] chatroom=${event.chatroomId} role=${event.role} error=${failureDetail(enqueued.failure.cause)}`
       );
     }
   }
@@ -1367,39 +1551,49 @@ export class AgentWorkManager {
       wantResume: false,
     };
 
-    let outcome: RespawnStartOutcome;
-    try {
-      outcome = await this.deps.runSerializedForAgent(
-        { chatroomId, role, workingDir },
-        { timeoutMs: AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS },
-        async (ops, context): Promise<RespawnStartOutcome> => {
-          const current = this.deps.agentMgr.getSlot(chatroomId, role);
-          if (
-            this.deps.agentMgr.isStopRequested(chatroomId, role) ||
-            current?.pid !== pid ||
-            current?.harnessSessionId !== event.slot.harnessSessionId
-          ) {
-            console.log(
-              `[NativeDelivery:uncovered-restart-stale] chatroom=${chatroomId} role=${role} task=${task.taskId}`
-            );
-            return { kind: 'skipped', reason: 'stale_slot' };
-          }
-          const probe = await ops.probeStart(startInput, context.signal);
-          if (!probe.ok) {
-            return { kind: 'start-failed', error: probe.result.error ?? 'start_rejected' };
-          }
-          await this.prepareRoleRecovery({ chatroomId, role });
-          await ops.stopAgent(
-            { chatroomId, role, reason: AgentStopReasonEnum['daemon.respawn'], pid, workingDir },
-            context.signal
-          );
-          await this.recoverStoppedRole({ chatroomId, role, mode: 'automatic' });
-          return this.attemptRespawnStart(ops, startInput, context.signal);
-        }
-      );
-    } catch (error) {
+    const started = await Effect.runPromise(
+      Effect.tryPromise({
+        try: () =>
+          this.deps.runSerializedForAgent(
+            { chatroomId, role, workingDir },
+            { timeoutMs: AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS },
+            async (ops, context): Promise<RespawnStartOutcome> => {
+              const current = this.deps.agentMgr.getSlot(chatroomId, role);
+              if (
+                this.deps.agentMgr.isStopRequested(chatroomId, role) ||
+                current?.pid !== pid ||
+                current?.harnessSessionId !== event.slot.harnessSessionId
+              ) {
+                console.log(
+                  `[NativeDelivery:uncovered-restart-stale] chatroom=${chatroomId} role=${role} task=${task.taskId}`
+                );
+                return { kind: 'skipped', reason: 'stale_slot' };
+              }
+              const probe = await ops.probeStart(startInput, context.signal);
+              if (!probe.ok) {
+                return { kind: 'start-failed', error: probe.result.error ?? 'start_rejected' };
+              }
+              await this.prepareRoleRecovery({ chatroomId, role });
+              await ops.stopAgent(
+                {
+                  chatroomId,
+                  role,
+                  reason: AgentStopReasonEnum['daemon.respawn'],
+                  pid,
+                  workingDir,
+                },
+                context.signal
+              );
+              await this.recoverStoppedRole({ chatroomId, role, mode: 'automatic' });
+              return this.attemptRespawnStart(ops, startInput, context.signal);
+            }
+          ),
+        catch: (cause) => new UncoveredRestartRequestError({ cause }),
+      }).pipe(Effect.result)
+    );
+    if (started._tag === 'Failure') {
       // Prepare, stop, or recover failed: the gate is still held, so retry the recovery.
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(started.failure.cause);
       console.error(
         `[NativeDelivery:uncovered-restart-failed] chatroom=${chatroomId} role=${role} task=${task.taskId} error=${message}`
       );
@@ -1408,6 +1602,7 @@ export class AgentWorkManager {
       }
       return;
     }
+    const outcome = started.success;
 
     if (outcome.kind === 'start-failed') {
       console.error(
@@ -1423,17 +1618,18 @@ export class AgentWorkManager {
     startInput: EnsureAgentProcessInput,
     signal: AbortSignal
   ): Promise<RespawnStartOutcome> {
-    try {
-      const started = await ops.startAgent(startInput, signal);
-      return started.success
-        ? { kind: 'started' }
-        : { kind: 'start-failed', error: started.error ?? 'start_rejected' };
-    } catch (error) {
-      return {
-        kind: 'start-failed',
-        error: error instanceof Error ? error.message : String(error),
-      };
+    const started = await Effect.runPromise(
+      Effect.tryPromise({
+        try: () => ops.startAgent(startInput, signal),
+        catch: (cause) => new RespawnStartAttemptError({ cause }),
+      }).pipe(Effect.result)
+    );
+    if (started._tag === 'Failure') {
+      return { kind: 'start-failed', error: errorMessage(started.failure.cause) };
     }
+    return started.success.success
+      ? { kind: 'started' }
+      : { kind: 'start-failed', error: started.success.error ?? 'start_rejected' };
   }
 
   /** Records a failed respawn start and arms the first retry. The ladder is not re-run. */
@@ -1455,21 +1651,29 @@ export class AgentWorkManager {
     if (this.disposed) return;
     // The first retry waits 1s; later retries double up to the 10-minute cap.
     const delay = respawnRetryDelay(pending.attempts);
+    const manager = this;
     pending.timer = setTimeout(() => {
       pending.timer = undefined;
-      void this.retryRespawnStart(key, pending.restartId).catch((error: unknown) => {
-        const current = this.respawnStartRetries.get(key);
-        const message = failureDetail(error);
-        console.error(
-          `[NativeDelivery:uncovered-restart-error] chatroom=${pending.request.chatroomId} role=${pending.request.role} error=${message}`
-        );
-        if (!current || current.restartId !== pending.restartId || this.disposed) return;
-        current.attempts += 1;
-        console.error(
-          `[NativeDelivery:uncovered-restart-error-retry] chatroom=${current.request.chatroomId} role=${current.request.role} attempt=${current.attempts} error=${message}`
-        );
-        this.armRespawnStartRetry(key, current);
-      });
+      void Effect.runPromise(
+        Effect.gen(function* () {
+          const retried = yield* Effect.tryPromise({
+            try: () => manager.retryRespawnStart(key, pending.restartId),
+            catch: (cause) => new RespawnRetryError({ cause }),
+          }).pipe(Effect.result);
+          if (retried._tag === 'Success') return;
+          const current = manager.respawnStartRetries.get(key);
+          const message = failureDetail(retried.failure.cause);
+          console.error(
+            `[NativeDelivery:uncovered-restart-error] chatroom=${pending.request.chatroomId} role=${pending.request.role} error=${message}`
+          );
+          if (!current || current.restartId !== pending.restartId || manager.disposed) return;
+          current.attempts += 1;
+          console.error(
+            `[NativeDelivery:uncovered-restart-error-retry] chatroom=${current.request.chatroomId} role=${current.request.role} attempt=${current.attempts} error=${message}`
+          );
+          manager.armRespawnStartRetry(key, current);
+        })
+      );
     }, delay);
   }
 
@@ -1605,13 +1809,20 @@ export class AgentWorkManager {
   }
 
   private scheduleRoleDelivery(chatroomId: string, role: string): void {
+    const manager = this;
     setTimeout(() => {
-      void this.requestReconcile({ chatroomId, role, source: 'turn-ended' }).catch(
-        (error: unknown) => {
-          console.warn(
-            `[NativeDelivery] post-turn delivery failed for ${role}@${chatroomId}: ${error instanceof Error ? error.message : String(error)}`
-          );
-        }
+      void Effect.runPromise(
+        Effect.gen(function* () {
+          const delivered = yield* Effect.tryPromise({
+            try: () => manager.requestReconcile({ chatroomId, role, source: 'turn-ended' }),
+            catch: (cause) => new PostTurnDeliveryError({ cause }),
+          }).pipe(Effect.result);
+          if (delivered._tag === 'Failure') {
+            console.warn(
+              `[NativeDelivery] post-turn delivery failed for ${role}@${chatroomId}: ${errorMessage(delivered.failure.cause)}`
+            );
+          }
+        })
       );
     }, 0);
   }
@@ -1631,8 +1842,9 @@ export class AgentWorkManager {
     for (const gate of this.recoveryGates.values()) {
       if (gate.retryTimer) clearTimeout(gate.retryTimer);
       gate.retryTimer = undefined;
-      void gate.drainPromise.catch(() => undefined);
-      void gate.recoveryPromise?.catch(() => undefined);
+      void settleInBackground(gate.drainPromise);
+      const recoveryPromise = gate.recoveryPromise;
+      if (recoveryPromise) void settleInBackground(recoveryPromise);
       gate.resolveCompletion();
     }
     this.recoveryGates.clear();
@@ -1752,24 +1964,29 @@ export class AgentWorkManager {
     if (!slot || slot.state === AGENT_SLOT_STATE.IDLE || slot.state === AGENT_SLOT_STATE.STOPPING)
       return;
 
-    try {
-      await this.deps.runSerializedForAgent(
-        { chatroomId, role },
-        { timeoutMs: 120_000 },
-        (ops, context) =>
-          ops.stopAgent(
-            {
-              chatroomId,
-              role,
-              reason: AgentStopReasonEnum['platform.task_cancelled'],
-              ...(slot.pid === undefined ? {} : { pid: slot.pid }),
-            },
-            context.signal
-          )
-      );
-    } catch (error) {
+    const stopped = await Effect.runPromise(
+      Effect.tryPromise({
+        try: () =>
+          this.deps.runSerializedForAgent(
+            { chatroomId, role },
+            { timeoutMs: 120_000 },
+            (ops, context) =>
+              ops.stopAgent(
+                {
+                  chatroomId,
+                  role,
+                  reason: AgentStopReasonEnum['platform.task_cancelled'],
+                  ...(slot.pid === undefined ? {} : { pid: slot.pid }),
+                },
+                context.signal
+              )
+          ),
+        catch: (cause) => new TaskCancellationStopError({ cause }),
+      }).pipe(Effect.result)
+    );
+    if (stopped._tag === 'Failure') {
       console.warn(
-        `[AgentWorkManager] task cancellation stop failed for ${role}@${chatroomId} task=${taskId}: ${error instanceof Error ? error.message : String(error)}`
+        `[AgentWorkManager] task cancellation stop failed for ${role}@${chatroomId} task=${taskId}: ${errorMessage(stopped.failure.cause)}`
       );
     }
   }
