@@ -14,7 +14,9 @@ import type { SpawnResult } from '../../../infrastructure/local/harness/services
 export const NATIVE_TOKEN_ACTIVITY_THROTTLE_MS = 30_000;
 
 /** The lifecycle outbox is required to durably record the waiting projection. */
-class LifecycleOutboxMissingError extends Data.TaggedError('LifecycleOutboxMissingError') {}
+class LifecycleOutboxMissingError extends Data.TaggedError('LifecycleOutboxMissingError')<{
+  readonly message: string;
+}> {}
 
 /** Enqueueing the waiting lifecycle fact rejected. */
 class WaitingFactEnqueueError extends Data.TaggedError('WaitingFactEnqueueError')<{
@@ -26,7 +28,7 @@ function toError(value: unknown): Error {
 }
 
 function waitingFailureError(error: unknown): Error {
-  if (error instanceof LifecycleOutboxMissingError) return new Error('lifecycle outbox missing');
+  if (error instanceof LifecycleOutboxMissingError) return new Error(error.message);
   return toError(error instanceof WaitingFactEnqueueError ? error.cause : error);
 }
 
@@ -68,7 +70,9 @@ export async function emitNativeWaitingAfterSpawn(
     Effect.gen(function* () {
       const outbox = ctx.lifecycleOutbox;
       if (!outbox) {
-        return yield* Effect.fail(new LifecycleOutboxMissingError());
+        return yield* Effect.fail(
+          new LifecycleOutboxMissingError({ message: 'lifecycle outbox missing' })
+        );
       }
       yield* Effect.tryPromise({
         try: () =>
