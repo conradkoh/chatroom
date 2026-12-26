@@ -1,10 +1,20 @@
 # Convex Codegen in a Container
 
-Run `pnpm codegen` in a built container when the host shell has no Convex deployment selection. The recipe bundles a self-hosted Convex backend and writes the generated bindings back to the repository.
+`pnpm codegen` and the pre-commit hook run Convex codegen in a Docker container by default. The recipe bundles a self-hosted Convex backend and writes the generated bindings back to the repository.
+
+## How codegen chooses a path
+
+The codegen command runs one of three paths:
+
+1. **Container**: `docker info` succeeds. The command runs `docker compose run --rm --build codegen` from the repository root.
+2. **Host**: Docker is unreachable and a deployment selection exists. The command runs the turbo backend codegen task on the host.
+3. **Skip**: Docker is unreachable and no deployment selection exists. The command prints one warning line and exits 0 so the commit continues.
+
+Inside the container Docker is unavailable and the entrypoint exports the self-hosted selection. The container therefore takes the host path and does not start a second container.
 
 ## Why codegen needs a deployment selection
 
-Turborepo runs the `codegen` task in strict env mode. Strict mode removes process environment variables that `turbo.json` does not declare in `passThroughEnv`. The `codegen` task passes the Convex selection names through to the Convex CLI.
+The host path runs the turbo `codegen` task. Turborepo runs the `codegen` task in strict env mode. Strict mode removes process environment variables that `turbo.json` does not declare in `passThroughEnv`. The `codegen` task passes the Convex selection names through to the Convex CLI.
 
 The Convex CLI selects a deployment from one of these inputs:
 
@@ -24,7 +34,7 @@ From the repository root, run:
 docker compose run --rm --build codegen
 ```
 
-The recipe performs these steps:
+The automatic container path runs this same command. The recipe performs these steps:
 
 1. Builds the codegen image from `docker/codegen.Dockerfile` with the root and backend dependencies.
 2. Starts `ghcr.io/convex/convex-backend` and waits for `GET /version`.
@@ -32,7 +42,7 @@ The recipe performs these steps:
 
 The codegen container writes `services/backend/convex/_generated/` to the host working tree. It does not publish backend ports to the host.
 
-The image copies the repository at build time. Use `--build` after you change `convex/` inputs or package manifests.
+The image copies the repository at build time. Use `--build` after you change `convex/` inputs or package manifests. The automatic path always passes `--build`.
 
 ## Clean up
 
@@ -44,9 +54,9 @@ docker compose down
 
 Add `-v` to remove the backend data volume. The next run generates a new instance secret and admin key.
 
-## Use the host environment instead
+## Fall back to the host environment
 
-Set a deployment selection in the process environment when a backend is already available. For a self-hosted backend:
+Set a deployment selection in the process environment. The host path runs only when Docker is unreachable. For a self-hosted backend:
 
 ```bash
 export CONVEX_SELF_HOSTED_URL=http://127.0.0.1:3210
