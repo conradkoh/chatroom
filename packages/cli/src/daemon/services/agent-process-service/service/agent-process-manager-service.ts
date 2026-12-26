@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
+import { Data, Duration, Effect } from 'effect';
+
 import { assertStartSucceeded, assertStopSucceeded } from './operation-result-assertions.js';
 import type {
   AgentProcessCommandBus,
@@ -193,6 +195,81 @@ export interface AgentProcessManagerServiceDependencies {
 
 const SLOT_CHANGE_POLL_MS = 100;
 
+/** The serialized operation timeout argument is zero, negative, or not finite. */
+class InvalidSerializedTimeoutError extends Data.TaggedError('InvalidSerializedTimeoutError')<{
+  readonly message: string;
+}> {}
+
+/** The serialized operation exceeded its timeout. */
+class SerializedOperationTimeoutError extends Data.TaggedError('SerializedOperationTimeoutError')<{
+  readonly message: string;
+}> {}
+
+/** An underlying serialized operation or port call rejected. */
+class SerializedOperationFailureError extends Data.TaggedError('SerializedOperationFailureError')<{
+  readonly cause: unknown;
+  readonly message: string;
+}> {}
+
+/** An operation callback was invoked after its abort signal fired. */
+class AgentOperationCancelledError extends Data.TaggedError('AgentOperationCancelledError')<{
+  readonly message: string;
+}> {}
+
+/** Native delivery slot acquisition was cancelled before it could finish. */
+class NativeDeliverySlotAcquisitionCancelledError extends Data.TaggedError(
+  'NativeDeliverySlotAcquisitionCancelledError'
+)<{ readonly message: string }> {}
+
+/** A lifecycle command arrived while the manager is resetting. */
+class AgentProcessManagerResettingError extends Data.TaggedError(
+  'AgentProcessManagerResettingError'
+)<{ readonly message: string }> {}
+
+/** Submitting a lifecycle command to the command bus rejected. */
+class CommandBusSendError extends Data.TaggedError('CommandBusSendError')<{
+  readonly cause: unknown;
+}> {}
+
+/** A lifecycle command completed without a success result or error value. */
+class AgentLifecycleCommandFailedError extends Data.TaggedError(
+  'AgentLifecycleCommandFailedError'
+)<{ readonly message: string }> {}
+
+/** A reset purged a queued command and cancelled its caller. */
+class AgentProcessResetCancelledError extends Data.TaggedError('AgentProcessResetCancelledError')<{
+  readonly message: string;
+}> {}
+
+/** A reset operation rejected. */
+class AgentProcessResetError extends Data.TaggedError('AgentProcessResetError')<{
+  readonly cause: unknown;
+  readonly message: string;
+}> {}
+
+/** A port operation failed while executing a serialized agent operation. */
+class AgentOperationPortError extends Data.TaggedError('AgentOperationPortError')<{
+  readonly operation: 'probeStart' | 'startAgent' | 'stopAgent';
+  readonly cause: unknown;
+  readonly message: string;
+}> {}
+
+/** The start or stop result assertion rejected a failed operation result. */
+class AgentOperationResultError extends Data.TaggedError('AgentOperationResultError')<{
+  readonly operation: 'startAgent' | 'stopAgent';
+  readonly cause: unknown;
+  readonly message: string;
+}> {}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function abortMessage(reason: unknown, fallback: string): string {
+  if (reason === undefined) return fallback;
+  return reason instanceof Error ? reason.message : String(reason);
+}
+
 type DeliverySlotCandidate = AgentProcessSlotView;
 
 // fallow-ignore-next-line complexity
@@ -206,20 +283,28 @@ function isNativeDeliveryReady(slot: DeliverySlotCandidate): boolean {
   );
 }
 
-function assertNotAborted(signal: AbortSignal | undefined): void {
-  if (signal?.aborted) {
-    throw signal.reason ?? new Error('Native delivery slot acquisition cancelled');
-  }
+function assertNotAbortedEffect(
+  signal: AbortSignal | undefined
+): Effect.Effect<void, NativeDeliverySlotAcquisitionCancelledError> {
+  if (!signal?.aborted) return Effect.void;
+  return Effect.fail(
+    new NativeDeliverySlotAcquisitionCancelledError({
+      message: abortMessage(signal.reason, 'Native delivery slot acquisition cancelled'),
+    })
+  );
 }
+
+type SlotChangeOutcome =
+  { readonly kind: 'settled' } | { readonly kind: 'aborted'; readonly reason: unknown };
 
 function waitForSlotChange(
   execution: AgentProcessManagerExecutionPort,
   input: AcquireNativeDeliverySlotInput,
   remainingMs: number
-): Promise<void> {
-  return new Promise((resolve, reject) => {
+): Promise<SlotChangeOutcome> {
+  return new Promise((resolve) => {
     let settled = false;
-    const finish = (error?: unknown) => {
+    const finish = (outcome: SlotChangeOutcome) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -227,27 +312,28 @@ function waitForSlotChange(
       unsubscribeTurnEnded();
       unsubscribeSessionLost();
       input.signal?.removeEventListener('abort', onAbort);
-      if (error !== undefined) reject(error);
-      else resolve();
+      resolve(outcome);
     };
     const matches = (event: { chatroomId: string; role: string }) =>
       event.chatroomId === input.chatroomId &&
       event.role.toLowerCase() === input.role.toLowerCase();
     const onStarted = async (event: { chatroomId: string; role: string }) => {
-      if (matches(event)) finish();
+      if (matches(event)) finish({ kind: 'settled' });
     };
     const onTurnEnded = async (event: { chatroomId: string; role: string }) => {
-      if (matches(event)) finish();
+      if (matches(event)) finish({ kind: 'settled' });
     };
     const onSessionLost = (event: { chatroomId: string; role: string }) => {
-      if (matches(event)) finish();
+      if (matches(event)) finish({ kind: 'settled' });
     };
-    const onAbort = () =>
-      finish(input.signal?.reason ?? new Error('Native delivery slot acquisition cancelled'));
+    const onAbort = () => finish({ kind: 'aborted', reason: input.signal?.reason });
     const unsubscribeStarted = execution.subscribeAgentStarted(onStarted);
     const unsubscribeTurnEnded = execution.subscribeAgentTurnEnded(onTurnEnded);
     const unsubscribeSessionLost = execution.subscribeAgentSessionLost(onSessionLost);
-    const timer = setTimeout(finish, Math.min(remainingMs, SLOT_CHANGE_POLL_MS));
+    const timer = setTimeout(
+      () => finish({ kind: 'settled' }),
+      Math.min(remainingMs, SLOT_CHANGE_POLL_MS)
+    );
     input.signal?.addEventListener('abort', onAbort, { once: true });
   });
 }
@@ -304,45 +390,122 @@ export function createAgentProcessManagerService(
     ) => Promise<T>
   ): Promise<T> => {
     if (!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0) {
-      return Promise.reject(new Error('Serialized agent operation timeout must be positive'));
+      return Effect.runPromise(
+        Effect.fail(
+          new InvalidSerializedTimeoutError({
+            message: 'Serialized agent operation timeout must be positive',
+          })
+        )
+      );
     }
 
     const controller = new AbortController();
-    const timeoutError = new Error('Serialized agent operation timed out');
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
-    const serializedPromise = runExclusive(key, async () => {
-      if (controller.signal.aborted) throw controller.signal.reason ?? timeoutError;
-      return operation(
-        {
-          probeStart: async (input, signal) => {
-            if (signal.aborted) throw signal.reason ?? new Error('Agent operation cancelled');
-            return deps.execution.probeStart(input);
-          },
-          startAgent: async (input, signal) => {
-            if (signal.aborted) throw signal.reason ?? new Error('Agent operation cancelled');
-            const result = await deps.execution.ensureRunning(input);
-            assertStartSucceeded(result);
+    const timeoutError = new SerializedOperationTimeoutError({
+      message: 'Serialized agent operation timed out',
+    });
+    const assertOperationActive = (
+      signal: AbortSignal
+    ): Effect.Effect<void, AgentOperationCancelledError> =>
+      signal.aborted
+        ? Effect.fail(
+            new AgentOperationCancelledError({
+              message: abortMessage(signal.reason, 'Agent operation cancelled'),
+            })
+          )
+        : Effect.void;
+    const operations: SerializedAgentOperations = {
+      probeStart: (input, signal) =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            yield* assertOperationActive(signal);
+            return yield* Effect.tryPromise({
+              try: () => deps.execution.probeStart(input),
+              catch: (cause) =>
+                new AgentOperationPortError({
+                  operation: 'probeStart',
+                  cause,
+                  message: errorMessage(cause),
+                }),
+            });
+          })
+        ),
+      startAgent: (input, signal) =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            yield* assertOperationActive(signal);
+            const result = yield* Effect.tryPromise({
+              try: () => deps.execution.ensureRunning(input),
+              catch: (cause) =>
+                new AgentOperationPortError({
+                  operation: 'startAgent',
+                  cause,
+                  message: errorMessage(cause),
+                }),
+            });
+            yield* Effect.try({
+              try: () => assertStartSucceeded(result),
+              catch: (cause) =>
+                new AgentOperationResultError({
+                  operation: 'startAgent',
+                  cause,
+                  message: errorMessage(cause),
+                }),
+            });
             return result;
-          },
-          stopAgent: async (input, signal) => {
-            if (signal.aborted) throw signal.reason ?? new Error('Agent operation cancelled');
-            const result = await deps.execution.stop(input);
-            assertStopSucceeded(result);
+          })
+        ),
+      stopAgent: (input, signal) =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            yield* assertOperationActive(signal);
+            const result = yield* Effect.tryPromise({
+              try: () => deps.execution.stop(input),
+              catch: (cause) =>
+                new AgentOperationPortError({
+                  operation: 'stopAgent',
+                  cause,
+                  message: errorMessage(cause),
+                }),
+            });
+            yield* Effect.try({
+              try: () => assertStopSucceeded(result),
+              catch: (cause) =>
+                new AgentOperationResultError({
+                  operation: 'stopAgent',
+                  cause,
+                  message: errorMessage(cause),
+                }),
+            });
             return result;
-          },
-        },
-        { signal: controller.signal }
-      );
+          })
+        ),
+    };
+    const serialized = Effect.tryPromise({
+      try: () =>
+        deps.execution.runSerializedForAgent(key, () =>
+          Effect.runPromise(
+            Effect.gen(function* () {
+              if (controller.signal.aborted) return yield* Effect.fail(timeoutError);
+              return yield* Effect.tryPromise({
+                try: () => operation(operations, { signal: controller.signal }),
+                catch: (cause) =>
+                  new SerializedOperationFailureError({ cause, message: errorMessage(cause) }),
+              });
+            })
+          )
+        ),
+      catch: (cause) =>
+        cause instanceof SerializedOperationFailureError ||
+        cause instanceof SerializedOperationTimeoutError
+          ? cause
+          : new SerializedOperationFailureError({ cause, message: errorMessage(cause) }),
     });
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timeoutId = setTimeout(() => {
-        controller.abort(timeoutError);
-        reject(timeoutError);
-      }, options.timeoutMs);
+    const timeout = Effect.gen(function* () {
+      yield* Effect.sleep(Duration.millis(options.timeoutMs));
+      controller.abort(timeoutError);
+      return yield* Effect.fail(timeoutError);
     });
-    return Promise.race([serializedPromise, timeoutPromise]).finally(() => {
-      if (timeoutId) clearTimeout(timeoutId);
-    });
+    return Effect.runPromise(Effect.raceFirst(serialized, timeout));
   };
 
   deps.notifier.subscribe({}, (notification) => {
@@ -350,7 +513,11 @@ export function createAgentProcessManagerService(
     if (!pending) return;
     pendingOperations.delete(notification.operationId);
     if (notification.status === 'succeeded') pending.resolve(notification);
-    else pending.reject(notification.error ?? new Error('Agent lifecycle command failed'));
+    else
+      pending.reject(
+        notification.error ??
+          new AgentLifecycleCommandFailedError({ message: 'Agent lifecycle command failed' })
+      );
   });
 
   const submit = (
@@ -362,47 +529,82 @@ export function createAgentProcessManagerService(
     });
     const command = commandFactory(operationId);
     const message = commandMessage(command);
-    void deps.commandBus.send(message).catch((error: unknown) => {
-      const pending = pendingOperations.get(operationId);
-      if (!pending) return;
-      pendingOperations.delete(operationId);
-      pending.reject(error);
-    });
+    void Effect.runPromise(
+      Effect.gen(function* () {
+        const sent = yield* Effect.tryPromise({
+          try: () => deps.commandBus.send(message),
+          catch: (cause) => new CommandBusSendError({ cause }),
+        }).pipe(Effect.result);
+        if (sent._tag === 'Success') return;
+        const pending = pendingOperations.get(operationId);
+        if (!pending) return;
+        pendingOperations.delete(operationId);
+        pending.reject(sent.failure.cause);
+      })
+    );
     return completion;
   };
 
+  const rejectWhileResetting = (): Promise<never> =>
+    Effect.runPromise(
+      Effect.fail(
+        new AgentProcessManagerResettingError({
+          message: 'Agent process manager is resetting',
+        })
+      )
+    );
+
   const startAgent = (input: EnsureAgentProcessInput): Promise<AgentOperationResult> => {
-    if (resetting) return Promise.reject(new Error('Agent process manager is resetting'));
+    if (resetting) return rejectWhileResetting();
     return runExclusive(input, () =>
       submit((operationId) => ({ operationId, type: 'start', input }))
     );
   };
 
-  const acquireNativeDeliverySlot = async (
+  const acquireNativeDeliverySlot = (
     input: AcquireNativeDeliverySlotInput
-  ): Promise<AgentProcessSlotView | null> => {
-    assertNotAborted(input.signal);
-    const deadline = Date.now() + input.timeoutMs;
+  ): Promise<AgentProcessSlotView | null> =>
+    Effect.runPromise(
+      // fallow-ignore-next-line complexity
+      Effect.gen(function* () {
+        yield* assertNotAbortedEffect(input.signal);
+        const deadline = Date.now() + input.timeoutMs;
 
-    while (true) {
-      assertNotAborted(input.signal);
-      if (deps.execution.isStopRequested(input.chatroomId, input.role)) return null;
-      const slot = deps.execution.getSlot(input.chatroomId, input.role);
-      if (!slot || slot.state === 'idle' || (isSlotRunning(slot.state) && slot.pid === undefined)) {
-        return null;
-      }
-      if (isNativeDeliveryReady(slot)) return slot;
-      const remainingMs = deadline - Date.now();
-      if (remainingMs <= 0) return null;
-      await waitForSlotChange(deps.execution, input, remainingMs);
-    }
-  };
+        while (true) {
+          yield* assertNotAbortedEffect(input.signal);
+          if (deps.execution.isStopRequested(input.chatroomId, input.role)) return null;
+          const slot = deps.execution.getSlot(input.chatroomId, input.role);
+          if (
+            !slot ||
+            slot.state === 'idle' ||
+            (isSlotRunning(slot.state) && slot.pid === undefined)
+          ) {
+            return null;
+          }
+          if (isNativeDeliveryReady(slot)) return slot;
+          const remainingMs = deadline - Date.now();
+          if (remainingMs <= 0) return null;
+          const change = yield* Effect.promise(() =>
+            waitForSlotChange(deps.execution, input, remainingMs)
+          );
+          if (change.kind === 'aborted') {
+            return yield* Effect.fail(
+              new NativeDeliverySlotAcquisitionCancelledError({
+                message: abortMessage(change.reason, 'Native delivery slot acquisition cancelled'),
+              })
+            );
+          }
+        }
+      })
+    );
 
   const cancelPurgedCommands = (
     purgedMessages: Awaited<ReturnType<AgentProcessCommandBus['purge']>>
   ): Set<string> => {
     const cancelledOperationIds = new Set<string>();
-    const cancellationError = new Error('Agent process manager reset cancelled the command');
+    const cancellationError = new AgentProcessResetCancelledError({
+      message: 'Agent process manager reset cancelled the command',
+    });
 
     for (const message of purgedMessages) {
       const operationId = operationIdOf(message);
@@ -462,13 +664,13 @@ export function createAgentProcessManagerService(
     startAgent,
 
     stopAgent: (input) => {
-      if (resetting) return Promise.reject(new Error('Agent process manager is resetting'));
+      if (resetting) return rejectWhileResetting();
       return runExclusive(input, () =>
         submit((operationId) => ({ operationId, type: 'stop', input }))
       );
     },
     restartAgent: (input) => {
-      if (resetting) return Promise.reject(new Error('Agent process manager is resetting'));
+      if (resetting) return rejectWhileResetting();
       return runExclusive(input, () =>
         submit((operationId) => ({ operationId, type: 'restart', input }))
       );
@@ -479,15 +681,28 @@ export function createAgentProcessManagerService(
       // fail each other with "reset is already in progress".
       resetting = true;
       pendingResets += 1;
-      const run = resetChain.then(() => runReset(input));
-      resetChain = run.then(
-        () => undefined,
-        () => undefined
+      const previous = resetChain;
+      // fallow-ignore-next-line code-duplication
+      const run = Effect.runPromise(
+        Effect.gen(function* () {
+          yield* Effect.promise(() => previous).pipe(Effect.catchCause(() => Effect.void));
+          return yield* Effect.tryPromise({
+            try: () => runReset(input),
+            catch: (cause) => new AgentProcessResetError({ cause, message: errorMessage(cause) }),
+          });
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              pendingResets -= 1;
+              if (pendingResets === 0) resetting = false;
+            })
+          )
+        )
       );
-      return run.finally(() => {
-        pendingResets -= 1;
-        if (pendingResets === 0) resetting = false;
-      });
+      resetChain = Effect.runPromise(
+        Effect.promise(() => run).pipe(Effect.catchCause(() => Effect.void))
+      );
+      return run;
     },
     runSerializedForAgent,
     subscribe: (filter, listener) => deps.notifier.subscribe(filter, listener),
