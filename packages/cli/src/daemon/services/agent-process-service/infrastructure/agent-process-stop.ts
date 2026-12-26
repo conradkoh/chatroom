@@ -6,7 +6,7 @@
  * stuck-stopping timeout clear, the process kill fallback, and the manager reset.
  */
 import { AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
-import { Cause, Data, Duration, Effect } from 'effect';
+import { Cause, Data, Effect } from 'effect';
 
 import type { AgentProcessExit } from './agent-process-exit.js';
 import {
@@ -577,18 +577,26 @@ export class AgentProcessStop {
       }
 
       // An operation may fail; that is the operation's own outcome. The drain
-      // only requires it to be finished.
-      yield* Effect.promise(() => Promise.allSettled(pending)).pipe(
-        Effect.timeoutOrElse({
-          duration: Duration.millis(AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS),
-          orElse: () =>
-            Effect.fail(
-              new LifecycleDrainTimeoutError({
-                message: `timed out waiting for admitted lifecycle operations in room ${chatroomId}`,
-              })
+      // only requires it to be finished. The timer is unref'd so a hung operation
+      // cannot hold the daemon process alive.
+      const drainTimedOut = Effect.callback<void, LifecycleDrainTimeoutError>((resume) => {
+        const timer = setTimeout(
+          () =>
+            resume(
+              Effect.fail(
+                new LifecycleDrainTimeoutError({
+                  message: `timed out waiting for admitted lifecycle operations in room ${chatroomId}`,
+                })
+              )
             ),
-        }),
-        Effect.asVoid
+          AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS
+        );
+        timer.unref?.();
+        return Effect.sync(() => clearTimeout(timer));
+      });
+      yield* Effect.raceFirst(
+        Effect.promise(() => Promise.allSettled(pending)).pipe(Effect.asVoid),
+        drainTimedOut
       );
     });
   }

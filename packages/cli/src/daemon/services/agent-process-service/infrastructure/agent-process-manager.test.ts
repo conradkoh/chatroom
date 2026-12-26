@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
 import type { LaunchBinding } from '@workspace/backend/convex/validators/agent_lifecycle_fact.js';
 import {
   AgentStartReasonCode,
@@ -1480,6 +1481,27 @@ describe('AgentProcessManager', () => {
       expect(drained).toBe(true);
       expect(stop).toHaveBeenCalledOnce();
       expect(service.spawn).toHaveBeenCalledOnce();
+    });
+
+    test('room lifecycle drain rejects with a tagged timeout error for a hung operation', async () => {
+      await manager.ensureRunning(createOpts());
+      const slot = manager.getSlot(CHATROOM_ID, ROLE)!;
+      slot.pendingOperation = new Promise(() => {});
+
+      vi.useFakeTimers();
+      try {
+        const rejection = manager.awaitRoomLifecycleSettled(CHATROOM_ID).then(
+          () => undefined,
+          (error: unknown) => error
+        );
+        await vi.advanceTimersByTimeAsync(AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS);
+        await expect(rejection).resolves.toMatchObject({
+          _tag: 'LifecycleDrainTimeoutError',
+          message: `timed out waiting for admitted lifecycle operations in room ${CHATROOM_ID}`,
+        });
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     test('start without workingDir joins the role in-flight start', async () => {
