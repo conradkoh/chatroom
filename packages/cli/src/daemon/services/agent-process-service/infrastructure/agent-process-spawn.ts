@@ -153,6 +153,29 @@ class AgentPidPersistError extends Data.TaggedError('AgentPidPersistError')<{
   readonly cause: unknown;
 }> {}
 
+/** No live agent slot can accept a resumed turn. */
+class AgentNotRunningError extends Data.TaggedError('AgentNotRunningError')<{
+  readonly message: string;
+}> {}
+
+/** The running slot's harness has no resumeTurn capability. */
+class ResumeTurnUnsupportedError extends Data.TaggedError('ResumeTurnUnsupportedError')<{
+  readonly message: string;
+}> {}
+
+/** The harness resumeTurn call rejected. */
+class TurnResumeError extends Data.TaggedError('TurnResumeError')<{
+  readonly cause: unknown;
+  readonly message: string;
+}> {}
+
+/** A spawn callback's serialized agent-end operation failed. */
+class AgentEndCallbackError extends Data.TaggedError('AgentEndCallbackError')<{
+  readonly cause: unknown;
+}> {}
+
+type ResumeTurnFailure = AgentNotRunningError | ResumeTurnUnsupportedError | TurnResumeError;
+
 /** Formats a caught value for the authorization error text. */
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -297,45 +320,76 @@ export class AgentProcessSpawn {
     workingDir?: string | undefined;
     onAcceptedDelivery?: ((observation: AcceptedDeliveryObservation) => void) | undefined;
   }): Promise<void> {
-    const slot = this.registry.getSlotFromMirror(args.chatroomId, args.role, args.workingDir);
-    if (!slot?.pid || !slot.harness) {
-      throw new Error(`No running agent for ${args.role}@${args.chatroomId}`);
-    }
-    const service = this.deps.agentServices.get(slot.harness);
-    if (!service?.resumeTurn) {
-      throw new Error(`Harness ${slot.harness} does not support resumeTurn`);
-    }
-    // Freeze the launch that issues this turn: an immediate stop, respawn or handoff must
-    // not re-point the observation at a replacement session.
-    const launch = this.launchObservations.get(slot);
-    const onAcceptedDelivery = args.onAcceptedDelivery;
-    const adapterCallback: DeliveryObservedCallback | undefined =
-      onAcceptedDelivery === undefined
-        ? undefined
-        : (observed) => {
-            try {
-              onAcceptedDelivery({
-                text: observed.text,
-                observedAt: observed.observedAt,
-                // Read at emission time: a first-turn system observation can land inside
-                // the very turn that reports the delivery.
-                ...(launch?.systemKey !== undefined ? { systemKey: launch.systemKey } : {}),
-                ...(launch !== undefined ? { harness: launch.harness } : {}),
-              });
-            } catch {
+    await Effect.runPromise(this.resumeTurnForSlotEffect(args));
+  }
+
+  private resumeTurnForSlotEffect(args: {
+    chatroomId: string;
+    role: string;
+    prompt: string;
+    workingDir?: string | undefined;
+    onAcceptedDelivery?: ((observation: AcceptedDeliveryObservation) => void) | undefined;
+  }): Effect.Effect<void, ResumeTurnFailure> {
+    const manager = this;
+    return Effect.gen(function* () {
+      const slot = manager.registry.getSlotFromMirror(args.chatroomId, args.role, args.workingDir);
+      if (!slot?.pid || !slot.harness) {
+        return yield* Effect.fail(
+          new AgentNotRunningError({
+            message: `No running agent for ${args.role}@${args.chatroomId}`,
+          })
+        );
+      }
+      const pid = slot.pid;
+      const harness = slot.harness;
+      const service = manager.deps.agentServices.get(harness);
+      const resumeTurn = service?.resumeTurn;
+      if (!service || !resumeTurn) {
+        return yield* Effect.fail(
+          new ResumeTurnUnsupportedError({
+            message: `Harness ${harness} does not support resumeTurn`,
+          })
+        );
+      }
+      // Freeze the launch that issues this turn: an immediate stop, respawn or handoff must
+      // not re-point the observation at a replacement session.
+      const launch = manager.launchObservations.get(slot);
+      const onAcceptedDelivery = args.onAcceptedDelivery;
+      const adapterCallback: DeliveryObservedCallback | undefined =
+        onAcceptedDelivery === undefined
+          ? undefined
+          : (observed) => {
               // Passive capture: an observer fault never changes turn dispatch.
-            }
-          };
-    setNativeTurnPhase(slot, 'injecting');
-    slot.hasServedTurn = true;
-    this.registry.clearTypedCompletion(slot.pid);
-    try {
-      await service.resumeTurn(slot.pid, args.prompt, adapterCallback);
-      setNativeTurnPhase(slot, 'turn_in_flight');
-    } catch (err) {
-      setNativeTurnPhase(slot, defaultNativeTurnPhase());
-      throw err;
-    }
+              Effect.runSyncExit(
+                Effect.try({
+                  try: () =>
+                    onAcceptedDelivery({
+                      text: observed.text,
+                      observedAt: observed.observedAt,
+                      // Read at emission time: a first-turn system observation can land inside
+                      // the very turn that reports the delivery.
+                      ...(launch?.systemKey !== undefined ? { systemKey: launch.systemKey } : {}),
+                      ...(launch !== undefined ? { harness: launch.harness } : {}),
+                    }),
+                  catch: (cause) => new PassiveCaptureError({ cause }),
+                })
+              );
+            };
+      yield* Effect.sync(() => {
+        setNativeTurnPhase(slot, 'injecting');
+        slot.hasServedTurn = true;
+        manager.registry.clearTypedCompletion(pid);
+      });
+      const resumed = yield* Effect.tryPromise({
+        try: () => resumeTurn.call(service, pid, args.prompt, adapterCallback),
+        catch: (cause) => new TurnResumeError({ cause, message: errorMessage(cause) }),
+      }).pipe(Effect.result);
+      if (resumed._tag === 'Failure') {
+        yield* Effect.sync(() => setNativeTurnPhase(slot, defaultNativeTurnPhase()));
+        return yield* Effect.fail(resumed.failure);
+      }
+      yield* Effect.sync(() => setNativeTurnPhase(slot, 'turn_in_flight'));
+    });
   }
 
   // ── Start admission ──────────────────────────────────────────────────────
@@ -849,6 +903,7 @@ export class AgentProcessSpawn {
     spawnResult: SpawnResult,
     pid: number
   ): void {
+    const manager = this;
     const { configuration } = start;
     if (spawnResult.onLogLine) {
       spawnResult.onLogLine((line) => {
@@ -875,54 +930,73 @@ export class AgentProcessSpawn {
     });
 
     spawnResult.onExit(({ code, signal }) => {
-      const reconcileExit = async (): Promise<void> => {
-        const currentSlot = [...this.registry.slots.entries()].find(
-          ([candidateKey, candidate]) =>
-            candidateKey === agentKey(start.chatroomId, start.role, configuration.workingDir) &&
-            candidate.pid === pid
-        )?.[1];
-        const hasUnresolvedNativeTurn =
-          currentSlot?.pid === pid &&
-          currentSlot.nativeTurnPhase === 'turn_in_flight' &&
-          !this.registry.hasTypedCompletion(pid);
+      manager.runAgentEndCallback(
+        start,
+        'process-exit reconciliation failed',
+        Effect.gen(function* () {
+          const currentSlot = [...manager.registry.slots.entries()].find(
+            ([candidateKey, candidate]) =>
+              candidateKey === agentKey(start.chatroomId, start.role, configuration.workingDir) &&
+              candidate.pid === pid
+          )?.[1];
+          const hasUnresolvedNativeTurn =
+            currentSlot?.pid === pid &&
+            currentSlot.nativeTurnPhase === 'turn_in_flight' &&
+            !manager.registry.hasTypedCompletion(pid);
 
-        if (hasUnresolvedNativeTurn) {
-          await this.runSerializedAgentEnd(start, pid, {
-            turnId: `${pid}:process-exit`,
-            status: 'process_exited',
-            source: 'agent-process-manager.process-exit',
-            error: signal
-              ? `process exited with signal ${signal}`
-              : `process exited with code ${code ?? 'unknown'}`,
+          if (hasUnresolvedNativeTurn) {
+            yield* Effect.tryPromise({
+              try: () =>
+                manager.runSerializedAgentEnd(start, pid, {
+                  turnId: `${pid}:process-exit`,
+                  status: 'process_exited',
+                  source: 'agent-process-manager.process-exit',
+                  error: signal
+                    ? `process exited with signal ${signal}`
+                    : `process exited with code ${code ?? 'unknown'}`,
+                }),
+              catch: (cause) => new AgentEndCallbackError({ cause }),
+            });
+          }
+
+          yield* Effect.sync(() => manager.registry.clearTypedCompletion(pid));
+          yield* Effect.tryPromise({
+            try: () =>
+              manager.exit.handleExit({
+                chatroomId: start.chatroomId,
+                role: start.role,
+                workingDir: configuration.workingDir,
+                pid,
+                code,
+                signal,
+              }),
+            catch: (cause) => new AgentEndCallbackError({ cause }),
           });
-        }
-
-        this.registry.clearTypedCompletion(pid);
-        await this.exit.handleExit({
-          chatroomId: start.chatroomId,
-          role: start.role,
-          workingDir: configuration.workingDir,
-          pid,
-          code,
-          signal,
-        });
-      };
-      void reconcileExit().catch(
-        this.agentEndFailureHandler(start, 'process-exit reconciliation failed')
+        })
       );
     });
 
     if (spawnResult.onTurnResult) {
       spawnResult.onTurnResult((completion) => {
-        this.registry.markTypedCompletion(pid);
-        void this.runSerializedAgentEnd(start, pid, completion).catch(
-          this.agentEndFailureHandler(start, 'typed turn-result handling failed')
+        manager.registry.markTypedCompletion(pid);
+        manager.runAgentEndCallback(
+          start,
+          'typed turn-result handling failed',
+          Effect.tryPromise({
+            try: () => manager.runSerializedAgentEnd(start, pid, completion),
+            catch: (cause) => new AgentEndCallbackError({ cause }),
+          })
         );
       });
     } else if (spawnResult.onAgentEnd) {
       spawnResult.onAgentEnd(() => {
-        void this.runSerializedAgentEnd(start, pid).catch(
-          this.agentEndFailureHandler(start, 'turn-end handling failed')
+        manager.runAgentEndCallback(
+          start,
+          'turn-end handling failed',
+          Effect.tryPromise({
+            try: () => manager.runSerializedAgentEnd(start, pid),
+            catch: (cause) => new AgentEndCallbackError({ cause }),
+          })
         );
       });
     }
@@ -955,6 +1029,26 @@ export class AgentProcessSpawn {
         harness: start.configuration.agentHarness,
         ...(completion === undefined ? {} : { completion }),
       })
+    );
+  }
+
+  /** Run one spawn callback effect and log its failure without rethrowing. */
+  private runAgentEndCallback(
+    start: AuthorizedAgentStart,
+    failure: string,
+    effect: Effect.Effect<void, AgentEndCallbackError>
+  ): void {
+    const report = this.agentEndFailureHandler(start, failure);
+    void Effect.runPromise(
+      effect.pipe(
+        // Log a tagged failure and an unexpected defect with the callback label.
+        Effect.catchCause((cause) => {
+          const error = Cause.squash(cause);
+          return Effect.sync(() =>
+            report(error instanceof AgentEndCallbackError ? error.cause : error)
+          );
+        })
+      )
     );
   }
 
