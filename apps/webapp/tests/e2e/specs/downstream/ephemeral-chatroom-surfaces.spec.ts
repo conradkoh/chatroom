@@ -1075,11 +1075,11 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
         for (const name of [BRANCH_NAMES.none, BRANCH_NAMES.starting]) {
           await expect(branchRow(group, name).getByTestId('ephemeral-child-branch')).toHaveCount(0);
         }
-        // The wrapper adds the 1px group divider below the 44px row body (min-h-11).
+        // Measure the row body: the wrapper adds a 1px group divider to non-last rows.
         for (const name of [BRANCH_NAMES.known, BRANCH_NAMES.none, BRANCH_NAMES.long]) {
-          const box = await branchRow(group, name).boundingBox();
+          const box = await branchRow(group, name).locator(':scope > :first-child').boundingBox();
           expect(box).not.toBeNull();
-          expect(Math.round(box!.height)).toBe(45);
+          expect(Math.round(box!.height)).toBe(44);
         }
         await expectNoHorizontalScroll(page);
       }
