@@ -201,12 +201,10 @@ export function isOwnedActiveMainRoom(
   room: Doc<'chatroom_rooms'>,
   requestedBy: Id<'users'>
 ): boolean {
-  const target = resolveMainParentTarget(room);
   return (
     room.ownerId === requestedBy &&
     room.status === 'active' &&
-    target.status === 'resolved' &&
-    target.chatroomId === room._id
+    resolveMainParentTarget(room).status === 'self'
   );
 }
 

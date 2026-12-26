@@ -8,6 +8,9 @@
  * child is a sibling. No missing, foreign, or nested row resolves.
  */
 
+import { ConvexError } from 'convex/values';
+
+import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import { isMainChatroom, normalizeChatroomType } from '../../entities/chatroom';
@@ -17,23 +20,42 @@ type DbCtx = QueryCtx | MutationCtx;
 /** The room fields the stored main-parent rule reads. */
 type MainParentRoom = Pick<Doc<'chatroom_rooms'>, '_id' | 'type' | 'parentChatroomId'>;
 
-/** The room id a room row resolves to before any ownership or parent-row check. */
+/**
+ * Where one room row leads before any ownership or parent-row check. A main
+ * room is its own main parent, an ephemeral room leads to its stored parent,
+ * and an ephemeral room with no stored parent leads nowhere.
+ */
 export type MainParentTarget =
-  { status: 'resolved'; chatroomId: Id<'chatroom_rooms'> } | { status: 'unresolved' };
+  | { status: 'self' }
+  | { status: 'parent'; chatroomId: Id<'chatroom_rooms'> }
+  | { status: 'unresolved' };
 
 /**
  * Resolve one room row to the chatroom that acts as its main parent.
  *
  * A main room resolves to itself. An ephemeral room resolves to its stored
- * parent id. Any other room does not resolve.
+ * parent id. An ephemeral room with no stored parent does not resolve.
  */
 export function resolveMainParentTarget(room: MainParentRoom): MainParentTarget {
-  const kind = normalizeChatroomType(room.type);
-  if (kind === 'main') return { status: 'resolved', chatroomId: room._id };
-  if (kind === 'ephemeral' && room.parentChatroomId !== undefined) {
-    return { status: 'resolved', chatroomId: room.parentChatroomId };
+  if (normalizeChatroomType(room.type) === 'main') return { status: 'self' };
+  if (room.parentChatroomId === undefined) return { status: 'unresolved' };
+  return { status: 'parent', chatroomId: room.parentChatroomId };
+}
+
+/**
+ * Resolve the room id a chatroom-scoped row must use: the room itself for a
+ * main room, or the stored main parent id for an ephemeral room. An ephemeral
+ * room with no stored parent fails with INVALID_STATE.
+ */
+export function requireMainParentChatroomId(room: MainParentRoom): Id<'chatroom_rooms'> {
+  const target = resolveMainParentTarget(room);
+  if (target.status === 'unresolved') {
+    throw new ConvexError({
+      code: BACKEND_ERROR_CODES.INVALID_STATE,
+      message: 'The ephemeral chatroom has no parent chatroom',
+    });
   }
-  return { status: 'unresolved' };
+  return target.status === 'self' ? room._id : target.chatroomId;
 }
 
 /** Status a caller reads after resolving an addressed chatroom id to its parent. */
@@ -86,8 +108,6 @@ export async function resolveMainParentChatroom(
   if (addressed.status !== 'owned') return addressed;
   const target = resolveMainParentTarget(addressed.room);
   if (target.status === 'unresolved') return { status: 'no-main-parent' };
-  if (target.chatroomId === addressed.room._id) {
-    return { status: 'resolved', parent: addressed.room };
-  }
+  if (target.status === 'self') return { status: 'resolved', parent: addressed.room };
   return await loadMainParent(ctx, input.userId, target.chatroomId);
 }

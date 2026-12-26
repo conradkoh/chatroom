@@ -2,13 +2,16 @@
  * Unit proof for main-parent chatroom resolution.
  *
  * The row rule resolves a main room to itself, an ephemeral room to its stored
- * parent id, and any other row to nothing. The database resolver adds the
- * ownership check and the stored parent row check.
+ * parent id, and an ephemeral room with no parent id to nothing. The id helper
+ * fails on the empty case; the database resolver adds the ownership check and
+ * the stored parent row check.
  */
 
+import { ConvexError } from 'convex/values';
 import { describe, expect, test } from 'vitest';
 
 import {
+  requireMainParentChatroomId,
   resolveMainParentChatroom,
   resolveMainParentTarget,
   type MainParentTarget,
@@ -32,8 +35,18 @@ function roomRow(fields: {
   };
 }
 
-function resolvedTarget(chatroomId: string): MainParentTarget {
-  return { status: 'resolved', chatroomId: chatroomId as RoomId };
+function parentTarget(chatroomId: string): MainParentTarget {
+  return { status: 'parent', chatroomId: chatroomId as RoomId };
+}
+
+function errorDataOf(run: () => void): unknown {
+  try {
+    run();
+  } catch (error) {
+    expect(error).toBeInstanceOf(ConvexError);
+    return (error as ConvexError).data;
+  }
+  throw new Error('Expected the call to throw');
 }
 
 async function seedRoom(input: {
@@ -59,19 +72,19 @@ async function lookup(userId: Id<'users'>, chatroomId: RoomId) {
 
 describe('resolveMainParentTarget', () => {
   test('a main room resolves to itself', () => {
-    expect(resolveMainParentTarget(roomRow({ id: 'main', type: 'main' }))).toEqual(
-      resolvedTarget('main')
-    );
+    expect(resolveMainParentTarget(roomRow({ id: 'main', type: 'main' }))).toEqual({
+      status: 'self',
+    });
   });
 
   test('a legacy room with no type resolves to itself', () => {
-    expect(resolveMainParentTarget(roomRow({ id: 'legacy' }))).toEqual(resolvedTarget('legacy'));
+    expect(resolveMainParentTarget(roomRow({ id: 'legacy' }))).toEqual({ status: 'self' });
   });
 
   test('an ephemeral room resolves to its stored parent id', () => {
     expect(
       resolveMainParentTarget(roomRow({ id: 'child', type: 'ephemeral', parentChatroomId: 'main' }))
-    ).toEqual(resolvedTarget('main'));
+    ).toEqual(parentTarget('main'));
   });
 
   test('an ephemeral room with no stored parent does not resolve', () => {
@@ -79,17 +92,32 @@ describe('resolveMainParentTarget', () => {
       status: 'unresolved',
     });
   });
+});
 
-  test('a room with an unknown type does not resolve', () => {
+describe('requireMainParentChatroomId', () => {
+  test('a main room keeps its own id', () => {
+    expect(requireMainParentChatroomId(roomRow({ id: 'main', type: 'main' }))).toBe('main');
+  });
+
+  test('a legacy room with no type keeps its own id', () => {
+    expect(requireMainParentChatroomId(roomRow({ id: 'legacy' }))).toBe('legacy');
+  });
+
+  test('an ephemeral room resolves to its stored parent id', () => {
     expect(
-      resolveMainParentTarget(
-        roomRow({
-          id: 'other',
-          type: 'other' as unknown as RoomRow['type'],
-          parentChatroomId: 'main',
-        })
+      requireMainParentChatroomId(
+        roomRow({ id: 'child', type: 'ephemeral', parentChatroomId: 'main' })
       )
-    ).toEqual({ status: 'unresolved' });
+    ).toBe('main');
+  });
+
+  test('an ephemeral room with no stored parent throws INVALID_STATE', () => {
+    expect(
+      errorDataOf(() => requireMainParentChatroomId(roomRow({ id: 'child', type: 'ephemeral' })))
+    ).toEqual({
+      code: 'INVALID_STATE',
+      message: 'The ephemeral chatroom has no parent chatroom',
+    });
   });
 });
 
@@ -119,6 +147,20 @@ describe('resolveMainParentChatroom', () => {
       name: 'child',
       type: 'ephemeral',
       parentChatroomId: mainId,
+    });
+
+    expect(await lookup(user.userId, childId)).toEqual({ status: 'resolved', parent });
+  });
+
+  test('resolves an owned ephemeral room to a legacy main parent with no type', async () => {
+    const user = await createTestSession('main-parent-legacy-parent');
+    const legacyParentId = await seedRoom({ ownerId: user.userId, name: 'legacy parent' });
+    const parent = await t.run((ctx) => ctx.db.get('chatroom_rooms', legacyParentId));
+    const childId = await seedRoom({
+      ownerId: user.userId,
+      name: 'child',
+      type: 'ephemeral',
+      parentChatroomId: legacyParentId,
     });
 
     expect(await lookup(user.userId, childId)).toEqual({ status: 'resolved', parent });
