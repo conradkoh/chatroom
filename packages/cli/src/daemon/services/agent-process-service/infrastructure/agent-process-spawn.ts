@@ -79,6 +79,20 @@ type StartAdmission =
   | { readonly ok: true; readonly start: AuthorizedAgentStart }
   | { readonly ok: false; readonly result: OperationResult };
 
+type InitPromptData = {
+  initialMessage: string;
+  rolePrompt: string;
+  promptSnapshotsEnabled: boolean;
+};
+
+type InitPromptOutcome =
+  | ({ readonly ok: true } & InitPromptData)
+  | { readonly ok: false; readonly result: OperationResult };
+
+type SpawnOutcome =
+  | { readonly ok: true; readonly spawnResult: SpawnResult }
+  | { readonly ok: false; readonly result: OperationResult };
+
 /** The authorizeAgentStart backend mutation rejected. */
 class StartAuthorizationRequestError extends Data.TaggedError('StartAuthorizationRequestError')<{
   readonly cause: unknown;
@@ -101,6 +115,41 @@ class AgentPidClearError extends Data.TaggedError('AgentPidClearError')<{
 
 /** Restoring presence after an authorization failure threw. */
 class PresenceNotifyError extends Data.TaggedError('PresenceNotifyError')<{
+  readonly cause: unknown;
+}> {}
+
+/** The working-directory stat call rejected. */
+class WorkingDirStatError extends Data.TaggedError('WorkingDirStatError')<{
+  readonly cause: unknown;
+}> {}
+
+/** The init-prompt backend query rejected. */
+class InitPromptFetchError extends Data.TaggedError('InitPromptFetchError')<{
+  readonly cause: unknown;
+}> {}
+
+/** Passive capture threw while observing a launch or a delivery. */
+class PassiveCaptureError extends Data.TaggedError('PassiveCaptureError')<{
+  readonly cause: unknown;
+}> {}
+
+/** The harness spawn call rejected. */
+class AgentSpawnError extends Data.TaggedError('AgentSpawnError')<{
+  readonly cause: unknown;
+}> {}
+
+/** Recording the agent.started audit event rejected. */
+class StartedAuditError extends Data.TaggedError('StartedAuditError')<{
+  readonly cause: unknown;
+}> {}
+
+/** Enqueueing the spawned lifecycle fact rejected. */
+class SpawnedFactEnqueueError extends Data.TaggedError('SpawnedFactEnqueueError')<{
+  readonly cause: unknown;
+}> {}
+
+/** Persisting the spawned pid rejected during slot finalization. */
+class AgentPidPersistError extends Data.TaggedError('AgentPidPersistError')<{
   readonly cause: unknown;
 }> {}
 
@@ -497,7 +546,7 @@ export class AgentProcessSpawn {
         slot.state = AGENT_SLOT_STATE.SPAWNING;
         manager.registry.notifyAgentPresenceChanged();
       });
-      return yield* Effect.promise(() => manager.launchAuthorizedStart(key, slot, admission.start));
+      return yield* manager.launchAuthorizedStartEffect(key, slot, admission.start);
     }).pipe(Effect.ensuring(clearStartOperation));
   }
 
@@ -517,71 +566,80 @@ export class AgentProcessSpawn {
     return null;
   }
 
-  private async validateWorkingDirGate(
+  private validateWorkingDirGateEffect(
     start: AuthorizedAgentStart,
     slot: AgentSlot
-  ): Promise<OperationResult | null> {
+  ): Effect.Effect<OperationResult | null> {
+    const manager = this;
     const { workingDir } = start.configuration;
-    try {
-      const dirStat = await this.deps.fs.stat(workingDir);
-      if (!dirStat.isDirectory()) {
-        this.registry.resetSlotIdle(slot);
+    return Effect.gen(function* () {
+      const statResult = yield* Effect.tryPromise({
+        try: async () => (await manager.deps.fs.stat(workingDir)).isDirectory(),
+        catch: (cause) => new WorkingDirStatError({ cause }),
+      }).pipe(Effect.result);
+      if (statResult._tag === 'Failure') {
+        yield* Effect.sync(() => manager.registry.resetSlotIdle(slot));
+        return {
+          success: false,
+          error: `Working directory does not exist: ${workingDir}`,
+        } as const;
+      }
+      if (!statResult.success) {
+        yield* Effect.sync(() => manager.registry.resetSlotIdle(slot));
         return {
           success: false,
           error: `Working directory is not a directory: ${workingDir}`,
-        };
+        } as const;
       }
-    } catch {
-      this.registry.resetSlotIdle(slot);
-      return { success: false, error: `Working directory does not exist: ${workingDir}` };
-    }
-    return null;
+      return null;
+    });
   }
 
-  private async fetchInitPromptResult(
+  private fetchInitPromptResultEffect(
     context: { chatroomId: string; role: string },
     slot: AgentSlot
-  ): Promise<
-    | {
-        ok: true;
-        initialMessage: string;
-        rolePrompt: string;
-        promptSnapshotsEnabled: boolean;
+  ): Effect.Effect<InitPromptOutcome> {
+    const manager = this;
+    return Effect.gen(function* () {
+      const fetched = yield* Effect.tryPromise({
+        try: () =>
+          manager.deps.backend.query(api.messages.getInitPrompt, {
+            sessionId: manager.deps.sessionId,
+            chatroomId: context.chatroomId,
+            role: context.role,
+            convexUrl: manager.deps.convexUrl,
+          }),
+        catch: (cause) => new InitPromptFetchError({ cause }),
+      }).pipe(Effect.result);
+      if (fetched._tag === 'Failure') {
+        yield* Effect.sync(() => manager.registry.resetSlotIdle(slot));
+        return {
+          ok: false,
+          result: {
+            success: false,
+            error: `Failed to fetch init prompt: ${(fetched.failure.cause as Error).message}`,
+          },
+        } as const;
       }
-    | { ok: false; result: OperationResult }
-  > {
-    let initPromptResult;
-    try {
-      initPromptResult = await this.deps.backend.query(api.messages.getInitPrompt, {
-        sessionId: this.deps.sessionId,
-        chatroomId: context.chatroomId,
-        role: context.role,
-        convexUrl: this.deps.convexUrl,
-      });
-    } catch (e) {
-      this.registry.resetSlotIdle(slot);
-      return {
-        ok: false,
-        result: { success: false, error: `Failed to fetch init prompt: ${(e as Error).message}` },
-      };
-    }
 
-    if (!initPromptResult?.prompt) {
-      this.registry.resetSlotIdle(slot);
-      return {
-        ok: false,
-        result: { success: false, error: 'Failed to fetch init prompt from backend' },
-      };
-    }
+      const initPromptResult = fetched.success;
+      if (!initPromptResult?.prompt) {
+        yield* Effect.sync(() => manager.registry.resetSlotIdle(slot));
+        return {
+          ok: false,
+          result: { success: false, error: 'Failed to fetch init prompt from backend' },
+        } as const;
+      }
 
-    return {
-      ok: true,
-      initialMessage: initPromptResult.initialMessage,
-      rolePrompt: initPromptResult.rolePrompt,
-      // Additive backend hint: a pre-feature deployment omits it and must receive no
-      // capture traffic at all (prd R7).
-      promptSnapshotsEnabled: initPromptResult.promptSnapshotsEnabled === true,
-    };
+      return {
+        ok: true,
+        initialMessage: initPromptResult.initialMessage,
+        rolePrompt: initPromptResult.rolePrompt,
+        // Additive backend hint: a pre-feature deployment omits it and must receive no
+        // capture traffic at all (prd R7).
+        promptSnapshotsEnabled: initPromptResult.promptSnapshotsEnabled === true,
+      } as const;
+    });
   }
 
   /** The only backend capability capture needs: the existing client mutation surface. */
@@ -603,83 +661,90 @@ export class AgentProcessSpawn {
     return {
       launch,
       onSystemPromptObserved: (observation) => {
-        try {
-          const observed = createPromptRecordWriter({
-            port: this.promptRecordPort,
-            sessionId: this.deps.sessionId as SessionId,
-            chatroomId: start.chatroomId as Id<'chatroom_rooms'>,
-            role: start.role,
-            // The adapter's dispatch time is the capture time, not the persistence time.
-            now: () => observation.observedAt,
-          }).observeSystemPrompt({
-            body: observation.body,
-            harness: start.configuration.agentHarness,
-          });
-          launch.systemKey = observed.systemKey;
-          observed.observation.detach();
-        } catch {
-          // Passive capture (prd R7): a capture fault never changes spawn behaviour.
-        }
+        // Passive capture (prd R7): a capture fault never changes spawn behaviour.
+        Effect.runSyncExit(
+          Effect.try({
+            try: () => {
+              const observed = createPromptRecordWriter({
+                port: this.promptRecordPort,
+                sessionId: this.deps.sessionId as SessionId,
+                chatroomId: start.chatroomId as Id<'chatroom_rooms'>,
+                role: start.role,
+                // The adapter's dispatch time is the capture time, not the persistence time.
+                now: () => observation.observedAt,
+              }).observeSystemPrompt({
+                body: observation.body,
+                harness: start.configuration.agentHarness,
+              });
+              launch.systemKey = observed.systemKey;
+              observed.observation.detach();
+            },
+            catch: (cause) => new PassiveCaptureError({ cause }),
+          })
+        );
       },
     };
   }
 
   // ── Spawn ────────────────────────────────────────────────────────────────
 
-  private async spawnAgentForEnsureRunning(
+  private spawnAgentForEnsureRunningEffect(
     slot: AgentSlot,
     start: AuthorizedAgentStart,
-    initPrompt: {
-      initialMessage: string;
-      rolePrompt: string;
-      promptSnapshotsEnabled: boolean;
-    }
-  ): Promise<{ ok: true; spawnResult: SpawnResult } | { ok: false; result: OperationResult }> {
+    initPrompt: InitPromptData
+  ): Effect.Effect<SpawnOutcome> {
+    const manager = this;
     const { configuration } = start;
-    const service = this.deps.agentServices.get(configuration.agentHarness);
-    if (!service) {
-      this.registry.resetSlotIdle(slot);
-      return {
-        ok: false,
-        result: { success: false, error: `Unknown agent harness: ${configuration.agentHarness}` },
-      };
-    }
+    return Effect.gen(function* () {
+      const service = manager.deps.agentServices.get(configuration.agentHarness);
+      if (!service) {
+        yield* Effect.sync(() => manager.registry.resetSlotIdle(slot));
+        return {
+          ok: false,
+          result: { success: false, error: `Unknown agent harness: ${configuration.agentHarness}` },
+        } as const;
+      }
 
-    let spawnResult: SpawnResult | undefined;
-    const initialMessage = start.initPrompt ?? initPrompt.initialMessage;
-    const systemPrompt = start.systemPrompt ?? initPrompt.rolePrompt;
-    const { deferInitialTurn, prompt } = resolveNativeSpawnPolicy(
-      configuration.agentHarness,
-      initialMessage
-    );
-    // Always bind a fresh launch context; only publish the sink when capture is advertised.
-    const capture = this.beginLaunchCapture(start, slot);
-    try {
-      spawnResult = await service.spawn({
-        workingDir: configuration.workingDir,
-        prompt,
-        systemPrompt,
-        model: configuration.model,
-        context: {
-          machineId: this.deps.machineId,
-          chatroomId: start.chatroomId,
-          role: start.role,
-        },
-        resolvedConvexUrl: this.deps.convexUrl,
-        deferInitialTurn,
-        ...(initPrompt.promptSnapshotsEnabled
-          ? { onSystemPromptObserved: capture.onSystemPromptObserved }
-          : {}),
-      });
-    } catch (e) {
-      this.registry.resetSlotIdle(slot);
-      return {
-        ok: false,
-        result: { success: false, error: `Failed to spawn agent: ${(e as Error).message}` },
-      };
-    }
-
-    return { ok: true, spawnResult };
+      const initialMessage = start.initPrompt ?? initPrompt.initialMessage;
+      const systemPrompt = start.systemPrompt ?? initPrompt.rolePrompt;
+      const { deferInitialTurn, prompt } = resolveNativeSpawnPolicy(
+        configuration.agentHarness,
+        initialMessage
+      );
+      // Always bind a fresh launch context; only publish the sink when capture is advertised.
+      const capture = manager.beginLaunchCapture(start, slot);
+      const spawned = yield* Effect.tryPromise({
+        try: () =>
+          service.spawn({
+            workingDir: configuration.workingDir,
+            prompt,
+            systemPrompt,
+            model: configuration.model,
+            context: {
+              machineId: manager.deps.machineId,
+              chatroomId: start.chatroomId,
+              role: start.role,
+            },
+            resolvedConvexUrl: manager.deps.convexUrl,
+            deferInitialTurn,
+            ...(initPrompt.promptSnapshotsEnabled
+              ? { onSystemPromptObserved: capture.onSystemPromptObserved }
+              : {}),
+          }),
+        catch: (cause) => new AgentSpawnError({ cause }),
+      }).pipe(Effect.result);
+      if (spawned._tag === 'Failure') {
+        yield* Effect.sync(() => manager.registry.resetSlotIdle(slot));
+        return {
+          ok: false,
+          result: {
+            success: false,
+            error: `Failed to spawn agent: ${(spawned.failure.cause as Error).message}`,
+          },
+        } as const;
+      }
+      return { ok: true, spawnResult: spawned.success } as const;
+    });
   }
 
   private assignRunningSlotState(
@@ -706,53 +771,76 @@ export class AgentProcessSpawn {
     this.registry.notifyAgentPresenceChanged();
   }
 
-  private emitSpawnedAgentUpdate(
+  private emitSpawnedAgentUpdateEffect(
     start: AuthorizedAgentStart,
     spawnResult: SpawnResult,
     pid: number
-  ): Promise<void> {
+  ): Effect.Effect<void> {
+    const manager = this;
     const { configuration } = start;
-    void logDaemonAuditEvent(this.deps.logEvent, {
-      type: 'agent.started',
-      chatroomId: start.chatroomId,
-      role: start.role,
-      machineId: this.deps.machineId,
-      agentHarness: configuration.agentHarness,
-      model: configuration.model,
-      workingDir: configuration.workingDir,
-      pid,
-      reason: start.reason,
-      ...(spawnResult.harnessSessionId ? { harnessSessionId: spawnResult.harnessSessionId } : {}),
-    }).catch((err: Error) => {
-      console.log(`   ⚠️  Failed to record agent.started event: ${err.message}`);
-    });
+    return Effect.gen(function* () {
+      void Effect.runPromise(
+        Effect.tryPromise({
+          try: () =>
+            logDaemonAuditEvent(manager.deps.logEvent, {
+              type: 'agent.started',
+              chatroomId: start.chatroomId,
+              role: start.role,
+              machineId: manager.deps.machineId,
+              agentHarness: configuration.agentHarness,
+              model: configuration.model,
+              workingDir: configuration.workingDir,
+              pid,
+              reason: start.reason,
+              ...(spawnResult.harnessSessionId
+                ? { harnessSessionId: spawnResult.harnessSessionId }
+                : {}),
+            }),
+          catch: (cause) => new StartedAuditError({ cause }),
+        }).pipe(
+          Effect.catchCause((cause) => {
+            const error = Cause.squash(cause);
+            const detail = error instanceof StartedAuditError ? error.cause : error;
+            return Effect.sync(() =>
+              console.log(
+                `   ⚠️  Failed to record agent.started event: ${(detail as Error).message}`
+              )
+            );
+          })
+        )
+      );
 
-    const emittedAt = this.deps.clock.now();
-    return Promise.resolve()
-      .then(() =>
-        this.deps.lifecycleOutbox.enqueue({
-          kind: 'spawned',
-          chatroomId: start.chatroomId,
-          role: start.role,
-          pid,
-          configuration,
-          reason: start.reason,
-          ...(spawnResult.harnessSessionId
-            ? { harnessSessionId: spawnResult.harnessSessionId }
-            : {}),
-          revisionKey: buildAgentLifecycleRevisionKey('spawned', {
+      const emittedAt = manager.deps.clock.now();
+      const enqueued = yield* Effect.tryPromise({
+        try: () =>
+          manager.deps.lifecycleOutbox.enqueue({
+            kind: 'spawned',
             chatroomId: start.chatroomId,
             role: start.role,
             pid,
+            configuration,
+            reason: start.reason,
+            ...(spawnResult.harnessSessionId
+              ? { harnessSessionId: spawnResult.harnessSessionId }
+              : {}),
+            revisionKey: buildAgentLifecycleRevisionKey('spawned', {
+              chatroomId: start.chatroomId,
+              role: start.role,
+              pid,
+              emittedAt,
+            }),
             emittedAt,
           }),
-          emittedAt,
-        })
-      )
-      .then(() => undefined)
-      .catch((err: Error) =>
-        console.log(`   ⚠️  Failed to enqueue agent spawned lifecycle fact: ${err.message}`)
-      );
+        catch: (cause) => new SpawnedFactEnqueueError({ cause }),
+      }).pipe(Effect.result);
+      if (enqueued._tag === 'Failure') {
+        yield* Effect.sync(() =>
+          console.log(
+            `   ⚠️  Failed to enqueue agent spawned lifecycle fact: ${(enqueued.failure.cause as Error).message}`
+          )
+        );
+      }
+    });
   }
 
   private registerSpawnCallbacks(
@@ -881,39 +969,47 @@ export class AgentProcessSpawn {
     };
   }
 
-  private async finalizeRunningSlot(
+  private finalizeRunningSlotEffect(
     key: string,
     slot: AgentSlot,
     start: AuthorizedAgentStart,
     spawnResult: SpawnResult,
     wantResume: boolean
-  ): Promise<void> {
+  ): Effect.Effect<void> {
+    const manager = this;
     const { pid } = spawnResult;
-
-    this.assignRunningSlotState(key, slot, start, spawnResult, wantResume, pid);
-    // Enqueue acknowledges the local durable write, never backend delivery.
-    await this.emitSpawnedAgentUpdate(start, spawnResult, pid);
-
-    try {
-      await this.deps.persistence.persistAgentPid(
-        this.deps.machineId,
-        start.chatroomId,
-        start.role,
-        pid,
-        start.configuration.agentHarness,
-        start.configuration.workingDir
+    return Effect.gen(function* () {
+      yield* Effect.sync(() =>
+        manager.assignRunningSlotState(key, slot, start, spawnResult, wantResume, pid)
       );
-    } catch {
-      // Non-critical
-    }
+      // Enqueue acknowledges the local durable write, never backend delivery.
+      yield* manager.emitSpawnedAgentUpdateEffect(start, spawnResult, pid);
 
-    this.registerSpawnCallbacks(slot, start, spawnResult, pid);
-    setNativeTurnPhase(slot, defaultNativeTurnPhase());
-    await this.emitNativeWaiting(start.chatroomId, start.role);
-    this.registry.emitAgentStarted({
-      chatroomId: start.chatroomId,
-      role: start.role,
-      reason: start.reason,
+      yield* Effect.tryPromise({
+        try: () =>
+          manager.deps.persistence.persistAgentPid(
+            manager.deps.machineId,
+            start.chatroomId,
+            start.role,
+            pid,
+            start.configuration.agentHarness,
+            start.configuration.workingDir
+          ),
+        catch: (cause) => new AgentPidPersistError({ cause }),
+      }).pipe(Effect.result);
+
+      yield* Effect.sync(() => {
+        manager.registerSpawnCallbacks(slot, start, spawnResult, pid);
+        setNativeTurnPhase(slot, defaultNativeTurnPhase());
+      });
+      yield* Effect.promise(() => manager.emitNativeWaiting(start.chatroomId, start.role));
+      yield* Effect.sync(() =>
+        manager.registry.emitAgentStarted({
+          chatroomId: start.chatroomId,
+          role: start.role,
+          reason: start.reason,
+        })
+      );
     });
   }
 
@@ -993,22 +1089,23 @@ export class AgentProcessSpawn {
     });
   }
 
-  private async launchAuthorizedStart(
+  private launchAuthorizedStartEffect(
     key: string,
     slot: AgentSlot,
     start: AuthorizedAgentStart
-  ): Promise<OperationResult> {
+  ): Effect.Effect<OperationResult> {
+    const manager = this;
     const { configuration, wantResume } = start;
-
-    console.log(
-      `[AgentProcessManager] harness start: role=${start.role} harness=${configuration.agentHarness} wantResume=${wantResume} reason=${start.reason}`
-    );
-
-    try {
-      const workingDirGate = await this.validateWorkingDirGate(start, slot);
+    return Effect.gen(function* () {
+      yield* Effect.sync(() =>
+        console.log(
+          `[AgentProcessManager] harness start: role=${start.role} harness=${configuration.agentHarness} wantResume=${wantResume} reason=${start.reason}`
+        )
+      );
+      const workingDirGate = yield* manager.validateWorkingDirGateEffect(start, slot);
       if (workingDirGate) return workingDirGate;
 
-      const initPrompt = await this.fetchInitPromptResult(
+      const initPrompt = yield* manager.fetchInitPromptResultEffect(
         { chatroomId: start.chatroomId, role: start.role },
         slot
       );
@@ -1018,22 +1115,30 @@ export class AgentProcessSpawn {
       // spawn was preparing must not be crossed. The admitted operation is
       // drained by the stop, and the recheck here is the final gate.
       if (isChatroomStopScopeActive(start.chatroomId)) {
-        this.registry.resetSlotIdle(slot);
-        return { success: false, error: 'stop_in_progress' };
+        yield* Effect.sync(() => manager.registry.resetSlotIdle(slot));
+        return { success: false, error: 'stop_in_progress' } as const;
       }
 
-      const spawn = await this.spawnAgentForEnsureRunning(slot, start, initPrompt);
+      const spawn = yield* manager.spawnAgentForEnsureRunningEffect(slot, start, initPrompt);
       if (!spawn.ok) return spawn.result;
 
-      await this.finalizeRunningSlot(key, slot, start, spawn.spawnResult, wantResume);
+      yield* manager.finalizeRunningSlotEffect(key, slot, start, spawn.spawnResult, wantResume);
       return {
         success: true,
         pid: spawn.spawnResult.pid,
         disposition: AGENT_START_DISPOSITION.STARTED,
-      };
-    } catch (e) {
-      this.registry.resetSlotIdle(slot);
-      return { success: false, error: `Unexpected error: ${(e as Error).message}` };
-    }
+      } as const;
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.gen(function* () {
+          const error = Cause.squash(cause);
+          yield* Effect.sync(() => manager.registry.resetSlotIdle(slot));
+          return {
+            success: false,
+            error: `Unexpected error: ${(error as Error).message}`,
+          } as const;
+        })
+      )
+    );
   }
 }
