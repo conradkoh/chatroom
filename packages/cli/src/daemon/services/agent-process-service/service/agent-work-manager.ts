@@ -6,7 +6,7 @@ import {
   AgentStopReasonEnum,
   DaemonStartReasonCode,
 } from '@workspace/backend/src/domain/entities/agent.js';
-import { Data, Effect } from 'effect';
+import { Cause, Data, Effect } from 'effect';
 
 import type { SerializedAgentOperations } from './agent-process-manager-service.js';
 import type { EnsureAgentProcessInput } from './ports/agent-process-lifecycle.js';
@@ -318,10 +318,6 @@ class TurnFailureReleaseError extends Data.TaggedError('TurnFailureReleaseError'
 
 /** An uncovered-turn action (nudge or session restart) threw before it finished. */
 class UncoveredActionError extends Data.TaggedError('UncoveredActionError')<{
-  readonly action: 'nudge' | 'restart-session';
-  readonly chatroomId: string;
-  readonly role: string;
-  readonly taskId: string;
   readonly cause: unknown;
 }> {}
 
@@ -1033,7 +1029,7 @@ export class AgentWorkManager {
         await this.deps.lifecycleOutbox.enqueue(fact);
       } catch (error) {
         console.error(
-          `[NativeDelivery:turn-failed-outbox-error] chatroom=${event.chatroomId} role=${event.role} turn=${completion.turnId} error=${error instanceof Error ? (error.stack ?? error.message) : String(error)}`
+          `[NativeDelivery:turn-failed-outbox-error] chatroom=${event.chatroomId} role=${event.role} turn=${completion.turnId} error=${failureDetail(error)}`
         );
       }
       return { kind: 'release-slot' };
@@ -1159,7 +1155,7 @@ export class AgentWorkManager {
       );
     } catch (error) {
       console.error(
-        `[NativeDelivery:turn-ended-outbox-error] chatroom=${event.chatroomId} role=${event.role} error=${error instanceof Error ? (error.stack ?? error.message) : String(error)}`
+        `[NativeDelivery:turn-ended-outbox-error] chatroom=${event.chatroomId} role=${event.role} error=${failureDetail(error)}`
       );
     }
   }
@@ -1181,12 +1177,15 @@ export class AgentWorkManager {
           : manager.restartUncoveredSessionEffect(event, task);
       void Effect.runPromise(
         run.pipe(
-          Effect.catchTag('UncoveredActionError', (error) =>
-            Effect.sync(() =>
+          // Log a tagged failure and an unexpected defect with the action context.
+          Effect.catchCause((cause) =>
+            Effect.sync(() => {
+              const error = Cause.squash(cause);
+              const detail = error instanceof UncoveredActionError ? error.cause : error;
               console.error(
-                `[NativeDelivery:uncovered-action-error] action=${error.action} chatroom=${error.chatroomId} role=${error.role} task=${error.taskId} error=${failureDetail(error.cause)}`
-              )
-            )
+                `[NativeDelivery:uncovered-action-error] action=${action} chatroom=${event.chatroomId} role=${event.role} task=${task.taskId} error=${failureDetail(detail)}`
+              );
+            })
           )
         )
       );
@@ -1232,14 +1231,7 @@ export class AgentWorkManager {
                 prompt: buildUncoveredTurnNudgePrompt({ taskId: task.taskId }),
               })
             ),
-          catch: (cause) =>
-            new UncoveredActionError({
-              action: 'nudge',
-              chatroomId,
-              role,
-              taskId: task.taskId,
-              cause,
-            }),
+          catch: (cause) => new UncoveredActionError({ cause }),
         }).pipe(Effect.result);
         if (sent._tag === 'Failure') {
           yield* Effect.sync(() =>
@@ -1308,14 +1300,7 @@ export class AgentWorkManager {
             sessionKey,
             nudgeUnavailable: true,
           }),
-        catch: (cause) =>
-          new UncoveredActionError({
-            action: 'nudge',
-            chatroomId: event.chatroomId,
-            role: event.role,
-            taskId: task.taskId,
-            cause,
-          }),
+        catch: (cause) => new UncoveredActionError({ cause }),
       });
       if (decision.action === 'restart-session') {
         yield* Effect.sync(() => manager.scheduleUncoveredAction(event, task, 'restart-session'));
@@ -1333,14 +1318,7 @@ export class AgentWorkManager {
     const manager = this;
     return Effect.tryPromise({
       try: () => manager.restartSessionForUncoveredTask(event, task),
-      catch: (cause) =>
-        new UncoveredActionError({
-          action: 'restart-session',
-          chatroomId: event.chatroomId,
-          role: event.role,
-          taskId: task.taskId,
-          cause,
-        }),
+      catch: (cause) => new UncoveredActionError({ cause }),
     });
   }
 
@@ -1481,7 +1459,7 @@ export class AgentWorkManager {
       pending.timer = undefined;
       void this.retryRespawnStart(key, pending.restartId).catch((error: unknown) => {
         const current = this.respawnStartRetries.get(key);
-        const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
+        const message = failureDetail(error);
         console.error(
           `[NativeDelivery:uncovered-restart-error] chatroom=${pending.request.chatroomId} role=${pending.request.role} error=${message}`
         );
