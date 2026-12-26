@@ -64,6 +64,16 @@ describe('setupStartBlockMessage', () => {
     ).toEqual({ kind: 'roles', message: 'Select harness and model for: coordinator' });
   });
 
+  it('keeps the role list while a direct-harness-only report is loading', () => {
+    expect(
+      setupStartBlockMessage({
+        ...base,
+        reportedHarnesses: ['deepseek-sdk'],
+        harnessesLoading: true,
+      })
+    ).toEqual({ kind: 'roles', message: 'Select harness and model for: coordinator' });
+  });
+
   it('keeps the role list while the model catalog is loading', () => {
     expect(
       setupStartBlockMessage({

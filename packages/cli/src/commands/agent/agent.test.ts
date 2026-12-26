@@ -289,6 +289,8 @@ describe('agent commands', () => {
     expect(lines).toContain('  m2');
     expect(lines).toContain('Harness: opencode-sdk');
     expect(lines).toContain('  (no models reported; any model id is accepted)');
+    // The backend omitted directHarnessOnlyHarnesses, so no notice prints.
+    expect(lines.some((line) => line.includes('direct-harness sessions only'))).toBe(false);
     log.mockRestore();
   });
 
