@@ -17,17 +17,25 @@ files:
   - dist/preload/**
   - dist/renderer/**
 
+# The desktop icon is a copy of apps/webapp/public/appicon-1024x1024.png.
+# extraResources puts it in the packaged app so the runtime window icon can load it.
+extraResources:
+  - from: build/icon.png
+    to: icon.png
+
 # The version and the platform must show in every artifact name, for example
 # Chatroom-1.179.0-mac-arm64.dmg.
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 
 mac:
+  icon: build/icon.png
   target:
     - dmg
   # null keeps macOS unsigned; electron-builder skips keychain identity discovery.
   identity: null
 
 linux:
+  icon: build/icon.png
   target:
     - AppImage
   # Linux defaults the executable name to the package name. The scoped name
@@ -35,5 +43,6 @@ linux:
   executableName: Chatroom
 
 win:
+  icon: build/icon.png
   target:
     - nsis
