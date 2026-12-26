@@ -10,6 +10,7 @@ import { isTeamAgentRole } from '../../../domain/entities/execution-kind.js';
 import type { HarnessActivityEmitter } from '../../../infrastructure/local/harness/harness-activity-emitter.js';
 import type { SpawnResult } from '../../../infrastructure/local/harness/services/remote-agent-service.js';
 
+// fallow-ignore-next-line unused-export
 export const NATIVE_TOKEN_ACTIVITY_THROTTLE_MS = 30_000;
 
 /** The lifecycle outbox is required to durably record the waiting projection. */
