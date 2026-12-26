@@ -49,17 +49,25 @@ chatrooms only. Each item carries its normalized `type`, so a consumer can tell
 the two kinds apart without a second query.
 
 `chatrooms.listEphemeralChildren({ parentChatroomId })` returns one parent's
-children newest first. Each child carries its name, the derived phase, the
-failure category and step when there is one, the delete reason when there is
-one, the credential warning code when there is one, `missingParent`, `archived`,
-`hasUnread`, and optional `cleanupState`. A legacy `machineId` on an old setup
-row may still be present until Phase 2.
+children newest first. Each child carries its name, optional `branch`, the
+derived phase, the failure category and step when there is one, the delete
+reason when there is one, the credential warning code when there is one,
+`missingParent`, `archived`, `hasUnread`, and optional `cleanupState`. A legacy
+`machineId` on an old setup row may still be present until Phase 2.
 
 `chatrooms.listOwnedEphemeralChildren()` returns every ephemeral child the
 caller owns, newest first. Each row is the `listEphemeralChildren` child view
 plus `parentChatroomId`. One read serves the `/app` listing and the Cmd K
 switcher, so neither surface subscribes once per parent. The read also finds
 children of a deleted parent, so it can show `missingParent` and offer delete.
+
+`branch` is the live head branch of the child's own primary workspace. The read
+resolves the primary workspace and reads `chatroom_workspaceGitHead` for its
+machine and directory. The field is omitted when the child has no active
+workspace, when the head row is missing or not available, or when the branch is
+blank. The raw value `'HEAD'` means a detached head. Nothing stores `branch`: no
+schema field, no stored copy, no migration, and no fallback to the parent
+workspace.
 
 The phase is derived at read time and never stored:
 
@@ -87,6 +95,13 @@ already-unread child on page load does not notify. A later handoff in a main or
 ephemeral chatroom does. If the owned-child read fails, main-room notifications
 continue.
 
+For an ephemeral child target, the notification title is `<parent name> · <branch>`
+when a branch is known and the parent exists. The parent name falls back to
+`Chatroom` when the parent has no name. A missing parent or an unknown branch
+keeps the child name as the title. The body stays `Tasks complete`, and neither
+the title nor the body contains a chatroom id. The main chatroom notification
+title and body stay unchanged.
+
 ## Where children appear
 
 Below 1024px the `/app` listing nests each parent's active children under its
@@ -96,6 +111,12 @@ surface. It indents under the parent with the same left border guide as the
 sidebar group. It keeps the same phases, actions, recovery and menus. At 1024px
 and wider the listing shows no group; the desktop sidebar carries the same rows
 and recovery block.
+
+Each active child row shows the live `branch` of its own primary workspace when
+it is known. A detached head shows `detached HEAD`, never the literal `HEAD`. A
+row with an unknown branch, and a `preparing`, `starting`, or `archived` row,
+shows no branch line and no placeholder. The label is passive text: it adds no
+action, no focus stop, and no change to the row accessible name.
 
 The Cmd K `Chatrooms` dialog shows one child row under its parent at every width.
 A `preparing`, `starting`, `failed`, or `ready` child has a row. `deleting`,

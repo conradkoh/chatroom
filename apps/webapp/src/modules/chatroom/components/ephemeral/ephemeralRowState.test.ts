@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  formatBranchLabel,
   getEphemeralChildRowModel,
   orderEphemeralChildren,
   splitEphemeralListing,
@@ -217,6 +218,37 @@ describe('getEphemeralChildRowModel', () => {
     expect(model.indicatorClassName).toContain('opacity-40');
   });
 
+  it('shows the branch for ready, failed, deleting and delete-failed rows', () => {
+    for (const phase of ['ready', 'failed', 'deleting', 'delete-failed'] as const) {
+      const model = getEphemeralChildRowModel(child({ phase, branch: 'feat/invoices' }), undefined);
+      expect(model.branch).toBe('feat/invoices');
+    }
+  });
+
+  it('omits the branch for archived, preparing and starting rows', () => {
+    expect(
+      getEphemeralChildRowModel(
+        child({ phase: 'ready', archived: true, branch: 'feat/invoices' }),
+        undefined
+      ).branch
+    ).toBeNull();
+    for (const phase of ['preparing', 'starting'] as const) {
+      expect(
+        getEphemeralChildRowModel(child({ phase, branch: 'feat/invoices' }), undefined).branch
+      ).toBeNull();
+    }
+  });
+
+  it('maps a detached head to detached HEAD and keeps an unknown branch null', () => {
+    expect(
+      getEphemeralChildRowModel(child({ phase: 'ready', branch: 'HEAD' }), undefined).branch
+    ).toBe('detached HEAD');
+    expect(
+      getEphemeralChildRowModel(child({ phase: 'ready', branch: '   ' }), undefined).branch
+    ).toBeNull();
+    expect(getEphemeralChildRowModel(child({ phase: 'ready' }), undefined).branch).toBeNull();
+  });
+
   it('reports hasMenu true only when at least one item exists', () => {
     for (const phase of ['preparing', 'starting', 'ready', 'failed'] as const) {
       const model = getEphemeralChildRowModel(child({ phase }), undefined);
@@ -342,5 +374,22 @@ describe('splitEphemeralListing', () => {
     });
 
     expect(splitEphemeralListing([orphan])).toEqual({ rows: [], cleanupRecovery: [orphan] });
+  });
+});
+
+describe('formatBranchLabel', () => {
+  it('returns a known branch unchanged after trimming', () => {
+    expect(formatBranchLabel('feat/invoices')).toBe('feat/invoices');
+    expect(formatBranchLabel('  feat/invoices  ')).toBe('feat/invoices');
+  });
+
+  it('maps a raw HEAD branch to detached HEAD', () => {
+    expect(formatBranchLabel('HEAD')).toBe('detached HEAD');
+  });
+
+  it('returns null for a missing or blank branch', () => {
+    expect(formatBranchLabel(undefined)).toBeNull();
+    expect(formatBranchLabel('')).toBeNull();
+    expect(formatBranchLabel('   ')).toBeNull();
   });
 });

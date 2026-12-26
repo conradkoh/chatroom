@@ -182,9 +182,82 @@ describe('ChatroomListingProvider', () => {
     const targets = JSON.parse(screen.getByTestId('notification-targets').textContent ?? 'null');
     expect(targets).toEqual([
       { _id: CHATROOM_ID, name: 'Test Chat', teamName: 'Duo', hasUnreadHandoff: true },
-      { _id: 'child-new', name: 'Child task', hasUnreadHandoff: true },
+      {
+        _id: 'child-new',
+        name: 'Child task',
+        parentName: 'Test Chat',
+        hasUnreadHandoff: true,
+      },
     ]);
     expect(targets[1]).not.toHaveProperty('teamName');
+    expect(targets[0]).not.toHaveProperty('parentName');
+    expect(targets[0]).not.toHaveProperty('branch');
+    expect(targets[0]).not.toHaveProperty('missingParent');
+  });
+
+  it('carries branch, parentName and missingParent on child targets only', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      { ...listedChild('child-branch', CHATROOM_ID), name: 'Child task', branch: 'feat/invoices' },
+      {
+        ...listedChild('child-missing-parent', CHATROOM_ID),
+        name: 'Orphan task',
+        missingParent: true,
+        branch: 'feat/orphan',
+      },
+      { ...listedChild('child-named', CHATROOM_ID), name: 'No branch task' },
+    ];
+
+    render(
+      <ChatroomListingProvider>
+        <ListingProbe />
+      </ChatroomListingProvider>
+    );
+
+    const targets = JSON.parse(screen.getByTestId('notification-targets').textContent ?? 'null');
+    expect(targets[1]).toEqual({
+      _id: 'child-branch',
+      name: 'Child task',
+      parentName: 'Test Chat',
+      branch: 'feat/invoices',
+      hasUnreadHandoff: false,
+    });
+    expect(targets[2]).toEqual({
+      _id: 'child-missing-parent',
+      name: 'Orphan task',
+      missingParent: true,
+      branch: 'feat/orphan',
+      hasUnreadHandoff: false,
+    });
+    expect(targets[2]).not.toHaveProperty('parentName');
+    expect(targets[3]).toEqual({
+      _id: 'child-named',
+      name: 'No branch task',
+      parentName: 'Test Chat',
+      hasUnreadHandoff: false,
+    });
+    expect(targets[3]).not.toHaveProperty('branch');
+  });
+
+  it('omits parentName when the parent is unnamed and keeps missingParent from the backend', () => {
+    sessionQueryMocks['chatrooms:listByUser'] = [{ ...baseChatrooms()[0], name: undefined }];
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      { ...listedChild('child-unnamed-parent', CHATROOM_ID), name: 'Child task' },
+    ];
+
+    render(
+      <ChatroomListingProvider>
+        <ListingProbe />
+      </ChatroomListingProvider>
+    );
+
+    const targets = JSON.parse(screen.getByTestId('notification-targets').textContent ?? 'null');
+    expect(targets[1]).toEqual({
+      _id: 'child-unnamed-parent',
+      name: 'Child task',
+      hasUnreadHandoff: false,
+    });
+    expect(targets[1]).not.toHaveProperty('parentName');
+    expect(targets[1]).not.toHaveProperty('missingParent');
   });
 
   it('keeps notification targets undefined while the owned-child read is loading', () => {
@@ -248,7 +321,12 @@ describe('ChatroomListingProvider', () => {
 
     expect(JSON.parse(screen.getByTestId('notification-targets').textContent ?? 'null')).toEqual([
       { _id: CHATROOM_ID, name: 'Test Chat', teamName: 'Duo', hasUnreadHandoff: false },
-      { _id: 'child-without-status', name: 'Child task', hasUnreadHandoff: false },
+      {
+        _id: 'child-without-status',
+        name: 'Child task',
+        parentName: 'Test Chat',
+        hasUnreadHandoff: false,
+      },
     ]);
   });
 
