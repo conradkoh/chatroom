@@ -2646,6 +2646,76 @@ describe('AgentProcessManager', () => {
     });
   });
 
+  // ── spawn callback failure logging ───────────────────────────────────
+
+  describe('spawn callback failure logging', () => {
+    test('logs a warning when onExit reconciliation rejects', async () => {
+      type SpawnExitCallback = Parameters<NonNullable<SpawnResult['onExit']>>[0];
+      let onExit: SpawnExitCallback | undefined;
+      const service = {
+        ...createMockService(),
+        id: 'opencode-sdk',
+        untrack: vi.fn(() => {
+          throw new Error('untrack exploded');
+        }),
+        spawn: vi.fn().mockResolvedValue({
+          pid: PID,
+          harnessSessionId: 'sess-opencode-1',
+          onExit: (cb: SpawnExitCallback) => {
+            onExit = cb;
+          },
+          onOutput: vi.fn(),
+        }),
+      };
+      deps.agentServices = new Map([['opencode-sdk', service]]);
+      manager = new AgentProcessManager(deps);
+      await manager.ensureRunning(createOpts());
+
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        onExit?.({
+          code: 1,
+          signal: null,
+          context: { machineId: 'test-machine', chatroomId: CHATROOM_ID, role: ROLE },
+        });
+
+        await vi.waitFor(() =>
+          expect(warn).toHaveBeenCalledWith(
+            `[AgentProcessManager] process-exit reconciliation failed for ${ROLE}@${CHATROOM_ID}: untrack exploded`
+          )
+        );
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    test('logs a warning when the turn-end callback rejects', async () => {
+      const { service, onAgentEndRegistrar } = createNativeSdkService('opencode-sdk');
+      deps.agentServices = new Map([['opencode-sdk', service]]);
+      manager = new AgentProcessManager(deps);
+      await manager.ensureRunning(
+        createOpts({ agentHarness: 'opencode-sdk' as EnsureRunningOpts['agentHarness'] })
+      );
+      manager.subscribeAgentTurnEnded(async () => {
+        throw new Error('handler exploded');
+      });
+      const agentEndCb = onAgentEndRegistrar.mock.calls[0][0] as () => void;
+
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        agentEndCb();
+
+        await vi.waitFor(() =>
+          expect(warn).toHaveBeenCalledWith(
+            `[AgentProcessManager] turn-end handling failed for ${ROLE}@${CHATROOM_ID}: handler exploded`
+          )
+        );
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  });
+
   // ── hasServedTurn ─────────────────────────────────────────────────────
 
   describe('hasServedTurn', () => {
