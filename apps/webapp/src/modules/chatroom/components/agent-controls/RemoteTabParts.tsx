@@ -226,16 +226,15 @@ function MachineField({
 
 /** The settled machine reports harnesses that main-room agents cannot use. */
 function DirectHarnessOnlyNotice({ harnesses }: { harnesses: readonly AgentHarness[] }) {
-  if (harnesses.length === 0) return null;
+  const notice = directHarnessOnlyInstalledNotice(harnesses.map((h) => getHarnessDisplayName(h)));
+  if (notice === null) return null;
   return (
     <p
       data-testid="direct-harness-only-notice"
       className="flex items-start gap-1.5 text-[10px] leading-snug text-chatroom-text-secondary"
     >
       <Lock className="mt-px size-3 shrink-0 text-chatroom-text-muted" aria-hidden="true" />
-      <span className="min-w-0 break-words">
-        {directHarnessOnlyInstalledNotice(harnesses.map((h) => getHarnessDisplayName(h)))}
-      </span>
+      <span className="min-w-0 break-words">{notice}</span>
     </p>
   );
 }

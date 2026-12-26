@@ -73,9 +73,7 @@ export async function getAgentConfigForStart(
       return {
         machineId: m.machineId,
         hostname: m.hostname,
-        availableHarnesses: filterMainRoomHarnesses(
-          (capabilities?.availableHarnesses ?? []) as AgentHarness[]
-        ),
+        availableHarnesses: filterMainRoomHarnesses(capabilities?.availableHarnesses ?? []),
         availableModels: models ?? capabilities?.availableModels /* @deprecated fallback */ ?? {},
       };
     })

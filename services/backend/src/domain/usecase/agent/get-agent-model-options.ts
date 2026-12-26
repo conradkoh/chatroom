@@ -34,7 +34,7 @@ export interface AgentModelOptions {
   /** Harnesses the target offers for a main-room agent, after the main-room filter. */
   harnesses: { harness: string; models: string[]; isCurrent: boolean }[];
   /** Reported harnesses the machine installed for direct-harness sessions only. */
-  directHarnessOnlyHarnesses: string[];
+  directHarnessOnlyHarnesses: AgentHarness[];
 }
 
 /** Read-only harness/model options for one role: the machine catalog plus the current config. */
@@ -49,7 +49,7 @@ export async function getAgentModelOptions(
 ): Promise<AgentModelOptions> {
   const { target } = input;
   const reportedHarnesses = await readMachineAvailableHarnesses(ctx, target.machineId);
-  const availableHarnesses = filterMainRoomHarnesses(reportedHarnesses as AgentHarness[]);
+  const availableHarnesses = filterMainRoomHarnesses(reportedHarnesses);
   if (input.harness !== undefined && !availableHarnesses.some((c) => c === input.harness)) {
     throw new ConvexError<BackendError>({
       code: BACKEND_ERROR_CODES.AGENT_CONFIG_HARNESS_UNAVAILABLE,

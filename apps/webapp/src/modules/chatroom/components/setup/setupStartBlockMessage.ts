@@ -51,11 +51,11 @@ function directHarnessOnlyBlock(input: SetupStartBlockInput): SetupStartBlock | 
   if (input.harnessesLoading) return null;
   if (filterMainRoomHarnesses(input.reportedHarnesses).length > 0) return null;
   const directOnly = filterDirectHarnessOnlyHarnesses(input.reportedHarnesses);
-  if (directOnly.length === 0) return null;
   const notice = directHarnessOnlyInstalledNotice(
     directOnly.map((h) => getHarnessDisplayName(h)),
     input.machineName
   );
+  if (notice === null) return null;
   return {
     kind: 'direct-harness-only',
     message: `${notice} Install a main-room harness, then refresh the machine's capabilities.`,

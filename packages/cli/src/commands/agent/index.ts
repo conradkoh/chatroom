@@ -213,10 +213,10 @@ export async function listAgentModels(
     if (option.models.length === 0) console.log('  (no models reported; any model id is accepted)');
     for (const model of option.models) console.log(`  ${model}`);
   }
+  // Older backends omit the field, so treat it as an empty list.
   const directHarnessOnly = result.directHarnessOnlyHarnesses ?? [];
-  if (directHarnessOnly.length > 0) {
-    console.log(directHarnessOnlyInstalledNotice(directHarnessOnly.map(harnessDisplayName)));
-  }
+  const notice = directHarnessOnlyInstalledNotice(directHarnessOnly.map(harnessDisplayName));
+  if (notice !== null) console.log(notice);
 }
 
 // fallow-ignore-next-line complexity

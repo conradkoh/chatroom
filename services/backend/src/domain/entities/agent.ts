@@ -63,9 +63,14 @@ export const MAIN_ROOM_EXCLUDED_HARNESSES = ['deepseek-sdk'] as const;
 export const DIRECT_HARNESS_ONLY_REFUSAL =
   'DeepSeek (SDK) is available for direct-harness sessions only. Main-room agents are not supported.';
 
+/** True when `harness` runs direct-harness sessions only. Kept private: callers use the filters. */
+function isDirectHarnessOnlyHarness(harness: string): boolean {
+  return (MAIN_ROOM_EXCLUDED_HARNESSES as readonly string[]).includes(harness);
+}
+
 /** True when `harness` can configure a main-room agent. */
 export function isMainRoomHarness(harness: AgentHarness): boolean {
-  return !(MAIN_ROOM_EXCLUDED_HARNESSES as readonly string[]).includes(harness);
+  return !isDirectHarnessOnlyHarness(harness);
 }
 
 /** Keep the harnesses that can configure a main-room agent, in input order. */
@@ -74,20 +79,21 @@ export function filterMainRoomHarnesses<T extends AgentHarness>(harnesses: reado
 }
 
 /** Keep the reported harnesses that main-room agents cannot use, in input order. */
-export function filterDirectHarnessOnlyHarnesses<T extends string>(harnesses: readonly T[]): T[] {
-  return harnesses.filter((harness) =>
-    (MAIN_ROOM_EXCLUDED_HARNESSES as readonly string[]).includes(harness)
-  );
+export function filterDirectHarnessOnlyHarnesses<T extends AgentHarness>(
+  harnesses: readonly T[]
+): T[] {
+  return harnesses.filter(isDirectHarnessOnlyHarness);
 }
 
 /**
  * State that direct-harness-only harnesses are installed and name their limit.
- * Call with at least one display name. Omit `machineName` to say "this machine".
+ * Return null when `displayNames` is empty. Omit `machineName` to say "this machine".
  */
 export function directHarnessOnlyInstalledNotice(
   displayNames: readonly string[],
   machineName?: string
-): string {
+): string | null {
+  if (displayNames.length === 0) return null;
   const where = machineName ?? 'this machine';
   const names = displayNames.join(', ');
   const verb = displayNames.length === 1 ? 'is' : 'are';
