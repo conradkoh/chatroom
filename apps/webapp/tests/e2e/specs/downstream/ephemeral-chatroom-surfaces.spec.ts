@@ -1075,10 +1075,11 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
         for (const name of [BRANCH_NAMES.none, BRANCH_NAMES.starting]) {
           await expect(branchRow(group, name).getByTestId('ephemeral-child-branch')).toHaveCount(0);
         }
+        // The wrapper adds the 1px group divider below the 44px row body (min-h-11).
         for (const name of [BRANCH_NAMES.known, BRANCH_NAMES.none, BRANCH_NAMES.long]) {
           const box = await branchRow(group, name).boundingBox();
           expect(box).not.toBeNull();
-          expect(Math.round(box!.height)).toBe(44);
+          expect(Math.round(box!.height)).toBe(45);
         }
         await expectNoHorizontalScroll(page);
       }
@@ -1111,10 +1112,11 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
       for (const name of [BRANCH_NAMES.none, BRANCH_NAMES.starting]) {
         await expect(branchRow(sheet, name).getByTestId('ephemeral-child-branch')).toHaveCount(0);
       }
+      // The 44px targets plus py-2 padding and the 1px bottom border.
       for (const name of [BRANCH_NAMES.known, BRANCH_NAMES.none, BRANCH_NAMES.long]) {
         const box = await branchRow(sheet, name).boundingBox();
         expect(box).not.toBeNull();
-        expect(Math.round(box!.height)).toBe(56);
+        expect(Math.round(box!.height)).toBe(61);
       }
       await expectNoHorizontalScroll(page);
     }
