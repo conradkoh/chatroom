@@ -70,8 +70,16 @@ export function resolveCodegenMode(input: {
 }
 
 /** Single warning line printed when neither Docker nor a deployment selection is available. */
-export const SKIPPED_WARNING =
+const SKIPPED_WARNING =
   '⚠️  Convex codegen skipped: Docker is unreachable and no Convex deployment is selected. The commit continues; start Docker or set a deployment, then run pnpm codegen.';
+
+/** Selected entry path from the command line. */
+export type CodegenEntry = 'host' | 'dispatch';
+
+/** `--host` runs host codegen directly; without it the command dispatches on Docker and env. */
+export function resolveCodegenEntry(argv: readonly string[]): CodegenEntry {
+  return argv.includes('--host') ? 'host' : 'dispatch';
+}
 
 /** True when `docker info` succeeds (CLI present and daemon reachable). */
 function isDockerAvailable(): boolean {
@@ -143,7 +151,7 @@ function defaultDeps(): CodegenDeps {
 }
 
 async function main(): Promise<number> {
-  if (process.argv.includes('--host')) return runHostCodegen();
+  if (resolveCodegenEntry(process.argv) === 'host') return runHostCodegen();
   return runCodegen(defaultDeps());
 }
 

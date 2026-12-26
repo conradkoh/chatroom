@@ -3,11 +3,25 @@ import { describe, expect, it } from 'bun:test';
 import {
   CONTAINER_CODEGEN_COMMAND,
   type CodegenDeps,
+  resolveCodegenEntry,
   resolveCodegenMode,
   runCodegen,
-  SKIPPED_WARNING,
   TURBO_HOST_CODEGEN_COMMAND,
 } from './convex-codegen';
+
+/** Literal warning line expected from a skipped run. */
+const EXPECTED_SKIP_WARNING =
+  '⚠️  Convex codegen skipped: Docker is unreachable and no Convex deployment is selected. The commit continues; start Docker or set a deployment, then run pnpm codegen.';
+
+describe('resolveCodegenEntry', () => {
+  it('runs host codegen directly for the turbo task when --host is passed', () => {
+    expect(resolveCodegenEntry(['bun', 'scripts/convex-codegen.ts', '--host'])).toBe('host');
+  });
+
+  it('dispatches on Docker and env when no flag is passed', () => {
+    expect(resolveCodegenEntry(['bun', 'scripts/convex-codegen.ts'])).toBe('dispatch');
+  });
+});
 
 describe('resolveCodegenMode', () => {
   it('prefers the container when Docker is reachable', () => {
@@ -150,8 +164,7 @@ describe('runCodegen', () => {
 
     expect(await runCodegen(deps)).toBe(0);
     expect(calls).toEqual([]);
-    expect(warnings).toEqual([SKIPPED_WARNING]);
-    expect(SKIPPED_WARNING.includes('\n')).toBe(false);
+    expect(warnings).toEqual([EXPECTED_SKIP_WARNING]);
   });
 
   it('propagates the exit code of the selected path', async () => {
