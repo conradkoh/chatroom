@@ -534,7 +534,7 @@ export class AgentProcessSpawn {
       if (logged._tag === 'Failure') {
         yield* Effect.sync(() =>
           console.log(
-            `   ⚠️  Failed to record refused start for ${opts.role}: ${(logged.failure.cause as Error).message}`
+            `   ⚠️  Failed to record refused start for ${opts.role}: ${errorMessage(logged.failure.cause)}`
           )
         );
       }
@@ -671,7 +671,7 @@ export class AgentProcessSpawn {
           ok: false,
           result: {
             success: false,
-            error: `Failed to fetch init prompt: ${(fetched.failure.cause as Error).message}`,
+            error: `Failed to fetch init prompt: ${errorMessage(fetched.failure.cause)}`,
           },
         } as const;
       }
@@ -793,7 +793,7 @@ export class AgentProcessSpawn {
           ok: false,
           result: {
             success: false,
-            error: `Failed to spawn agent: ${(spawned.failure.cause as Error).message}`,
+            error: `Failed to spawn agent: ${errorMessage(spawned.failure.cause)}`,
           },
         } as const;
       }
@@ -856,9 +856,7 @@ export class AgentProcessSpawn {
             const error = Cause.squash(cause);
             const detail = error instanceof StartedAuditError ? error.cause : error;
             return Effect.sync(() =>
-              console.log(
-                `   ⚠️  Failed to record agent.started event: ${(detail as Error).message}`
-              )
+              console.log(`   ⚠️  Failed to record agent.started event: ${errorMessage(detail)}`)
             );
           })
         )
@@ -890,7 +888,7 @@ export class AgentProcessSpawn {
       if (enqueued._tag === 'Failure') {
         yield* Effect.sync(() =>
           console.log(
-            `   ⚠️  Failed to enqueue agent spawned lifecycle fact: ${(enqueued.failure.cause as Error).message}`
+            `   ⚠️  Failed to enqueue agent spawned lifecycle fact: ${errorMessage(enqueued.failure.cause)}`
           )
         );
       }
@@ -1229,7 +1227,7 @@ export class AgentProcessSpawn {
           yield* Effect.sync(() => manager.registry.resetSlotIdle(slot));
           return {
             success: false,
-            error: `Unexpected error: ${(error as Error).message}`,
+            error: `Unexpected error: ${errorMessage(error)}`,
           } as const;
         })
       )
