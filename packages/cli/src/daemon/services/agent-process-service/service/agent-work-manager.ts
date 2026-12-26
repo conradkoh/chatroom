@@ -6,7 +6,7 @@ import {
   AgentStopReasonEnum,
   DaemonStartReasonCode,
 } from '@workspace/backend/src/domain/entities/agent.js';
-import { Effect } from 'effect';
+import { Data, Effect } from 'effect';
 
 import type { SerializedAgentOperations } from './agent-process-manager-service.js';
 import type { EnsureAgentProcessInput } from './ports/agent-process-lifecycle.js';
@@ -240,6 +240,68 @@ type StaleTaskReason =
   | 'periodic_authoritative_task_missing'
   | 'feed_authoritative_task_missing'
   | 'handoff_authoritative_task_missing';
+
+/** The role's delivery mutex is already held, so this delivery attempt cannot start. */
+class DeliveryMutexBusyError extends Data.TaggedError('DeliveryMutexBusyError')<{
+  readonly chatroomId: string;
+  readonly role: string;
+}> {}
+
+/**
+ * Identifies one delivery generation for a (chatroom, role) pair. A delivery
+ * reset increments the generation and makes every captured token stale.
+ */
+interface DeliveryGeneration {
+  readonly chatroomId: string;
+  readonly role: string;
+  readonly generation: number;
+}
+
+/** Captures the role's current delivery generation so a late callback can detect a reset. */
+function captureDeliveryGeneration(chatroomId: string, role: string): DeliveryGeneration {
+  return {
+    chatroomId,
+    role,
+    generation: getRoleDeliveryState().getGeneration(chatroomId, role),
+  };
+}
+
+/** True while no delivery reset has superseded the captured generation. */
+function isDeliveryGenerationCurrent(token: DeliveryGeneration): boolean {
+  return getRoleDeliveryState().getGeneration(token.chatroomId, token.role) === token.generation;
+}
+
+/** Acquires the role's delivery mutex and captures the generation it holds. */
+const acquireRoleDelivery = (
+  chatroomId: string,
+  role: string
+): Effect.Effect<DeliveryGeneration, DeliveryMutexBusyError> =>
+  Effect.gen(function* () {
+    if (!getRoleDeliveryState().tryAcquireDelivery(chatroomId, role)) {
+      return yield* Effect.fail(new DeliveryMutexBusyError({ chatroomId, role }));
+    }
+    return captureDeliveryGeneration(chatroomId, role);
+  });
+
+/** Releases the role's delivery mutex for the exact generation that acquired it. */
+const releaseRoleDelivery = (token: DeliveryGeneration): Effect.Effect<void> =>
+  Effect.sync(() => {
+    getRoleDeliveryState().releaseDelivery(token.chatroomId, token.role, token.generation);
+  });
+
+/**
+ * Runs `use` while the role's delivery mutex is held. The release runs on
+ * success, failure, and interruption.
+ */
+const withRoleDelivery = <A, E>(
+  chatroomId: string,
+  role: string,
+  use: () => Effect.Effect<A, E>
+): Effect.Effect<A, E | DeliveryMutexBusyError> =>
+  Effect.acquireRelease(acquireRoleDelivery(chatroomId, role), releaseRoleDelivery).pipe(
+    Effect.flatMap(use),
+    Effect.scoped
+  );
 
 /**
  * Per-daemon native delivery application service.
@@ -661,7 +723,7 @@ export class AgentWorkManager {
       // Capture the delivery generation this recovery belongs to. A stop that
       // supersedes it while recovery is in flight must not let the late
       // callback start reconciling (and delivering) for the next generation.
-      const generation = getRoleDeliveryState().getGeneration(args.chatroomId, args.role);
+      const generation = captureDeliveryGeneration(args.chatroomId, args.role);
       const result = await this.deps.taskService.recoverInFlightTasks({
         chatroomId: args.chatroomId,
         role: args.role,
@@ -678,7 +740,7 @@ export class AgentWorkManager {
         gate.resolveCompletion();
         const superseded =
           this.deps.agentMgr.isStopRequested(args.chatroomId, args.role) ||
-          getRoleDeliveryState().getGeneration(args.chatroomId, args.role) !== generation;
+          !isDeliveryGenerationCurrent(generation);
         if (!this.disposed && args.reconcile !== false && !superseded) {
           void this.requestReconcile({
             chatroomId: args.chatroomId,
@@ -1087,48 +1149,54 @@ export class AgentWorkManager {
   ): Promise<void> {
     const { chatroomId, role } = event;
     const sessionKey = sessionKeyFor(event.pid, event.slot.harnessSessionId);
-    const deliveryState = getRoleDeliveryState();
-    if (!deliveryState.tryAcquireDelivery(chatroomId, role)) {
+    const outcome = await Effect.runPromise(
+      withRoleDelivery(chatroomId, role, () =>
+        Effect.promise(() => this.sendNudgeWhileHoldingDelivery(event, task, sessionKey))
+      ).pipe(Effect.result)
+    );
+    if (outcome._tag === 'Success') return;
+    console.log(
+      `[NativeDelivery:uncovered-nudge-skipped] chatroom=${chatroomId} role=${role} task=${task.taskId} reason=delivery_busy`
+    );
+    // Nothing is committed on a busy mutex, so retry the same step a bounded number of
+    // times before escalating; otherwise the task stays active with no pending trigger.
+    if (attempt + 1 < MAX_UNCOVERED_NUDGE_SEND_ATTEMPTS) {
+      this.scheduleUncoveredAction(event, task, 'nudge', attempt + 1, UNCOVERED_NUDGE_RETRY_MS);
+      return;
+    }
+    await this.escalateUndeliverableNudge(event, task, sessionKey);
+  }
+
+  /** Sends the nudge while the role's delivery mutex is held by the caller. */
+  private async sendNudgeWhileHoldingDelivery(
+    event: AgentTurnEndedEvent,
+    task: { taskId: string },
+    sessionKey: string
+  ): Promise<void> {
+    const { chatroomId, role } = event;
+    const skipReason = this.uncoveredNudgeSkipReason(event, task);
+    if (skipReason) {
       console.log(
-        `[NativeDelivery:uncovered-nudge-skipped] chatroom=${chatroomId} role=${role} task=${task.taskId} reason=delivery_busy`
+        `[NativeDelivery:uncovered-nudge-skipped] chatroom=${chatroomId} role=${role} task=${task.taskId} reason=${skipReason}`
       );
-      // Nothing is committed on a busy mutex, so retry the same step a bounded number of
-      // times before escalating; otherwise the task stays active with no pending trigger.
-      if (attempt + 1 < MAX_UNCOVERED_NUDGE_SEND_ATTEMPTS) {
-        this.scheduleUncoveredAction(event, task, 'nudge', attempt + 1, UNCOVERED_NUDGE_RETRY_MS);
-        return;
-      }
+      return;
+    }
+    try {
+      await Effect.runPromise(
+        this.deps.agentMgr.resumeTurnForSlot({
+          chatroomId,
+          role,
+          prompt: buildUncoveredTurnNudgePrompt({ taskId: task.taskId }),
+        })
+      );
+    } catch (error) {
+      console.error(
+        `[NativeDelivery:uncovered-nudge] chatroom=${chatroomId} role=${role} task=${task.taskId} error=${error instanceof Error ? (error.stack ?? error.message) : String(error)}`
+      );
       await this.escalateUndeliverableNudge(event, task, sessionKey);
       return;
     }
-    const generation = deliveryState.getGeneration(chatroomId, role);
-    try {
-      const skipReason = this.uncoveredNudgeSkipReason(event, task);
-      if (skipReason) {
-        console.log(
-          `[NativeDelivery:uncovered-nudge-skipped] chatroom=${chatroomId} role=${role} task=${task.taskId} reason=${skipReason}`
-        );
-        return;
-      }
-      try {
-        await Effect.runPromise(
-          this.deps.agentMgr.resumeTurnForSlot({
-            chatroomId,
-            role,
-            prompt: buildUncoveredTurnNudgePrompt({ taskId: task.taskId }),
-          })
-        );
-      } catch (error) {
-        console.error(
-          `[NativeDelivery:uncovered-nudge] chatroom=${chatroomId} role=${role} task=${task.taskId} error=${error instanceof Error ? (error.stack ?? error.message) : String(error)}`
-        );
-        await this.escalateUndeliverableNudge(event, task, sessionKey);
-        return;
-      }
-      this.deps.taskService.confirmNudgeSent({ chatroomId, role, taskId: task.taskId, sessionKey });
-    } finally {
-      deliveryState.releaseDelivery(chatroomId, role, generation);
-    }
+    this.deps.taskService.confirmNudgeSent({ chatroomId, role, taskId: task.taskId, sessionKey });
   }
 
   /**
@@ -1743,11 +1811,11 @@ export class AgentWorkManager {
           if (this.disposed || !this.canReconcileRole(params.chatroomId, params.role)) {
             return delivered;
           }
-          const generation = getRoleDeliveryState().getGeneration(params.chatroomId, params.role);
+          const generation = captureDeliveryGeneration(params.chatroomId, params.role);
           const isCurrent = () =>
             this.canReconcileRole(params.chatroomId, params.role) &&
             !this.recoveryGates.has(key) &&
-            getRoleDeliveryState().getGeneration(params.chatroomId, params.role) === generation;
+            isDeliveryGenerationCurrent(generation);
           const tasks = this.deps.taskInboxState.listForRole(params.chatroomId, params.role);
           delivered.push(
             ...(await this.reconcileRole(
