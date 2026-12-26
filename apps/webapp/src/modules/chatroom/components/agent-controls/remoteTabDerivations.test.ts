@@ -305,7 +305,13 @@ describe('resolveHarnessTrigger', () => {
 
   it('shows Loading harnesses… while the report is pending', () => {
     expect(
-      resolveHarnessTrigger({ pending: true, selected: null, versions: {}, directHarnessOnly: [] })
+      resolveHarnessTrigger({
+        pending: true,
+        selected: null,
+        versions: {},
+        directHarnessOnly: [],
+        hasSelectable: false,
+      })
     ).toEqual({ text: 'Loading harnesses…', title: 'Select Harness', ariaLabel: 'Select Harness' });
   });
 
@@ -316,6 +322,7 @@ describe('resolveHarnessTrigger', () => {
         selected: 'cursor-sdk',
         versions: { 'cursor-sdk': { version: '1.0.0', major: 1 } },
         directHarnessOnly: [],
+        hasSelectable: true,
       })
     ).toEqual({
       text: 'Cursor (SDK) v1.0.0',
@@ -326,7 +333,13 @@ describe('resolveHarnessTrigger', () => {
 
   it('explains a settled empty list', () => {
     expect(
-      resolveHarnessTrigger({ pending: false, selected: null, versions: {}, directHarnessOnly: [] })
+      resolveHarnessTrigger({
+        pending: false,
+        selected: null,
+        versions: {},
+        directHarnessOnly: [],
+        hasSelectable: false,
+      })
     ).toEqual({
       text: 'Harness...',
       title: CAPABILITIES_REFRESH_HINT,
@@ -341,6 +354,7 @@ describe('resolveHarnessTrigger', () => {
         selected: null,
         versions: {},
         directHarnessOnly: ['deepseek-sdk'],
+        hasSelectable: false,
       })
     ).toEqual({
       text: 'DeepSeek (SDK)',
@@ -356,6 +370,7 @@ describe('resolveHarnessTrigger', () => {
         selected: 'cursor-sdk',
         versions: {},
         directHarnessOnly: ['deepseek-sdk'],
+        hasSelectable: true,
       })
     ).toEqual({ text: 'Cursor (SDK)', title: 'Select Harness', ariaLabel: 'Select Harness' });
   });
@@ -367,6 +382,18 @@ describe('resolveHarnessTrigger', () => {
         selected: null,
         versions: {},
         directHarnessOnly: [],
+        hasSelectable: true,
+      })
+    ).toEqual({ text: 'Harness...', title: 'Select Harness', ariaLabel: 'Select Harness' });
+  });
+
+  it('prefers the placeholder over the locked name when a selectable harness exists', () => {
+    expect(
+      resolveHarnessTrigger({
+        pending: false,
+        selected: null,
+        versions: {},
+        directHarnessOnly: ['deepseek-sdk'],
         hasSelectable: true,
       })
     ).toEqual({ text: 'Harness...', title: 'Select Harness', ariaLabel: 'Select Harness' });

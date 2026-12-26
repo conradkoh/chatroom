@@ -212,11 +212,12 @@ function selectHarnessTrigger(text: string): HarnessTriggerState {
 /** The trigger when no harness is selected: a choice, a locked name, or an empty list. */
 function unselectedTrigger(args: {
   directHarnessOnly: readonly AgentHarness[];
-  hasSelectable?: boolean | undefined;
+  hasSelectable: boolean;
 }): HarnessTriggerState {
-  const names = args.directHarnessOnly.map((h) => getHarnessDisplayName(h));
   if (args.hasSelectable) return selectHarnessTrigger('Harness...');
-  if (names.length === 0) {
+  const names = args.directHarnessOnly.map((h) => getHarnessDisplayName(h));
+  const notice = directHarnessOnlyInstalledNotice(names);
+  if (notice === null) {
     return {
       text: 'Harness...',
       title: CAPABILITIES_REFRESH_HINT,
@@ -225,7 +226,7 @@ function unselectedTrigger(args: {
   }
   return {
     text: names.join(', '),
-    title: directHarnessOnlyInstalledNotice(names),
+    title: notice,
     ariaLabel: `${names.join(', ')}, ${DIRECT_HARNESS_ONLY_ROW_NOTE.toLowerCase()}`,
   };
 }
@@ -240,7 +241,7 @@ export function resolveHarnessTrigger(args: {
   versions: Partial<Record<AgentHarness, HarnessVersionInfo>>;
   directHarnessOnly: readonly AgentHarness[];
   /** True when the machine offers at least one selectable main-room harness. */
-  hasSelectable?: boolean;
+  hasSelectable: boolean;
 }): HarnessTriggerState {
   if (args.pending) return selectHarnessTrigger(HARNESSES_PENDING_LABEL);
   if (args.selected) {
