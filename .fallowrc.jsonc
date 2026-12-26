@@ -3,8 +3,14 @@
   // Migrated from knip.jsonc
   // Entry points fallow cannot resolve: package.json scripts reach these through `../../scripts/`.
   // Local ESLint plugin sources are loaded by eslint.config.mjs, not imported by app entry points.
-  // `push-target` is executed by .husky/pre-push, and hook files are not part of the import graph.
-  "entry": ["scripts/convex-codegen.ts", "scripts/push-target.ts", "eslint-rules/*.spec.mjs"],
+  // `push-target` runs from .husky/pre-push and `merge-commit` runs from .husky/pre-commit;
+  // hook files are not part of the import graph.
+  "entry": [
+    "scripts/convex-codegen.ts",
+    "scripts/push-target.ts",
+    "scripts/merge-commit.ts",
+    "eslint-rules/*.spec.mjs",
+  ],
   "ignoreDependencies": [
     // Run through `pnpm exec vercel` in the deployment docs and the optional Vercel Actions path.
     "vercel",
