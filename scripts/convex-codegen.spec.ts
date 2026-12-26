@@ -1,0 +1,168 @@
+import { describe, expect, it } from 'bun:test';
+
+import {
+  CONTAINER_CODEGEN_COMMAND,
+  type CodegenDeps,
+  resolveCodegenMode,
+  runCodegen,
+  SKIPPED_WARNING,
+  TURBO_HOST_CODEGEN_COMMAND,
+} from './convex-codegen';
+
+describe('resolveCodegenMode', () => {
+  it('prefers the container when Docker is reachable', () => {
+    expect(resolveCodegenMode({ dockerAvailable: true, env: {} })).toBe('container');
+    expect(
+      resolveCodegenMode({
+        dockerAvailable: true,
+        env: { CONVEX_DEPLOYMENT: 'local:local-acme-demo' },
+      })
+    ).toBe('container');
+  });
+
+  it('falls back to host codegen when Docker is unreachable and a selection exists', () => {
+    expect(
+      resolveCodegenMode({
+        dockerAvailable: false,
+        env: { CONVEX_DEPLOYMENT: 'local:local-acme-demo' },
+      })
+    ).toBe('host');
+    expect(
+      resolveCodegenMode({
+        dockerAvailable: false,
+        env: { CONVEX_DEPLOY_KEY: 'dev:fake-not-a-real-key' },
+      })
+    ).toBe('host');
+    expect(
+      resolveCodegenMode({
+        dockerAvailable: false,
+        env: {
+          CONVEX_SELF_HOSTED_URL: 'http://convex-backend:3210',
+          CONVEX_SELF_HOSTED_ADMIN_KEY: 'fake-admin-key',
+        },
+      })
+    ).toBe('host');
+  });
+
+  it('skips when Docker is unreachable and no complete selection exists', () => {
+    expect(resolveCodegenMode({ dockerAvailable: false, env: {} })).toBe('skip');
+    expect(
+      resolveCodegenMode({
+        dockerAvailable: false,
+        env: { CONVEX_DEPLOYMENT: '', CONVEX_DEPLOY_KEY: '' },
+      })
+    ).toBe('skip');
+    expect(
+      resolveCodegenMode({
+        dockerAvailable: false,
+        env: { CONVEX_SELF_HOSTED_URL: 'http://convex-backend:3210' },
+      })
+    ).toBe('skip');
+    expect(
+      resolveCodegenMode({
+        dockerAvailable: false,
+        env: { CONVEX_SELF_HOSTED_ADMIN_KEY: 'fake-admin-key' },
+      })
+    ).toBe('skip');
+  });
+});
+
+describe('codegen paths', () => {
+  it('rebuilds the container recipe so convex changes reach the image', () => {
+    expect(CONTAINER_CODEGEN_COMMAND).toEqual([
+      'docker',
+      'compose',
+      'run',
+      '--rm',
+      '--build',
+      'codegen',
+    ]);
+  });
+
+  it('keeps the host fallback on the turbo backend task', () => {
+    expect(TURBO_HOST_CODEGEN_COMMAND).toEqual([
+      'pnpm',
+      'turbo',
+      'run',
+      'codegen',
+      '--filter=@workspace/backend',
+      '--output-logs=errors-only',
+    ]);
+  });
+});
+
+function fakeDeps(overrides: Partial<CodegenDeps> = {}) {
+  const calls: string[] = [];
+  const warnings: string[] = [];
+  const deps: CodegenDeps = {
+    env: {},
+    probeDocker: () => true,
+    spawnContainer: async () => {
+      calls.push('container');
+      return 0;
+    },
+    spawnHost: async () => {
+      calls.push('host');
+      return 0;
+    },
+    warn: (message) => warnings.push(message),
+    ...overrides,
+  };
+  return { deps, calls, warnings };
+}
+
+describe('runCodegen', () => {
+  it('runs only the container path when Docker is reachable', async () => {
+    const { deps, calls, warnings } = fakeDeps();
+
+    expect(await runCodegen(deps)).toBe(0);
+    expect(calls).toEqual(['container']);
+    expect(warnings).toEqual([]);
+  });
+
+  it('runs only the host path when Docker is unreachable with a selection', async () => {
+    const { deps, calls, warnings } = fakeDeps({
+      env: { CONVEX_DEPLOYMENT: 'local:local-acme-demo' },
+      probeDocker: () => false,
+    });
+
+    expect(await runCodegen(deps)).toBe(0);
+    expect(calls).toEqual(['host']);
+    expect(warnings).toEqual([]);
+  });
+
+  it('takes the host path inside the container self-hosted environment without a second container', async () => {
+    const { deps, calls, warnings } = fakeDeps({
+      env: {
+        CONVEX_SELF_HOSTED_URL: 'http://convex-backend:3210',
+        CONVEX_SELF_HOSTED_ADMIN_KEY: 'fake-admin-key',
+      },
+      probeDocker: () => false,
+    });
+
+    expect(await runCodegen(deps)).toBe(0);
+    expect(calls).toEqual(['host']);
+    expect(warnings).toEqual([]);
+  });
+
+  it('warns once on one line and exits 0 when no path is available', async () => {
+    const { deps, calls, warnings } = fakeDeps({ probeDocker: () => false });
+
+    expect(await runCodegen(deps)).toBe(0);
+    expect(calls).toEqual([]);
+    expect(warnings).toEqual([SKIPPED_WARNING]);
+    expect(SKIPPED_WARNING.includes('\n')).toBe(false);
+  });
+
+  it('propagates the exit code of the selected path', async () => {
+    const containerDeps = fakeDeps({ spawnContainer: async () => 7 }).deps;
+    expect(await runCodegen(containerDeps)).toBe(7);
+
+    const hostDeps = fakeDeps({
+      env: { CONVEX_DEPLOY_KEY: 'dev:fake-not-a-real-key' },
+      probeDocker: () => false,
+      spawnHost: async () => 9,
+    }).deps;
+    expect(await runCodegen(hostDeps)).toBe(9);
+  });
+});
