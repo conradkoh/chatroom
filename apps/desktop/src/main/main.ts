@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { app, BrowserWindow } from 'electron';
 
+import { resolveAppIconPath } from './app-icon';
 import { createShellStateBroadcast, registerShellIpc } from './ipc';
 import { createModuleViewHost, SHELL_BACKGROUND } from './module-views';
 import { createFileSettingsStore } from './settings-store';
@@ -16,6 +17,19 @@ const PRELOAD_PATH = path.join(moduleDir, '../preload/preload.js');
 const RENDERER_INDEX_PATH = path.join(moduleDir, '../renderer/index.html');
 const RENDERER_DEV_URL = process.env.ELECTRON_RENDERER_URL;
 
+function appIconPath(): string {
+  return resolveAppIconPath({
+    isPackaged: app.isPackaged,
+    appPath: app.getAppPath(),
+    resourcesPath: process.resourcesPath,
+  });
+}
+
+function applyDevDockIcon(): void {
+  if (process.platform !== 'darwin' || app.isPackaged) return;
+  app.dock?.setIcon(appIconPath());
+}
+
 function createMainWindow(): void {
   const win = new BrowserWindow({
     width: DEFAULT_WINDOW.width,
@@ -23,6 +37,7 @@ function createMainWindow(): void {
     minWidth: DEFAULT_WINDOW.minWidth,
     minHeight: DEFAULT_WINDOW.minHeight,
     title: 'Chatroom',
+    icon: appIconPath(),
     backgroundColor: SHELL_BACKGROUND,
     show: false,
     webPreferences: {
@@ -99,6 +114,7 @@ function createMainWindow(): void {
 }
 
 void app.whenReady().then(() => {
+  applyDevDockIcon();
   createMainWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
