@@ -22,7 +22,7 @@ Agents without a harness (`agentType: 'custom'`) are not native. They keep the `
 
 **Current native harnesses:** `cursor-sdk`, `opencode-sdk`, `pi-sdk`, `claude-sdk`, `codex-sdk`, `antigravity-sdk`, `deepseek-sdk`.
 
-`deepseek-sdk` is direct-harness only: its `RemoteAgentService` defines `spawn()` and `resumeTurn()` to throw `DIRECT_HARNESS_ONLY_REFUSAL`, and main-room choices exclude it with `isMainRoomHarness`. Keep it in the machine report, `chatroom harness status`, and the direct-harness, workspace, and agentic-query controls.
+`deepseek-sdk` is direct-harness only: its `RemoteAgentService` defines `spawn()` and `resumeTurn()` to throw `DIRECT_HARNESS_ONLY_REFUSAL`, and main-room choices exclude it with `isMainRoomHarness`. A main-room surface that receives a machine report of an excluded harness must name it and print this sentence: DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only. Keep it in the machine report, `chatroom harness status`, and the direct-harness, workspace, and agentic-query controls.
 
 **Turn-end policy:** Native harnesses idle in-process after each turn. The daemon emits `native:waiting` without calling `resumeTurn` when the agent has no active assigned work (`task.acknowledged` / `task.inProgress`). Task injection uses `resumeTurn` only when delivering user work.
 
@@ -340,7 +340,7 @@ When a new `agent.requestStart` arrives for the same chatroom+role, the daemon t
 
 Native harnesses (`cursor-sdk`, `opencode-sdk`, `pi-sdk`, `claude-sdk`, `codex-sdk`, `antigravity-sdk`) idle in-process after each turn; the daemon injects tasks via `resumeTurnForSlot` instead of turn-end auto-resume.
 
-`deepseek-sdk` is direct-harness only: it refuses main-room `spawn` and `resumeTurn` with `DIRECT_HARNESS_ONLY_REFUSAL` and is excluded from main-room choices with `filterMainRoomHarnesses`.
+`deepseek-sdk` is direct-harness only: it refuses main-room `spawn` and `resumeTurn` with `DIRECT_HARNESS_ONLY_REFUSAL` and is excluded from main-room choices with `filterMainRoomHarnesses`. A main-room surface that receives a machine report of an excluded harness must name it and print this sentence: DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only.
 
 A **restart** always kills via `doStop` regardless of resume state; a repeated
 `requestStart` is an idempotent ensure when the daemon still tracks a live PID.

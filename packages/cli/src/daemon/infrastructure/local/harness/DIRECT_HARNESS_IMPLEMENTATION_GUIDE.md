@@ -315,7 +315,7 @@ Once the harness capabilities publish succeeds:
 
 ## Direct-harness-only harnesses
 
-A harness that runs direct-harness sessions only is listed in `MAIN_ROOM_EXCLUDED_HARNESSES` in `services/backend/src/domain/entities/agent.ts`. Main-room surfaces call `isMainRoomHarness` or `filterMainRoomHarnesses` from that module. Its `RemoteAgentService` defines `spawn()` and `resumeTurn()` to throw `DIRECT_HARNESS_ONLY_REFUSAL`, so a persisted or directly configured main-room start or turn resume refuses before any child process starts. Keep the harness in `AGENT_HARNESSES`, the machine report, `chatroom harness status`, the direct-harness selector, and the workspace and agentic-query controls.
+A harness that runs direct-harness sessions only is listed in `MAIN_ROOM_EXCLUDED_HARNESSES` in `services/backend/src/domain/entities/agent.ts`. Main-room surfaces call `isMainRoomHarness` or `filterMainRoomHarnesses` from that module. A main-room surface that receives a machine report of an excluded harness must name it and print this sentence: DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only. Its `RemoteAgentService` defines `spawn()` and `resumeTurn()` to throw `DIRECT_HARNESS_ONLY_REFUSAL`, so a persisted or directly configured main-room start or turn resume refuses before any child process starts. Keep the harness in `AGENT_HARNESSES`, the machine report, `chatroom harness status`, the direct-harness selector, and the workspace and agentic-query controls.
 
 ## Design notes from production harnesses
 

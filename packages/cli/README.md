@@ -227,7 +227,11 @@ Each session fixes its provider, model, and reasoning level when it starts; star
 
 **Direct-harness only:**
 
-`deepseek-sdk` runs direct-harness sessions only. Main-room agent choices hide **DeepSeek (SDK)**, while the machine report, `chatroom machine harness status`, the direct-harness selector, and the agentic-query harness controls keep it. A main-room agent configured as `deepseek-sdk` fails its start and its turn resume with this message:
+`deepseek-sdk` runs direct-harness sessions only. Main-room surfaces do not offer **DeepSeek (SDK)** as a choice; they state the limit with this sentence:
+
+> DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only.
+
+The machine report, `chatroom machine harness status`, the direct-harness selector, and the agentic-query harness controls keep it. A main-room agent configured as `deepseek-sdk` fails its start and its turn resume with this message:
 
 > DeepSeek (SDK) is available for direct-harness sessions only. Main-room agents are not supported.
 
