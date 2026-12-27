@@ -9,10 +9,10 @@ Every new harness must integrate with the local AI Gateway when its SDK supports
 Follow these steps to integrate a harness:
 
 1. Add a `<harness>-routing.ts` helper under `../infrastructure/local/harness/gateway-routing/` for the provider declaration, child environment, or daemon-managed file.
-2. Add the harness model definitions to `ActiveAIGatewayConfig` in `../infrastructure/local/harness/gateway-routing/active-routing.ts`, and publish them from `AIGatewayRuntime`. The runtime is the only publisher. It publishes routing on start and config changes. It clears routing on stop, start failure, or last deletion.
+2. Add the harness model definitions to `ActiveAIGatewayConfig` in `../infrastructure/local/harness/gateway-routing/active-routing.ts`, and publish them from `AIGatewayRuntime`. The runtime is the only publisher (see [Activation lifecycle](#activation-lifecycle)).
 3. Add the harness id to the `GatewayHarness` union in `../infrastructure/local/harness/gateway-routing/selection.ts`. Extend `assertGatewayModelSelection(model, harness)` to check the harness model catalog.
 4. Include the `chatroom-local-ai-gateway` provider and models in the main-room `listModels()` and the direct-harness `listProviders()` while the gateway is enabled and ready. Omit the gateway entries when active routing is absent. Filter stale gateway entries from already-spawned processes. Keep the direct provider entries unchanged.
-5. Call `assertGatewayModelSelection(model, harness)` in `spawn()`, `resumeTurn()`, `newSession()`, and `resumeSession()` before a child process starts. A saved gateway selection must fail with a clear error and must not fall back to the direct provider.
+5. Call `assertGatewayModelSelection(model, harness)` in `spawn()`, `newSession()`, and `resumeSession()` before a child process or session starts. `resumeTurn()` reuses the model chosen at spawn and takes no model argument. A saved gateway selection must fail with a clear error and must not fall back to the direct provider.
 6. Add focused tests for gateway listing, stale-entry filtering, and selection refusal.
 
 ### Gateway exception
@@ -21,7 +21,7 @@ Use an exception only when the harness SDK cannot accept a custom base URL or pr
 
 1. Leave the harness id out of `GatewayHarness`.
 2. Do not list `chatroom-local-ai-gateway` models for the harness.
-3. State the SDK limitation in the harness section of `packages/cli/README.md` and in the harness reference table of `../infrastructure/local/harness/services/HARNESS_GUIDE.md`.
+3. State the SDK limitation in the harness section of `packages/cli/README.md` and in the "Existing harness reference" table (section 7) of `../infrastructure/local/harness/services/HARNESS_GUIDE.md`.
 4. Record the limitation and the reason in the harness design note under `memory/architecture/`.
 
 Current gateway integrations are `opencode-sdk`, `pi-sdk`, and `deepseek-sdk`. `claude-sdk`, `cursor-sdk`, `codex-sdk`, and `antigravity-sdk` have no gateway integration today. These gaps are existing limitations. They are not acceptable for a new harness.

@@ -38,7 +38,7 @@ Follow these steps for a new harness:
 3. Add the harness gateway model definitions to `active-routing.ts`. Extend `assertGatewayModelSelection()` to check the harness model catalog.
 4. Include the `chatroom-local-ai-gateway` models in `listModels()` for the main-room `RemoteAgentService` and `listProviders()` for the direct-harness `BoundHarness`.
 5. List the gateway models only while active routing exists. Omit them when the gateway is disabled or not ready.
-6. Call `assertGatewayModelSelection(model, '<harness-id>')` in `spawn()`, `resumeTurn()`, `newSession()`, and `resumeSession()` before a child starts.
+6. Call `assertGatewayModelSelection(model, '<harness-id>')` in `spawn()`, `newSession()`, and `resumeSession()` before a child process or session starts. `resumeTurn()` reuses the model chosen at spawn and takes no model argument.
 7. Keep the direct provider entries unchanged. Filter stale gateway entries from already-spawned processes.
 8. Add tests for gateway listing, stale-entry filtering, and selection refusal.
 
@@ -49,7 +49,7 @@ Use an exception only when the SDK cannot accept a custom base URL or provider d
 1. Leave the harness id out of `GatewayHarness` in `gateway-routing/selection.ts`.
 2. Do not list `chatroom-local-ai-gateway` models for the harness.
 3. State the SDK limitation in the harness section of `packages/cli/README.md`.
-4. Add the limitation to the "Existing harness reference" table in section 7 of this guide and to the direct-harness guide.
+4. Add the limitation to the "Existing harness reference" table in section 7 of this guide.
 5. Record the limitation and the reason in the harness design note under `memory/architecture/`.
 
 Current gateway integrations are `opencode-sdk`, `pi-sdk`, and `deepseek-sdk`. `claude-sdk`, `cursor-sdk`, `codex-sdk`, and `antigravity-sdk` have no gateway integration today. These gaps are existing limitations. They are not acceptable for a new harness.

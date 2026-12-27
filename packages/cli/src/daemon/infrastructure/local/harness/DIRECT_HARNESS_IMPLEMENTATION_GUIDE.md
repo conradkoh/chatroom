@@ -159,7 +159,7 @@ For the direct-harness half:
 4. Give the child process the gateway route through the harness routing helper: provider declaration, environment variable, or daemon-managed file.
 5. Keep the direct provider models unchanged.
 
-The main-room `RemoteAgentService` follows the same rules: `listModels()` includes the gateway models, and `spawn()` and `resumeTurn()` call `assertGatewayModelSelection()`. Follow [`./services/HARNESS_GUIDE.md`](./services/HARNESS_GUIDE.md#local-ai-gateway-integration).
+The main-room `RemoteAgentService` follows the same rules: `listModels()` includes the gateway models, and `spawn()` calls `assertGatewayModelSelection()`. `resumeTurn()` reuses the model chosen at spawn. Follow [`./services/HARNESS_GUIDE.md`](./services/HARNESS_GUIDE.md#local-ai-gateway-integration).
 
 ### Gateway exception
 
@@ -335,7 +335,7 @@ Every new harness must serve main-room agents through its `RemoteAgentService` (
 - [ ] Per-harness routing helper added under `packages/cli/src/daemon/infrastructure/local/harness/gateway-routing/`
 - [ ] Gateway model definitions published through `active-routing.ts` by `AIGatewayRuntime`
 - [ ] `listProviders()` and `listModels()` include gateway models while active routing exists
-- [ ] `assertGatewayModelSelection()` called before `newSession()`, `resumeSession()`, `spawn()`, and `resumeTurn()`
+- [ ] `assertGatewayModelSelection()` called before `newSession()`, `resumeSession()`, and `spawn()`
 - [ ] Gateway listing, stale-entry filtering, and selection refusal tests added
 - [ ] Gateway exception recorded per "Gateway exception" when the SDK cannot route through the gateway
 
@@ -465,5 +465,6 @@ Put optional SDK package helpers inside `packages/cli/src/daemon/infrastructure/
 ## Related docs
 
 - SDK service pattern and `services/` helpers: [`./services/HARNESS_GUIDE.md`](./services/HARNESS_GUIDE.md)
+- Local AI Gateway contract and current integrations: [`../../../ai-gateway/README.md`](../../../ai-gateway/README.md)
 - Domain `BoundHarness` API: `packages/cli/src/daemon/domain/entities/bound-harness.ts`
 - Direct-harness subscribers: `packages/cli/src/daemon/entry/shared-harness/` and `packages/cli/src/daemon/entry/agentic-query/`

@@ -19,7 +19,7 @@ A harness could also ship without local AI Gateway support. Its gateway models t
 ## Decisions
 
 1. **A harness supports both session modes.** A new harness must support direct-harness sessions and main-room team sessions. A harness that supports only one session mode is a bug.
-2. **A harness integrates with the local AI Gateway where its SDK allows it.** A new harness must show `chatroom-local-ai-gateway` models in `listModels()` and `listProviders()` so they appear in the model selector. When the SDK cannot accept a custom base URL or provider declaration, record the exception in the harness guide, `packages/cli/README.md`, and the harness design note in `memory/architecture/`.
+2. **A harness integrates with the local AI Gateway where its SDK allows it.** A new harness must show `chatroom-local-ai-gateway` models in `listModels()` and `listProviders()` so they appear in the model selector. When the SDK cannot accept a custom base URL or provider declaration, leave the harness id out of `GatewayHarness` and do not list gateway models for the harness. Record the exception in the harness section of `packages/cli/README.md`, the "Existing harness reference" table (section 7) of `HARNESS_GUIDE.md`, and the harness design note in `memory/architecture/`.
 3. **The rule applies to new harnesses.** Existing harnesses keep their documented limitations until follow-up work closes them. Do not treat an existing gap as acceptable for a new harness.
 
 ## Where the rule lives
