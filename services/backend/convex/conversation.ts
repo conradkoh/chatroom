@@ -16,11 +16,13 @@ import {
 } from '../src/domain/usecase/conversation/resolve-page-window';
 import {
   findFirstMarker,
+  findNewestTimelineMessage,
   findSessionEndExclusive,
   getSessionMarkerOrThrow,
   narrowEndExclusive,
   resolveSessionMessageCount,
   resolveSessionWindow,
+  resolveTimelineUpperBound,
 } from '../src/domain/usecase/conversation/resolve-session-window';
 import { enrichMessages } from '../src/domain/usecase/message/enrich-messages';
 
@@ -28,7 +30,9 @@ import { enrichMessages } from '../src/domain/usecase/message/enrich-messages';
 const MAX_PAGE_TAIL_LIMIT = 100;
 
 /**
- * Reads one ascending timeline batch in `[startedAt, endExclusive)`.
+ * Reads one timeline batch in `[startedAt, endExclusive)` or `[startedAt,
+ * newestCreationTime]`. `order: 'desc'` selects batches newest-first and
+ * reverses each batch to chronological order before enrichment.
  *
  * `listPageMessages`, `listSessionMessages` and `listPreSessionMessages` share
  * this read, so their range, timeline filter, order and enrichment cannot drift.
@@ -41,31 +45,35 @@ async function readTimelineBatch(
     /** Inclusive lower bound. `null` reads from the start of the chatroom. */
     startedAt: number | null;
     endExclusive: number | null;
+    /** Inclusive upper snapshot bound. `null` uses only `endExclusive`. */
+    newestCreationTime: number | null;
+    order: 'asc' | 'desc';
     paginationOpts: PaginationOptions;
     includeDocumentBodies: boolean;
   }
 ) {
+  const upper = resolveTimelineUpperBound(args.endExclusive, args.newestCreationTime);
   const result = await ctx.db
     .query('chatroom_messages')
     .withIndex('by_chatroom', (q) => {
       const base = q.eq('chatroomId', args.chatroomId);
       const fromStart = args.startedAt === null ? base : base.gte('_creationTime', args.startedAt);
-      return args.endExclusive === null
-        ? fromStart
-        : fromStart.lt('_creationTime', args.endExclusive);
+      if (upper === null) return fromStart;
+      return upper.inclusive
+        ? fromStart.lte('_creationTime', upper.time)
+        : fromStart.lt('_creationTime', upper.time);
     })
     .filter((q) => q.and(...NON_TIMELINE_MESSAGE_TYPES.map((t) => q.neq(q.field('type'), t))))
-    .order('asc')
+    .order(args.order)
     .paginate(args.paginationOpts);
-  const hasBacklogReferences = result.page.some(
-    (message) => message.attachedBacklogItemIds?.length
-  );
+  const rows = args.order === 'desc' ? [...result.page].reverse() : result.page;
+  const hasBacklogReferences = rows.some((message) => message.attachedBacklogItemIds?.length);
   const backlogChatroomId = hasBacklogReferences
     ? (await requireAvailableBacklogChatroom(ctx, args.sessionId, args.chatroomId)).chatroomId
     : undefined;
   return {
     ...result,
-    page: await enrichMessages(ctx, result.page, {
+    page: await enrichMessages(ctx, rows, {
       documents: args.includeDocumentBodies,
       backlogChatroomId,
     }),
@@ -134,6 +142,8 @@ export const listPageMessages = query({
       chatroomId: args.chatroomId,
       startedAt: start._creationTime,
       endExclusive: args.endExclusive ?? null,
+      newestCreationTime: null,
+      order: 'asc',
       paginationOpts: args.paginationOpts,
       includeDocumentBodies: args.includeDocumentBodies ?? false,
     });
@@ -198,13 +208,40 @@ export const getSessionMessageCount = query({
 });
 
 /**
- * Timeline messages of one conversation session, paginated ascending.
+ * The `_creationTime` of the chatroom's newest timeline row, or `null` when the
+ * chatroom has no timeline row. The webapp captures this value on page
+ * selection and passes it as `newestCreationTime` to a newest-first read.
+ */
+export const getLatestTimelineCreationTime = query({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+  },
+  handler: async (ctx, args) => {
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const row = await findNewestTimelineMessage(ctx, args.chatroomId);
+    return row?._creationTime ?? null;
+  },
+});
+
+/**
+ * Timeline messages of one conversation session, paginated.
  *
  * `sessionMarkerId` must be a New Session marker in this chatroom; otherwise the
  * query rejects with `SESSION_NOT_FOUND` or `NOT_A_SESSION_START`. The range
  * starts at the marker row, inclusive. The backend derives the end from the next
  * marker, so a caller cannot read past the session or widen it with `null`. A
  * supplied `endExclusive` may narrow the range but never extend it.
+ *
+ * Omit `newestFirst` for ascending pages (the CLI and agent history). When
+ * `newestFirst` is true, batches start at the newest row and walk downward,
+ * and each batch stays chronological. A `continueCursor` from a newest-first
+ * call must return with the same `newestFirst` and `newestCreationTime`;
+ * Convex rejects a cursor from a different query or range.
+ *
+ * `newestCreationTime` is an inclusive upper snapshot bound. The query uses the
+ * tighter of it and `endExclusive`, and a tie keeps `endExclusive` so a
+ * next-session marker stays out. It never widens a closed session.
  */
 export const listSessionMessages = query({
   args: {
@@ -215,6 +252,10 @@ export const listSessionMessages = query({
     paginationOpts: paginationOptsValidator,
     /** Agent history surfaces only: resolve each document row's pinned body excerpt. */
     includeDocumentBodies: v.optional(v.boolean()),
+    /** True: batches start at the newest row, chronological within each batch. */
+    newestFirst: v.optional(v.boolean()),
+    /** Inclusive upper snapshot bound; tighter of it and `endExclusive`. */
+    newestCreationTime: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
@@ -232,6 +273,8 @@ export const listSessionMessages = query({
       chatroomId: args.chatroomId,
       startedAt: marker._creationTime,
       endExclusive: narrowEndExclusive(derivedEndExclusive, args.endExclusive),
+      newestCreationTime: args.newestCreationTime ?? null,
+      order: args.newestFirst ? 'desc' : 'asc',
       paginationOpts: args.paginationOpts,
       includeDocumentBodies: args.includeDocumentBodies ?? false,
     });
@@ -239,13 +282,23 @@ export const listSessionMessages = query({
 });
 
 /**
- * Timeline messages of the pre-session page, paginated ascending.
+ * Timeline messages of the pre-session page, paginated.
  *
  * The range is every timeline row before the first New Session marker, or every
  * timeline row when the chatroom has no marker. The backend derives the end
  * from the first marker, so a caller cannot read into a session. A supplied
  * `endExclusive` may narrow the range but never extend it, and `null` cannot
  * open a closed pre-session range.
+ *
+ * Omit `newestFirst` for ascending pages. When `newestFirst` is true, batches
+ * start at the newest row and walk downward, and each batch stays chronological.
+ * A `continueCursor` from a newest-first call must return with the same
+ * `newestFirst` and `newestCreationTime`; Convex rejects a cursor from a
+ * different query or range.
+ *
+ * `newestCreationTime` is an inclusive upper snapshot bound. The query uses the
+ * tighter of it and `endExclusive`, and a tie keeps `endExclusive` so the first
+ * marker stays out. It never widens a closed pre-session range.
  */
 export const listPreSessionMessages = query({
   args: {
@@ -253,15 +306,22 @@ export const listPreSessionMessages = query({
     chatroomId: v.id('chatroom_rooms'),
     endExclusive: v.union(v.number(), v.null()),
     paginationOpts: paginationOptsValidator,
+    /** True: batches start at the newest row, chronological within each batch. */
+    newestFirst: v.optional(v.boolean()),
+    /** Inclusive upper snapshot bound; tighter of it and `endExclusive`. */
+    newestCreationTime: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     const firstMarker = await findFirstMarker(ctx, args.chatroomId);
+    const derivedEndExclusive = firstMarker === null ? null : firstMarker._creationTime;
     return readTimelineBatch(ctx, {
       sessionId: args.sessionId,
       chatroomId: args.chatroomId,
       startedAt: null,
-      endExclusive: narrowEndExclusive(firstMarker?._creationTime ?? null, args.endExclusive),
+      endExclusive: narrowEndExclusive(derivedEndExclusive, args.endExclusive),
+      newestCreationTime: args.newestCreationTime ?? null,
+      order: args.newestFirst ? 'desc' : 'asc',
       paginationOpts: args.paginationOpts,
       includeDocumentBodies: false,
     });

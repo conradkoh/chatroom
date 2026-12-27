@@ -169,18 +169,62 @@ export function narrowEndExclusive(
   return Math.min(suppliedEndExclusive, derivedEndExclusive);
 }
 
-/** The earliest timeline row in the chatroom, or `null` when none exists. */
-async function findEarliestTimelineMessage(
+type TimelineUpperBound = { time: number; inclusive: boolean };
+
+/** The exclusive bound of `endExclusive`, or `null` when the page is open. */
+function endExclusiveBound(endExclusive: number | null): TimelineUpperBound | null {
+  return endExclusive === null ? null : { time: endExclusive, inclusive: false };
+}
+
+/** The inclusive snapshot bound, or `null` when the caller sent none. */
+function snapshotBound(newestCreationTime: number | null): TimelineUpperBound | null {
+  return newestCreationTime === null ? null : { time: newestCreationTime, inclusive: true };
+}
+
+/**
+ * The tighter upper bound of the page end (exclusive) and the snapshot bound
+ * (inclusive). `endExclusive` wins a tie so a next-session marker stays out.
+ */
+export function resolveTimelineUpperBound(
+  endExclusive: number | null,
+  newestCreationTime: number | null
+): TimelineUpperBound | null {
+  const end = endExclusiveBound(endExclusive);
+  const snapshot = snapshotBound(newestCreationTime);
+  if (end === null) return snapshot;
+  if (snapshot === null) return end;
+  return snapshot.time < end.time ? snapshot : end;
+}
+
+/** The first or last timeline row in `_creationTime` order, or `null` when none exists. */
+async function findEdgeTimelineMessage(
   ctx: Pick<QueryCtx, 'db'>,
-  chatroomId: Id<'chatroom_rooms'>
+  chatroomId: Id<'chatroom_rooms'>,
+  order: 'asc' | 'desc'
 ): Promise<Doc<'chatroom_messages'> | null> {
   const rows = await ctx.db
     .query('chatroom_messages')
     .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
     .filter((q) => q.and(...NON_TIMELINE_MESSAGE_TYPES.map((t) => q.neq(q.field('type'), t))))
-    .order('asc')
+    .order(order)
     .take(1);
   return rows[0] ?? null;
+}
+
+/** The earliest timeline row in the chatroom, or `null` when none exists. */
+async function findEarliestTimelineMessage(
+  ctx: Pick<QueryCtx, 'db'>,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<Doc<'chatroom_messages'> | null> {
+  return await findEdgeTimelineMessage(ctx, chatroomId, 'asc');
+}
+
+/** The chatroom's newest timeline row, or `null` when none exists. */
+export async function findNewestTimelineMessage(
+  ctx: Pick<QueryCtx, 'db'>,
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<Doc<'chatroom_messages'> | null> {
+  return await findEdgeTimelineMessage(ctx, chatroomId, 'desc');
 }
 
 /** Resolves the chatroom-level empty and pre-session facts with two one-row index reads. */
