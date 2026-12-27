@@ -255,9 +255,15 @@ export async function requireDeepseekLaunch(
   throw new Error(`deepseek-sdk unavailable: ${reason}`);
 }
 
-/** Flags for `dsh`: the sdk profile and an optional daemon-managed patch layer. */
-export function deepseekLaunchArgs(patchPath: string | undefined): string[] {
-  return ['--profile', 'sdk', ...(patchPath ? ['--patch', patchPath] : [])];
+/** Flags for `dsh`: the sdk profile and any daemon-managed patch layers. */
+export function deepseekLaunchArgs(...patchPaths: (string | undefined)[]): string[] {
+  return [
+    '--profile',
+    'sdk',
+    ...patchPaths
+      .filter((path): path is string => typeof path === 'string' && path.length > 0)
+      .flatMap((path) => ['--patch', path]),
+  ];
 }
 
 export interface BuildDeepseekChildEnvInput {
@@ -266,12 +272,14 @@ export interface BuildDeepseekChildEnvInput {
   gatewayRouting?: HarnessGatewayRouting | undefined;
   gatewayPatchPath?: string | undefined;
   gatewayModelsActive: boolean;
+  /** Explicit preset for a main-room child. Omitted deletes inherited DSH_PERMISSION_MODE. */
+  permissionMode?: string | undefined;
 }
 
 /**
  * Build the child environment: daemon-managed DSH_HOME, disabled telemetry,
- * no inherited permission-mode override, and gateway variables only while a
- * gateway route is active.
+ * an explicit permission mode when given else no inherited value, and gateway
+ * variables only while a gateway route is active.
  */
 export function buildDeepseekChildEnv(input: BuildDeepseekChildEnvInput): NodeJS.ProcessEnv {
   if (!input.dshHome || input.dshHome.trim().length === 0) {
@@ -280,6 +288,7 @@ export function buildDeepseekChildEnv(input: BuildDeepseekChildEnvInput): NodeJS
   const env: NodeJS.ProcessEnv = { ...input.baseEnv };
   delete env.DSH_HOME;
   delete env.DSH_PERMISSION_MODE;
+  if (input.permissionMode !== undefined) env.DSH_PERMISSION_MODE = input.permissionMode;
   env.DSH_HOME = input.dshHome;
   env.DSH_TELEMETRY_MODE = 'DISABLED';
 
