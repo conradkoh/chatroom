@@ -87,6 +87,21 @@ type ApplyFeedback =
     }
   | null;
 
+type ApplyNoticeState = {
+  nonce: number;
+  sourceModel: string;
+  targetBaseModels: Set<string>;
+  sourceConnectionIds: string[];
+};
+
+function targetsSettled(models: ModelRoutingView[], applyNotice: ApplyNoticeState | null): boolean {
+  if (applyNotice === null) return true;
+  return [...applyNotice.targetBaseModels].every((baseModel) => {
+    const target = models.find((entry) => entry.baseModel === baseModel);
+    return target === undefined || sameOrder(target.connectionIds, applyNotice.sourceConnectionIds);
+  });
+}
+
 export function ModelPrecedencePanel({
   models,
   warning,
@@ -109,12 +124,7 @@ export function ModelPrecedencePanel({
   const [activeApplyPlan, setActiveApplyPlan] = useState<ApplyPrecedencePlan | null>(null);
   const [applyInProgress, setApplyInProgress] = useState(false);
   const applyInProgressRef = useRef(false);
-  const [applyNotice, setApplyNotice] = useState<{
-    nonce: number;
-    sourceModel: string;
-    targetBaseModels: Set<string>;
-    sourceConnectionIds: string[];
-  } | null>(null);
+  const [applyNotice, setApplyNotice] = useState<ApplyNoticeState | null>(null);
   const applyNoticeNonceRef = useRef(0);
   const [applyFeedback, setApplyFeedback] = useState<ApplyFeedback>(null);
   const applyTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -255,14 +265,7 @@ export function ModelPrecedencePanel({
   };
 
   const displayedDialogPlan = activeApplyPlan ?? dialogPlan;
-  const settleReady =
-    applyNotice === null ||
-    [...applyNotice.targetBaseModels].every((baseModel) => {
-      const target = models.find((entry) => entry.baseModel === baseModel);
-      return (
-        target === undefined || sameOrder(target.connectionIds, applyNotice.sourceConnectionIds)
-      );
-    });
+  const settleReady = targetsSettled(models, applyNotice);
   const applyingFeedback =
     applyFeedback?.kind === 'applying'
       ? applyFeedback

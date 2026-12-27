@@ -102,21 +102,37 @@ function snapshot(): GatewaySnapshot {
   };
 }
 
-function targetCardRows(): string[] {
-  const heading = screen.getByRole('heading', { level: 4, name: TARGET_HEADING });
-  const card = heading.closest('div.flex.flex-col.gap-3') as HTMLElement;
+function targetCard(): HTMLElement | null {
+  const heading = screen.queryByRole('heading', { level: 4, name: TARGET_HEADING });
+  if (!heading) return null;
+  return heading.closest<HTMLElement>('div.flex.flex-col.gap-3');
+}
+
+function rowTexts(card: HTMLElement): string[] {
   return within(card)
     .queryAllByRole('listitem')
     .map((row) => row.textContent ?? '');
+}
+
+function targetCardRows(): string[] {
+  const card = targetCard();
+  if (!card) throw new Error(`Target card not found for ${TARGET_HEADING}`);
+  return rowTexts(card);
+}
+
+const SETTLED_ROW_LABELS = ['Work account', 'Personal account'];
+
+function hasSettledOrder(rows: string[]): boolean {
+  return (
+    rows.length === SETTLED_ROW_LABELS.length &&
+    SETTLED_ROW_LABELS.every((label, index) => rows[index]?.includes(label) === true)
+  );
 }
 
 interface Probe {
   banner: boolean;
   notice: boolean;
   rows: string[];
-  card: string;
-  sourceApplyDisabled: boolean;
-  sourceMatchText: boolean;
 }
 
 beforeEach(() => {
@@ -154,23 +170,15 @@ describe('apply precedence render order', () => {
 
     const probes: Probe[] = [];
     const record = () => {
-      const heading = screen.queryByRole('heading', { level: 4, name: TARGET_HEADING });
-      if (!heading) return;
-      const cardEl = heading.closest('div.flex.flex-col.gap-3') as HTMLElement;
+      const card = targetCard();
+      if (!card) return;
       probes.push({
         banner: screen.queryByText(GLOBAL) !== null,
         notice:
           screen.queryByText(
             'Precedence applied from chatroom-local-ai-gateway/deepseek-v4.1-flash'
           ) !== null,
-        rows: targetCardRows(),
-        card: cardEl.textContent ?? '',
-        sourceApplyDisabled: (
-          screen.getByRole('button', {
-            name: `Apply precedence from chatroom-local-ai-gateway/deepseek-v4.1-flash to all other models`,
-          }) as HTMLButtonElement
-        ).disabled,
-        sourceMatchText: screen.queryAllByText('All other models already match.').length > 0,
+        rows: rowTexts(card),
       });
     };
     const observer = new MutationObserver(record);
@@ -192,8 +200,11 @@ describe('apply precedence render order', () => {
     });
     observer.disconnect();
 
-    const stale = probes.filter((probe) => probe.banner && probe.rows.length === 1);
-    // The success banner never commits while the target card shows the old order.
+    const stale = probes.filter(
+      (probe) => (probe.banner || probe.notice) && !hasSettledOrder(probe.rows)
+    );
+    // The success banner and the card applied notice never commit with the old order.
     expect(stale.length).toBe(0);
+    expect(probes.some((probe) => probe.banner && hasSettledOrder(probe.rows))).toBe(true);
   });
 });
