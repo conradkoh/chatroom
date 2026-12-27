@@ -146,6 +146,12 @@ chatroom machine harness status
 
 The command is offline: it needs no account, no network access and no model call. Run it with the installed `chatroom` binary, or with `node dist/node-launch.js machine harness status` from a built copy of this package.
 
+### Harness requirements
+
+Every Chatroom harness supports both main-room team sessions and direct-harness sessions. A harness that works in only one session mode is a bug.
+
+Current limitation: `codex-sdk` and `antigravity-sdk` do not support the direct-harness path. This gap is an existing limitation. It does not meet the requirement for a new harness.
+
 ### Antigravity (SDK)
 
 Google's Antigravity SDK is Python-only, so Chatroom runs it through one Python sidecar process per agent session. The sidecar script ships inside this package. The TypeScript binding that drives it (`@workspace/antigravity-bridge`) is a private workspace package bundled into the CLI. That binding is not published on its own.

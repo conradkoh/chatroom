@@ -114,6 +114,10 @@ When adding flags:
 
 Builtin role lifecycle and team membership belong in shared role metadata; prompts and handoff contracts are exhaustive capabilities. Verify a role on the actual chatroom sidebar before claiming it is visible. Follow [the builtin agent-role guide](docs/conventions/agent-role-contracts.md) when adding or changing a role.
 
+### Agent Harnesses
+
+A new harness must support both direct-harness sessions and main-room team sessions. A harness that supports only one session mode is a bug. Follow [the harness implementation guide](packages/cli/src/daemon/infrastructure/local/harness/services/HARNESS_GUIDE.md) and [the direct-harness implementation guide](packages/cli/src/daemon/infrastructure/local/harness/DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md).
+
 ### Code Approach
 
 **Size of changes**: For complex work, prefer incremental changes or create new code and migrate. Large migrations need a plan — verify as you go.

@@ -2,6 +2,17 @@
 
 Harness provider code for native direct harness adapters and process lifecycle.
 
+## Harness requirements
+
+Every new harness must support both session modes:
+
+- **Direct-harness sessions:** implement `BoundHarness` and `DirectHarnessSession` under `adapters/<name>/`. Follow [DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md](./DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md).
+- **Main-room team sessions:** implement `RemoteAgentService` under `services/<name>/`. Follow [services/HARNESS_GUIDE.md](./services/HARNESS_GUIDE.md).
+
+A harness that supports only one session mode is a bug.
+
+`codex-sdk` and `antigravity-sdk` have no direct-harness adapter. This gap is an existing limitation. It does not meet the requirement for a new harness.
+
 ## Layout
 
 ```

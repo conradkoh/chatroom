@@ -6,7 +6,18 @@ End-to-end steps for adding a new remote agent harness to the Chatroom CLI.
 
 Each harness implements the `RemoteAgentService` contract and registers in `init-registry.ts`.
 
-### Native integration
+## Required harness capabilities
+
+A new harness must support both session modes:
+
+- **Direct-harness sessions:** a web-selected session that uses a `BoundHarness` and `DirectHarnessSession` pair.
+- **Main-room team sessions:** a chatroom role that uses the `RemoteAgentService` contract in this guide.
+
+A harness that supports only one session mode is a bug. Do not add a direct-harness-only harness or a main-room-only harness.
+
+This guide covers the main-room half. Follow [`../DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md`](../DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md) for the direct-harness half.
+
+## Native integration
 
 Harnesses use **native integration**: the chatroom daemon injects tasks directly into the harness session context instead of relying on a blocking `get-next-task` listen loop.
 
@@ -55,7 +66,7 @@ Injection wiring:
 Native harnesses use the
 constructed native delivery service for explicit pending-task activation.
 
-### Native multi-turn invariant
+## Native multi-turn invariant
 
 For harnesses that implement `resumeTurn`:
 
@@ -74,7 +85,7 @@ Do **not** add `armTurnEnd` to `RemoteAgentService`.
 
 Regression coverage: unit tests titled `native multi-turn invariant: two resumeTurns each emit onAgentEnd` in `cursor-sdk` and `claude-sdk` agent-service tests. OpenCode is covered by `session-event-forwarder` multi-turn `armTurnEnd` tests.
 
-### Builder delegation: always a fresh session
+## Builder delegation: always a fresh session
 
 Builder role **always** starts a new session per delegation regardless of handoff body content. The planner→builder brief no longer carries a `## Session Augmentation` section. Non-builder roles (planner, enhancer, reviewer) continue to run in their existing session (`none` mode — `wantResume=true`).
 
@@ -305,6 +316,8 @@ Inject optional deps (`sessionMetadataStore`, etc.) for opencode-sdk isolation t
 
 ## 6. New harness checklist
 
+- [ ] Supports both session modes: direct-harness sessions and main-room team sessions (see "Required harness capabilities")
+- [ ] Direct-harness adapter added under `adapters/<name>/` (see [`../DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md`](../DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md))
 - [ ] `RemoteAgentService` fully implemented
 - [ ] Extends `BaseCLIAgentService` (or documents why not)
 - [ ] Lazy SDK load, keeper + async IIFE spawn, and `stop` override (see §3)
@@ -320,13 +333,17 @@ Inject optional deps (`sessionMetadataStore`, etc.) for opencode-sdk isolation t
 
 ## 7. Existing harness reference
 
-| ID             | Kind                           | Key files                                                                  |
-| -------------- | ------------------------------ | -------------------------------------------------------------------------- |
-| `claude-sdk`   | SDK                            | `claude-sdk/claude-sdk-agent-service.ts`, `claude-sdk-stream-adapter.ts`   |
-| `pi-sdk`       | SDK                            | `pi-sdk/pi-sdk-agent-service.ts`, `pi-sdk-stream-adapter.ts`               |
-| `cursor-sdk`   | SDK                            | `cursor-sdk/cursor-sdk-agent-service.ts`, `cursor-sdk-stream-adapter.ts`   |
-| `opencode-sdk` | SDK (server)                   | `opencode-sdk/opencode-sdk-agent-service.ts`, `session-event-forwarder.ts` |
-| `deepseek-sdk` | Child process (stdio JSON-RPC) | `deepseek-sdk/deepseek-sdk-agent-service.ts`, `deepseek-sdk-package.ts`    |
+| ID                | Kind                           | Direct harness | Key files                                                                  |
+| ----------------- | ------------------------------ | -------------- | -------------------------------------------------------------------------- |
+| `claude-sdk`      | SDK                            | Yes            | `claude-sdk/claude-sdk-agent-service.ts`, `claude-sdk-stream-adapter.ts`   |
+| `pi-sdk`          | SDK                            | Yes            | `pi-sdk/pi-sdk-agent-service.ts`, `pi-sdk-stream-adapter.ts`               |
+| `cursor-sdk`      | SDK                            | Yes            | `cursor-sdk/cursor-sdk-agent-service.ts`, `cursor-sdk-stream-adapter.ts`   |
+| `opencode-sdk`    | SDK (server)                   | Yes            | `opencode-sdk/opencode-sdk-agent-service.ts`, `session-event-forwarder.ts` |
+| `deepseek-sdk`    | Child process (stdio JSON-RPC) | Yes            | `deepseek-sdk/deepseek-sdk-agent-service.ts`, `deepseek-sdk-package.ts`    |
+| `codex-sdk`       | SDK                            | No             | `codex-sdk/codex-sdk-agent-service.ts`, `codex-sdk-model-catalog.ts`       |
+| `antigravity-sdk` | Python sidecar (JSON-RPC)      | No             | `antigravity-sdk/antigravity-sdk-agent-service.ts`                         |
+
+`codex-sdk` and `antigravity-sdk` have no direct-harness adapter. This gap is an existing limitation. It does not meet the requirement for a new harness.
 
 ---
 

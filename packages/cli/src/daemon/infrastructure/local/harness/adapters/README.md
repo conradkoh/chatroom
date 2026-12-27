@@ -2,6 +2,17 @@
 
 Direct-harness SDK adapters — bound harness implementations for native direct harness names (`claude-sdk`, `cursor-sdk`, `deepseek-sdk`, `opencode-sdk`, `pi-sdk`).
 
+## Harness requirements
+
+Every new harness must supply both halves:
+
+- A direct-harness adapter in this folder (`BoundHarness` / `DirectHarnessSession`).
+- A main-room `RemoteAgentService` in `../services/`.
+
+A harness that supports only one session mode is a bug. Follow [`../DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md`](../DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md) and [`../services/HARNESS_GUIDE.md`](../services/HARNESS_GUIDE.md).
+
+`codex-sdk` and `antigravity-sdk` have no direct-harness adapter. This gap is an existing limitation. It does not meet the requirement for a new harness.
+
 ## Layout
 
 | Subfolder       | Provider   |

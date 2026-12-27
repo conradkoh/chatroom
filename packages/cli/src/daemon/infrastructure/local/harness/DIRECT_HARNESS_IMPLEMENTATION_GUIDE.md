@@ -1,8 +1,24 @@
 # Direct Harness Implementation Guide
 
-This guide walks through adding a **new native SDK direct harness** end to end. That is the pattern used by `opencode-sdk`, `cursor-sdk`, and `pi-sdk` on the `feat/direct-harness-native-sdks` branch.
+This guide walks through the **direct-harness half** of a new native SDK harness. The direct-harness half is a `BoundHarness` / `DirectHarnessSession` pair that the daemon opens for a web-selected session.
 
-This guide covers only the direct-harness path: a `BoundHarness` / `DirectHarnessSession` pair that the daemon opens for a web-selected session. Adapters reuse SDK helpers under `services/` (for example `services/opencode-sdk/`). For the SDK service pattern those helpers follow, see [`./services/HARNESS_GUIDE.md`](./services/HARNESS_GUIDE.md).
+## Required harness capabilities
+
+A new harness must support both session modes:
+
+- **Direct-harness sessions:** this guide.
+- **Main-room team sessions:** a `RemoteAgentService` that follows [`./services/HARNESS_GUIDE.md`](./services/HARNESS_GUIDE.md).
+
+A harness that supports only direct-harness sessions or only main-room team sessions is a bug. Do not add a new harness with one session mode.
+
+Adapters reuse SDK helpers under `services/` (for example `services/deepseek-sdk/`). For the SDK service pattern those helpers follow, see [`./services/HARNESS_GUIDE.md`](./services/HARNESS_GUIDE.md).
+
+### Requirement checklist
+
+- [ ] Direct-harness sessions supported (`BoundHarness` / `DirectHarnessSession` under `adapters/<name>/`)
+- [ ] Main-room team sessions supported (`RemoteAgentService` under `services/<name>/`)
+
+Use this guide for the direct-harness items and [`./services/HARNESS_GUIDE.md`](./services/HARNESS_GUIDE.md) for the main-room items.
 
 ---
 
@@ -149,6 +165,7 @@ my-sdk/
 - [ ] `private sessions = new Map<string, MySdkSession>()` — track open sessions
 - [ ] `listAgents()` — return at least one `primary` agent (or multiple if the SDK supports roles)
 - [ ] `listProviders()` — introspect SDK model list; shape: `{ providerID, name, models: [{ modelID, name }] }`
+- [ ] Main-room `RemoteAgentService` added under `services/<name>/` for the same harness (both session modes are required)
 - [ ] `newSession(config)` — create SDK handle, wrap in `MySdkSession`, register in map
 - [ ] `resumeSession(id)` — return cached session or reconnect via SDK API
 - [ ] `fetchSessionTitle(id)` — return title string or `undefined` if unsupported
@@ -263,7 +280,7 @@ Ensure `requireDirectHarnessWorkers()` guards remain (feature flag in `services/
 
 ### 7. Main-room surfaces
 
-A native direct harness can also serve main-room agents through its `RemoteAgentService` (`spawn`, `resumeTurn`, `stop`). The contract for those calls is in [`./services/HARNESS_GUIDE.md`](./services/HARNESS_GUIDE.md). Main-room surfaces offer every harness the machine reports, so no exclusion list applies.
+Every new harness must serve main-room agents through its `RemoteAgentService` (`spawn`, `resumeTurn`, `stop`, `listModels`). A direct-harness-only harness is a bug. The contract for those calls is in [`./services/HARNESS_GUIDE.md`](./services/HARNESS_GUIDE.md). Main-room surfaces offer every harness the machine reports, so no exclusion list applies.
 
 | File                                                                       | Change                                                    |
 | -------------------------------------------------------------------------- | --------------------------------------------------------- |
@@ -374,6 +391,7 @@ For a harness named `my-sdk`, expect to touch:
 
 ```
 packages/cli/src/daemon/infrastructure/local/harness/adapters/my-sdk/   (new, ~4–6 files)
+packages/cli/src/daemon/infrastructure/local/harness/services/my-sdk/    (new, main-room RemoteAgentService and helpers)
 packages/cli/src/daemon/infrastructure/local/harness/bound-harness-registry.ts
 packages/cli/src/daemon/infrastructure/local/harness/bound-harness-registry.test.ts
 packages/cli/src/daemon/domain/entities/bound-harness.ts
@@ -385,7 +403,7 @@ apps/webapp/src/modules/chatroom/types/machine.ts
 apps/webapp/src/modules/chatroom/direct-harness/utils/harness-selection.ts
 ```
 
-Optional: SDK package helpers under `packages/cli/src/daemon/infrastructure/local/harness/services/my-sdk/`.
+Put optional SDK package helpers inside `packages/cli/src/daemon/infrastructure/local/harness/services/my-sdk/`.
 
 ---
 
