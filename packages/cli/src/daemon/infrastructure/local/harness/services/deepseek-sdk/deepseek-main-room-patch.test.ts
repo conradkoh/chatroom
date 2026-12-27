@@ -9,7 +9,6 @@ import { parse } from 'yaml';
 
 import {
   DEEPSEEK_MAIN_ROOM_PATCH_ID,
-  DEEPSEEK_MAIN_ROOM_PERMISSION_MODE,
   removeDeepseekMainRoomPatch,
   writeDeepseekMainRoomPatch,
 } from './deepseek-main-room-patch.js';
@@ -83,11 +82,7 @@ describe('writeDeepseekMainRoomPatch', () => {
 
     const patchText = await fs.readFile(patch.patchPath, 'utf8');
     const parsed = parse(patchText, { logLevel: 'silent' }) as PatchOperation[];
-    const row = parsed[1]?.insert?.[0];
-    expect(row?.config.text).toBe(HOSTILE_PROMPT);
-    expect(row?.config.text).toContain('{{model}}');
-    expect(row?.config.text).toContain('{{unknown}}');
-    expect(row?.config.text).toContain('!!js process.exit()');
+    expect(parsed[1]?.insert?.[0]?.config.text).toBe(HOSTILE_PROMPT);
   });
 
   it('writes the persona plugin source with an interpolate:false persona prefix section', async () => {
@@ -138,10 +133,6 @@ describe('writeDeepseekMainRoomPatch', () => {
     const hash = createHash('sha256').update('session-same').digest('hex').slice(0, 32);
     expect(basename(first.sessionDir).startsWith(`${hash}-`)).toBe(true);
     expect(basename(second.sessionDir).startsWith(`${hash}-`)).toBe(true);
-  });
-
-  it('exposes the workspace-write main-room permission mode', () => {
-    expect(DEEPSEEK_MAIN_ROOM_PERMISSION_MODE).toBe('workspace-write');
   });
 });
 

@@ -1,4 +1,4 @@
-// fallow-ignore-file unused-file code-duplication complexity
+// fallow-ignore-file unused-file
 /**
  * DeepSeek Harness main-room session record store.
  *
@@ -9,35 +9,39 @@
  * reads as `undefined`.
  */
 
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { join } from 'node:path';
+
+import { z } from 'zod';
+
+import { writeFileAtomic } from './deepseek-atomic-write.js';
 
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
 const MAIN_ROOM_DIR = 'main-room';
 const SESSIONS_DIR = 'sessions';
 
-export interface DeepseekMainRoomSessionRecord {
-  readonly sessionId: string;
-  readonly provider: string;
-  readonly model: string;
-  readonly reasoningEffort?: string | undefined;
-}
+const sessionRecordSchema = z.object({
+  sessionId: z.string().min(1),
+  provider: z.string().min(1),
+  model: z.string().min(1),
+  reasoningEffort: z.string().min(1).optional(),
+});
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+/** The last main-room session started for one chatroom, role, and working directory. */
+export type DeepseekMainRoomSessionRecord = Readonly<z.infer<typeof sessionRecordSchema>>;
 
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0;
-}
+/** A sha256 hex file stem. Only `deepseekMainRoomSessionKey` makes one. */
+export type DeepseekMainRoomSessionKey = string & {
+  readonly __brand: 'DeepseekMainRoomSessionKey';
+};
 
 function sessionsDirPath(dshHome: string): string {
   return join(dshHome, MAIN_ROOM_DIR, SESSIONS_DIR);
 }
 
-function sessionRecordPath(dshHome: string, key: string): string {
+function sessionRecordPath(dshHome: string, key: DeepseekMainRoomSessionKey): string {
   return join(sessionsDirPath(dshHome), `${key}.json`);
 }
 
@@ -46,8 +50,8 @@ export function deepseekMainRoomSessionKey(input: {
   chatroomId: string;
   role: string;
   workingDir: string;
-}): string {
-  return createHash('sha256')
+}): DeepseekMainRoomSessionKey {
+  const digest = createHash('sha256')
     .update(
       JSON.stringify({
         chatroomId: input.chatroomId,
@@ -56,38 +60,14 @@ export function deepseekMainRoomSessionKey(input: {
       })
     )
     .digest('hex');
-}
-
-const REQUIRED_STRING_FIELDS = ['sessionId', 'provider', 'model'] as const;
-
-type RequiredStringField = (typeof REQUIRED_STRING_FIELDS)[number];
-
-function readRequiredFields(
-  value: Record<string, unknown>
-): Record<RequiredStringField, string> | undefined {
-  const fields: Partial<Record<RequiredStringField, string>> = {};
-  for (const field of REQUIRED_STRING_FIELDS) {
-    const fieldValue = value[field];
-    if (!isNonEmptyString(fieldValue)) return undefined;
-    fields[field] = fieldValue;
-  }
-  return fields as Record<RequiredStringField, string>;
-}
-
-function parseRecord(value: unknown): DeepseekMainRoomSessionRecord | undefined {
-  if (!isRecord(value)) return undefined;
-  const fields = readRequiredFields(value);
-  if (!fields) return undefined;
-  const { reasoningEffort } = value;
-  if (reasoningEffort === undefined) return fields;
-  if (!isNonEmptyString(reasoningEffort)) return undefined;
-  return { ...fields, reasoningEffort };
+  // The key is a sha256 hex digest, so it is a safe single path segment.
+  return digest as DeepseekMainRoomSessionKey;
 }
 
 /** Read one record. Returns `undefined` for a missing, unreadable, corrupt, or invalid record. */
 export async function readDeepseekMainRoomSession(
   dshHome: string,
-  key: string
+  key: DeepseekMainRoomSessionKey
 ): Promise<DeepseekMainRoomSessionRecord | undefined> {
   let raw: string;
   try {
@@ -101,13 +81,14 @@ export async function readDeepseekMainRoomSession(
   } catch {
     return undefined;
   }
-  return parseRecord(parsed);
+  const record = sessionRecordSchema.safeParse(parsed);
+  return record.success ? record.data : undefined;
 }
 
 /** Write one record atomically with owner-only modes. */
 export async function writeDeepseekMainRoomSession(
   dshHome: string,
-  key: string,
+  key: DeepseekMainRoomSessionKey,
   record: DeepseekMainRoomSessionRecord
 ): Promise<void> {
   const dir = sessionsDirPath(dshHome);
@@ -115,20 +96,11 @@ export async function writeDeepseekMainRoomSession(
   await fs.chmod(dir, DIR_MODE);
 
   const path = sessionRecordPath(dshHome, key);
-  const temp = `${path}.tmp.${process.pid}.${randomBytes(4).toString('hex')}`;
   const text = JSON.stringify({
     sessionId: record.sessionId,
     provider: record.provider,
     model: record.model,
     ...(record.reasoningEffort === undefined ? {} : { reasoningEffort: record.reasoningEffort }),
   });
-  try {
-    await fs.writeFile(temp, text, { mode: FILE_MODE });
-    await fs.rename(temp, path);
-    // writeFile's mode only applies on create; tighten an existing file too.
-    await fs.chmod(path, FILE_MODE);
-  } catch (error) {
-    await fs.rm(temp, { force: true }).catch(() => undefined);
-    throw error;
-  }
+  await writeFileAtomic(path, text, FILE_MODE);
 }

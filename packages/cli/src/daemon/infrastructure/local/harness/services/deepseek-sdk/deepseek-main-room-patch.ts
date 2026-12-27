@@ -11,14 +11,15 @@
  * `$DSH_HOME/main-room` and removes it on cleanup.
  */
 
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { Document } from 'yaml';
 
-export const DEEPSEEK_MAIN_ROOM_PERMISSION_MODE = 'workspace-write';
+import { writeFileAtomic } from './deepseek-atomic-write.js';
+
 export const DEEPSEEK_MAIN_ROOM_PATCH_ID = 'chatroom-main-room-persona';
 
 const DIR_MODE = 0o700;
@@ -27,7 +28,7 @@ const MAIN_ROOM_DIR = 'main-room';
 const PLUGIN_FILE_NAME = 'persona-section.mjs';
 const PATCH_FILE_NAME = 'deepseek-main-room.patch.yml';
 
-const PERSONA_PLUGIN_SOURCE = `export const name = 'chatroom-main-room-persona';
+const PERSONA_PLUGIN_SOURCE = `export const name = '${DEEPSEEK_MAIN_ROOM_PATCH_ID}';
 export const inject = ['systemPrompt'];
 export function apply(ctx, config) {
   ctx.systemPrompt.section({
@@ -43,19 +44,6 @@ export interface DeepseekMainRoomPatch {
   readonly sessionDir: string;
   readonly patchPath: string;
   readonly pluginPath: string;
-}
-
-async function writeFileAtomic(path: string, contents: string, mode: number): Promise<void> {
-  const temp = `${path}.tmp.${process.pid}.${randomBytes(4).toString('hex')}`;
-  try {
-    await fs.writeFile(temp, contents, { mode });
-    await fs.rename(temp, path);
-    // writeFile's mode only applies on create; tighten an existing file too.
-    await fs.chmod(path, mode);
-  } catch (error) {
-    await fs.rm(temp, { force: true }).catch(() => undefined);
-    throw error;
-  }
 }
 
 function buildPatchText(pluginPath: string, rolePrompt: string): string {

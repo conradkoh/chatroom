@@ -100,7 +100,8 @@ describe('main-room session store', () => {
 
   it('returns undefined for a missing record', async () => {
     const dshHome = await tempDir();
-    await expect(readDeepseekMainRoomSession(dshHome, 'missing')).resolves.toBeUndefined();
+    const key = deepseekMainRoomSessionKey(CONTEXT);
+    await expect(readDeepseekMainRoomSession(dshHome, key)).resolves.toBeUndefined();
   });
 
   it('returns undefined for corrupt JSON', async () => {
