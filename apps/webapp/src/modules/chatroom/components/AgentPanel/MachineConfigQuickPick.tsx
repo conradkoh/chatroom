@@ -31,21 +31,20 @@ export const MachineConfigQuickPick = memo(function MachineConfigQuickPick({
   onDismissRecommended,
 }: MachineConfigQuickPickProps) {
   // Keep the stored favourite index for reorder.
-  const visibleFavorites = favorites.map((fav, index) => ({ fav, index }));
-  const visibleRecommended = recommended;
+  const indexedFavorites = favorites.map((fav, index) => ({ fav, index }));
 
-  if (visibleFavorites.length === 0 && visibleRecommended.length === 0) return null;
+  if (favorites.length === 0 && recommended.length === 0) return null;
 
   return (
     <div className="space-y-2" data-testid="machine-config-quick-pick">
       {/* Favorites */}
-      {visibleFavorites.length > 0 && (
+      {favorites.length > 0 && (
         <div>
           <div className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted mb-1">
             Favorites
           </div>
           <div className="space-y-0.5">
-            {visibleFavorites.map(({ fav, index }) => (
+            {indexedFavorites.map(({ fav, index }) => (
               <HarnessModelConfigRow
                 key={`${fav.agentHarness}|${fav.model}`}
                 harnessLabel={getHarnessDisplayName(fav.agentHarness)}
@@ -68,13 +67,13 @@ export const MachineConfigQuickPick = memo(function MachineConfigQuickPick({
       )}
 
       {/* Recommended */}
-      {visibleRecommended.length > 0 && (
+      {recommended.length > 0 && (
         <div>
           <div className="text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted mb-1">
             Recommended
           </div>
           <div className="space-y-0.5">
-            {visibleRecommended.map((rec) => (
+            {recommended.map((rec) => (
               <HarnessModelConfigRow
                 key={`rec-${rec.agentHarness}|${rec.model}`}
                 harnessLabel={getHarnessDisplayName(rec.agentHarness)}

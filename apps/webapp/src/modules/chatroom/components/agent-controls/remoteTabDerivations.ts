@@ -201,8 +201,8 @@ function selectHarnessTrigger(text: string): HarnessTriggerState {
 }
 
 /** The trigger when no harness is selected: a choice, or an empty list. */
-function unselectedTrigger(args: { hasSelectable: boolean }): HarnessTriggerState {
-  if (args.hasSelectable) return selectHarnessTrigger('Harness...');
+function unselectedTrigger(hasSelectable: boolean): HarnessTriggerState {
+  if (hasSelectable) return selectHarnessTrigger('Harness...');
   return {
     text: 'Harness...',
     title: CAPABILITIES_REFRESH_HINT,
@@ -222,7 +222,7 @@ export function resolveHarnessTrigger(args: {
   if (args.selected) {
     return selectHarnessTrigger(formatHarnessLabel(args.selected, args.versions[args.selected]));
   }
-  return unselectedTrigger(args);
+  return unselectedTrigger(args.hasSelectable);
 }
 
 // ─── Harness model hint ─────────────────────────────────────────────
