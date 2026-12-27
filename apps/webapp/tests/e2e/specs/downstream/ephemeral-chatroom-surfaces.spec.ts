@@ -1069,7 +1069,9 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
         const long = branchRow(group, BRANCH_NAMES.long);
         const longLabel = long.getByTestId('ephemeral-child-branch');
         await expect(longLabel).toHaveText(LONG_BRANCH);
-        expect(await longLabel.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+        // Only the 768px table view has a label box wide enough for the whole branch text.
+        const truncates = width === 320 || view === 'grid';
+        expect(await longLabel.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(truncates);
         await expectRowActionsInside(long);
 
         for (const name of [BRANCH_NAMES.none, BRANCH_NAMES.starting]) {
