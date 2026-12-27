@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { toSocketFailure } from '../api';
 import type { PrecedenceSetAck, PrecedenceSetInput } from '../schemas';
@@ -104,7 +104,7 @@ export function usePrecedenceOrder(input: {
     };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (pending) return;
     const previousPropOrder = previousPropOrderRef.current;
     const propOrderChanged = !sameOrder(previousPropOrder, connectionIds);
@@ -164,7 +164,7 @@ export function usePrecedenceOrder(input: {
     }, 2000);
   }, [connectionIds, pending, setDisplayIds, displayModel, model, applyInProgress, applyNotice]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!applyNotice) return;
     if (applyNotice.nonce === lastAppliedNonceRef.current) return;
     lastAppliedNonceRef.current = applyNotice.nonce;

@@ -113,6 +113,7 @@ export function ModelPrecedencePanel({
     nonce: number;
     sourceModel: string;
     targetBaseModels: Set<string>;
+    sourceConnectionIds: string[];
   } | null>(null);
   const applyNoticeNonceRef = useRef(0);
   const [applyFeedback, setApplyFeedback] = useState<ApplyFeedback>(null);
@@ -220,6 +221,7 @@ export function ModelPrecedencePanel({
         nonce,
         sourceModel: plan.sourceModel,
         targetBaseModels: new Set(plan.targetBaseModels),
+        sourceConnectionIds: plan.sourceConnectionIds,
       });
       successTimerRef.current = setTimeout(() => {
         successTimerRef.current = null;
@@ -253,6 +255,21 @@ export function ModelPrecedencePanel({
   };
 
   const displayedDialogPlan = activeApplyPlan ?? dialogPlan;
+  const settleReady =
+    applyNotice === null ||
+    [...applyNotice.targetBaseModels].every((baseModel) => {
+      const target = models.find((entry) => entry.baseModel === baseModel);
+      return (
+        target === undefined || sameOrder(target.connectionIds, applyNotice.sourceConnectionIds)
+      );
+    });
+  const applyingFeedback =
+    applyFeedback?.kind === 'applying'
+      ? applyFeedback
+      : applyFeedback?.kind === 'success' && !settleReady
+        ? applyFeedback
+        : null;
+  const settledSuccess = applyFeedback?.kind === 'success' && settleReady ? applyFeedback : null;
 
   return (
     <section className="border border-chatroom-border bg-chatroom-bg-secondary">
@@ -319,7 +336,7 @@ export function ModelPrecedencePanel({
           </div>
         ) : (
           <>
-            {applyFeedback?.kind === 'applying' ? (
+            {applyingFeedback ? (
               <div
                 role="status"
                 aria-live="polite"
@@ -327,11 +344,11 @@ export function ModelPrecedencePanel({
               >
                 <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
                 <span className="min-w-0 break-words">
-                  {`Applying to ${formatModelCount(applyFeedback.count)}…`}
+                  {`Applying to ${formatModelCount(applyingFeedback.count)}…`}
                 </span>
               </div>
             ) : null}
-            {applyFeedback?.kind === 'success' ? (
+            {settledSuccess ? (
               <div
                 role="status"
                 aria-live="polite"
@@ -339,7 +356,7 @@ export function ModelPrecedencePanel({
               >
                 <CircleCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
                 <span className="min-w-0 break-words [overflow-wrap:anywhere]">
-                  {`Applied precedence from ${applyFeedback.sourceModel} to ${formatModelCount(applyFeedback.count)}.`}
+                  {`Applied precedence from ${settledSuccess.sourceModel} to ${formatModelCount(settledSuccess.count)}.`}
                 </span>
               </div>
             ) : null}
@@ -380,7 +397,7 @@ export function ModelPrecedencePanel({
                 hasOtherModels={models.length > 1}
                 otherModelsMatch={allOtherModelsMatch(models, model, connectionsById)}
                 applyNotice={
-                  applyNotice && applyNotice.targetBaseModels.has(model.baseModel)
+                  applyNotice && settleReady && applyNotice.targetBaseModels.has(model.baseModel)
                     ? { nonce: applyNotice.nonce, sourceModel: applyNotice.sourceModel }
                     : undefined
                 }
