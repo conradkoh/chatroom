@@ -1191,9 +1191,11 @@ describe('AIGatewayPage model precedence states', () => {
     expect(document.querySelector('[data-auto-moved="true"]')).toBeNull();
 
     await screen.findByText('Order saved');
-    expect(within(precedenceList).getAllByRole('listitem')[0]?.textContent).toContain(
-      'Personal account'
-    );
+    await waitFor(() => {
+      expect(within(precedenceList).getAllByRole('listitem')[0]?.textContent).toContain(
+        'Personal account'
+      );
+    });
   });
 
   it('shows Apply to all only on the enabled page with loaded models and hides it in other states', async () => {
@@ -1342,37 +1344,43 @@ describe('AIGatewayPage model precedence states', () => {
       name: 'chatroom-local-ai-gateway/gpt-5-mini',
     });
     const gptCard = gptHeading.closest('div.flex.flex-col.gap-3') as HTMLElement;
-    expect(
-      within(gptCard)
-        .getAllByRole('listitem')
-        .map((row) => row.textContent)
-    ).toEqual([
-      expect.stringContaining('Work account'),
-      expect.stringContaining('Personal account'),
-    ]);
+    await waitFor(() => {
+      expect(
+        within(gptCard)
+          .getAllByRole('listitem')
+          .map((row) => row.textContent)
+      ).toEqual([
+        expect.stringContaining('Work account'),
+        expect.stringContaining('Personal account'),
+      ]);
+    });
 
     const sourceHeading = screen.getByRole('heading', {
       level: 4,
       name: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
     });
     const sourceCard = sourceHeading.closest('div.flex.flex-col.gap-3') as HTMLElement;
-    expect(
-      within(sourceCard)
-        .getAllByRole('listitem')
-        .map((row) => row.textContent)
-    ).toEqual([
-      expect.stringContaining('Work account'),
-      expect.stringContaining('Personal account'),
-    ]);
+    await waitFor(() => {
+      expect(
+        within(sourceCard)
+          .getAllByRole('listitem')
+          .map((row) => row.textContent)
+      ).toEqual([
+        expect.stringContaining('Work account'),
+        expect.stringContaining('Personal account'),
+      ]);
+    });
     expect(within(sourceCard).queryByText(/Precedence applied from/)).toBeNull();
-    expect(
-      (
-        screen.getByRole('button', {
-          name: 'Apply precedence from chatroom-local-ai-gateway/deepseek-v4.1-flash to all other models',
-        }) as HTMLButtonElement
-      ).disabled
-    ).toBe(true);
-    expect(within(sourceCard).getByText('All other models already match.')).toBeTruthy();
+    await waitFor(() => {
+      expect(
+        (
+          screen.getByRole('button', {
+            name: 'Apply precedence from chatroom-local-ai-gateway/deepseek-v4.1-flash to all other models',
+          }) as HTMLButtonElement
+        ).disabled
+      ).toBe(true);
+      expect(within(sourceCard).getByText('All other models already match.')).toBeTruthy();
+    });
   });
 
   it('leaves target cards unchanged on apply failure and retries the same plan', async () => {
@@ -1438,9 +1446,11 @@ describe('AIGatewayPage model precedence states', () => {
     await screen.findByText(
       'Applied precedence from chatroom-local-ai-gateway/deepseek-v4.1-flash to 1 model.'
     );
-    expect(
-      screen.getByText('Precedence applied from chatroom-local-ai-gateway/deepseek-v4.1-flash')
-    ).toBeTruthy();
+    await waitFor(() => {
+      expect(
+        screen.getByText('Precedence applied from chatroom-local-ai-gateway/deepseek-v4.1-flash')
+      ).toBeTruthy();
+    });
   });
 });
 
