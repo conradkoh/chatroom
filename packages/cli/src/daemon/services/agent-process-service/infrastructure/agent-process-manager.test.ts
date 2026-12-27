@@ -33,7 +33,6 @@ import {
 import { createRestartOrchestratorDeps } from '../../../entry/bridge/restart-orchestrator-bridge.js';
 import { NATIVE_DIRECT_HARNESS_NAMES } from '../../../infrastructure/local/harness/bound-harness-registry.js';
 import { AntigravitySdkAgentService } from '../../../infrastructure/local/harness/services/antigravity-sdk/index.js';
-import { DeepseekSdkAgentService } from '../../../infrastructure/local/harness/services/deepseek-sdk/index.js';
 import type {
   RemoteAgentService,
   SpawnOptions,
@@ -1617,11 +1616,84 @@ describe('AgentProcessManager', () => {
       expect(slot!.state).toBe('idle');
     });
 
-    test('deepseek-sdk main-room start failure leaves the manager usable', async () => {
-      const deepseekService = new DeepseekSdkAgentService();
+    test('deepseek-sdk main-room start spawns through the service and stores harnessSessionId', async () => {
+      const deepseekSdkService = {
+        ...createMockService(),
+        id: 'deepseek-sdk',
+        spawn: vi.fn().mockResolvedValue({
+          pid: PID,
+          harnessSessionId: 'dsh-session-1',
+          onExit: vi.fn(),
+          onOutput: vi.fn(),
+          onAgentEnd: vi.fn(),
+        }),
+      };
+      deps.agentServices = new Map([['deepseek-sdk', deepseekSdkService]]);
+      manager = new AgentProcessManager(deps);
+
+      const result = await manager.ensureRunning(
+        createOpts({ agentHarness: 'deepseek-sdk', model: 'deepseek-official/deepseek-flash' })
+      );
+
+      expect(result).toMatchObject({ success: true, pid: PID });
+      const slot = manager.getSlot(CHATROOM_ID, ROLE);
+      expect(slot?.state).toBe('running');
+      expect(slot?.harness).toBe('deepseek-sdk');
+      expect(slot?.harnessSessionId).toBe('dsh-session-1');
+      expect(deps.lifecycleOutbox.enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'spawned',
+          harnessSessionId: 'dsh-session-1',
+        })
+      );
+    });
+
+    test('deepseek-sdk spawn receives wantResume and onSystemPromptObserved', async () => {
+      for (const wantResume of [true, false]) {
+        const deepseekSdkService = {
+          ...createMockService(),
+          id: 'deepseek-sdk',
+          spawn: vi.fn().mockResolvedValue({
+            pid: PID,
+            harnessSessionId: 'dsh-session-2',
+            onExit: vi.fn(),
+            onOutput: vi.fn(),
+            onAgentEnd: vi.fn(),
+          }),
+        };
+        const captureDeps = depsWithCapture();
+        captureDeps.agentServices = new Map([['deepseek-sdk', deepseekSdkService]]);
+        const captureManager = new AgentProcessManager(captureDeps);
+
+        await captureManager.ensureRunning(
+          createOpts({
+            agentHarness: 'deepseek-sdk',
+            model: 'deepseek-official/deepseek-flash',
+            wantResume,
+          })
+        );
+
+        const spawnOptions = (deepseekSdkService.spawn as ReturnType<typeof vi.fn>).mock
+          .calls[0][0] as SpawnOptions;
+        expect(spawnOptions.wantResume).toBe(wantResume);
+        expect(spawnOptions.deferInitialTurn).toBe(true);
+        expect(spawnOptions.onSystemPromptObserved).toBeTypeOf('function');
+      }
+    });
+
+    test('deepseek-sdk start failure leaves the slot idle and the manager usable', async () => {
+      const failingDeepseekService = {
+        ...createMockService(),
+        id: 'deepseek-sdk',
+        spawn: vi
+          .fn()
+          .mockRejectedValue(
+            new Error('deepseek-sdk unavailable: no dsh launcher was found on PATH.')
+          ),
+      };
       const opencodeService = createMockService();
       deps.agentServices = new Map<string, RemoteAgentService>([
-        ['deepseek-sdk', deepseekService],
+        ['deepseek-sdk', failingDeepseekService],
         ['opencode-sdk', opencodeService],
       ]);
       manager = new AgentProcessManager(deps);
@@ -1632,12 +1704,12 @@ describe('AgentProcessManager', () => {
 
       expect(failed).toEqual({
         success: false,
-        error: 'Failed to spawn agent: deepseek-sdk main-room support is not implemented',
+        error:
+          'Failed to spawn agent: deepseek-sdk unavailable: no dsh launcher was found on PATH.',
       });
       const slot = manager.getSlot(CHATROOM_ID, ROLE);
       expect(slot?.state).toBe('idle');
       expect(slot?.pid).toBeUndefined();
-      expect(deepseekService.getTrackedProcesses()).toEqual([]);
       expect(opencodeService.spawn).not.toHaveBeenCalled();
 
       const next = await manager.ensureRunning(createOpts({ agentHarness: 'opencode-sdk' }));

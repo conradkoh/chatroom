@@ -1,4 +1,4 @@
-// fallow-ignore-file code-duplication complexity
+// fallow-ignore-file code-duplication complexity unused-class-member
 /**
  * DeepseekSdkHarness — BoundHarness for the DeepSeek Harness (`dsh --profile sdk`).
  *
@@ -15,10 +15,8 @@ import { homedir } from 'node:os';
 import { DeepseekSdkSession } from './deepseek-session.js';
 import type { DeepseekSessionCallbacks } from './deepseek-session.js';
 import { buildAgentSpawnEnv } from '../../../../../../infrastructure/convex/spawn-env.js';
-import { getMachineId } from '../../../../../../infrastructure/machine/storage.js';
 import type {
   BoundHarness,
-  BoundHarnessFactory,
   ModelInfo,
   NewSessionConfig,
   ResumeHarnessSessionOptions,
@@ -79,7 +77,6 @@ export interface DeepseekSdkHarnessOptions {
   readonly sessionCallbacks?: DeepseekSessionCallbacks | undefined;
 }
 
-// fallow-ignore-next-line unused-export
 export class DeepseekSdkHarness implements BoundHarness {
   readonly type = DEEPSEEK_HARNESS_ID;
   readonly displayName = DEEPSEEK_DISPLAY_NAME;
@@ -282,13 +279,12 @@ export interface DeepseekSdkHarnessFactoryDeps {
   readonly promptTimeoutMs?: number | undefined;
 }
 
-// fallow-ignore-next-line unused-export
 export async function startDeepseekSdkHarnessWithDeps(
   config: StartBoundHarnessConfig,
   deps: DeepseekSdkHarnessFactoryDeps = {}
 ): Promise<DeepseekSdkHarness> {
   const launch = await (deps.requireLaunch ?? requireDeepseekLaunch)();
-  const machineId = deps.machineId ?? (await (deps.getMachineId ?? getMachineId)());
+  const machineId = deps.machineId ?? (deps.getMachineId ? await deps.getMachineId() : null);
   if (!machineId) {
     throw new Error(
       'deepseek-sdk unavailable: the machine id is not registered, so DSH_HOME cannot be resolved.'
@@ -308,6 +304,3 @@ export async function startDeepseekSdkHarnessWithDeps(
     promptTimeoutMs: deps.promptTimeoutMs,
   });
 }
-
-export const startDeepseekSdkHarness: BoundHarnessFactory = (config) =>
-  startDeepseekSdkHarnessWithDeps(config, {});

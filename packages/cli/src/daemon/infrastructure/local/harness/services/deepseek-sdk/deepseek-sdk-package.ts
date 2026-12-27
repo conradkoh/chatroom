@@ -32,7 +32,6 @@ export const DEEPSEEK_PINNED_VERSION = '0.3.0-rc.4';
 export type DeepseekPermissionMode = 'read-only' | 'workspace-write' | 'danger-full-access';
 
 /** Main-room sessions edit the workspace and request approval to widen access. */
-// fallow-ignore-next-line unused-export
 export const DEEPSEEK_MAIN_ROOM_PERMISSION_MODE: DeepseekPermissionMode = 'workspace-write';
 // fallow-ignore-next-line unused-export
 export const DEEPSEEK_NODE_RANGE = '^24.22.3 || >=26.13.1';

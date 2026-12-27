@@ -366,8 +366,8 @@ describe('DeepSeek harness main-room end-to-end proof', () => {
     const idle = new Promise<void>((resolve) => {
       session.onEvent((event) => {
         if (event.type === 'message.part.delta') {
-          const payload = event.payload as { messageID: string };
-          order.push(`delta:${payload.messageID}`);
+          const payload = event.payload as { messageID: string; partType: string };
+          order.push(`delta:${payload.messageID}:${payload.partType}`);
         }
         if (event.type === 'session.idle') {
           order.push('idle');
@@ -385,9 +385,11 @@ describe('DeepSeek harness main-room end-to-end proof', () => {
     expect(order).toEqual([
       'system',
       'assistant:msg-assistant-1-step-1',
-      'delta:msg-assistant-1-step-1',
+      'delta:msg-assistant-1-step-1:reasoning',
+      'delta:msg-assistant-1-step-1:text',
       'assistant:msg-assistant-1-step-2',
-      'delta:msg-assistant-1-step-2',
+      'delta:msg-assistant-1-step-2:reasoning',
+      'delta:msg-assistant-1-step-2:text',
       'settled:completed',
       'idle',
     ]);

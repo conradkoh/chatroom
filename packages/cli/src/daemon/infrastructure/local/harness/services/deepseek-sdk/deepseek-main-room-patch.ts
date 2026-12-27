@@ -1,4 +1,3 @@
-// fallow-ignore-file unused-file
 /**
  * DeepSeek Harness main-room persona patch.
  *
@@ -20,6 +19,7 @@ import { Document } from 'yaml';
 
 import { writeFileAtomic } from './deepseek-atomic-write.js';
 
+// fallow-ignore-next-line unused-export
 export const DEEPSEEK_MAIN_ROOM_PATCH_ID = 'chatroom-main-room-persona';
 
 const DIR_MODE = 0o700;

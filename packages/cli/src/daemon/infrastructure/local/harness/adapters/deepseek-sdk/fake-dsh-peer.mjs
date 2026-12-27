@@ -7,8 +7,8 @@
  * Speaks newline-delimited JSON-RPC 2.0 on stdin/stdout. It reads every `--patch`
  * file and the child env, answers `initialize`, `session/prompt`, `session/resume`,
  * and `shutdown`, and emits `session.event` + `session.status` notifications.
- * Prompt text markers select a turn outcome (FAIL_TURN, ABORT_TURN, MAX_TOKENS,
- * IDLE_FIRST, INTERRUPTED_TURN, TWO_STEPS, ASK_APPROVAL, EMIT_SYSTEM,
+ * Prompt text markers select a turn outcome (FAIL_TURN, ABORT_TURN, BLOCKED_TURN,
+ * MAX_TOKENS, IDLE_FIRST, INTERRUPTED_TURN, TWO_STEPS, ASK_APPROVAL, EMIT_SYSTEM,
  * NO_SYSTEM). It makes no network calls.
  */
 
@@ -98,6 +98,7 @@ const record = {
     deepseekBaseUrl: envValue('DEEPSEEK_BASE_URL'),
   },
   initialize: null,
+  methods: [],
   prompts: [],
   resumes: [],
   clientResponses: [],
@@ -262,6 +263,11 @@ async function runTurn({ sessionId, turn, text, counter }) {
     notify('session.status', { sessionId, status: 'idle' });
     return;
   }
+  if (text.includes('BLOCKED_TURN')) {
+    emitTurnEnd(sessionId, turn, { kind: 'blocked' });
+    notify('session.status', { sessionId, status: 'idle' });
+    return;
+  }
   if (text.includes('INTERRUPTED_TURN')) {
     emitTurnEnd(sessionId, turn, { kind: 'interrupted' });
     notify('session.status', { sessionId, status: 'idle' });
@@ -283,12 +289,18 @@ async function runTurn({ sessionId, turn, text, counter }) {
     emitAssistantMessage(sessionId, turn, `${assistantMessageId}-step-1`, {
       step: 1,
       seq: turn * 10 + 1,
-      content: [{ type: 'text', text: 'First step' }],
+      content: [
+        { type: 'reasoning', text: 'Step one reasoning' },
+        { type: 'text', text: 'First step' },
+      ],
     });
     emitAssistantMessage(sessionId, turn, `${assistantMessageId}-step-2`, {
       step: 2,
       seq: turn * 10 + 2,
-      content: [{ type: 'text', text: 'Second step' }],
+      content: [
+        { type: 'reasoning', text: 'Step two reasoning' },
+        { type: 'text', text: 'Second step' },
+      ],
     });
   } else {
     emitAssistantMessage(sessionId, turn, assistantMessageId);
@@ -344,6 +356,8 @@ process.stdin.on('data', (chunk) => {
     const method = typeof frame.method === 'string' ? frame.method : undefined;
 
     if (method && hasId) {
+      record.methods.push(method);
+      save();
       if (method === 'initialize') {
         record.initialize = frame.params ?? null;
         save();

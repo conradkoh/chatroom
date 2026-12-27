@@ -1,4 +1,3 @@
-// fallow-ignore-file unused-file
 /**
  * Atomic owner-only file writes for DeepSeek Harness files under `DSH_HOME`.
  *
@@ -11,7 +10,6 @@ import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 
 /** Write `contents` to `path` atomically, then set `mode`. */
-// fallow-ignore-next-line unused-export
 export async function writeFileAtomic(path: string, contents: string, mode: number): Promise<void> {
   const temp = `${path}.tmp.${process.pid}.${randomBytes(4).toString('hex')}`;
   try {
