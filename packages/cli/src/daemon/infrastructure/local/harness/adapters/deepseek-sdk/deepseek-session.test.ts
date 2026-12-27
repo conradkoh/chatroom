@@ -642,6 +642,15 @@ describe('DeepseekSdkSession main-room callbacks', () => {
     await peer.nextFrame();
     await session.close();
     expect(settlements).toEqual([]);
+
+    const crashed = createSession({
+      callbacks: { onTurnSettled: (settlement) => settlements.push(settlement) },
+    });
+    await crashed.session.startPrompt({ agent: 'builder', parts: [{ type: 'text', text: 'y' }] });
+    await crashed.peer.nextFrame();
+    crashed.peer.emitExit(1);
+    await flush();
+    expect(settlements).toEqual([]);
   });
 
   it('forwards system/message, tool activity, and committed assistant messages to callbacks', async () => {
@@ -682,6 +691,23 @@ describe('DeepseekSdkSession main-room callbacks', () => {
       { tool: { kind: 'result' } },
       { assistant: { messageId: 'msg-1' } },
     ]);
+  });
+
+  it('skips an assistant/message without an id for deltas and the callback', async () => {
+    const assistant: { messageId: string }[] = [];
+    const { peer, session, events } = createSession({
+      callbacks: { onAssistantMessage: (info) => assistant.push(info) },
+    });
+    const pending = session.prompt({ agent: 'builder', parts: [{ type: 'text', text: 'blank' }] });
+    await peer.nextFrame();
+    peer.emitAssistantMessage(SESSION_ID, '', [{ type: 'text', text: 'ignored' }]);
+    peer.emitTurnEnd(SESSION_ID, { kind: 'completed' });
+    peer.emitStatus(SESSION_ID, 'idle');
+    await pending;
+    await flush();
+
+    expect(assistant).toEqual([]);
+    expect(events).toEqual([{ type: 'session.idle', payload: {} }]);
   });
 
   it('isolates callback faults so deltas and settlement still run', async () => {

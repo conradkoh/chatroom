@@ -27,6 +27,13 @@ export const DEEPSEEK_HARNESS_ID = 'deepseek-sdk';
 export const DEEPSEEK_DISPLAY_NAME = 'DeepSeek (SDK)';
 export const DEEPSEEK_COMMAND = 'dsh';
 export const DEEPSEEK_PINNED_VERSION = '0.3.0-rc.4';
+
+/** Permission preset for a `dsh --profile sdk` session (`DSH_PERMISSION_MODE` or `session/resume`). */
+export type DeepseekPermissionMode = 'read-only' | 'workspace-write' | 'danger-full-access';
+
+/** Main-room sessions edit the workspace and request approval to widen access. */
+// fallow-ignore-next-line unused-export
+export const DEEPSEEK_MAIN_ROOM_PERMISSION_MODE: DeepseekPermissionMode = 'workspace-write';
 // fallow-ignore-next-line unused-export
 export const DEEPSEEK_NODE_RANGE = '^24.22.3 || >=26.13.1';
 const DEEPSEEK_HOME_DIR = 'deepseek-home';
@@ -273,7 +280,7 @@ export interface BuildDeepseekChildEnvInput {
   gatewayPatchPath?: string | undefined;
   gatewayModelsActive: boolean;
   /** Explicit preset for a main-room child. Omitted deletes inherited DSH_PERMISSION_MODE. */
-  permissionMode?: string | undefined;
+  permissionMode?: DeepseekPermissionMode | undefined;
 }
 
 /**

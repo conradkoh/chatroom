@@ -39,11 +39,17 @@ export interface DeepseekTurnSettlement {
   readonly error?: string | undefined;
 }
 
+/** One runtime tool event: the tool call with its name when present, or its result. */
+export interface DeepseekToolActivity {
+  readonly kind: 'call' | 'result';
+  readonly toolName?: string | undefined;
+}
+
 /** Optional main-room lifecycle callbacks. Direct-harness sessions omit them. */
 export interface DeepseekSessionCallbacks {
   readonly onAssistantMessage?: ((info: { messageId: string }) => void) | undefined;
-  readonly onToolActivity?:
-    ((info: { kind: 'call' | 'result'; toolName?: string }) => void) | undefined;
+  readonly onToolActivity?: ((info: DeepseekToolActivity) => void) | undefined;
+  /** Raw `system/message` payload from the runtime; the caller validates its shape. */
   readonly onSystemMessage?: ((message: unknown) => void) | undefined;
   readonly onTurnSettled?: ((settlement: DeepseekTurnSettlement) => void) | undefined;
 }
@@ -257,11 +263,12 @@ export class DeepseekSdkSession implements DirectHarnessSession {
 
   private emitAssistantMessage(message: unknown): void {
     if (!isRecord(message)) return;
-    const messageId = typeof message.id === 'string' ? message.id : '';
+    const messageId =
+      typeof message.id === 'string' && message.id.length > 0 ? message.id : undefined;
+    if (!messageId) return;
     this.invokeCallback(() => this.callbacks.onAssistantMessage?.({ messageId }));
     const content = message.content;
     if (!Array.isArray(content)) return;
-    if (!messageId) return;
     for (const block of content) {
       if (!isRecord(block)) continue;
       const blockType = block.type;

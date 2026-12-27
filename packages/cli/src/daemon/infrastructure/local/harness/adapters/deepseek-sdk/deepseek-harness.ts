@@ -57,7 +57,10 @@ import {
   ensureDeepseekHome,
   requireDeepseekLaunch,
 } from '../../services/deepseek-sdk/deepseek-sdk-package.js';
-import type { DeepseekLaunchInfo } from '../../services/deepseek-sdk/deepseek-sdk-package.js';
+import type {
+  DeepseekLaunchInfo,
+  DeepseekPermissionMode,
+} from '../../services/deepseek-sdk/deepseek-sdk-package.js';
 
 const RUNTIME_SERVER_NAME = 'deepseek-harness-sdk-runtime';
 
@@ -71,7 +74,7 @@ export interface DeepseekSdkHarnessOptions {
   readonly log?: ((line: string) => void) | undefined;
   readonly promptTimeoutMs?: number | undefined;
   readonly extraPatchPaths?: readonly string[] | undefined;
-  readonly permissionMode?: string | undefined;
+  readonly permissionMode?: DeepseekPermissionMode | undefined;
   readonly onClient?: ((client: DeepseekRpcClient) => void) | undefined;
   readonly sessionCallbacks?: DeepseekSessionCallbacks | undefined;
 }

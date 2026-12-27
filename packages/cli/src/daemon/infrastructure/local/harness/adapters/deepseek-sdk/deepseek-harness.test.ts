@@ -19,6 +19,7 @@ import type {
   OpenCodeSessionId,
 } from '../../../../../domain/entities/harness-session.js';
 import type { DeepseekRpcClient } from '../../services/deepseek-sdk/deepseek-rpc-client.js';
+import type { DeepseekPermissionMode } from '../../services/deepseek-sdk/deepseek-sdk-package.js';
 
 const FAKE_PEER_PATH = fileURLToPath(new URL('./fake-dsh-peer.mjs', import.meta.url));
 const ROUTING = { baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token-123' };
@@ -83,7 +84,7 @@ async function createHarness(
     spawnProcess?: typeof nodeSpawn | undefined;
     log?: ((line: string) => void) | undefined;
     extraPatchPaths?: readonly string[] | undefined;
-    permissionMode?: string | undefined;
+    permissionMode?: DeepseekPermissionMode | undefined;
     onClient?: ((client: DeepseekRpcClient) => void) | undefined;
     sessionCallbacks?: DeepseekSessionCallbacks | undefined;
   } = {}

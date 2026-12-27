@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   DEEPSEEK_INSTALL_REMEDY,
+  DEEPSEEK_MAIN_ROOM_PERMISSION_MODE,
   DEEPSEEK_NODE_RANGE,
   buildDeepseekChildEnv,
   deepseekHomePath,
@@ -341,6 +342,10 @@ describe('buildDeepseekChildEnv', () => {
     expect(env.CHATROOM_LOCAL_AI_GATEWAY_TOKEN).toBeUndefined();
     expect(env.CHATROOM_LOCAL_AI_GATEWAY_API_KEY).toBeUndefined();
     expect(env.DSH_HOME).toBe('/daemon/manager/deepseek-home');
+  });
+
+  it('sets the main-room permission mode to workspace-write', () => {
+    expect(DEEPSEEK_MAIN_ROOM_PERMISSION_MODE).toBe('workspace-write');
   });
 
   it('sets an explicit permission mode over an inherited value', () => {

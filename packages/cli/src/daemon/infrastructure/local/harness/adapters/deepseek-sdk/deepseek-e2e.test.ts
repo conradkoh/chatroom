@@ -33,10 +33,10 @@ import type {
   OpenCodeSessionId,
 } from '../../../../../domain/entities/harness-session.js';
 import {
-  DEEPSEEK_MAIN_ROOM_PERMISSION_MODE,
   removeDeepseekMainRoomPatch,
   writeDeepseekMainRoomPatch,
 } from '../../services/deepseek-sdk/deepseek-main-room-patch.js';
+import { DEEPSEEK_MAIN_ROOM_PERMISSION_MODE } from '../../services/deepseek-sdk/deepseek-sdk-package.js';
 
 const FAKE_PEER_PATH = fileURLToPath(new URL('./fake-dsh-peer.mjs', import.meta.url));
 const GATEWAY_DEFINITIONS = [
