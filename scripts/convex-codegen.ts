@@ -4,7 +4,8 @@
  * entry that the turbo `codegen` task runs.
  *
  * Dispatch order:
- * 1. Docker daemon reachable: run the compose `codegen` recipe from the repository root.
+ * 1. Docker daemon reachable: run the compose `codegen` recipe from the repository root,
+ *    then tear down the Compose resources.
  * 2. Docker unreachable and a Convex deployment selection exists: run the turbo host path.
  * 3. Neither available: print one warning line and exit 0 so the commit continues.
  *
@@ -37,6 +38,17 @@ export const CONTAINER_CODEGEN_COMMAND = [
   '--rm',
   '--build',
   'codegen',
+] as const;
+
+/** Compose teardown, run from the repository root after container codegen. */
+export const CONTAINER_TEARDOWN_COMMAND = [
+  'docker',
+  'compose',
+  'down',
+  '--volumes',
+  '--remove-orphans',
+  '--rmi',
+  'local',
 ] as const;
 
 /** Existing turbo path that runs the backend host codegen task. */
@@ -73,6 +85,11 @@ export function resolveCodegenMode(input: {
 const SKIPPED_WARNING =
   '⚠️  Convex codegen skipped: Docker is unreachable and no Convex deployment is selected. The commit continues; start Docker or set a deployment, then run pnpm codegen.';
 
+/** Single warning line printed when the Compose teardown fails. */
+function teardownFailureWarning(exitCode: number): string {
+  return `⚠️  Convex codegen cleanup failed with exit code ${exitCode}. Run ${CONTAINER_TEARDOWN_COMMAND.join(' ')} to remove leftover Compose resources.`;
+}
+
 /** Selected entry path from the command line. */
 export type CodegenEntry = 'host' | 'dispatch';
 
@@ -92,6 +109,7 @@ export type CodegenDeps = {
   env: CodegenEnv;
   probeDocker: () => boolean;
   spawnContainer: () => Promise<number>;
+  teardownContainer: () => Promise<number>;
   spawnHost: () => Promise<number>;
   warn: (message: string) => void;
 };
@@ -99,7 +117,12 @@ export type CodegenDeps = {
 /** Run codegen for the current environment and return the exit code. */
 export async function runCodegen(deps: CodegenDeps): Promise<number> {
   const mode = resolveCodegenMode({ dockerAvailable: deps.probeDocker(), env: deps.env });
-  if (mode === 'container') return deps.spawnContainer();
+  if (mode === 'container') {
+    const codegenStatus = await deps.spawnContainer();
+    const teardownStatus = await deps.teardownContainer();
+    if (teardownStatus !== 0) deps.warn(teardownFailureWarning(teardownStatus));
+    return codegenStatus;
+  }
   if (mode === 'host') return deps.spawnHost();
   deps.warn(SKIPPED_WARNING);
   return 0;
@@ -142,6 +165,7 @@ function defaultDeps(): CodegenDeps {
     env: process.env,
     probeDocker: isDockerAvailable,
     spawnContainer: () => spawnQuietOnSuccess(CONTAINER_CODEGEN_COMMAND, repoRoot),
+    teardownContainer: () => spawnQuietOnSuccess(CONTAINER_TEARDOWN_COMMAND, repoRoot),
     spawnHost: () => spawnQuietOnSuccess(TURBO_HOST_CODEGEN_COMMAND, repoRoot),
     warn: (message) => console.warn(message),
   };
