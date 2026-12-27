@@ -116,7 +116,7 @@ Builtin role lifecycle and team membership belong in shared role metadata; promp
 
 ### Agent Harnesses
 
-A new harness must support both direct-harness sessions and main-room team sessions. A harness that supports only one session mode is a bug. Follow [the harness implementation guide](packages/cli/src/daemon/infrastructure/local/harness/services/HARNESS_GUIDE.md) and [the direct-harness implementation guide](packages/cli/src/daemon/infrastructure/local/harness/DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md).
+A new harness must support both direct-harness sessions and main-room team sessions. A harness that supports only one session mode is a bug. A new harness must also integrate with the local AI Gateway where its SDK supports it, so gateway models appear in the model selector. Follow [the harness implementation guide](packages/cli/src/daemon/infrastructure/local/harness/services/HARNESS_GUIDE.md), [the direct-harness implementation guide](packages/cli/src/daemon/infrastructure/local/harness/DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md), and [the AI Gateway README](packages/cli/src/daemon/ai-gateway/README.md).
 
 ### Code Approach
 

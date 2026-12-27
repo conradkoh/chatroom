@@ -150,7 +150,14 @@ The command is offline: it needs no account, no network access and no model call
 
 Every Chatroom harness supports both main-room team sessions and direct-harness sessions. A harness that works in only one session mode is a bug.
 
-Current limitation: `codex-sdk` and `antigravity-sdk` do not support the direct-harness path. This gap is an existing limitation. It does not meet the requirement for a new harness.
+Every Chatroom harness also integrates with the local AI Gateway when its SDK supports a custom base URL or provider declaration. Gateway models appear in the model selector as `chatroom-local-ai-gateway/<model>` while the gateway is enabled and ready. A harness that omits gateway integration where its SDK supports it is a bug.
+
+Current limitations:
+
+- `codex-sdk` and `antigravity-sdk` do not support the direct-harness path.
+- `claude-sdk`, `cursor-sdk`, `codex-sdk`, and `antigravity-sdk` do not integrate with the local AI Gateway.
+
+These gaps are existing limitations. They are not acceptable for a new harness.
 
 ### Antigravity (SDK)
 
@@ -187,7 +194,7 @@ Detection reads only the installed wheel. It does not check your API key, your a
 
 Each agent process starts a fresh SDK conversation. Stopping or restarting the agent ends that conversation, and Chatroom does not resume conversation history across processes.
 
-Not supported in this release: the direct-harness path, and Windows.
+Not supported in this release: the direct-harness path, the local AI Gateway, and Windows.
 
 #### Live acceptance check (operator only)
 

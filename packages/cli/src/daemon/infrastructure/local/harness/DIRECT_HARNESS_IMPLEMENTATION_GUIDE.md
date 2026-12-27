@@ -11,12 +11,16 @@ A new harness must support both session modes:
 
 A harness that supports only direct-harness sessions or only main-room team sessions is a bug. Do not add a new harness with one session mode.
 
+A new harness must also integrate with the local AI Gateway when its SDK supports a custom base URL or provider declaration. The harness must show the gateway models in the model selector. See [Local AI Gateway integration](#local-ai-gateway-integration).
+
 Adapters reuse SDK helpers under `services/` (for example `services/deepseek-sdk/`). For the SDK service pattern those helpers follow, see [`./services/HARNESS_GUIDE.md`](./services/HARNESS_GUIDE.md).
 
 ### Requirement checklist
 
 - [ ] Direct-harness sessions supported (`BoundHarness` / `DirectHarnessSession` under `adapters/<name>/`)
 - [ ] Main-room team sessions supported (`RemoteAgentService` under `services/<name>/`)
+- [ ] Local AI Gateway integrated where the SDK allows: gateway models in `listProviders()` and `listModels()`, and `assertGatewayModelSelection()` before a session opens
+- [ ] Gateway exception recorded when the SDK cannot route through the gateway (see "Gateway exception")
 
 Use this guide for the direct-harness items and [`./services/HARNESS_GUIDE.md`](./services/HARNESS_GUIDE.md) for the main-room items.
 
@@ -135,6 +139,42 @@ The daemon is harness-agnostic if you speak this protocol:
 
 ---
 
+## Local AI Gateway integration
+
+The local AI Gateway routes requests through the saved connections in the AI Gateway app. A new harness must integrate with it when its SDK supports a custom base URL or provider declaration. The gateway models must appear in the model selector.
+
+The shared mechanism lives in `packages/cli/src/daemon/infrastructure/local/harness/gateway-routing/`:
+
+- `constants.ts` defines `GATEWAY_PROVIDER_ID` (`chatroom-local-ai-gateway`) and `GATEWAY_TOKEN_HEADER`.
+- `active-routing.ts` holds the active routing state. `AIGatewayRuntime` in `packages/cli/src/daemon/ai-gateway/` is the only publisher. It publishes routing on start and config changes. It clears routing on stop, start failure, or last deletion.
+- Read active state with `getActiveAIGatewayRouting()` and the per-harness model accessors. Do not call `setActiveAIGatewayRouting()` from adapter code.
+- `opencode-routing.ts`, `pi-routing.ts`, and `deepseek-routing.ts` are the current per-harness helpers. They build the provider declaration, child environment, or daemon-managed file.
+- `selection.ts` defines the `GatewayHarness` union and `assertGatewayModelSelection(model, harness)`. The check refuses a saved gateway selection before session creation when the gateway is disabled, not ready, or missing its model catalog. It never falls back to a direct provider.
+
+For the direct-harness half:
+
+1. List the `chatroom-local-ai-gateway` provider and models in `listProviders()` while active routing exists. Omit the gateway entries when the gateway is disabled or not ready.
+2. Filter stale gateway entries from already-spawned processes.
+3. Call `assertGatewayModelSelection(model, '<harness-id>')` in `newSession()` and `resumeSession()` before a session opens.
+4. Give the child process the gateway route through the harness routing helper: provider declaration, environment variable, or daemon-managed file.
+5. Keep the direct provider models unchanged.
+
+The main-room `RemoteAgentService` follows the same rules: `listModels()` includes the gateway models, and `spawn()` and `resumeTurn()` call `assertGatewayModelSelection()`. Follow [`./services/HARNESS_GUIDE.md`](./services/HARNESS_GUIDE.md#local-ai-gateway-integration).
+
+### Gateway exception
+
+Use an exception only when the SDK cannot accept a custom base URL or provider declaration. Record the exception in these places:
+
+1. Leave the harness id out of `GatewayHarness` in `gateway-routing/selection.ts`.
+2. Do not list `chatroom-local-ai-gateway` models for the harness.
+3. State the SDK limitation in the harness section of `packages/cli/README.md`.
+4. Add the limitation to the harness reference table in [`./services/HARNESS_GUIDE.md`](./services/HARNESS_GUIDE.md).
+5. Record the limitation and the reason in the harness design note under `memory/architecture/`.
+
+Current gateway integrations are `opencode-sdk`, `pi-sdk`, and `deepseek-sdk`. `claude-sdk`, `cursor-sdk`, `codex-sdk`, and `antigravity-sdk` have no gateway integration today. These gaps are existing limitations. They are not acceptable for a new harness.
+
+---
+
 ## Reference implementations
 
 Use these as templates — simplest first:
@@ -164,10 +204,11 @@ my-sdk/
 - [ ] `constructor(cwd)` — store working directory from `StartBoundHarnessConfig.workingDir`
 - [ ] `private sessions = new Map<string, MySdkSession>()` — track open sessions
 - [ ] `listAgents()` — return at least one `primary` agent (or multiple if the SDK supports roles)
-- [ ] `listProviders()` — introspect SDK model list; shape: `{ providerID, name, models: [{ modelID, name }] }`
+- [ ] `listProviders()` — list SDK models and active `chatroom-local-ai-gateway` models; shape: `{ providerID, name, models: [{ modelID, name }] }`
 - [ ] Main-room `RemoteAgentService` added under `services/<name>/` for the same harness (both session modes are required)
-- [ ] `newSession(config)` — create SDK handle, wrap in `MySdkSession`, register in map
-- [ ] `resumeSession(id)` — return cached session or reconnect via SDK API
+- [ ] `listModels()` in the main-room service lists active `chatroom-local-ai-gateway` models
+- [ ] `newSession(config)` — create SDK handle, wrap in `MySdkSession`, register in map; call `assertGatewayModelSelection()` before the session opens
+- [ ] `resumeSession(id)` — return cached session or reconnect via SDK API; call `assertGatewayModelSelection()` before the session opens
 - [ ] `fetchSessionTitle(id)` — return title string or `undefined` if unsupported
 - [ ] `close()` — close all sessions, tear down SDK resources, idempotent
 
@@ -288,18 +329,28 @@ Every new harness must serve main-room agents through its `RemoteAgentService` (
 | `services/backend/src/domain/usecase/agent/get-agent-config-for-start.ts`  | Confirm the reported harness reaches `availableHarnesses` |
 | `apps/webapp/tests/e2e/specs/downstream/deepseek-harness-surfaces.spec.ts` | Add surface assertions for the harness                    |
 
+### 8. Local AI Gateway
+
+- [ ] Harness id added to `GatewayHarness` in `packages/cli/src/daemon/infrastructure/local/harness/gateway-routing/selection.ts`
+- [ ] Per-harness routing helper added under `packages/cli/src/daemon/infrastructure/local/harness/gateway-routing/`
+- [ ] Gateway model definitions published through `active-routing.ts` by `AIGatewayRuntime`
+- [ ] `listProviders()` and `listModels()` include gateway models while active routing exists
+- [ ] `assertGatewayModelSelection()` called before `newSession()`, `resumeSession()`, `spawn()`, and `resumeTurn()`
+- [ ] Gateway listing, stale-entry filtering, and selection refusal tests added
+- [ ] Gateway exception recorded per "Gateway exception" when the SDK cannot route through the gateway
+
 ---
 
 ## Testing
 
 ### Unit tests (required)
 
-| File                                 | Covers                                                                 |
-| ------------------------------------ | ---------------------------------------------------------------------- |
-| `my-harness.test.ts`                 | `listAgents`, `newSession`, `resumeSession`, `close`, install guard    |
-| `my-session.test.ts` or harness test | `prompt` emits deltas + `session.idle`, `close` idempotent             |
-| `event-extractor.test.ts`            | If custom extractor logic (see `opencode-sdk/event-extractor.test.ts`) |
-| `registry.test.ts`                   | Name registered                                                        |
+| File                                 | Covers                                                                                                             |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `my-harness.test.ts`                 | `listAgents`, gateway listing and filter, selection refusal, `newSession`, `resumeSession`, `close`, install guard |
+| `my-session.test.ts` or harness test | `prompt` emits deltas + `session.idle`, `close` idempotent                                                         |
+| `event-extractor.test.ts`            | If custom extractor logic (see `opencode-sdk/event-extractor.test.ts`)                                             |
+| `registry.test.ts`                   | Name registered                                                                                                    |
 
 Mock the SDK — follow `cursor-harness.test.ts` / `pi-harness.test.ts` patterns.
 
@@ -322,9 +373,10 @@ If you add new Convex surface area (unlikely for a standard harness), add tests 
 
 1. `chatroom machine daemon-start` with `directHarnessWorkers` enabled.
 2. Open Direct Harness in webapp, select your harness.
-3. Create session, send message, confirm streaming + turn completion.
-4. Stop session (square button) — status → closed.
-5. Stop daemon — sessions must transition to closed (graceful shutdown path).
+3. Confirm the model selector lists `chatroom-local-ai-gateway` models while the gateway is enabled and ready.
+4. Create session, send message, confirm streaming + turn completion.
+5. Stop session (square button) — status → closed.
+6. Stop daemon — sessions must transition to closed (graceful shutdown path).
 
 ---
 
@@ -373,15 +425,16 @@ Once the harness capabilities publish succeeds:
 
 ## Common pitfalls
 
-| Symptom                      | Likely cause                                                                                         |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Session stuck `pending`      | `associateHarnessSessionId` failed — check daemon logs in `session-subscriber`                       |
-| No streaming in UI           | Extractor returns `null` — verify event types and `messageID` on deltas                              |
-| Turn never completes         | Missing `session.idle` after `prompt()`                                                              |
-| Duplicate sessions on resume | `resumeSession` must return existing in-memory session when already open                             |
-| Harness not in selector      | Not in `listInstalledNativeDirectHarnesses()` or capabilities refresh failed                         |
-| Model selector empty         | `listProviders()` returned `[]` — check env vars / SDK auth                                          |
-| Title shows agent name       | `sessionTitle` empty and `displaySessionTitle` falls back — user can rename, or implement title sync |
+| Symptom                       | Likely cause                                                                                                                                  |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Session stuck `pending`       | `associateHarnessSessionId` failed — check daemon logs in `session-subscriber`                                                                |
+| No streaming in UI            | Extractor returns `null` — verify event types and `messageID` on deltas                                                                       |
+| Turn never completes          | Missing `session.idle` after `prompt()`                                                                                                       |
+| Duplicate sessions on resume  | `resumeSession` must return existing in-memory session when already open                                                                      |
+| Harness not in selector       | Not in `listInstalledNativeDirectHarnesses()` or capabilities refresh failed                                                                  |
+| Model selector empty          | `listProviders()` returned `[]` — check env vars / SDK auth                                                                                   |
+| No gateway models in selector | `listProviders()` or `listModels()` omits active gateway models, or the gateway is disabled, not ready, or has no definitions for the harness |
+| Title shows agent name        | `sessionTitle` empty and `displaySessionTitle` falls back — user can rename, or implement title sync                                          |
 
 ---
 
@@ -392,6 +445,8 @@ For a harness named `my-sdk`, expect to touch:
 ```
 packages/cli/src/daemon/infrastructure/local/harness/adapters/my-sdk/   (new, ~4–6 files)
 packages/cli/src/daemon/infrastructure/local/harness/services/my-sdk/    (new, main-room RemoteAgentService and helpers)
+packages/cli/src/daemon/infrastructure/local/harness/gateway-routing/my-sdk-routing.ts  (new, gateway route helper)
+packages/cli/src/daemon/infrastructure/local/harness/gateway-routing/selection.ts
 packages/cli/src/daemon/infrastructure/local/harness/bound-harness-registry.ts
 packages/cli/src/daemon/infrastructure/local/harness/bound-harness-registry.test.ts
 packages/cli/src/daemon/domain/entities/bound-harness.ts

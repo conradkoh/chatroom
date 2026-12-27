@@ -2,6 +2,30 @@
 
 Local loopback proxy and connection router for the `chatroom-local-ai-gateway` provider. The daemon starts it with `startDaemon` and stops it before the local web server.
 
+## Harness integration requirements
+
+Every new harness must integrate with the local AI Gateway when its SDK supports a custom base URL or provider declaration. The harness must list the gateway models so they appear in the model selector.
+
+Follow these steps to integrate a harness:
+
+1. Add a `<harness>-routing.ts` helper under `../infrastructure/local/harness/gateway-routing/` for the provider declaration, child environment, or daemon-managed file.
+2. Add the harness model definitions to `ActiveAIGatewayConfig` in `../infrastructure/local/harness/gateway-routing/active-routing.ts`, and publish them from `AIGatewayRuntime`. The runtime is the only publisher. It publishes routing on start and config changes. It clears routing on stop, start failure, or last deletion.
+3. Add the harness id to the `GatewayHarness` union in `../infrastructure/local/harness/gateway-routing/selection.ts`. Extend `assertGatewayModelSelection(model, harness)` to check the harness model catalog.
+4. Include the `chatroom-local-ai-gateway` provider and models in the main-room `listModels()` and the direct-harness `listProviders()` while the gateway is enabled and ready. Omit the gateway entries when active routing is absent. Filter stale gateway entries from already-spawned processes. Keep the direct provider entries unchanged.
+5. Call `assertGatewayModelSelection(model, harness)` in `spawn()`, `resumeTurn()`, `newSession()`, and `resumeSession()` before a child process starts. A saved gateway selection must fail with a clear error and must not fall back to the direct provider.
+6. Add focused tests for gateway listing, stale-entry filtering, and selection refusal.
+
+### Gateway exception
+
+Use an exception only when the harness SDK cannot accept a custom base URL or provider declaration. Record the exception in these places:
+
+1. Leave the harness id out of `GatewayHarness`.
+2. Do not list `chatroom-local-ai-gateway` models for the harness.
+3. State the SDK limitation in the harness section of `packages/cli/README.md` and in the harness reference table of `../infrastructure/local/harness/services/HARNESS_GUIDE.md`.
+4. Record the limitation and the reason in the harness design note under `memory/architecture/`.
+
+Current gateway integrations are `opencode-sdk`, `pi-sdk`, and `deepseek-sdk`. `claude-sdk`, `cursor-sdk`, `codex-sdk`, and `antigravity-sdk` have no gateway integration today. These gaps are existing limitations. They are not acceptable for a new harness.
+
 ## Activation lifecycle
 
 - The gateway is disabled by default. Enabled state derives from the stored config: zero saved connections means disabled, and any saved connection (enabled or disabled) means enabled. Stored config version `1` has no enable flag and needs no migration; an existing config with connections starts enabled.
@@ -23,8 +47,8 @@ Local loopback proxy and connection router for the `chatroom-local-ai-gateway` p
 
 - `chatroom-local-ai-gateway/<model>` routes through the local gateway with configured connections, precedence, session affinity, cooldowns, and failover. Variant tags stay `chatroom-local-ai-gateway/<model>[variant=...]` for `opencode-sdk` and `chatroom-local-ai-gateway/<model>[thinking=...]` for `pi-sdk`.
 - `opencode-go/<model>` stays direct to upstream with the caller's existing OpenCode and Pi configuration. The child OpenCode env and generated Pi models file never rewrite `providers["opencode-go"]`.
-- Both harness listings show `opencode-go` and `chatroom-local-ai-gateway` models only while the gateway is enabled and ready. `opencode-sdk` listings also require a non-empty OpenCode catalog: when that catalog is unavailable, gateway entries are omitted from OpenCode listings and a saved OpenCode gateway selection fails before spawn or session creation with the catalog-unavailable error. `pi-sdk` uses bundled definitions, so its gateway listings stay available while the gateway is enabled and ready even when only the OpenCode catalog is missing. OpenCode and Pi adapters also filter stale `chatroom-local-ai-gateway` entries from already-spawned processes while active routing is absent, and they keep `opencode-go` entries unchanged.
-- When the gateway is stopped, failed (including unavailable Pi definitions), or disabled, gateway entries are omitted from both listings. A saved gateway selection fails before spawn or session creation with a clear error and never falls back to `opencode-go`. When the gateway is ready and disabled, the error is `AI Gateway is disabled because no connection is configured. Add a connection in the AI Gateway app to run model <model>.` When the gateway is not ready, the error names the AI Gateway as unavailable.
+- The `opencode-sdk` and `pi-sdk` listings show `opencode-go` and `chatroom-local-ai-gateway` models only while the gateway is enabled and ready. `opencode-sdk` listings also require a non-empty OpenCode catalog: when that catalog is unavailable, gateway entries are omitted from OpenCode listings and a saved OpenCode gateway selection fails before spawn or session creation with the catalog-unavailable error. `pi-sdk` uses bundled definitions, so its gateway listings stay available while the gateway is enabled and ready even when only the OpenCode catalog is missing. OpenCode and Pi adapters also filter stale `chatroom-local-ai-gateway` entries from already-spawned processes while active routing is absent, and they keep `opencode-go` entries unchanged.
+- When the gateway is stopped, failed (including unavailable Pi definitions), or disabled, gateway entries are omitted from these harness listings. A saved gateway selection fails before spawn or session creation with a clear error and never falls back to `opencode-go`. When the gateway is ready and disabled, the error is `AI Gateway is disabled because no connection is configured. Add a connection in the AI Gateway app to run model <model>.` When the gateway is not ready, the error names the AI Gateway as unavailable.
 - A `chatroom-local-ai-gateway/<model>` request while enabled with no enabled connection returns `400` with `error.type = "gateway_unconfigured_model"`, names the model and the AI Gateway app, and sends zero upstream requests. The gateway does not pass through unconfigured requests.
 - A wire model with another provider prefix returns `400` with `error.type = "gateway_provider_mismatch"`. Bare base model ids and gateway-prefixed ids are accepted and resolved to the base model id.
 - Precedence stays keyed by base model id (for example `deepseek-v4.1-flash`) in stored config version `1`. The AI Gateway read model carries `baseModel` and `model` (`chatroom-local-ai-gateway/<baseModel>`). Existing saved precedence loads with no migration.

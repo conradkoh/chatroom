@@ -11,7 +11,9 @@ Every new harness must supply both halves:
 
 A harness that supports only one session mode is a bug. Follow [`../DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md`](../DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md) and [`../services/HARNESS_GUIDE.md`](../services/HARNESS_GUIDE.md).
 
-`codex-sdk` and `antigravity-sdk` have no direct-harness adapter. This gap is an existing limitation. It does not meet the requirement for a new harness.
+Every new adapter must also integrate with the local AI Gateway where the SDK supports a custom base URL or provider declaration. List `chatroom-local-ai-gateway` models in `listProviders()` while active routing exists. Call `assertGatewayModelSelection()` before a session opens. Follow [`../gateway-routing/selection.ts`](../gateway-routing/selection.ts).
+
+`codex-sdk` and `antigravity-sdk` have no direct-harness adapter. `claude-sdk` and `cursor-sdk` have no local AI Gateway integration. These gaps are existing limitations. They do not meet the requirements for a new harness.
 
 ## Layout
 

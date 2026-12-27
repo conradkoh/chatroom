@@ -15,7 +15,44 @@ A new harness must support both session modes:
 
 A harness that supports only one session mode is a bug. Do not add a direct-harness-only harness or a main-room-only harness.
 
+A new harness must also integrate with the local AI Gateway when its SDK supports a custom base URL or provider declaration. The harness must show the gateway models in the model selector. See [Local AI Gateway integration](#local-ai-gateway-integration).
+
 This guide covers the main-room half. Follow [`../DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md`](../DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md) for the direct-harness half.
+
+## Local AI Gateway integration
+
+The local AI Gateway routes requests through the saved connections in the AI Gateway app. A new harness must integrate with it when its SDK supports a custom base URL or provider declaration. The gateway models must appear in the model selector.
+
+Use the shared mechanism in `packages/cli/src/daemon/infrastructure/local/harness/gateway-routing/`:
+
+- `constants.ts` defines `GATEWAY_PROVIDER_ID` (`chatroom-local-ai-gateway`) and `GATEWAY_TOKEN_HEADER`.
+- `active-routing.ts` holds the active routing state. `AIGatewayRuntime` in `packages/cli/src/daemon/ai-gateway/` is the only publisher. It publishes routing on start and config changes. It clears routing on stop, start failure, or last deletion.
+- Read active state with `getActiveAIGatewayRouting()`, `getActiveAIGatewayAvailability()`, and the per-harness model accessors. Do not call `setActiveAIGatewayRouting()` from harness code.
+- `opencode-routing.ts`, `pi-routing.ts`, and `deepseek-routing.ts` are the current per-harness helpers. Each helper builds the provider declaration, child environment, or daemon-managed file, and loads model definitions.
+- `selection.ts` defines the `GatewayHarness` union and `assertGatewayModelSelection(model, harness)`. The check refuses a saved gateway selection before spawn when the gateway is disabled, not ready, or missing its model catalog. It never falls back to a direct provider.
+
+Follow these steps for a new harness:
+
+1. Add the harness id to the `GatewayHarness` union in `gateway-routing/selection.ts`.
+2. Add a `<harness>-routing.ts` helper under `gateway-routing/` for the provider declaration, child env, or daemon-managed file.
+3. Add the harness gateway model definitions to `active-routing.ts`. Extend `assertGatewayModelSelection()` to check the harness model catalog.
+4. Include the `chatroom-local-ai-gateway` models in `listModels()` for the main-room `RemoteAgentService` and `listProviders()` for the direct-harness `BoundHarness`.
+5. List the gateway models only while active routing exists. Omit them when the gateway is disabled or not ready.
+6. Call `assertGatewayModelSelection(model, '<harness-id>')` in `spawn()`, `resumeTurn()`, `newSession()`, and `resumeSession()` before a child starts.
+7. Keep the direct provider entries unchanged. Filter stale gateway entries from already-spawned processes.
+8. Add tests for gateway listing, stale-entry filtering, and selection refusal.
+
+### Gateway exception
+
+Use an exception only when the SDK cannot accept a custom base URL or provider declaration. Record the exception in these places:
+
+1. Leave the harness id out of `GatewayHarness` in `gateway-routing/selection.ts`.
+2. Do not list `chatroom-local-ai-gateway` models for the harness.
+3. State the SDK limitation in the harness section of `packages/cli/README.md`.
+4. Add the limitation to the "Existing harness reference" table in section 7 of this guide and to the direct-harness guide.
+5. Record the limitation and the reason in the harness design note under `memory/architecture/`.
+
+Current gateway integrations are `opencode-sdk`, `pi-sdk`, and `deepseek-sdk`. `claude-sdk`, `cursor-sdk`, `codex-sdk`, and `antigravity-sdk` have no gateway integration today. These gaps are existing limitations. They are not acceptable for a new harness.
 
 ## Native integration
 
@@ -318,6 +355,8 @@ Inject optional deps (`sessionMetadataStore`, etc.) for opencode-sdk isolation t
 
 - [ ] Supports both session modes: direct-harness sessions and main-room team sessions (see "Required harness capabilities")
 - [ ] Direct-harness adapter added under `adapters/<name>/` (see [`../DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md`](../DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md))
+- [ ] Local AI Gateway integrated where the SDK allows: gateway models in `listModels()` and `listProviders()`, and `assertGatewayModelSelection()` before spawn or session creation
+- [ ] Gateway exception recorded when the SDK cannot route through the gateway (see "Gateway exception")
 - [ ] `RemoteAgentService` fully implemented
 - [ ] Extends `BaseCLIAgentService` (or documents why not)
 - [ ] Lazy SDK load, keeper + async IIFE spawn, and `stop` override (see §3)
@@ -333,17 +372,17 @@ Inject optional deps (`sessionMetadataStore`, etc.) for opencode-sdk isolation t
 
 ## 7. Existing harness reference
 
-| ID                | Kind                           | Direct harness | Key files                                                                  |
-| ----------------- | ------------------------------ | -------------- | -------------------------------------------------------------------------- |
-| `claude-sdk`      | SDK                            | Yes            | `claude-sdk/claude-sdk-agent-service.ts`, `claude-sdk-stream-adapter.ts`   |
-| `pi-sdk`          | SDK                            | Yes            | `pi-sdk/pi-sdk-agent-service.ts`, `pi-sdk-stream-adapter.ts`               |
-| `cursor-sdk`      | SDK                            | Yes            | `cursor-sdk/cursor-sdk-agent-service.ts`, `cursor-sdk-stream-adapter.ts`   |
-| `opencode-sdk`    | SDK (server)                   | Yes            | `opencode-sdk/opencode-sdk-agent-service.ts`, `session-event-forwarder.ts` |
-| `deepseek-sdk`    | Child process (stdio JSON-RPC) | Yes            | `deepseek-sdk/deepseek-sdk-agent-service.ts`, `deepseek-sdk-package.ts`    |
-| `codex-sdk`       | SDK                            | No             | `codex-sdk/codex-sdk-agent-service.ts`, `codex-sdk-model-catalog.ts`       |
-| `antigravity-sdk` | Python sidecar (JSON-RPC)      | No             | `antigravity-sdk/antigravity-sdk-agent-service.ts`                         |
+| ID                | Kind                           | Direct harness | AI Gateway | Key files                                                                  |
+| ----------------- | ------------------------------ | -------------- | ---------- | -------------------------------------------------------------------------- |
+| `claude-sdk`      | SDK                            | Yes            | No         | `claude-sdk/claude-sdk-agent-service.ts`, `claude-sdk-stream-adapter.ts`   |
+| `pi-sdk`          | SDK                            | Yes            | Yes        | `pi-sdk/pi-sdk-agent-service.ts`, `pi-sdk-stream-adapter.ts`               |
+| `cursor-sdk`      | SDK                            | Yes            | No         | `cursor-sdk/cursor-sdk-agent-service.ts`, `cursor-sdk-stream-adapter.ts`   |
+| `opencode-sdk`    | SDK (server)                   | Yes            | Yes        | `opencode-sdk/opencode-sdk-agent-service.ts`, `session-event-forwarder.ts` |
+| `deepseek-sdk`    | Child process (stdio JSON-RPC) | Yes            | Yes        | `deepseek-sdk/deepseek-sdk-agent-service.ts`, `deepseek-sdk-package.ts`    |
+| `codex-sdk`       | SDK                            | No             | No         | `codex-sdk/codex-sdk-agent-service.ts`, `codex-sdk-model-catalog.ts`       |
+| `antigravity-sdk` | Python sidecar (JSON-RPC)      | No             | No         | `antigravity-sdk/antigravity-sdk-agent-service.ts`                         |
 
-`codex-sdk` and `antigravity-sdk` have no direct-harness adapter. This gap is an existing limitation. It does not meet the requirement for a new harness.
+`codex-sdk` and `antigravity-sdk` have no direct-harness adapter. `claude-sdk`, `cursor-sdk`, `codex-sdk`, and `antigravity-sdk` have no local AI Gateway integration. These gaps are existing limitations. They are not acceptable for a new harness.
 
 ---
 
