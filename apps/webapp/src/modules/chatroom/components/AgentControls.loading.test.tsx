@@ -15,8 +15,6 @@ const UNAVAILABLE_MODEL_LABEL =
 const GATEWAY_WARNING =
   'AI Gateway is not available for chatroom-local-ai-gateway/deepseek-v4.1-flash. Open the AI Gateway app to check its status, or choose an opencode-go model.';
 const DIRECT_MODEL = 'opencode-go/deepseek-v4.1-flash[thinking=high]';
-const DEEPSEEK_NOTICE =
-  'DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only.';
 
 type MachineModelsSnapshot = {
   availableModels: Record<string, string[]>;
@@ -362,66 +360,56 @@ describe('AgentControls pending field labels', () => {
     expect(screen.queryByText(/has no models on this machine/)).toBeNull();
   });
 
-  it('lists deepseek-sdk as a locked row and keeps cursor-sdk selectable', async () => {
+  it('lists deepseek-sdk as an enabled option beside cursor-sdk', async () => {
     setMachineModels(MACHINE_ID, {
-      availableModels: { 'cursor-sdk': ['cursor-sdk/claude-sonnet'] },
+      availableModels: {
+        'cursor-sdk': ['cursor-sdk/claude-sonnet'],
+        'deepseek-sdk': ['deepseek-official/deepseek-flash'],
+      },
     });
     render(<PendingPanel harnesses={['deepseek-sdk', 'cursor-sdk']} />);
 
     const trigger = await screen.findByTitle('Select Harness');
-    await waitFor(() => expect(trigger).toHaveTextContent('Cursor (SDK)'));
-    expect(screen.getByTestId('direct-harness-only-notice')).toHaveTextContent(DEEPSEEK_NOTICE);
+    await waitFor(() => expect(trigger).toHaveTextContent('DeepSeek (SDK)'));
+    expect(screen.queryByTestId('direct-harness-only-notice')).toBeNull();
     fireEvent.click(trigger);
 
-    expect(await screen.findByRole('option', { name: 'Cursor (SDK)' })).toBeEnabled();
-    const locked = screen.getByRole('option', { name: /DeepSeek \(SDK\)/ });
-    expect(locked).toBeDisabled();
-    expect(locked).toHaveTextContent('Direct-harness sessions only');
-    fireEvent.click(locked);
+    expect(await screen.findByRole('option', { name: /DeepSeek \(SDK\)/ })).toBeEnabled();
+    const cursor = screen.getByRole('option', { name: 'Cursor (SDK)' });
+    expect(cursor).toBeEnabled();
+    fireEvent.click(cursor);
     expect(trigger).toHaveTextContent('Cursor (SDK)');
+
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole('option', { name: /DeepSeek \(SDK\)/ }));
+    expect(trigger).toHaveTextContent('DeepSeek (SDK)');
     expect(screen.queryByText('No harnesses found.')).toBeNull();
   });
 
-  it('names DeepSeek (SDK) as direct-harness only when it is the only reported harness', async () => {
+  it('selects DeepSeek (SDK) when it is the only reported harness', async () => {
     render(<PendingPanel harnesses={['deepseek-sdk']} />);
 
-    const trigger = await screen.findByRole('button', {
-      name: 'DeepSeek (SDK), direct-harness sessions only',
-    });
-    expect(trigger).toBeDisabled();
-    expect(trigger).toHaveAttribute('title', DEEPSEEK_NOTICE);
-    expect(trigger).toHaveTextContent('DeepSeek (SDK)');
-    expect(screen.getByTestId('direct-harness-only-notice')).toHaveTextContent(DEEPSEEK_NOTICE);
-    expect(screen.queryByRole('button', { name: 'No harnesses available' })).toBeNull();
+    const trigger = await screen.findByRole('button', { name: 'Select Harness' });
+    await waitFor(() => expect(trigger).toHaveTextContent('DeepSeek (SDK)'));
+    expect(trigger).toBeEnabled();
+    fireEvent.click(trigger);
+    expect(await screen.findByRole('option', { name: /DeepSeek \(SDK\)/ })).toBeEnabled();
+    expect(screen.queryByTestId('direct-harness-only-notice')).toBeNull();
   });
 
-  it('keeps the empty state and shows no notice when no harness is reported', async () => {
+  it('keeps the empty state when no harness is reported', async () => {
     render(<PendingPanel harnesses={[]} />);
 
     const trigger = await screen.findByRole('button', { name: 'No harnesses available' });
     expect(trigger).toBeDisabled();
-    expect(screen.queryByTestId('direct-harness-only-notice')).toBeNull();
   });
 
-  it('shows loading instead of a notice while deepseek-sdk is reported and capabilities load', async () => {
+  it('shows loading while deepseek-sdk is reported and capabilities load', async () => {
     render(<PendingPanel harnesses={['deepseek-sdk']} harnessesLoading />);
 
     const trigger = await screen.findByRole('button', { name: 'Select Harness' });
     expect(trigger).toBeDisabled();
     expect(trigger).toHaveTextContent('Loading harnesses…');
-    expect(screen.queryByTestId('direct-harness-only-notice')).toBeNull();
     expect(screen.queryByRole('button', { name: 'No harnesses available' })).toBeNull();
-  });
-
-  it('shows no direct-harness-only notice when only cursor-sdk is reported', async () => {
-    setMachineModels(MACHINE_ID, {
-      availableModels: { 'cursor-sdk': ['cursor-sdk/claude-sonnet'] },
-    });
-    render(<PendingPanel harnesses={['cursor-sdk']} />);
-
-    await waitFor(() =>
-      expect(screen.getByTitle('Select Harness')).toHaveTextContent('Cursor (SDK)')
-    );
-    expect(screen.queryByTestId('direct-harness-only-notice')).toBeNull();
   });
 });

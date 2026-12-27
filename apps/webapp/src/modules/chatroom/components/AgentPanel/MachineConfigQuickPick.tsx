@@ -1,6 +1,5 @@
 'use client';
 
-import { isMainRoomHarness } from '@workspace/backend/src/domain/entities/agent';
 import { Star, X } from 'lucide-react';
 import { memo } from 'react';
 
@@ -31,11 +30,9 @@ export const MachineConfigQuickPick = memo(function MachineConfigQuickPick({
   onMoveFavorite,
   onDismissRecommended,
 }: MachineConfigQuickPickProps) {
-  // Hide non-main-room rows without disturbing the stored favourite indices.
-  const visibleFavorites = favorites
-    .map((fav, index) => ({ fav, index }))
-    .filter(({ fav }) => isMainRoomHarness(fav.agentHarness));
-  const visibleRecommended = recommended.filter((rec) => isMainRoomHarness(rec.agentHarness));
+  // Keep the stored favourite index for reorder.
+  const visibleFavorites = favorites.map((fav, index) => ({ fav, index }));
+  const visibleRecommended = recommended;
 
   if (visibleFavorites.length === 0 && visibleRecommended.length === 0) return null;
 

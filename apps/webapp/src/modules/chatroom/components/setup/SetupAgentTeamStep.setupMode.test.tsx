@@ -390,7 +390,7 @@ describe('SetupAgentTeamStep ephemeral roles', () => {
     expect(sendCommand).not.toHaveBeenCalled();
   });
 
-  it('names deepseek-sdk as direct-harness only and shows the direct-harness-only block', async () => {
+  it('shows DeepSeek (SDK) selectable and starts on a deepseek-sdk-only machine', async () => {
     favoriteRoles.current = [];
     machineCapabilities.current = { availableHarnesses: ['deepseek-sdk'], isLoading: false };
     machineModels.current = {
@@ -399,30 +399,46 @@ describe('SetupAgentTeamStep ephemeral roles', () => {
     };
     const { sendCommand } = renderSetupStep({ teamRoles: ['planner', 'builder'] });
 
-    const notices = await screen.findAllByTestId('direct-harness-only-notice');
-    expect(notices).toHaveLength(2);
-    for (const notice of notices) {
-      expect(notice).toHaveTextContent(
-        'DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only.'
-      );
-    }
-    const triggers = screen.getAllByRole('button', {
-      name: 'DeepSeek (SDK), direct-harness sessions only',
-    });
+    const triggers = await screen.findAllByRole('button', { name: 'Select Harness' });
     expect(triggers).toHaveLength(2);
     for (const trigger of triggers) {
-      expect(trigger).toBeDisabled();
+      expect(trigger).toBeEnabled();
       expect(trigger).toHaveTextContent('DeepSeek (SDK)');
     }
-    expect(screen.queryByRole('button', { name: 'No harnesses available' })).toBeNull();
+    expect(screen.queryByTestId('direct-harness-only-notice')).toBeNull();
+
+    await clickStartAgents();
+
+    await waitFor(() => expect(startedRoles(sendCommand)).toHaveLength(2));
+    const payloads = (sendCommand as unknown as ReturnType<typeof vi.fn>).mock.calls.map(
+      ([args]) => (args as { payload: Record<string, unknown> }).payload
+    );
+    expect(payloads).toEqual([
+      expect.objectContaining({
+        role: 'planner',
+        agentHarness: 'deepseek-sdk',
+        model: 'deepseek-official/deepseek-flash',
+      }),
+      expect.objectContaining({
+        role: 'builder',
+        agentHarness: 'deepseek-sdk',
+        model: 'deepseek-official/deepseek-flash',
+      }),
+    ]);
+    expect(screen.queryByTestId('setup-start-block')).toBeNull();
+  });
+
+  it('reaches the roles start block while the model catalog loads', async () => {
+    favoriteRoles.current = [];
+    machineCapabilities.current = { availableHarnesses: ['deepseek-sdk'], isLoading: false };
+    machineModels.current = { availableModels: {}, isLoading: true };
+    const { sendCommand } = renderSetupStep({ teamRoles: ['planner', 'builder'] });
 
     await clickStartAgents();
 
     const block = await screen.findByTestId('setup-start-block');
-    expect(block).toHaveAttribute('data-kind', 'direct-harness-only');
-    expect(block).toHaveTextContent(
-      "DeepSeek (SDK) is installed on dev-mac and is available for direct-harness sessions only. Install a main-room harness, then refresh the machine's capabilities."
-    );
+    expect(block).toHaveAttribute('data-kind', 'roles');
+    expect(block).toHaveTextContent('Select harness and model for: planner, builder');
     expect(sendCommand).not.toHaveBeenCalled();
   });
 

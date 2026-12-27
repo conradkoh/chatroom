@@ -15,7 +15,6 @@ import { buildMachineConfigScopeKey } from '../../features/machine-config/lib/ma
 import type { MachineConfigEntry } from '../../features/machine-config/types/machineConfig';
 import {
   formatHarnessLabel,
-  getHarnessDisplayName,
   getMachineDisplayName,
   type AgentHarness,
   type HarnessVersionInfo,
@@ -199,14 +198,6 @@ export function useRemoteTabModel({
     [availableHarnessesForMachine, harnessSearchState.searchTerm, harnessVersionsForMachine]
   );
 
-  const filteredDirectOnlyHarnesses = useMemo(
-    () =>
-      filterPickerItems(controls.directHarnessOnlyForMachine, harnessSearchState.searchTerm, (h) =>
-        getHarnessDisplayName(h)
-      ),
-    [controls.directHarnessOnlyForMachine, harnessSearchState.searchTerm]
-  );
-
   // Machine-level model filter for the displayed machine + harness
   const { modelFilter, isSelectedModelHidden } = useHarnessModelPicker({
     machineId: displayMachineId,
@@ -252,7 +243,6 @@ export function useRemoteTabModel({
     },
     filteredMachines,
     filteredHarnesses,
-    filteredDirectOnlyHarnesses,
     modelFilter,
     isSelectedModelHidden,
     modelUnavailable,

@@ -257,7 +257,7 @@ describe('deriveRecommendedConfigs', () => {
     expect(deriveRecommendedConfigs({ ...args, usage })).toHaveLength(3);
   });
 
-  it('drops deepseek-sdk from favourites, usage, and the displayed config', () => {
+  it('keeps deepseek-sdk in favourites, usage, and the displayed config', () => {
     const available = ['deepseek-sdk', 'cursor-sdk', 'claude-sdk'] as AgentHarness[];
     const favorites = [
       { agentHarness: 'deepseek-sdk' as AgentHarness, model: 'deepseek-official/deepseek-flash' },
@@ -275,7 +275,10 @@ describe('deriveRecommendedConfigs', () => {
       displayHarness: 'deepseek-sdk' as AgentHarness,
       displayModel: 'deepseek-official/deepseek-v4-pro',
     });
-    expect(result.some((entry) => entry.agentHarness === 'deepseek-sdk')).toBe(false);
+    expect(result).toContainEqual({
+      agentHarness: 'deepseek-sdk',
+      model: 'deepseek-official/deepseek-v4-pro',
+    });
     expect(result).toContainEqual({ agentHarness: 'cursor-sdk', model: 'm2' });
   });
 });
@@ -300,16 +303,12 @@ describe('isDaemonConnected', () => {
 });
 
 describe('resolveHarnessTrigger', () => {
-  const NOTICE =
-    'DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only.';
-
   it('shows Loading harnesses… while the report is pending', () => {
     expect(
       resolveHarnessTrigger({
         pending: true,
         selected: null,
         versions: {},
-        directHarnessOnly: [],
         hasSelectable: false,
       })
     ).toEqual({ text: 'Loading harnesses…', title: 'Select Harness', ariaLabel: 'Select Harness' });
@@ -321,7 +320,6 @@ describe('resolveHarnessTrigger', () => {
         pending: false,
         selected: 'cursor-sdk',
         versions: { 'cursor-sdk': { version: '1.0.0', major: 1 } },
-        directHarnessOnly: [],
         hasSelectable: true,
       })
     ).toEqual({
@@ -337,7 +335,6 @@ describe('resolveHarnessTrigger', () => {
         pending: false,
         selected: null,
         versions: {},
-        directHarnessOnly: [],
         hasSelectable: false,
       })
     ).toEqual({
@@ -347,32 +344,15 @@ describe('resolveHarnessTrigger', () => {
     });
   });
 
-  it('names a direct-harness-only harness', () => {
+  it('names deepseek-sdk as a selected harness', () => {
     expect(
       resolveHarnessTrigger({
         pending: false,
-        selected: null,
+        selected: 'deepseek-sdk',
         versions: {},
-        directHarnessOnly: ['deepseek-sdk'],
-        hasSelectable: false,
-      })
-    ).toEqual({
-      text: 'DeepSeek (SDK)',
-      title: NOTICE,
-      ariaLabel: 'DeepSeek (SDK), direct-harness sessions only',
-    });
-  });
-
-  it('keeps the selected harness when a direct-harness-only harness is also reported', () => {
-    expect(
-      resolveHarnessTrigger({
-        pending: false,
-        selected: 'cursor-sdk',
-        versions: {},
-        directHarnessOnly: ['deepseek-sdk'],
         hasSelectable: true,
       })
-    ).toEqual({ text: 'Cursor (SDK)', title: 'Select Harness', ariaLabel: 'Select Harness' });
+    ).toEqual({ text: 'DeepSeek (SDK)', title: 'Select Harness', ariaLabel: 'Select Harness' });
   });
 
   it('shows an enabled placeholder when selectable harnesses exist but none is selected', () => {
@@ -381,19 +361,6 @@ describe('resolveHarnessTrigger', () => {
         pending: false,
         selected: null,
         versions: {},
-        directHarnessOnly: [],
-        hasSelectable: true,
-      })
-    ).toEqual({ text: 'Harness...', title: 'Select Harness', ariaLabel: 'Select Harness' });
-  });
-
-  it('prefers the placeholder over the locked name when a selectable harness exists', () => {
-    expect(
-      resolveHarnessTrigger({
-        pending: false,
-        selected: null,
-        versions: {},
-        directHarnessOnly: ['deepseek-sdk'],
         hasSelectable: true,
       })
     ).toEqual({ text: 'Harness...', title: 'Select Harness', ariaLabel: 'Select Harness' });

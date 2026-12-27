@@ -344,19 +344,19 @@ describe('resolveInitialSelection', () => {
     });
   });
 
-  it('selects no harness when the machine reports only deepseek-sdk', () => {
+  it('selects deepseek-sdk when the machine reports only deepseek-sdk', () => {
     const machine = mkMachine('a', 'host-a', ['deepseek-sdk']);
     const result = resolveInitialSelection(
       inputs({ connectedMachines: [machine], lockedMachineId: 'a' })
     );
     expect(result).toMatchObject({
       machineId: 'a',
-      harness: null,
+      harness: 'deepseek-sdk',
       seededFromConfig: false,
     });
   });
 
-  it('does not preselect a saved role config or team config with deepseek-sdk', () => {
+  it('preselects a saved role config or team config with deepseek-sdk', () => {
     const machine = mkMachine('a', 'host-a', ['deepseek-sdk', 'cursor-sdk']);
     const saved = resolveInitialSelection(
       inputs({
@@ -367,8 +367,8 @@ describe('resolveInitialSelection', () => {
     );
     expect(saved).toMatchObject({
       machineId: 'a',
-      harness: 'cursor-sdk',
-      seededFromConfig: false,
+      harness: 'deepseek-sdk',
+      seededFromConfig: true,
     });
 
     const fromTeam = resolveInitialSelection(
@@ -380,8 +380,8 @@ describe('resolveInitialSelection', () => {
     );
     expect(fromTeam).toMatchObject({
       machineId: 'a',
-      harness: 'cursor-sdk',
-      seededFromConfig: false,
+      harness: 'deepseek-sdk',
+      seededFromConfig: true,
     });
   });
 

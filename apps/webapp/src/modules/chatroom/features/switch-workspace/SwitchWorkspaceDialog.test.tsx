@@ -434,7 +434,7 @@ describe('SwitchWorkspaceDialog', () => {
     expect(mockBrowserClose).toHaveBeenCalled();
   });
 
-  it('excludes deepseek-sdk from the target harnesses and marks it atRisk on review', async () => {
+  it('treats deepseek-sdk as a valid target harness on review', async () => {
     const user = userEvent.setup();
     mockUseMachineCapabilities.mockReturnValue({
       availableHarnesses: ['deepseek-sdk', 'cursor-sdk'],
@@ -465,18 +465,15 @@ describe('SwitchWorkspaceDialog', () => {
       isLoading: false,
     });
     render(<SwitchWorkspaceDialog onClose={vi.fn()} />);
-    expect(screen.queryByText('DeepSeek (SDK)')).toBeNull();
 
     await goToReview(user);
 
     const preview = screen.getByTestId('switch-carry-preview');
-    expect(preview).toHaveTextContent('Expected to carry over: builder');
-    expect(preview).toHaveTextContent(
-      'May not carry over: planner (deepseek-sdk not on the new machine)'
-    );
+    expect(preview).toHaveTextContent('Expected to carry over: builder, planner');
+    expect(preview).not.toHaveTextContent('May not carry over');
   });
 
-  it('treats a target with only deepseek-sdk as having no main-room harnesses', async () => {
+  it('marks a cursor-sdk role atRisk on a deepseek-sdk-only target', async () => {
     const user = userEvent.setup();
     mockUseMachineCapabilities.mockReturnValue({
       availableHarnesses: ['deepseek-sdk'],
@@ -498,7 +495,6 @@ describe('SwitchWorkspaceDialog', () => {
       isLoading: false,
     });
     render(<SwitchWorkspaceDialog onClose={vi.fn()} />);
-    expect(screen.queryByText('DeepSeek (SDK)')).toBeNull();
 
     await goToReview(user);
 
