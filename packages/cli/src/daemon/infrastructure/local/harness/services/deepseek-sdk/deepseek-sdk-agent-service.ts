@@ -2,12 +2,10 @@
 /**
  * DeepseekSdkAgentService — RemoteAgentService for the DeepSeek Harness.
  *
- * Detection reads a PATH `dsh` launcher pinned to `0.3.0-rc.4`. The harness runs
- * direct-harness sessions only: main-room `spawn()` and `resumeTurn()` throw the
- * direct-harness-only refusal before any child process starts.
+ * Detection reads a PATH `dsh` launcher pinned to `0.3.0-rc.4`. Main-room `spawn()` and
+ * `resumeTurn()` are not implemented yet and fail before any child process starts.
  */
 
-import { DIRECT_HARNESS_ONLY_REFUSAL } from '@workspace/backend/src/domain/entities/agent.js';
 import { Effect } from 'effect';
 
 import { BaseCLIAgentService } from '../base-cli-agent-service.js';
@@ -61,13 +59,13 @@ export class DeepseekSdkAgentService extends BaseCLIAgentService {
     }
   }
 
-  /** Direct-harness only: main-room start refuses before any child process starts. */
+  /** Main-room start fails before any child process starts until the service is implemented. */
   async spawn(_options: SpawnOptions): Promise<SpawnResult> {
-    throw new Error(DIRECT_HARNESS_ONLY_REFUSAL);
+    throw new Error('deepseek-sdk main-room support is not implemented');
   }
 
-  /** Direct-harness only: main-room turn resume refuses before any process work. */
+  /** Main-room turn resume fails before any process work until the service is implemented. */
   async resumeTurn(_pid: number, _prompt: string): Promise<void> {
-    throw new Error(DIRECT_HARNESS_ONLY_REFUSAL);
+    throw new Error('deepseek-sdk main-room support is not implemented');
   }
 }

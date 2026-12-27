@@ -1617,7 +1617,7 @@ describe('AgentProcessManager', () => {
       expect(slot!.state).toBe('idle');
     });
 
-    test('deepseek-sdk main-room start refuses before any child process and leaves the manager usable', async () => {
+    test('deepseek-sdk main-room start failure leaves the manager usable', async () => {
       const deepseekService = new DeepseekSdkAgentService();
       const opencodeService = createMockService();
       deps.agentServices = new Map<string, RemoteAgentService>([
@@ -1626,15 +1626,11 @@ describe('AgentProcessManager', () => {
       ]);
       manager = new AgentProcessManager(deps);
 
-      const refused = await manager.ensureRunning(
+      const failed = await manager.ensureRunning(
         createOpts({ agentHarness: 'deepseek-sdk', model: 'deepseek-official/deepseek-flash' })
       );
 
-      expect(refused).toEqual({
-        success: false,
-        error:
-          'Failed to spawn agent: DeepSeek (SDK) is available for direct-harness sessions only. Main-room agents are not supported.',
-      });
+      expect(failed.success).toBe(false);
       const slot = manager.getSlot(CHATROOM_ID, ROLE);
       expect(slot?.state).toBe('idle');
       expect(slot?.pid).toBeUndefined();

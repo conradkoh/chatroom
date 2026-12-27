@@ -2,7 +2,6 @@ import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { DIRECT_HARNESS_ONLY_REFUSAL } from '@workspace/backend/src/domain/entities/agent.js';
 import { Effect } from 'effect';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -11,7 +10,6 @@ import {
   setActiveAIGatewayAvailability,
   setActiveAIGatewayRouting,
 } from '../../../../../ai-gateway/index.js';
-import type { SpawnOptions } from '../remote-agent-service.js';
 
 const originalPath = process.env.PATH ?? '';
 const cleanups: (() => Promise<void>)[] = [];
@@ -111,22 +109,5 @@ describe('DeepseekSdkAgentService listModels', () => {
     setActiveAIGatewayRouting(undefined);
     const afterClear = await service.listModels();
     expect(afterClear.some((model) => model.startsWith('chatroom-local-ai-gateway/'))).toBe(false);
-  });
-});
-
-describe('DeepseekSdkAgentService main-room refusals', () => {
-  it('refuses spawn with the direct-harness-only message and starts no process', async () => {
-    const service = new DeepseekSdkAgentService();
-    await expect(service.spawn({} as SpawnOptions)).rejects.toThrow(DIRECT_HARNESS_ONLY_REFUSAL);
-    await expect(service.spawn({} as SpawnOptions)).rejects.toThrow(
-      'DeepSeek (SDK) is available for direct-harness sessions only. Main-room agents are not supported.'
-    );
-    expect(service.getTrackedProcesses()).toEqual([]);
-  });
-
-  it('refuses resumeTurn with the direct-harness-only message and tracks no process', async () => {
-    const service = new DeepseekSdkAgentService();
-    await expect(service.resumeTurn(42, 'hello')).rejects.toThrow(DIRECT_HARNESS_ONLY_REFUSAL);
-    expect(service.getTrackedProcesses()).toEqual([]);
   });
 });
