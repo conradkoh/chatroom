@@ -110,6 +110,8 @@ export interface SpawnOptions {
   resolvedConvexUrl: string;
   /** When true, harness creates session but waits for resumeTurn before first user turn. */
   deferInitialTurn?: boolean | undefined;
+  /** When true, continue the previous harness session for this context if one exists. */
+  wantResume?: boolean | undefined;
   /**
    * Optional passive capture of the Chatroom instructions this session actually received.
    * Adapters call it after a proved application (and with `{ kind: 'none' }` when they
