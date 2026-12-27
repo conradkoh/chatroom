@@ -14,7 +14,7 @@ Direct-harness SDK adapters — bound harness implementations for native direct 
 
 `shared-chunk-extractor.ts` — default chunk extractor for normalized `message.part.delta` events.
 
-`deepseek-sdk` serves main-room agents and direct-harness sessions through the same `DeepseekSdkHarness` and `DeepseekSdkSession` runtime. A main-room `RemoteAgentService.spawn()` starts one `dsh --profile sdk` child with the role persona patch and `workspace-write` approvals that grant widening with `allowed-once`. `resumeTurn()` sends task text through `session/prompt`, and `stop()` ends the child through protocol `shutdown`. Direct-harness sessions keep their current behavior.
+`deepseek-sdk` serves main-room agents and direct-harness sessions through the same `DeepseekSdkHarness` and `DeepseekSdkSession` runtime. A main-room `RemoteAgentService.spawn()` starts one `dsh --profile sdk` child with the role persona patch and the `workspace-write` preset, then answers a widening `approval/request` with `allowed-once`. `resumeTurn()` sends task text through `session/prompt`, and `stop()` ends the child through protocol `shutdown`. Direct-harness sessions keep their current behavior.
 
 ## Registry
 
