@@ -785,6 +785,39 @@ describe('listSessionMessages', () => {
     expect(result.isDone).toBe(true);
   });
 
+  test('newestCreationTime at the marker keeps the marker and below it returns an empty batch', async () => {
+    const { sessionId } = await createTestSession('conversation-session-bound-edges');
+    const chatroomId = await createChatroom(sessionId);
+
+    const m1 = await insertMarker(chatroomId, 'session one');
+    await insertMessage(chatroomId, 'planner', 'reply', { type: 'handoff' });
+    const markerTime = await getMessageCreationTime(m1);
+    const paginationOpts = { numItems: 50, cursor: null };
+
+    const atMarker = await t.query(api.conversation.listSessionMessages, {
+      sessionId,
+      chatroomId,
+      sessionMarkerId: m1,
+      endExclusive: null,
+      paginationOpts,
+      newestFirst: true,
+      newestCreationTime: markerTime,
+    });
+    expect(atMarker.page.map((message) => message._id)).toEqual([m1]);
+
+    const belowMarker = await t.query(api.conversation.listSessionMessages, {
+      sessionId,
+      chatroomId,
+      sessionMarkerId: m1,
+      endExclusive: null,
+      paginationOpts,
+      newestFirst: true,
+      newestCreationTime: markerTime - 1,
+    });
+    expect(belowMarker.page).toEqual([]);
+    expect(belowMarker.isDone).toBe(true);
+  });
+
   test('endExclusive wins a tie with newestCreationTime and a closed session is never widened', async () => {
     const { sessionId } = await createTestSession('conversation-session-bound-tie');
     const chatroomId = await createChatroom(sessionId);
@@ -869,9 +902,8 @@ describe('listSessionMessages', () => {
       paginationOpts: { numItems: 5, cursor: firstBefore.continueCursor },
       newestFirst: true,
     });
-    expect(firstAfter.page.map((message) => message._id)).not.toContain(replies[5]);
-    expect(storedCursorBatch.page.map((message) => message._id)).not.toContain(replies[5]);
     expect(storedCursorBatch.page.map((message) => message._id)).toEqual(replies.slice(0, 5));
+    expect(storedCursorBatch.page.map((message) => message._id)).not.toContain(replies[5]);
   });
 
   test('newestCreationTime freezes the batch and cursor while newer rows arrive and the tail sees them', async () => {
@@ -889,7 +921,8 @@ describe('listSessionMessages', () => {
       sessionId,
       chatroomId,
     });
-    expect(bound).not.toBeNull();
+    if (bound === null) throw new Error('expected the newest timeline row time');
+    expect(bound).toBe(await getMessageCreationTime(replies[9]));
 
     const args = {
       sessionId,
@@ -898,7 +931,7 @@ describe('listSessionMessages', () => {
       endExclusive: null,
       paginationOpts: { numItems: 5, cursor: null },
       newestFirst: true,
-      newestCreationTime: bound!,
+      newestCreationTime: bound,
     };
     const before = await t.query(api.conversation.listSessionMessages, args);
     expect(before.page.map((message) => message._id)).toEqual(replies.slice(5));
@@ -932,7 +965,7 @@ describe('listSessionMessages', () => {
     const tail = await t.query(api.conversation.subscribePageTail, {
       sessionId,
       chatroomId,
-      afterCreationTime: bound!,
+      afterCreationTime: bound,
       endExclusive: null,
     });
     expect(tail?.map((message) => message._id)).toEqual([newReply]);
