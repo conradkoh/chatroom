@@ -248,7 +248,7 @@ export class DeepseekSdkAgentService extends BaseCLIAgentService {
     let sessionId = resume && stored !== undefined ? stored.sessionId : randomUUID();
     if (resume) {
       const existingPid = this.pidBySessionId.get(sessionId);
-      if (existingPid !== undefined) await this.stopExistingLiveChild(existingPid);
+      if (existingPid !== undefined) await this.stop(existingPid);
     }
 
     const logPrefix = buildAgentLogPrefix(DEEPSEEK_HARNESS_ID, options.context);
@@ -257,14 +257,13 @@ export class DeepseekSdkAgentService extends BaseCLIAgentService {
       this.serviceDeps.log?.(line);
       for (const cb of logLineCallbacks) cb(line);
     };
-    const now = this.serviceDeps.now ?? (() => Date.now());
 
     const patch = await writeDeepseekMainRoomPatch({
       dshHome,
       sessionId,
       rolePrompt: options.systemPrompt,
     });
-    const systemPromptAppliedAt = now();
+    const systemPromptAppliedAt = this.now();
 
     const activityEmitter = createHarnessActivityEmitter();
     const exitCallbacks: MainRoomLiveSession['exitCallbacks'] = [];
@@ -281,7 +280,7 @@ export class DeepseekSdkAgentService extends BaseCLIAgentService {
         live.activityEmitter.emit({
           kind: 'progress',
           source: 'deepseek-sdk.assistant_message',
-          at: now(),
+          at: this.now(),
         });
       },
       onToolActivity: (info) => {
@@ -290,7 +289,7 @@ export class DeepseekSdkAgentService extends BaseCLIAgentService {
         live.activityEmitter.emit({
           kind: 'progress',
           source: info.kind === 'call' ? 'deepseek-sdk.tool_call' : 'deepseek-sdk.tool_result',
-          at: now(),
+          at: this.now(),
         });
         if (info.kind === 'call') {
           emitLogLine(formatAgentLogLine(logPrefix, 'tool', info.toolName ?? 'unknown'));
@@ -351,6 +350,7 @@ export class DeepseekSdkAgentService extends BaseCLIAgentService {
       let session: DeepseekSdkSession | undefined;
       if (resume) {
         try {
+          // The stored record schema proved a non-empty string; the brand only carries that id.
           session = await harness.resumeSession(sessionId as OpenCodeSessionId, { model });
         } catch (error) {
           emitLogLine(
@@ -366,6 +366,7 @@ export class DeepseekSdkAgentService extends BaseCLIAgentService {
         }
       }
       if (session === undefined) {
+        // This UUID names both the runtime session id and the persisted resume id.
         session = await harness.newSession({
           model,
           harnessSessionId: sessionId as HarnessSessionId,
@@ -440,7 +441,7 @@ export class DeepseekSdkAgentService extends BaseCLIAgentService {
 
       const result: SpawnResult = {
         pid,
-        harnessSessionId: String(liveSession.session.opencodeSessionId),
+        harnessSessionId: liveSession.session.opencodeSessionId,
         activityEmitter,
         onExit: (cb) => {
           liveSession.exitCallbacks.push(cb);
@@ -470,7 +471,7 @@ export class DeepseekSdkAgentService extends BaseCLIAgentService {
 
       try {
         await writeDeepseekMainRoomSession(dshHome, sessionKey, {
-          sessionId: String(openedSession.opencodeSessionId),
+          sessionId: liveSession.sessionId,
           provider: route.provider,
           model: route.model,
           ...(route.reasoningEffort === undefined
@@ -527,7 +528,7 @@ export class DeepseekSdkAgentService extends BaseCLIAgentService {
     });
     live.activeTurn = { completion };
     live.activityEmitter.beginTurn();
-    const dispatchedAt = (this.serviceDeps.now ?? (() => Date.now()))();
+    const dispatchedAt = this.now();
     try {
       await live.session.startPrompt({
         agent: live.context.role,
@@ -569,8 +570,8 @@ export class DeepseekSdkAgentService extends BaseCLIAgentService {
     super.untrack(pid);
   }
 
-  private async stopExistingLiveChild(pid: number): Promise<void> {
-    await this.stop(pid);
+  private now(): number {
+    return (this.serviceDeps.now ?? (() => Date.now()))();
   }
 
   private removeLive(live: MainRoomLiveSession): void {
