@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 
 import {
   CONTAINER_CODEGEN_COMMAND,
+  CONTAINER_TEARDOWN_COMMAND,
   type CodegenDeps,
   resolveCodegenEntry,
   resolveCodegenMode,
@@ -12,6 +13,10 @@ import {
 /** Literal warning line expected from a skipped run. */
 const EXPECTED_SKIP_WARNING =
   '⚠️  Convex codegen skipped: Docker is unreachable and no Convex deployment is selected. The commit continues; start Docker or set a deployment, then run pnpm codegen.';
+
+/** Literal warning line expected when the Compose teardown fails. */
+const EXPECTED_TEARDOWN_WARNING =
+  '⚠️  Convex codegen cleanup failed with exit code 1. Run docker compose down --volumes --remove-orphans --rmi local to remove leftover Compose resources.';
 
 describe('resolveCodegenEntry', () => {
   it('runs host codegen directly for the turbo task when --host is passed', () => {
@@ -93,6 +98,18 @@ describe('codegen paths', () => {
     ]);
   });
 
+  it('tears down the Compose project and its local images', () => {
+    expect(CONTAINER_TEARDOWN_COMMAND).toEqual([
+      'docker',
+      'compose',
+      'down',
+      '--volumes',
+      '--remove-orphans',
+      '--rmi',
+      'local',
+    ]);
+  });
+
   it('keeps the host fallback on the turbo backend task', () => {
     expect(TURBO_HOST_CODEGEN_COMMAND).toEqual([
       'pnpm',
@@ -115,6 +132,10 @@ function fakeDeps(overrides: Partial<CodegenDeps> = {}) {
       calls.push('container');
       return 0;
     },
+    teardownContainer: async () => {
+      calls.push('teardown');
+      return 0;
+    },
     spawnHost: async () => {
       calls.push('host');
       return 0;
@@ -126,12 +147,66 @@ function fakeDeps(overrides: Partial<CodegenDeps> = {}) {
 }
 
 describe('runCodegen', () => {
-  it('runs only the container path when Docker is reachable', async () => {
+  it('runs the container path then teardown when Docker is reachable', async () => {
     const { deps, calls, warnings } = fakeDeps();
 
     expect(await runCodegen(deps)).toBe(0);
-    expect(calls).toEqual(['container']);
+    expect(calls).toEqual(['container', 'teardown']);
     expect(warnings).toEqual([]);
+  });
+
+  it('runs teardown and keeps a non-zero codegen exit status', async () => {
+    const { deps, calls, warnings } = fakeDeps({
+      spawnContainer: async () => {
+        calls.push('container');
+        return 7;
+      },
+    });
+
+    expect(await runCodegen(deps)).toBe(7);
+    expect(calls).toEqual(['container', 'teardown']);
+    expect(warnings).toEqual([]);
+  });
+
+  it('warns and keeps the codegen exit status when teardown fails', async () => {
+    const { deps, calls, warnings } = fakeDeps({
+      teardownContainer: async () => {
+        calls.push('teardown');
+        return 1;
+      },
+    });
+
+    expect(await runCodegen(deps)).toBe(0);
+    expect(calls).toEqual(['container', 'teardown']);
+    expect(warnings).toEqual([EXPECTED_TEARDOWN_WARNING]);
+  });
+
+  it('warns and keeps a non-zero codegen exit status when teardown fails', async () => {
+    const { deps, calls, warnings } = fakeDeps({
+      spawnContainer: async () => {
+        calls.push('container');
+        return 7;
+      },
+      teardownContainer: async () => {
+        calls.push('teardown');
+        return 1;
+      },
+    });
+
+    expect(await runCodegen(deps)).toBe(7);
+    expect(calls).toEqual(['container', 'teardown']);
+    expect(warnings).toEqual([EXPECTED_TEARDOWN_WARNING]);
+  });
+
+  it('reports the teardown exit code in the cleanup warning', async () => {
+    const { deps, warnings } = fakeDeps({
+      teardownContainer: async () => 3,
+    });
+
+    expect(await runCodegen(deps)).toBe(0);
+    expect(warnings).toEqual([
+      '⚠️  Convex codegen cleanup failed with exit code 3. Run docker compose down --volumes --remove-orphans --rmi local to remove leftover Compose resources.',
+    ]);
   });
 
   it('runs only the host path when Docker is unreachable with a selection', async () => {
