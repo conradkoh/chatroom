@@ -1,6 +1,7 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
 import type { LaunchBinding } from '@workspace/backend/convex/validators/agent_lifecycle_fact.js';
@@ -33,6 +34,7 @@ import {
 import { createRestartOrchestratorDeps } from '../../../entry/bridge/restart-orchestrator-bridge.js';
 import { NATIVE_DIRECT_HARNESS_NAMES } from '../../../infrastructure/local/harness/bound-harness-registry.js';
 import { AntigravitySdkAgentService } from '../../../infrastructure/local/harness/services/antigravity-sdk/index.js';
+import { DeepseekSdkAgentService } from '../../../infrastructure/local/harness/services/deepseek-sdk/index.js';
 import type {
   RemoteAgentService,
   SpawnOptions,
@@ -3526,6 +3528,130 @@ describe('antigravity-sdk process-backed lifecycle', () => {
     });
 
     expect(stopped).toEqual({ success: true });
+    expect(service.getTrackedProcesses()).toEqual([]);
+    expect(() => process.kill(pid, 0)).toThrow();
+  });
+});
+
+describe('deepseek-sdk process-backed lifecycle', () => {
+  const FAKE_PEER_PATH = fileURLToPath(
+    new URL(
+      '../../../infrastructure/local/harness/adapters/deepseek-sdk/fake-dsh-peer.mjs',
+      import.meta.url
+    )
+  );
+  let workingDir: string;
+  let homeDir: string;
+  let recordPath: string;
+  let service: DeepseekSdkAgentService;
+  let manager: AgentProcessManager | undefined;
+
+  function buildManager(): { manager: AgentProcessManager; deps: AgentProcessManagerDeps } {
+    service = new DeepseekSdkAgentService({
+      machineId: 'test-machine',
+      homeDir,
+      requireLaunch: async () => ({
+        launcher: FAKE_PEER_PATH,
+        realPath: FAKE_PEER_PATH,
+        command: process.execPath,
+        argsPrefix: [FAKE_PEER_PATH],
+      }),
+      baseEnv: { FAKE_DSH_RECORD_PATH: recordPath },
+      clientOptions: { disposeEofGraceMs: 50, disposeGraceMs: 50, shutdownTimeoutMs: 1000 },
+    });
+    const deps = createDeps({
+      agentServices: new Map([['deepseek-sdk', service]]),
+      convexUrl: 'http://127.0.0.1:3210',
+      processes: {
+        kill: (pid: number, signal?: number | NodeJS.Signals) => {
+          process.kill(pid, signal);
+        },
+      },
+    });
+    const created = new AgentProcessManager(deps);
+    manager = created;
+    return { manager: created, deps };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    workingDir = mkdtempSync(join(tmpdir(), 'deepseek-manager-'));
+    homeDir = mkdtempSync(join(tmpdir(), 'deepseek-manager-home-'));
+    recordPath = join(homeDir, 'peer-record.json');
+    manager = undefined;
+  });
+
+  afterEach(async () => {
+    await manager
+      ?.stop({ chatroomId: CHATROOM_ID, role: ROLE, reason: 'user.stop', workingDir })
+      .catch(() => undefined);
+    rmSync(workingDir, { recursive: true, force: true });
+    rmSync(homeDir, { recursive: true, force: true });
+  });
+
+  test('spawns deferred, delivers one turn with one completion, and stops through shutdown', async () => {
+    const { manager } = buildManager();
+    const result = await manager.ensureRunning(
+      createOpts({
+        agentHarness: 'deepseek-sdk',
+        model: 'deepseek-official/deepseek-flash',
+        workingDir,
+      })
+    );
+
+    expect(result.success).toBe(true);
+    if (!result.success || result.pid === undefined) throw new Error('expected a started slot');
+    const pid = result.pid;
+    const slot = manager.getSlot(CHATROOM_ID, ROLE);
+    expect(slot?.state).toBe('running');
+    expect(slot?.harness).toBe('deepseek-sdk');
+    expect(slot?.harnessSessionId).toEqual(expect.any(String));
+
+    const spawnedRecord = JSON.parse(readFileSync(recordPath, 'utf8')) as {
+      initialize: Record<string, unknown> | null;
+      prompts: { text: string }[];
+      shutdown: boolean;
+    };
+    expect(spawnedRecord.initialize).toMatchObject({
+      provider: 'deepseek-official',
+      model: 'deepseek-flash',
+      approvalRequests: true,
+    });
+    expect(spawnedRecord.prompts).toEqual([]);
+
+    const completions: { status: string; source: string }[] = [];
+    manager.subscribeAgentTurnEnded(async (event) => {
+      completions.push({ status: event.completion.status, source: event.completion.source });
+    });
+
+    await manager.resumeTurnForSlot({
+      chatroomId: CHATROOM_ID,
+      role: ROLE,
+      prompt: 'do the task',
+    });
+    await vi.waitFor(() => expect(completions).toHaveLength(1), { timeout: 5000 });
+    await manager.whenTurnEndsIdle();
+
+    expect(completions).toEqual([{ status: 'completed', source: 'deepseek-sdk.turn_end' }]);
+    expect(manager.getSlot(CHATROOM_ID, ROLE)?.nativeTurnPhase).toBe('idle');
+    expect(manager.getSlot(CHATROOM_ID, ROLE)?.pid).toBe(pid);
+
+    const turnRecord = JSON.parse(readFileSync(recordPath, 'utf8')) as {
+      prompts: { text: string }[];
+      methods: string[];
+    };
+    expect(turnRecord.prompts.map((entry) => entry.text)).toEqual(['do the task']);
+    expect(turnRecord.methods).not.toContain('session/query');
+
+    const stopped = await manager.stop({
+      chatroomId: CHATROOM_ID,
+      role: ROLE,
+      reason: 'user.stop',
+      workingDir,
+    });
+    expect(stopped).toEqual({ success: true });
+    const stoppedRecord = JSON.parse(readFileSync(recordPath, 'utf8')) as { shutdown: boolean };
+    expect(stoppedRecord.shutdown).toBe(true);
     expect(service.getTrackedProcesses()).toEqual([]);
     expect(() => process.kill(pid, 0)).toThrow();
   });
