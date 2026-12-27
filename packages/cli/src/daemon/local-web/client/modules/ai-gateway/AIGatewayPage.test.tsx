@@ -159,6 +159,19 @@ function connectionRow(label: string): HTMLElement {
   return row as HTMLElement;
 }
 
+function precedenceCard(model: string): HTMLElement {
+  const heading = screen.getByRole('heading', { level: 4, name: model });
+  const card = heading.closest<HTMLElement>('div.flex.flex-col.gap-3');
+  if (!card) throw new Error(`Precedence card not found for ${model}`);
+  return card;
+}
+
+function cardRowTexts(card: HTMLElement): (string | null)[] {
+  return within(card)
+    .getAllByRole('listitem')
+    .map((row) => row.textContent);
+}
+
 function makeRotationEvent(
   id: string,
   overrides: Partial<KeyRotationEventView> = {}
@@ -1334,53 +1347,31 @@ describe('AIGatewayPage model precedence states', () => {
     await screen.findByText(
       'Applied precedence from chatroom-local-ai-gateway/deepseek-v4.1-flash to 1 model.'
     );
-    expect(
-      screen.getByText('Precedence applied from chatroom-local-ai-gateway/deepseek-v4.1-flash')
-    ).toBeTruthy();
-    expect(screen.queryByText('Order updated automatically')).toBeNull();
+    await screen.findByText(
+      'Precedence applied from chatroom-local-ai-gateway/deepseek-v4.1-flash'
+    );
 
-    const gptHeading = screen.getByRole('heading', {
-      level: 4,
-      name: 'chatroom-local-ai-gateway/gpt-5-mini',
-    });
-    const gptCard = gptHeading.closest('div.flex.flex-col.gap-3') as HTMLElement;
+    // The cards show the refreshed order and match state after the apply notice renders.
+    const gptCard = precedenceCard('chatroom-local-ai-gateway/gpt-5-mini');
+    const sourceCard = precedenceCard('chatroom-local-ai-gateway/deepseek-v4.1-flash');
     await waitFor(() => {
-      expect(
-        within(gptCard)
-          .getAllByRole('listitem')
-          .map((row) => row.textContent)
-      ).toEqual([
+      expect(cardRowTexts(gptCard)).toEqual([
         expect.stringContaining('Work account'),
         expect.stringContaining('Personal account'),
       ]);
-    });
-
-    const sourceHeading = screen.getByRole('heading', {
-      level: 4,
-      name: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
-    });
-    const sourceCard = sourceHeading.closest('div.flex.flex-col.gap-3') as HTMLElement;
-    await waitFor(() => {
-      expect(
-        within(sourceCard)
-          .getAllByRole('listitem')
-          .map((row) => row.textContent)
-      ).toEqual([
+      expect(cardRowTexts(sourceCard)).toEqual([
         expect.stringContaining('Work account'),
         expect.stringContaining('Personal account'),
       ]);
-    });
-    expect(within(sourceCard).queryByText(/Precedence applied from/)).toBeNull();
-    await waitFor(() => {
       expect(
-        (
-          screen.getByRole('button', {
-            name: 'Apply precedence from chatroom-local-ai-gateway/deepseek-v4.1-flash to all other models',
-          }) as HTMLButtonElement
-        ).disabled
+        screen.getByRole<HTMLButtonElement>('button', {
+          name: 'Apply precedence from chatroom-local-ai-gateway/deepseek-v4.1-flash to all other models',
+        }).disabled
       ).toBe(true);
       expect(within(sourceCard).getByText('All other models already match.')).toBeTruthy();
     });
+    expect(within(sourceCard).queryByText(/Precedence applied from/)).toBeNull();
+    expect(screen.queryByText('Order updated automatically')).toBeNull();
   });
 
   it('leaves target cards unchanged on apply failure and retries the same plan', async () => {
@@ -1446,11 +1437,9 @@ describe('AIGatewayPage model precedence states', () => {
     await screen.findByText(
       'Applied precedence from chatroom-local-ai-gateway/deepseek-v4.1-flash to 1 model.'
     );
-    await waitFor(() => {
-      expect(
-        screen.getByText('Precedence applied from chatroom-local-ai-gateway/deepseek-v4.1-flash')
-      ).toBeTruthy();
-    });
+    await screen.findByText(
+      'Precedence applied from chatroom-local-ai-gateway/deepseek-v4.1-flash'
+    );
   });
 });
 
