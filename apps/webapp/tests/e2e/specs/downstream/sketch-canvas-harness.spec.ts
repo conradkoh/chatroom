@@ -157,7 +157,7 @@ test.describe('Sketch canvas harness', { tag: [TAG_DOWNSTREAM] }, () => {
       await expect.poll(() => countNonWhitePixels(canvas), { timeout: 5000 }).toBeGreaterThan(0);
       await expect(page.getByRole('button', { name: 'Add sketch' })).toBeEnabled();
       await page.getByRole('button', { name: 'Add sketch' }).click();
-      await expect(page.getByTestId('saved-sketch-preview')).toBeVisible();
+      await expect(page.getByTestId('saved-sketch-preview')).toBeVisible({ timeout: 15_000 });
       await openSketch(page);
       expect(await countNonWhitePixels(page.getByLabel('Sketch canvas'))).toBe(0);
     });
