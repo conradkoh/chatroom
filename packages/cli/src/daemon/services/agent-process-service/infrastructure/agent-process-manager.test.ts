@@ -1630,7 +1630,10 @@ describe('AgentProcessManager', () => {
         createOpts({ agentHarness: 'deepseek-sdk', model: 'deepseek-official/deepseek-flash' })
       );
 
-      expect(failed.success).toBe(false);
+      expect(failed).toEqual({
+        success: false,
+        error: 'Failed to spawn agent: deepseek-sdk main-room support is not implemented',
+      });
       const slot = manager.getSlot(CHATROOM_ID, ROLE);
       expect(slot?.state).toBe('idle');
       expect(slot?.pid).toBeUndefined();

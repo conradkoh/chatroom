@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { Effect } from 'effect';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { createSpawnPrompt } from '../../../../../domain/entities/spawn-prompt.js';
+import type { SpawnOptions } from '../remote-agent-service.js';
 import { DeepseekSdkAgentService } from './deepseek-sdk-agent-service.js';
 import {
   setActiveAIGatewayAvailability,
@@ -109,5 +111,34 @@ describe('DeepseekSdkAgentService listModels', () => {
     setActiveAIGatewayRouting(undefined);
     const afterClear = await service.listModels();
     expect(afterClear.some((model) => model.startsWith('chatroom-local-ai-gateway/'))).toBe(false);
+  });
+});
+
+describe('DeepseekSdkAgentService main-room guard', () => {
+  const spawnOptions: SpawnOptions = {
+    workingDir: '/tmp/work',
+    prompt: createSpawnPrompt('do work'),
+    systemPrompt: 'you are helpful',
+    model: 'deepseek-official/deepseek-flash',
+    context: { machineId: 'machine-1', chatroomId: 'room-1', role: 'builder' },
+    resolvedConvexUrl: 'http://test:3210',
+  };
+
+  it('fails spawn before any child process starts', async () => {
+    const service = new DeepseekSdkAgentService();
+
+    await expect(service.spawn(spawnOptions)).rejects.toThrow(
+      'deepseek-sdk main-room support is not implemented'
+    );
+    expect(service.getTrackedProcesses()).toEqual([]);
+  });
+
+  it('fails resumeTurn without tracking a process', async () => {
+    const service = new DeepseekSdkAgentService();
+
+    await expect(service.resumeTurn(42, 'hello')).rejects.toThrow(
+      'deepseek-sdk main-room support is not implemented'
+    );
+    expect(service.getTrackedProcesses()).toEqual([]);
   });
 });

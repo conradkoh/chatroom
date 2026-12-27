@@ -22,6 +22,9 @@ import {
 
 let wrongVersionWarned = false;
 
+/** Temporary guard until the DeepSeek SDK service implements main-room turns. */
+const MAIN_ROOM_NOT_IMPLEMENTED_MESSAGE = 'deepseek-sdk main-room support is not implemented';
+
 export class DeepseekSdkAgentService extends BaseCLIAgentService {
   readonly id = DEEPSEEK_HARNESS_ID;
   readonly displayName = DEEPSEEK_DISPLAY_NAME;
@@ -61,11 +64,11 @@ export class DeepseekSdkAgentService extends BaseCLIAgentService {
 
   /** Main-room start fails before any child process starts until the service is implemented. */
   async spawn(_options: SpawnOptions): Promise<SpawnResult> {
-    throw new Error('deepseek-sdk main-room support is not implemented');
+    throw new Error(MAIN_ROOM_NOT_IMPLEMENTED_MESSAGE);
   }
 
   /** Main-room turn resume fails before any process work until the service is implemented. */
   async resumeTurn(_pid: number, _prompt: string): Promise<void> {
-    throw new Error('deepseek-sdk main-room support is not implemented');
+    throw new Error(MAIN_ROOM_NOT_IMPLEMENTED_MESSAGE);
   }
 }
