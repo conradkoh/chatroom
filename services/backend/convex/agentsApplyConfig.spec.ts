@@ -633,9 +633,9 @@ describe('agents.applyConfig', () => {
 });
 
 describe('agents.getAgentModelOptions', () => {
-  test('filters direct-harness-only harnesses from the offered list and reports them', async () => {
-    const sessionId = 'session-model-options-direct-only' as SessionId;
-    const machineId = 'machine-model-options-direct-only';
+  test('offers deepseek-sdk beside the other reported harnesses', async () => {
+    const sessionId = 'session-model-options-deepseek' as SessionId;
+    const machineId = 'machine-model-options-deepseek';
     await login(sessionId);
     const { chatroomId } = await seedTrio(sessionId, machineId, {
       availableHarnesses: ['deepseek-sdk', 'cursor-sdk'],
@@ -648,22 +648,18 @@ describe('agents.getAgentModelOptions', () => {
 
     const options = await t.query(api.agents.getAgentModelOptions, base);
     expect(options.harnesses).toEqual([
+      { harness: 'deepseek-sdk', models: ['deepseek-official/deepseek-flash'], isCurrent: false },
       { harness: 'cursor-sdk', models: ['cursor/composer-2.5'], isCurrent: false },
     ]);
-    expect(options.directHarnessOnlyHarnesses).toEqual(['deepseek-sdk']);
     expect(options.current).toBeNull();
 
-    const cursorOnly = await t.query(api.agents.getAgentModelOptions, {
+    const deepseekOnly = await t.query(api.agents.getAgentModelOptions, {
       ...base,
-      harness: 'cursor-sdk',
+      harness: 'deepseek-sdk',
     });
-    expect(cursorOnly.harnesses.map((entry) => entry.harness)).toEqual(['cursor-sdk']);
-    expect(cursorOnly.directHarnessOnlyHarnesses).toEqual(['deepseek-sdk']);
-
-    await expectCode(
-      t.query(api.agents.getAgentModelOptions, { ...base, harness: 'deepseek-sdk' }),
-      'AGENT_CONFIG_HARNESS_UNAVAILABLE'
-    );
+    expect(deepseekOnly.harnesses).toEqual([
+      { harness: 'deepseek-sdk', models: ['deepseek-official/deepseek-flash'], isCurrent: false },
+    ]);
   });
 
   test('lists available harnesses, their models and the current harness', async () => {
