@@ -59,7 +59,7 @@ async function readTimelineBatch(
       const base = q.eq('chatroomId', args.chatroomId);
       const fromStart = args.startedAt === null ? base : base.gte('_creationTime', args.startedAt);
       if (upper === null) return fromStart;
-      return upper.inclusive
+      return upper.op === 'lte'
         ? fromStart.lte('_creationTime', upper.time)
         : fromStart.lt('_creationTime', upper.time);
     })

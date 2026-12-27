@@ -169,16 +169,16 @@ export function narrowEndExclusive(
   return Math.min(suppliedEndExclusive, derivedEndExclusive);
 }
 
-type TimelineUpperBound = { time: number; inclusive: boolean };
+type TimelineUpperBound = { op: 'lt' | 'lte'; time: number };
 
-/** The exclusive bound of `endExclusive`, or `null` when the page is open. */
-function endExclusiveBound(endExclusive: number | null): TimelineUpperBound | null {
-  return endExclusive === null ? null : { time: endExclusive, inclusive: false };
+/** The exclusive upper bound for `time`, or `null` when the caller sent none. */
+function exclusiveBound(time: number | null): TimelineUpperBound | null {
+  return time === null ? null : { op: 'lt', time };
 }
 
-/** The inclusive snapshot bound, or `null` when the caller sent none. */
-function snapshotBound(newestCreationTime: number | null): TimelineUpperBound | null {
-  return newestCreationTime === null ? null : { time: newestCreationTime, inclusive: true };
+/** The inclusive upper bound for `time`, or `null` when the caller sent none. */
+function inclusiveBound(time: number | null): TimelineUpperBound | null {
+  return time === null ? null : { op: 'lte', time };
 }
 
 /**
@@ -189,8 +189,8 @@ export function resolveTimelineUpperBound(
   endExclusive: number | null,
   newestCreationTime: number | null
 ): TimelineUpperBound | null {
-  const end = endExclusiveBound(endExclusive);
-  const snapshot = snapshotBound(newestCreationTime);
+  const end = exclusiveBound(endExclusive);
+  const snapshot = inclusiveBound(newestCreationTime);
   if (end === null) return snapshot;
   if (snapshot === null) return end;
   return snapshot.time < end.time ? snapshot : end;
