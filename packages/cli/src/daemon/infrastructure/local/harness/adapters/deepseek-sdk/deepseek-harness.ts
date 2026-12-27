@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 
 import { DeepseekSdkSession } from './deepseek-session.js';
+import type { DeepseekSessionCallbacks } from './deepseek-session.js';
 import { buildAgentSpawnEnv } from '../../../../../../infrastructure/convex/spawn-env.js';
 import { getMachineId } from '../../../../../../infrastructure/machine/storage.js';
 import type {
@@ -23,7 +24,6 @@ import type {
   ResumeHarnessSessionOptions,
   StartBoundHarnessConfig,
 } from '../../../../../domain/entities/bound-harness.js';
-import type { DirectHarnessSession } from '../../../../../domain/entities/direct-harness-session.js';
 import type { OpenCodeSessionId } from '../../../../../domain/entities/harness-session.js';
 import type {
   PublishedAgent,
@@ -70,6 +70,10 @@ export interface DeepseekSdkHarnessOptions {
   readonly clientOptions?: Omit<DeepseekRpcClientOptions, 'redact'> | undefined;
   readonly log?: ((line: string) => void) | undefined;
   readonly promptTimeoutMs?: number | undefined;
+  readonly extraPatchPaths?: readonly string[] | undefined;
+  readonly permissionMode?: string | undefined;
+  readonly onClient?: ((client: DeepseekRpcClient) => void) | undefined;
+  readonly sessionCallbacks?: DeepseekSessionCallbacks | undefined;
 }
 
 // fallow-ignore-next-line unused-export
@@ -99,7 +103,7 @@ export class DeepseekSdkHarness implements BoundHarness {
     return listDeepseekProviders();
   }
 
-  async newSession(config: NewSessionConfig): Promise<DirectHarnessSession> {
+  async newSession(config: NewSessionConfig): Promise<DeepseekSdkSession> {
     if (this.closed) throw new Error('Harness is closed');
     assertGatewayModelSelection(config.model, 'deepseek-sdk');
     const route = resolveDeepseekRoute(config.model);
@@ -115,6 +119,7 @@ export class DeepseekSdkHarness implements BoundHarness {
         this.sessions.delete(id);
       },
       promptTimeoutMs: this.options.promptTimeoutMs,
+      callbacks: this.options.sessionCallbacks,
     });
     this.sessions.set(opencodeSessionId, session);
     return session;
@@ -123,7 +128,7 @@ export class DeepseekSdkHarness implements BoundHarness {
   async resumeSession(
     sessionId: OpenCodeSessionId,
     options?: ResumeHarnessSessionOptions
-  ): Promise<DirectHarnessSession> {
+  ): Promise<DeepseekSdkSession> {
     if (this.closed) throw new Error('Harness is closed');
     const existing = this.sessions.get(sessionId);
     if (existing) return existing;
@@ -136,7 +141,12 @@ export class DeepseekSdkHarness implements BoundHarness {
     const route = resolveDeepseekRoute(model);
     const client = await this.spawnRouteProcess(route);
     try {
-      await client.sessionResume({ sessionId });
+      await client.sessionResume({
+        sessionId,
+        ...(this.options.permissionMode !== undefined
+          ? { permissionMode: this.options.permissionMode }
+          : {}),
+      });
     } catch (error) {
       await client.close().catch(() => undefined);
       const message = error instanceof Error ? error.message : String(error);
@@ -151,6 +161,7 @@ export class DeepseekSdkHarness implements BoundHarness {
         this.sessions.delete(id);
       },
       promptTimeoutMs: this.options.promptTimeoutMs,
+      callbacks: this.options.sessionCallbacks,
     });
     this.sessions.set(sessionId, session);
     return session;
@@ -193,10 +204,14 @@ export class DeepseekSdkHarness implements BoundHarness {
       gatewayRouting: gatewayActive ? routing : undefined,
       gatewayPatchPath: gatewayActive ? patchPath : undefined,
       gatewayModelsActive: gatewayActive,
+      permissionMode: this.options.permissionMode,
     });
     const args = [
       ...this.options.launch.argsPrefix,
-      ...deepseekLaunchArgs(gatewayActive ? patchPath : undefined),
+      ...deepseekLaunchArgs(
+        gatewayActive ? patchPath : undefined,
+        ...(this.options.extraPatchPaths ?? [])
+      ),
     ];
     const spawnProcess = this.options.spawnProcess ?? nodeSpawn;
     const child = spawnProcess(this.options.launch.command, args, {
@@ -226,9 +241,10 @@ export class DeepseekSdkHarness implements BoundHarness {
       ...(onStderr ? { onStderr } : {}),
       redact: [...(gatewayActive && routing ? [routing.token] : [])],
     });
-    client.start();
 
     try {
+      this.options.onClient?.(client);
+      client.start();
       const params: InitializeParams = {
         cwd: this.cwd,
         approvalRequests: true,

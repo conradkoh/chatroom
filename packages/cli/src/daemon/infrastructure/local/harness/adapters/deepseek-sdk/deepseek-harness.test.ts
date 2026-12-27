@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DeepseekSdkHarness, startDeepseekSdkHarnessWithDeps } from './deepseek-harness.js';
+import type { DeepseekSessionCallbacks, DeepseekTurnSettlement } from './deepseek-session.js';
 import {
   DEEPSEEK_GATEWAY_API_KEY_VALUE,
   setActiveAIGatewayAvailability,
@@ -17,6 +18,7 @@ import type {
   HarnessSessionId,
   OpenCodeSessionId,
 } from '../../../../../domain/entities/harness-session.js';
+import type { DeepseekRpcClient } from '../../services/deepseek-sdk/deepseek-rpc-client.js';
 
 const FAKE_PEER_PATH = fileURLToPath(new URL('./fake-dsh-peer.mjs', import.meta.url));
 const ROUTING = { baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token-123' };
@@ -64,7 +66,7 @@ interface PeerRecord {
   };
   initialize: Record<string, unknown> | null;
   prompts: { sessionId: string; text: string; contentBlocks: unknown }[];
-  resumes: { sessionId: string }[];
+  resumes: { sessionId: string; permissionMode?: string }[];
   shutdown: boolean;
 }
 
@@ -80,6 +82,10 @@ async function createHarness(
     baseEnv?: NodeJS.ProcessEnv | undefined;
     spawnProcess?: typeof nodeSpawn | undefined;
     log?: ((line: string) => void) | undefined;
+    extraPatchPaths?: readonly string[] | undefined;
+    permissionMode?: string | undefined;
+    onClient?: ((client: DeepseekRpcClient) => void) | undefined;
+    sessionCallbacks?: DeepseekSessionCallbacks | undefined;
   } = {}
 ): Promise<{
   harness: DeepseekSdkHarness;
@@ -110,6 +116,10 @@ async function createHarness(
     baseEnv,
     ...(options.spawnProcess ? { spawnProcess: options.spawnProcess } : {}),
     ...(options.log ? { log: options.log } : {}),
+    ...(options.extraPatchPaths ? { extraPatchPaths: options.extraPatchPaths } : {}),
+    ...(options.permissionMode !== undefined ? { permissionMode: options.permissionMode } : {}),
+    ...(options.onClient ? { onClient: options.onClient } : {}),
+    ...(options.sessionCallbacks ? { sessionCallbacks: options.sessionCallbacks } : {}),
     clientOptions: {
       disposeEofGraceMs: 50,
       disposeGraceMs: 50,
@@ -220,6 +230,64 @@ describe('DeepseekSdkHarness newSession', () => {
     });
     expect(record.initialize).not.toHaveProperty('maxTokens');
     expect(record.argv.join(' ')).not.toContain(ROUTING.token);
+    await session.close();
+    await harness.close();
+  });
+
+  it('passes main-room options to the child env, child args, request handler, and session callbacks', async () => {
+    const dir = await tempDir();
+    const patchPath = join(dir, 'deepseek-main-room.patch.yml');
+    await fs.writeFile(patchPath, '- id: system-prompt\n');
+
+    const settlements: DeepseekTurnSettlement[] = [];
+    const childEnvs: NodeJS.ProcessEnv[] = [];
+    const spawnProcess = ((command: string, args: readonly string[], options: object) => {
+      childEnvs.push((options as { env?: NodeJS.ProcessEnv }).env ?? {});
+      return nodeSpawn(command, args as string[], options as never);
+    }) as typeof nodeSpawn;
+    const clients: DeepseekRpcClient[] = [];
+    let probe: Promise<unknown> | undefined;
+    const onClient = vi.fn((client: DeepseekRpcClient) => {
+      clients.push(client);
+      client.onRequest(async () => ({ outcome: 'allowed-once' }));
+      probe = client.request('probe').catch((error: unknown) => error);
+    });
+    const { harness, recordPath } = await createHarness({
+      spawnProcess,
+      extraPatchPaths: [patchPath],
+      permissionMode: 'workspace-write',
+      onClient,
+      sessionCallbacks: { onTurnSettled: (settlement) => settlements.push(settlement) },
+    });
+
+    const session = await harness.newSession({ model: 'deepseek-official/deepseek-flash' });
+    expect(onClient).toHaveBeenCalledTimes(1);
+    expect(clients).toHaveLength(1);
+    // onClient runs before client.start(), so a request probe reports not started.
+    const probeResult = await probe;
+    expect((probeResult as Error).message).toBe('DeepSeek transport has not been started');
+    expect(childEnvs[0]?.DSH_PERMISSION_MODE).toBe('workspace-write');
+
+    const record = await readRecord(recordPath!);
+    expect(record.argv).toEqual(['--profile', 'sdk', '--patch', patchPath]);
+    expect(record.env.hasPermissionMode).toBe(true);
+    expect(record.initialize).toEqual({
+      cwd: expect.any(String),
+      approvalRequests: true,
+      provider: 'deepseek-official',
+      model: 'deepseek-flash',
+    });
+    expect(session.pid).toEqual(expect.any(Number));
+
+    const idle = new Promise<void>((resolve) => {
+      session.onEvent((event) => {
+        if (event.type === 'session.idle') resolve();
+      });
+    });
+    await session.startPrompt({ agent: 'planner', parts: [{ type: 'text', text: 'hello' }] });
+    await idle;
+    expect(settlements).toEqual([{ status: 'completed', reasonKind: 'completed' }]);
+
     await session.close();
     await harness.close();
   });
@@ -350,6 +418,31 @@ describe('DeepseekSdkHarness resumeSession', () => {
       model: 'deepseek-v4-pro',
       reasoningEffort: 'low',
     });
+    await harness.close();
+  });
+
+  it('passes permissionMode to session/resume and forwards session callbacks on resume', async () => {
+    const settlements: DeepseekTurnSettlement[] = [];
+    const { harness, recordPath } = await createHarness({
+      permissionMode: 'workspace-write',
+      sessionCallbacks: { onTurnSettled: (settlement) => settlements.push(settlement) },
+    });
+    const resumed = await harness.resumeSession('resumable-main' as OpenCodeSessionId, {
+      model: 'deepseek-official/deepseek-flash',
+    });
+    const record = await readRecord(recordPath!);
+    expect(record.resumes).toEqual([
+      { sessionId: 'resumable-main', permissionMode: 'workspace-write' },
+    ]);
+
+    const idle = new Promise<void>((resolve) => {
+      resumed.onEvent((event) => {
+        if (event.type === 'session.idle') resolve();
+      });
+    });
+    await resumed.startPrompt({ agent: 'planner', parts: [{ type: 'text', text: 'resumed' }] });
+    await idle;
+    expect(settlements).toEqual([{ status: 'completed', reasonKind: 'completed' }]);
     await harness.close();
   });
 
