@@ -134,6 +134,42 @@ export function useConversation(chatroomId: string) {
     if (isStaleSelection(selectedPageId, sessionWindow)) setSelectedPageId(null);
   }, [sessionWindow, selectedPageId]);
 
+  // The open latest page has no derived end. Only it takes the snapshot bound;
+  // a closed page is already bounded by its derived `endExclusive`.
+  const isOpenPage = sessionWindow !== undefined && pageKind !== 'none' && endExclusive === null;
+
+  // The chatroom's newest timeline row time. The open page freezes it as the
+  // pagination snapshot bound so newer rows stay outside the batch range and
+  // arrive through `subscribePageTail`.
+  const latestTimelineCreationTime = useSessionQuery(
+    api.conversation.getLatestTimelineCreationTime,
+    sessionId && isOpenPage ? { chatroomId: typedChatroomId } : 'skip'
+  );
+
+  // Freeze the bound once per page selection. A later head value is ignored until
+  // the selection changes. The write during render is idempotent per selection and
+  // head value, like the identity-stabilisation refs below.
+  const selectionKey = `${pageKind}:${pageId ?? ''}`;
+  const boundRef = useRef<{ selectionKey: string; newestCreationTime: number | null }>({
+    selectionKey: '',
+    newestCreationTime: null,
+  });
+  if (boundRef.current.selectionKey !== selectionKey) {
+    boundRef.current = { selectionKey, newestCreationTime: null };
+  }
+  if (
+    isOpenPage &&
+    boundRef.current.newestCreationTime === null &&
+    typeof latestTimelineCreationTime === 'number'
+  ) {
+    boundRef.current = { selectionKey, newestCreationTime: latestTimelineCreationTime };
+  }
+  const newestCreationTime =
+    isOpenPage && boundRef.current.selectionKey === selectionKey
+      ? (boundRef.current.newestCreationTime ?? undefined)
+      : undefined;
+  const snapshotBoundReady = !isOpenPage || newestCreationTime !== undefined;
+
   // The page ids on each side of the selected page. No next page means the latest
   // page, so `hasNextPage` and `isOnLatestPage` cannot disagree.
   const prevPage = sessionWindow && pageKind === 'session' ? previousPageId(sessionWindow) : null;
@@ -155,20 +191,28 @@ export function useConversation(chatroomId: string) {
 
   const sessionMessages = usePaginatedQuery(
     api.conversation.listSessionMessages as PaginatedQueryReference,
-    sessionId && sessionMarkerId && sessionWindow !== undefined
+    sessionId && sessionMarkerId && sessionWindow !== undefined && snapshotBoundReady
       ? {
           chatroomId: typedChatroomId,
           sessionId,
           sessionMarkerId,
           endExclusive,
+          newestFirst: true,
+          ...(newestCreationTime !== undefined ? { newestCreationTime } : {}),
         }
       : 'skip',
     { initialNumItems: FETCH_BATCH_SIZE }
   );
   const preSessionMessages = usePaginatedQuery(
     api.conversation.listPreSessionMessages as PaginatedQueryReference,
-    sessionId && pageKind === 'pre-session' && sessionWindow !== undefined
-      ? { chatroomId: typedChatroomId, sessionId, endExclusive }
+    sessionId && pageKind === 'pre-session' && sessionWindow !== undefined && snapshotBoundReady
+      ? {
+          chatroomId: typedChatroomId,
+          sessionId,
+          endExclusive,
+          newestFirst: true,
+          ...(newestCreationTime !== undefined ? { newestCreationTime } : {}),
+        }
       : 'skip',
     { initialNumItems: FETCH_BATCH_SIZE }
   );
@@ -177,27 +221,35 @@ export function useConversation(chatroomId: string) {
 
   // Results are already canonical Message rows (wire projection), so no per-row mapping.
   // The only gap is the webapp's `backlogStatus` narrowing; the wire value is a task status.
-  const paginatedMessages = useMemo<Message[]>(
-    () => (active.results ?? []) as Message[],
-    [active.results]
-  );
+  // `usePaginatedQuery` concatenates batches in load order; a newest-first read
+  // loads the newest batch first and older batches after, so sort by time.
+  const paginatedMessages = useMemo<Message[]>(() => {
+    const rows = (active.results ?? []) as Message[];
+    return [...rows].sort((a, b) => a._creationTime - b._creationTime);
+  }, [active.results]);
 
   const isLoadingMore = pageKind !== 'none' && active.status === 'LoadingMore';
   const canLoadMore = pageKind !== 'none' && active.status === 'CanLoadMore';
-  // Only tail-subscribe when pagination exhausted (live updates only)
-  const isPaginationExhausted = pageKind !== 'none' && active.status === 'Exhausted';
 
-  const lastPaginatedCreationTime = useMemo(() => {
-    const last = paginatedMessages.at(-1);
-    return last ? last._creationTime : 0;
+  // The newest loaded paginated row bounds the live tail: only newer rows arrive from it.
+  const newestPaginatedCreationTime = useMemo(() => {
+    let newest = 0;
+    for (const message of paginatedMessages) {
+      if (message._creationTime > newest) newest = message._creationTime;
+    }
+    return newest;
   }, [paginatedMessages]);
+
+  // The latest page receives live rows even while older batches remain unloaded
+  // (PRD D4). A closed page never receives new rows, so the tail stays off.
+  const hasLiveTail = pageKind !== 'none' && isOnLatestPage && paginatedMessages.length > 0;
 
   const tail = useSessionQuery(
     api.conversation.subscribePageTail,
-    sessionId && pageId && isPaginationExhausted
+    sessionId && pageId && hasLiveTail
       ? {
           chatroomId: typedChatroomId,
-          afterCreationTime: lastPaginatedCreationTime,
+          afterCreationTime: newestPaginatedCreationTime,
           endExclusive,
         }
       : 'skip'
