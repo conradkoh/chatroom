@@ -283,14 +283,21 @@ test.describe('DeepSeek harness surfaces', { tag: [TAG_DOWNSTREAM] }, () => {
       timeout: 15_000,
     });
 
+    // Setup wizard: the default Trio v2 team has three permanent roles and seven optional roles.
+    // The permanent roles default to DeepSeek (SDK); the optional roles stay unconfigured.
     const harnessTriggers = page.getByRole('button', { name: 'Select Harness' });
-    await expect(harnessTriggers).toHaveCount(2);
-    await expect(harnessTriggers.first()).toHaveText('DeepSeek (SDK)');
+    await expect(harnessTriggers).toHaveCount(10);
+    await expect(harnessTriggers.filter({ hasText: 'DeepSeek (SDK)' })).toHaveCount(3);
+    await expect(harnessTriggers.filter({ hasText: 'Harness...' })).toHaveCount(7);
     await expect(page.getByTestId('direct-harness-only-notice')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Select model' })).toHaveCount(2);
+    const modelTriggers = page.getByRole('button', { name: 'Select model' });
+    await expect(modelTriggers).toHaveCount(3);
+    await expect(modelTriggers.first()).toHaveText('Deepseek Official / Deepseek Flash');
     const start = page.getByRole('button', { name: 'Start Agents' });
     await expect(start).toBeEnabled({ timeout: 15_000 });
     await start.click();
+    // A blocked start renders the block and stays in the wizard; a successful start opens the room.
+    await expect(page).toHaveURL(/\/app\/chatroom\?id=/, { timeout: 15_000 });
     await expect(page.getByTestId('setup-start-block')).toHaveCount(0);
   });
 
