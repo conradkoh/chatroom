@@ -168,6 +168,19 @@ export class ScrollController {
   }
 
   /**
+   * Pin the feed and set the viewport to the bottom in the current commit.
+   * Unlike `snapToBottom`, it opens no programmatic-scroll window: the anchor runs
+   * from a layout effect before paint, and the scroll event it raises reports the
+   * bottom position (`atBottom` true), which keeps the feed pinned.
+   */
+  // fallow-ignore-next-line unused-class-member
+  anchorToBottom(): void {
+    this.pinned = true;
+    this.onPinnedChange(true);
+    this.snapImmediate();
+  }
+
+  /**
    * Called when user clicks "scroll to bottom" button.
    * Re-pins and smooth-scrolls to the bottom (non-virtualized feeds).
    */
