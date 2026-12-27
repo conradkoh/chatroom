@@ -8,8 +8,8 @@
  * file and the child env, answers `initialize`, `session/prompt`, `session/resume`,
  * and `shutdown`, and emits `session.event` + `session.status` notifications.
  * Prompt text markers select a turn outcome (FAIL_TURN, ABORT_TURN, BLOCKED_TURN,
- * MAX_TOKENS, IDLE_FIRST, INTERRUPTED_TURN, TWO_STEPS, ASK_APPROVAL, EMIT_SYSTEM,
- * NO_SYSTEM). It makes no network calls.
+ * MAX_TOKENS, IDLE_FIRST, INTERRUPTED_TURN, TWO_STEPS, TOOL_ACTIVITY, ASK_APPROVAL,
+ * EMIT_SYSTEM, NO_SYSTEM). It makes no network calls.
  */
 
 import * as fs from 'node:fs';
@@ -207,6 +207,18 @@ function sendServerRequest(method, params) {
   });
 }
 
+function emitToolEvent(sessionId, turn, type, data, seqOffset) {
+  notify('session.event', {
+    sessionId,
+    event: {
+      type,
+      seq: turn * 10 + seqOffset,
+      time: Date.now(),
+      data: { turn, step: 1, ...data },
+    },
+  });
+}
+
 function emitTurnEnd(sessionId, turn, reason, seqOffset = 2) {
   notify('session.event', {
     sessionId,
@@ -272,6 +284,11 @@ async function runTurn({ sessionId, turn, text, counter }) {
     emitTurnEnd(sessionId, turn, { kind: 'interrupted' });
     notify('session.status', { sessionId, status: 'idle' });
     return;
+  }
+
+  if (text.includes('TOOL_ACTIVITY')) {
+    emitToolEvent(sessionId, turn, 'tool/call', { callId: 'call-1', name: 'bash' }, 0.5);
+    emitToolEvent(sessionId, turn, 'tool/result', { callId: 'call-1' }, 0.6);
   }
 
   if (text.includes('ASK_APPROVAL')) {

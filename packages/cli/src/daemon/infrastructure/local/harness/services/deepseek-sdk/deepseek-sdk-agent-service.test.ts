@@ -146,6 +146,7 @@ async function createTestHarness(
   const recordPath = join(dir, 'record.json');
   const logs: string[] = [];
   const spawnCalls: { command: string; args: readonly string[] }[] = [];
+  // `nodeSpawn` is overloaded; this recorder narrows to the stdio-call signature the harness uses.
   const spawnProcess = ((
     command: string,
     args: readonly string[],
@@ -426,6 +427,17 @@ describe('DeepseekSdkAgentService main-room spawn', () => {
     );
     expect(h.spawnCalls).toEqual([]);
   });
+
+  it('removes the patch directory and tracks no process when the child cannot start', async () => {
+    const failingSpawn: typeof nodeSpawn = () => {
+      throw new Error('spawn EACCES');
+    };
+    const h = await createTestHarness({ spawnProcess: failingSpawn });
+
+    await expect(h.service.spawn(spawnOptions(h))).rejects.toThrow('spawn EACCES');
+    expect(h.service.getTrackedProcesses()).toEqual([]);
+    await expect(fs.readdir(join(h.dshHome, 'main-room'))).resolves.toEqual([]);
+  });
 });
 
 describe('DeepseekSdkAgentService main-room turns', () => {
@@ -502,6 +514,35 @@ describe('DeepseekSdkAgentService main-room turns', () => {
       '[deepseek-sdk:builder@room-1 approval] allowed-once bash',
     ]);
     expect(logs.join('\n')).not.toContain('reason:"test"');
+  });
+
+  it('reports tool activity as typed progress, output, and a tool log line', async () => {
+    const h = await createTestHarness();
+    const result = await h.service.spawn(spawnOptions(h));
+    const progress: string[] = [];
+    let outputs = 0;
+    result.activityEmitter?.onActivity((signal) => {
+      if (signal.kind === 'progress') progress.push(signal.source);
+    });
+    result.onOutput?.(() => {
+      outputs += 1;
+    });
+
+    const observer = createTurnObserver(result);
+    const turn = observer.next();
+    await h.service.resumeTurn(result.pid, 'run TOOL_ACTIVITY');
+    await expect(turn).resolves.toMatchObject({ status: 'completed' });
+
+    expect(progress).toEqual([
+      'deepseek-sdk.tool_call',
+      'deepseek-sdk.tool_result',
+      'deepseek-sdk.assistant_message',
+    ]);
+    expect(outputs).toBe(3);
+    expect(h.logs.filter((line) => line.includes(' tool] '))).toEqual([
+      '[deepseek-sdk:builder@room-1 tool] bash',
+    ]);
+    await h.service.stop(result.pid);
   });
 
   it('emits text and reasoning deltas for TWO_STEPS before one onAgentEnd and typed progress', async () => {
