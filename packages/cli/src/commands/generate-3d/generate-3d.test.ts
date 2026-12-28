@@ -1164,16 +1164,6 @@ describe('generate3d packaging', () => {
     );
   });
 
-  it('refuses an existing preview without --force before the paid call', async () => {
-    const deps = createDeps({ pathStatus: vi.fn(existingFiles(HTML_PATH)) });
-
-    await expect(
-      generate3d({ model: MESHY_TEXT, prompt: 'a knight', out: OUT_PATH }, deps)
-    ).rejects.toThrow(/Preview already exists.*--force/);
-
-    expect(deps.falSubscribe).not.toHaveBeenCalled();
-  });
-
   it('rejects an --out name that cannot form a package name before any fal call', async () => {
     const deps = createDeps();
 

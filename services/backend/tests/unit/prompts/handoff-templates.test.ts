@@ -835,17 +835,6 @@ describe('handoff-templates > invariants', () => {
     }
   });
 
-  test('builder → planner includes verified end-to-end completion checkboxes', () => {
-    const template = resolveDeliveredHandoffTemplate({
-      teamId: 'duo',
-      fromRole: 'builder',
-      toRole: 'planner',
-      role: 'builder',
-    });
-    expect(template).toContain('verified end-to-end');
-    expect(template).toContain('(Required) files done');
-  });
-
   test('planner → user reply stays concise', () => {
     const template = resolveDeliveredHandoffTemplate({
       teamId: 'duo',

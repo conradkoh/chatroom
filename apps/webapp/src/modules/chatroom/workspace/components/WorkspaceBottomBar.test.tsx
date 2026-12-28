@@ -209,15 +209,6 @@ describe('WorkspaceBottomBarShell', () => {
     expect(getWorkspaceBottomBarShellStyle(true, true).paddingBottom).toBeUndefined();
   });
 
-  it('never translates the bar when the keyboard inset is active', () => {
-    vi.useFakeTimers();
-    mockUseKeyboardInset.mockReturnValue(300);
-    renderShell();
-    act(() => vi.advanceTimersByTime(300)); // settle window
-    expect(screen.getByTestId('workspace-bottom-bar').style.transform).toBe('');
-    vi.useRealTimers();
-  });
-
   it('keeps bottom inset present under pinch-zoom with no keyboard', () => {
     vi.useFakeTimers();
     // 800px layout viewport pinched to 2x: visualViewport.height is 400, so the

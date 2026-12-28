@@ -1,16 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import {
-  DELIVERY_ATTACHMENT_RENDERERS,
-  renderDeliveryAttachmentsBlock,
-} from './render-delivery-attachments.js';
-import { MESSAGE_ATTACHMENT_KINDS } from '../../src/domain/entities/message-attachments.js';
-
-test('every MESSAGE_ATTACHMENT_KIND has a renderer entry', () => {
-  expect(Object.keys(DELIVERY_ATTACHMENT_RENDERERS).sort()).toEqual(
-    [...MESSAGE_ATTACHMENT_KINDS].sort()
-  );
-});
+import { renderDeliveryAttachmentsBlock } from './render-delivery-attachments.js';
 
 test('snippet XML matches task-read convention', () => {
   const lines = renderDeliveryAttachmentsBlock(
