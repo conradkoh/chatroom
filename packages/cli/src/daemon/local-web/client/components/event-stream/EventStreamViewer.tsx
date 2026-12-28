@@ -21,7 +21,7 @@ export function EventStreamViewer({
   error: string | null;
   hasChatroom: boolean;
   selectedEntry?: EventStreamEntry | null | undefined;
-  onSelectEntry?:( (entry: EventStreamEntry) => void) | undefined;
+  onSelectEntry?: ((entry: EventStreamEntry) => void) | undefined;
 }) {
   const { scrollRef, isPinned, hasUnseenBelow, scrollToEnd, handleScroll } = useStickToBottomScroll(
     entries.length

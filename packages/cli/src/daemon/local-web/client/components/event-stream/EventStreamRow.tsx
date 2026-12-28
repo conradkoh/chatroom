@@ -10,7 +10,7 @@ export function EventStreamRow({
 }: {
   entry: EventStreamEntry;
   selected?: boolean | undefined;
-  onSelect?:( (entry: EventStreamEntry) => void) | undefined;
+  onSelect?: ((entry: EventStreamEntry) => void) | undefined;
 }) {
   return (
     <div

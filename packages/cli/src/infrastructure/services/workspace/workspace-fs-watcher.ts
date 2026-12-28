@@ -23,8 +23,8 @@ export interface WorkspaceFsEvent {
 export interface WorkspaceFsWatcherOptions {
   workingDir: string;
   onEvents: (events: WorkspaceFsEvent[]) => void | Promise<void>;
-  shouldIgnore?:( (relativePath: string) => boolean) | undefined;
-  onError?:( (error: unknown) => void) | undefined;
+  shouldIgnore?: ((relativePath: string) => boolean) | undefined;
+  onError?: ((error: unknown) => void) | undefined;
   debounceMs?: number | undefined;
 }
 
