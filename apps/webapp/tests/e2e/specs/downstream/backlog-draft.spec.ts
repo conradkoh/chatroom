@@ -1,13 +1,9 @@
 import type { Locator, Page } from '@playwright/test';
-import { api } from '@workspace/backend/convex/_generated/api';
-import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { ConvexHttpClient } from 'convex/browser';
 
-import { expect, test } from '../../fixtures/auth.fixture';
-import { getConvexUrl } from '../../support/env';
+import { expect, test } from '../../fixtures/downstream.fixture';
+import { createChatroom, openChatroom } from '../../support/chatroom-seed';
 import { dismissSetupChecklistIfShown } from '../../support/setup-checklist';
 import { TAG_DOWNSTREAM } from '../../support/tags';
-import { readSessionId } from '../../support/wizard-seed';
 
 /**
  * The Add Backlog Item dialog keeps one automatic draft per chatroom in browser
@@ -23,10 +19,6 @@ const VIEWPORTS = [
 const DRAFT_PREFIX = 'backlog-item-draft:';
 const PLACEHOLDER = 'Write your task description in markdown...';
 const RESTORED_TEXT = 'Fix the onboarding copy for the first-run dialog';
-
-interface SeededRoom {
-  chatroomId: Id<'chatroom_rooms'>;
-}
 
 function paletteModifier(): string {
   return process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -60,21 +52,6 @@ function restoredIndicator(dialog: Locator): Locator {
 
 function submitButton(dialog: Locator): Locator {
   return dialog.getByRole('button', { name: 'Add to Backlog' });
-}
-
-async function seedChatroom(page: Page): Promise<SeededRoom> {
-  const sessionId = await readSessionId(page);
-  const client = new ConvexHttpClient(getConvexUrl());
-  const chatroomId = await client.mutation(api.chatrooms.create, {
-    sessionId,
-    teamStructureId: 'duo@1',
-  });
-  return { chatroomId };
-}
-
-async function openChatroom(page: Page, chatroomId: Id<'chatroom_rooms'>): Promise<void> {
-  await page.goto(`/app/chatroom?id=${chatroomId}`);
-  await dismissSetupChecklistIfShown(page);
 }
 
 /** Below the `md` breakpoint the agent sidebar is an off-canvas overlay. */
@@ -166,213 +143,225 @@ async function expectFooterOnOneRow(dialog: Locator): Promise<void> {
   }
 }
 
-for (const viewport of VIEWPORTS) {
-  test.describe(`backlog drafts (${viewport.name})`, { tag: [TAG_DOWNSTREAM] }, () => {
-    test.use({ viewport: { width: viewport.width, height: viewport.height } });
-    test.describe.configure({ timeout: 120_000 });
+test.describe('backlog drafts', { tag: [TAG_DOWNSTREAM] }, () => {
+  test.describe.configure({ timeout: 120_000 });
 
-    test('restores a draft after each close path and a reload', async ({
-      authenticatedPage: page,
-    }) => {
-      const room = await seedChatroom(page);
-      await openChatroom(page, room.chatroomId);
-      let dialog = await openFromSidebar(page, viewport.name);
+  test('restores a draft after each close path and a reload', async ({
+    authenticatedPage: page,
+  }) => {
+    for (const viewport of VIEWPORTS) {
+      await test.step(`${viewport.name}`, async () => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+        const room = await createChatroom(page);
+        await openChatroom(page, room.chatroomId);
+        let dialog = await openFromSidebar(page, viewport.name);
 
-      // Fresh open: placeholder, no indicator, no discard, submit disabled.
-      await expect(dialog.locator(`[data-placeholder="${PLACEHOLDER}"]`)).toBeVisible();
-      await expect(restoredIndicator(dialog)).toHaveCount(0);
-      await expect(discardButton(dialog)).toHaveCount(0);
-      await expect(submitButton(dialog)).toBeDisabled();
+        // Fresh open: placeholder, no indicator, no discard, submit disabled.
+        await expect(dialog.locator(`[data-placeholder="${PLACEHOLDER}"]`)).toBeVisible();
+        await expect(restoredIndicator(dialog)).toHaveCount(0);
+        await expect(discardButton(dialog)).toHaveCount(0);
+        await expect(submitButton(dialog)).toBeDisabled();
 
-      // Fresh typed text shows Discard draft and never the restored indicator.
-      await typeIntoEditor(page, dialog, 'Draft one');
-      await expect(discardButton(dialog)).toBeVisible();
-      await expect(discardButton(dialog)).toBeEnabled();
-      await expect(restoredIndicator(dialog)).toHaveCount(0);
-      await expect(submitButton(dialog)).toBeEnabled();
+        // Fresh typed text shows Discard draft and never the restored indicator.
+        await typeIntoEditor(page, dialog, 'Draft one');
+        await expect(discardButton(dialog)).toBeVisible();
+        await expect(discardButton(dialog)).toBeEnabled();
+        await expect(restoredIndicator(dialog)).toHaveCount(0);
+        await expect(submitButton(dialog)).toBeEnabled();
 
-      // Deleting all text hides Discard draft at once; retyping keeps the indicator off.
-      await clearEditor(page, dialog);
-      await expect(discardButton(dialog)).toHaveCount(0);
-      await expect(submitButton(dialog)).toBeDisabled();
+        // Deleting all text hides Discard draft at once; retyping keeps the indicator off.
+        await clearEditor(page, dialog);
+        await expect(discardButton(dialog)).toHaveCount(0);
+        await expect(submitButton(dialog)).toBeDisabled();
 
-      await typeIntoEditor(page, dialog, RESTORED_TEXT);
-      await expect(discardButton(dialog)).toBeVisible();
-      await expect(restoredIndicator(dialog)).toHaveCount(0);
+        await typeIntoEditor(page, dialog, RESTORED_TEXT);
+        await expect(discardButton(dialog)).toBeVisible();
+        await expect(restoredIndicator(dialog)).toHaveCount(0);
 
-      // Cancel closes and keeps the draft; the reopen restores it.
-      await dialog.getByRole('button', { name: 'Cancel' }).click();
-      await expect(backlogDialog(page)).toHaveCount(0);
+        // Cancel closes and keeps the draft; the reopen restores it.
+        await dialog.getByRole('button', { name: 'Cancel' }).click();
+        await expect(backlogDialog(page)).toHaveCount(0);
 
-      dialog = await openFromSidebar(page, viewport.name);
-      await expect(editor(dialog)).toHaveText(RESTORED_TEXT);
-      await expect(restoredIndicator(dialog)).toHaveText('Draft restored');
-      await expect(discardButton(dialog)).toBeVisible();
-      await expect(discardButton(dialog)).toBeEnabled();
-      await expect(submitButton(dialog)).toBeEnabled();
-      await expect(page.getByRole('button', { name: 'Keep draft' })).toHaveCount(0);
+        dialog = await openFromSidebar(page, viewport.name);
+        await expect(editor(dialog)).toHaveText(RESTORED_TEXT);
+        await expect(restoredIndicator(dialog)).toHaveText('Draft restored');
+        await expect(discardButton(dialog)).toBeVisible();
+        await expect(discardButton(dialog)).toBeEnabled();
+        await expect(submitButton(dialog)).toBeEnabled();
+        await expect(page.getByRole('button', { name: 'Keep draft' })).toHaveCount(0);
 
-      // Layout: one header row, one footer row, no horizontal scroll.
-      await expectHeaderOnOneRow(dialog);
-      await expectFooterOnOneRow(dialog);
-      await expectNoHorizontalScroll(page, viewport.width);
+        // Layout: one header row, one footer row, no horizontal scroll.
+        await expectHeaderOnOneRow(dialog);
+        await expectFooterOnOneRow(dialog);
+        await expectNoHorizontalScroll(page, viewport.width);
 
-      // The header close control keeps the draft.
-      await dialog.getByRole('button', { name: 'Close' }).click();
-      await expect(backlogDialog(page)).toHaveCount(0);
-      dialog = await openFromSidebar(page, viewport.name);
-      await expect(editor(dialog)).toHaveText(RESTORED_TEXT);
-
-      // Escape keeps the draft.
-      await page.keyboard.press('Escape');
-      await expect(backlogDialog(page)).toHaveCount(0);
-      dialog = await openFromSidebar(page, viewport.name);
-      await expect(editor(dialog)).toHaveText(RESTORED_TEXT);
-
-      // The backdrop is only reachable when the dialog is smaller than the viewport.
-      if (viewport.name === 'desktop') {
-        await page.mouse.click(8, 8);
+        // The header close control keeps the draft.
+        await dialog.getByRole('button', { name: 'Close' }).click();
         await expect(backlogDialog(page)).toHaveCount(0);
         dialog = await openFromSidebar(page, viewport.name);
         await expect(editor(dialog)).toHaveText(RESTORED_TEXT);
-      }
 
-      // A page reload keeps the draft.
-      await page.reload();
-      await dismissSetupChecklistIfShown(page);
-      dialog = await openFromSidebar(page, viewport.name);
-      await expect(editor(dialog)).toHaveText(RESTORED_TEXT);
-      await expect(restoredIndicator(dialog)).toHaveText('Draft restored');
-    });
+        // Escape keeps the draft.
+        await page.keyboard.press('Escape');
+        await expect(backlogDialog(page)).toHaveCount(0);
+        dialog = await openFromSidebar(page, viewport.name);
+        await expect(editor(dialog)).toHaveText(RESTORED_TEXT);
 
-    test('asks for confirmation before discarding and returns focus', async ({
-      authenticatedPage: page,
-    }) => {
-      const room = await seedChatroom(page);
-      await openChatroom(page, room.chatroomId);
-      let dialog = await openFromSidebar(page, viewport.name);
+        // The backdrop is only reachable when the dialog is smaller than the viewport.
+        if (viewport.name === 'desktop') {
+          await page.mouse.click(8, 8);
+          await expect(backlogDialog(page)).toHaveCount(0);
+          dialog = await openFromSidebar(page, viewport.name);
+          await expect(editor(dialog)).toHaveText(RESTORED_TEXT);
+        }
 
-      await typeIntoEditor(page, dialog, 'Draft to discard');
-      await dialog.getByRole('button', { name: 'Cancel' }).click();
-      await expect(backlogDialog(page)).toHaveCount(0);
-
-      // Dismiss from a restored draft with Keep draft: text and draft stay.
-      dialog = await openFromSidebar(page, viewport.name);
-      await expect(editor(dialog)).toHaveText('Draft to discard');
-      await discardButton(dialog).click();
-      const confirm = page.getByRole('alertdialog');
-      await expect(confirm).toBeVisible();
-      await expect(confirm.getByRole('button', { name: 'Keep draft' })).toBeFocused();
-      await confirm.getByRole('button', { name: 'Keep draft' }).click();
-      await expect(page.getByRole('alertdialog')).toHaveCount(0);
-      await expect(backlogDialog(page)).toBeVisible();
-      await expect(discardButton(dialog)).toBeFocused();
-      await expect(editor(dialog)).toHaveText('Draft to discard');
-      expect(await storedDraft(page, room.chatroomId)).toContain('Draft to discard');
-
-      // Escape dismisses only the confirmation.
-      await discardButton(dialog).click();
-      await expect(page.getByRole('alertdialog')).toBeVisible();
-      await page.keyboard.press('Escape');
-      await expect(page.getByRole('alertdialog')).toHaveCount(0);
-      await expect(backlogDialog(page)).toBeVisible();
-      await expect(discardButton(dialog)).toBeFocused();
-      await expect(editor(dialog)).toHaveText('Draft to discard');
-
-      // Confirm from a restored draft: both dialogs close and the draft is gone.
-      await discardButton(dialog).click();
-      await page.getByRole('button', { name: 'Discard', exact: true }).click();
-      await expect(page.getByRole('alertdialog')).toHaveCount(0);
-      await expect(backlogDialog(page)).toHaveCount(0);
-      expect(await storedDraft(page, room.chatroomId)).toBeNull();
-      await expect(sidebarAddButton(page)).toBeFocused();
-
-      dialog = await openFromSidebar(page, viewport.name);
-      await expect(editor(dialog)).toHaveText('');
-      await expect(dialog.locator(`[data-placeholder="${PLACEHOLDER}"]`)).toBeVisible();
-      await expect(restoredIndicator(dialog)).toHaveCount(0);
-      await expect(discardButton(dialog)).toHaveCount(0);
-
-      // Confirm from fresh typed text: the same path clears it too.
-      await typeIntoEditor(page, dialog, 'Fresh draft');
-      await expect(discardButton(dialog)).toBeVisible();
-      await expect(restoredIndicator(dialog)).toHaveCount(0);
-      await discardButton(dialog).click();
-      await expect(page.getByRole('alertdialog')).toBeVisible();
-      await page.getByRole('button', { name: 'Discard', exact: true }).click();
-      await expect(backlogDialog(page)).toHaveCount(0);
-      expect(await storedDraft(page, room.chatroomId)).toBeNull();
-
-      dialog = await openFromSidebar(page, viewport.name);
-      await expect(editor(dialog)).toHaveText('');
-      await expect(restoredIndicator(dialog)).toHaveCount(0);
-      await expect(discardButton(dialog)).toHaveCount(0);
-    });
-
-    test('scopes the draft per chatroom, clears on submit, and restores from both entry points', async ({
-      authenticatedPage: page,
-    }) => {
-      const room = await seedChatroom(page);
-      const otherRoom = await seedChatroom(page);
-
-      // Save through the sidebar add button, reopen through the command palette.
-      await openChatroom(page, room.chatroomId);
-      let dialog = await openFromSidebar(page, viewport.name);
-      await typeIntoEditor(page, dialog, 'Keep this across entry points');
-      await dialog.getByRole('button', { name: 'Cancel' }).click();
-      await expect(backlogDialog(page)).toHaveCount(0);
-
-      dialog = await openFromPalette(page);
-      await expect(editor(dialog)).toHaveText('Keep this across entry points');
-      await expect(restoredIndicator(dialog)).toHaveText('Draft restored');
-
-      // Save through the command palette, reopen through the sidebar add button.
-      await clearEditor(page, dialog);
-      await typeIntoEditor(page, dialog, 'Palette saved draft');
-      await dialog.getByRole('button', { name: 'Cancel' }).click();
-      await expect(backlogDialog(page)).toHaveCount(0);
-
-      dialog = await openFromSidebar(page, viewport.name);
-      await expect(editor(dialog)).toHaveText('Palette saved draft');
-      await page.keyboard.press('Escape');
-      await expect(backlogDialog(page)).toHaveCount(0);
-
-      // Another chatroom opens empty and never shows this draft.
-      await openChatroom(page, otherRoom.chatroomId);
-      dialog = await openFromSidebar(page, viewport.name);
-      await expect(editor(dialog)).toHaveText('');
-      await expect(restoredIndicator(dialog)).toHaveCount(0);
-      await expect(discardButton(dialog)).toHaveCount(0);
-      await page.keyboard.press('Escape');
-      await expect(backlogDialog(page)).toHaveCount(0);
-
-      // Returning to the first chatroom restores its own draft.
-      await openChatroom(page, room.chatroomId);
-      dialog = await openFromSidebar(page, viewport.name);
-      await expect(editor(dialog)).toHaveText('Palette saved draft');
-      await expect(restoredIndicator(dialog)).toHaveText('Draft restored');
-
-      // A successful submit clears the draft and the next open is empty.
-      await submitButton(dialog).click();
-      await expect(backlogDialog(page)).toHaveCount(0);
-      expect(await storedDraft(page, room.chatroomId)).toBeNull();
-
-      dialog = await openFromSidebar(page, viewport.name);
-      await expect(editor(dialog)).toHaveText('');
-      await expect(restoredIndicator(dialog)).toHaveCount(0);
-      await expect(discardButton(dialog)).toHaveCount(0);
-
-      // Whitespace-only content stores no draft.
-      await typeIntoEditor(page, dialog, '   ');
-      await expect(discardButton(dialog)).toHaveCount(0);
-      await page.keyboard.press('Escape');
-      await expect(backlogDialog(page)).toHaveCount(0);
-      expect(await storedDraft(page, room.chatroomId)).toBeNull();
-
-      dialog = await openFromSidebar(page, viewport.name);
-      await expect(editor(dialog)).toHaveText('');
-      await expect(restoredIndicator(dialog)).toHaveCount(0);
-      await expect(discardButton(dialog)).toHaveCount(0);
-    });
+        // A page reload keeps the draft.
+        await page.reload();
+        await dismissSetupChecklistIfShown(page);
+        dialog = await openFromSidebar(page, viewport.name);
+        await expect(editor(dialog)).toHaveText(RESTORED_TEXT);
+        await expect(restoredIndicator(dialog)).toHaveText('Draft restored');
+      });
+    }
   });
-}
+
+  test('asks for confirmation before discarding and returns focus', async ({
+    authenticatedPage: page,
+  }) => {
+    for (const viewport of VIEWPORTS) {
+      await test.step(`${viewport.name}`, async () => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+        const room = await createChatroom(page);
+        await openChatroom(page, room.chatroomId);
+        let dialog = await openFromSidebar(page, viewport.name);
+
+        await typeIntoEditor(page, dialog, 'Draft to discard');
+        await dialog.getByRole('button', { name: 'Cancel' }).click();
+        await expect(backlogDialog(page)).toHaveCount(0);
+
+        // Dismiss from a restored draft with Keep draft: text and draft stay.
+        dialog = await openFromSidebar(page, viewport.name);
+        await expect(editor(dialog)).toHaveText('Draft to discard');
+        await discardButton(dialog).click();
+        const confirm = page.getByRole('alertdialog');
+        await expect(confirm).toBeVisible();
+        await expect(confirm.getByRole('button', { name: 'Keep draft' })).toBeFocused();
+        await confirm.getByRole('button', { name: 'Keep draft' }).click();
+        await expect(page.getByRole('alertdialog')).toHaveCount(0);
+        await expect(backlogDialog(page)).toBeVisible();
+        await expect(discardButton(dialog)).toBeFocused();
+        await expect(editor(dialog)).toHaveText('Draft to discard');
+        expect(await storedDraft(page, room.chatroomId)).toContain('Draft to discard');
+
+        // Escape dismisses only the confirmation.
+        await discardButton(dialog).click();
+        await expect(page.getByRole('alertdialog')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('alertdialog')).toHaveCount(0);
+        await expect(backlogDialog(page)).toBeVisible();
+        await expect(discardButton(dialog)).toBeFocused();
+        await expect(editor(dialog)).toHaveText('Draft to discard');
+
+        // Confirm from a restored draft: both dialogs close and the draft is gone.
+        await discardButton(dialog).click();
+        await page.getByRole('button', { name: 'Discard', exact: true }).click();
+        await expect(page.getByRole('alertdialog')).toHaveCount(0);
+        await expect(backlogDialog(page)).toHaveCount(0);
+        expect(await storedDraft(page, room.chatroomId)).toBeNull();
+        await expect(sidebarAddButton(page)).toBeFocused();
+
+        dialog = await openFromSidebar(page, viewport.name);
+        await expect(editor(dialog)).toHaveText('');
+        await expect(dialog.locator(`[data-placeholder="${PLACEHOLDER}"]`)).toBeVisible();
+        await expect(restoredIndicator(dialog)).toHaveCount(0);
+        await expect(discardButton(dialog)).toHaveCount(0);
+
+        // Confirm from fresh typed text: the same path clears it too.
+        await typeIntoEditor(page, dialog, 'Fresh draft');
+        await expect(discardButton(dialog)).toBeVisible();
+        await expect(restoredIndicator(dialog)).toHaveCount(0);
+        await discardButton(dialog).click();
+        await expect(page.getByRole('alertdialog')).toBeVisible();
+        await page.getByRole('button', { name: 'Discard', exact: true }).click();
+        await expect(backlogDialog(page)).toHaveCount(0);
+        expect(await storedDraft(page, room.chatroomId)).toBeNull();
+
+        dialog = await openFromSidebar(page, viewport.name);
+        await expect(editor(dialog)).toHaveText('');
+        await expect(restoredIndicator(dialog)).toHaveCount(0);
+        await expect(discardButton(dialog)).toHaveCount(0);
+      });
+    }
+  });
+
+  test('scopes the draft per chatroom, clears on submit, and restores from both entry points', async ({
+    authenticatedPage: page,
+  }) => {
+    for (const viewport of VIEWPORTS) {
+      await test.step(`${viewport.name}`, async () => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+        const room = await createChatroom(page);
+        const otherRoom = await createChatroom(page);
+
+        // Save through the sidebar add button, reopen through the command palette.
+        await openChatroom(page, room.chatroomId);
+        let dialog = await openFromSidebar(page, viewport.name);
+        await typeIntoEditor(page, dialog, 'Keep this across entry points');
+        await dialog.getByRole('button', { name: 'Cancel' }).click();
+        await expect(backlogDialog(page)).toHaveCount(0);
+
+        dialog = await openFromPalette(page);
+        await expect(editor(dialog)).toHaveText('Keep this across entry points');
+        await expect(restoredIndicator(dialog)).toHaveText('Draft restored');
+
+        // Save through the command palette, reopen through the sidebar add button.
+        await clearEditor(page, dialog);
+        await typeIntoEditor(page, dialog, 'Palette saved draft');
+        await dialog.getByRole('button', { name: 'Cancel' }).click();
+        await expect(backlogDialog(page)).toHaveCount(0);
+
+        dialog = await openFromSidebar(page, viewport.name);
+        await expect(editor(dialog)).toHaveText('Palette saved draft');
+        await page.keyboard.press('Escape');
+        await expect(backlogDialog(page)).toHaveCount(0);
+
+        // Another chatroom opens empty and never shows this draft.
+        await openChatroom(page, otherRoom.chatroomId);
+        dialog = await openFromSidebar(page, viewport.name);
+        await expect(editor(dialog)).toHaveText('');
+        await expect(restoredIndicator(dialog)).toHaveCount(0);
+        await expect(discardButton(dialog)).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await expect(backlogDialog(page)).toHaveCount(0);
+
+        // Returning to the first chatroom restores its own draft.
+        await openChatroom(page, room.chatroomId);
+        dialog = await openFromSidebar(page, viewport.name);
+        await expect(editor(dialog)).toHaveText('Palette saved draft');
+        await expect(restoredIndicator(dialog)).toHaveText('Draft restored');
+
+        // A successful submit clears the draft and the next open is empty.
+        await submitButton(dialog).click();
+        await expect(backlogDialog(page)).toHaveCount(0);
+        expect(await storedDraft(page, room.chatroomId)).toBeNull();
+
+        dialog = await openFromSidebar(page, viewport.name);
+        await expect(editor(dialog)).toHaveText('');
+        await expect(restoredIndicator(dialog)).toHaveCount(0);
+        await expect(discardButton(dialog)).toHaveCount(0);
+
+        // Whitespace-only content stores no draft.
+        await typeIntoEditor(page, dialog, '   ');
+        await expect(discardButton(dialog)).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await expect(backlogDialog(page)).toHaveCount(0);
+        expect(await storedDraft(page, room.chatroomId)).toBeNull();
+
+        dialog = await openFromSidebar(page, viewport.name);
+        await expect(editor(dialog)).toHaveText('');
+        await expect(restoredIndicator(dialog)).toHaveCount(0);
+        await expect(discardButton(dialog)).toHaveCount(0);
+      });
+    }
+  });
+});

@@ -140,7 +140,6 @@ async function writePngToClipboard(page: Page, color: string, size = 120) {
 }
 test.describe('Sketch canvas harness', { tag: [TAG_DOWNSTREAM] }, () => {
   test.describe('desktop', () => {
-    test.describe.configure({ mode: 'serial' });
     test.beforeEach(async ({ page }) => {
       await page.goto(HARNESS_PATH);
       await expect(page.getByRole('heading', { name: 'Sketch Canvas Harness' })).toBeVisible();
@@ -356,7 +355,6 @@ test.describe('Sketch canvas harness', { tag: [TAG_DOWNSTREAM] }, () => {
   test.describe('mobile', () => {
     const { defaultBrowserType: _defaultBrowserType, ...iphone14 } = devices['iPhone 14'];
     test.use(iphone14);
-    test.describe.configure({ mode: 'serial' });
     test.beforeEach(async ({ page }) => {
       await page.goto(HARNESS_PATH);
       await expect(page.getByRole('heading', { name: 'Sketch Canvas Harness' })).toBeVisible();

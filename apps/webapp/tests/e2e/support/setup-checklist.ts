@@ -1,6 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
-
-import { expect } from '../fixtures/auth.fixture';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /** The two steps the setup checklist can open on. */
 const SETUP_STEP_TITLE = /^(Setup Workspace|Agent Team)$/;

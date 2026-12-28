@@ -1,13 +1,11 @@
 import { devices, type Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { ConvexHttpClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
 
-import { expect, test } from '../../fixtures/auth.fixture';
-import { getConvexUrl } from '../../support/env';
+import { expect, test } from '../../fixtures/downstream.fixture';
+import { createChatroom } from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM } from '../../support/tags';
-import { readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
+import { seedConnectedMachine } from '../../support/wizard-seed';
 
 /** Test-hook globals that emulate the software keyboard (declared in src/hooks/useMobileKeyboard.ts). */
 type KeyboardTestWindow = Window & {
@@ -89,12 +87,7 @@ async function expectBarBelowComposer(page: Page, keyboardInsetPx: number): Prom
 }
 
 async function seedChatroomWithWorkspace(page: Page): Promise<Id<'chatroom_rooms'>> {
-  const sessionId: SessionId = await readSessionId(page);
-  const client = new ConvexHttpClient(getConvexUrl());
-  const chatroomId = await client.mutation(api.chatrooms.create, {
-    sessionId,
-    teamStructureId: 'duo@1',
-  });
+  const { client, sessionId, chatroomId } = await createChatroom(page);
   const machineId = await seedConnectedMachine(client, sessionId, {
     hostname: 'e2e-bottom-bar',
     idPrefix: 'e2e-bar',

@@ -1,11 +1,14 @@
 import type { Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { ConvexHttpClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
 
-import { expect, test } from '../../fixtures/auth.fixture';
-import { getConvexUrl } from '../../support/env';
+import { expect, test } from '../../fixtures/downstream.fixture';
+import {
+  createChatroom,
+  documentRows,
+  openChatroom,
+  type SeededChatroom,
+} from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM } from '../../support/tags';
 
 /**
@@ -65,24 +68,12 @@ const PRD_V1 = [
 
 const PRD_V2 = PRD_V1.replace(V1_MARKER, V2_MARKER);
 
-type Seed = {
-  client: ConvexHttpClient;
-  sessionId: SessionId;
-  chatroomId: Id<'chatroom_rooms'>;
-  documentId: Id<'chatroom_artifacts'>;
-};
+type Seed = SeededChatroom & { documentId: Id<'chatroom_artifacts'> };
 
 async function seed(page: Page): Promise<Seed> {
-  const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
-  expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
-  const sessionId = rawSessionId as SessionId;
-  const client = new ConvexHttpClient(getConvexUrl());
-  const chatroomId = await client.mutation(api.chatrooms.create, {
-    sessionId,
-    teamStructureId: 'trio@1',
+  const { client, sessionId, chatroomId } = await createChatroom(page, 'trio@1', {
+    dismissTrioMigrationPrompt: true,
   });
-  // Answer the Trio migration prompt so the existing setup-dialog flow is unchanged.
-  await client.mutation(api.chatrooms.dismissTrioMigrationPrompt, { sessionId, chatroomId });
 
   // Anchor the conversation page before the handoff so the first user message is written
   // directly instead of queueing behind the handoff's task.
@@ -122,30 +113,14 @@ async function seed(page: Page): Promise<Seed> {
   return { client, sessionId, chatroomId, documentId: published.documentId };
 }
 
-async function openRoom(page: Page, chatroomId: Id<'chatroom_rooms'>) {
-  await page.goto(`/app/chatroom?id=${chatroomId}`);
-  // A seeded room may already be past setup; dismiss the dialog only when it appears.
-  const setupWorkspaceDialog = page
-    .getByRole('dialog')
-    .filter({ has: page.getByRole('heading', { name: 'Setup Workspace' }) });
-  const setupShown = await setupWorkspaceDialog
-    .waitFor({ state: 'visible', timeout: 3_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (setupShown) {
-    await setupWorkspaceDialog.getByRole('button', { name: 'Close' }).click();
-    await expect(setupWorkspaceDialog).toHaveCount(0);
-  }
-}
-
 /** Every selector is scoped to the active dialog: the sidebar drawer can duplicate ids. */
 const viewer = (page: Page) => page.getByRole('dialog');
 const viewerBody = (page: Page) => viewer(page).locator('[data-slot="fixed-modal-body"]');
 
 function documentRow(page: Page, label: string) {
-  return page
-    .locator('[data-testid="timeline-team-message"][data-message-type="document"]')
-    .filter({ has: page.getByTestId('timeline-document-label').filter({ hasText: label }) });
+  return documentRows(page).filter({
+    has: page.getByTestId('timeline-document-label').filter({ hasText: label }),
+  });
 }
 
 async function openRow(page: Page, label: string) {
@@ -187,7 +162,7 @@ test.describe('Document template view', { tag: [TAG_DOWNSTREAM] }, () => {
     authenticatedPage: page,
   }) => {
     const { chatroomId } = await seed(page);
-    await openRoom(page, chatroomId);
+    await openChatroom(page, chatroomId);
     await openRow(page, PRD_TITLE);
 
     await expect(viewer(page).getByRole('tab', { name: 'Document' })).toHaveAttribute(
@@ -226,7 +201,7 @@ test.describe('Document template view', { tag: [TAG_DOWNSTREAM] }, () => {
     authenticatedPage: page,
   }) => {
     const { client, sessionId, chatroomId, documentId } = await seed(page);
-    await openRoom(page, chatroomId);
+    await openChatroom(page, chatroomId);
 
     await client.mutation(api.documents.revise, {
       sessionId,
@@ -265,7 +240,7 @@ test.describe('Document template view', { tag: [TAG_DOWNSTREAM] }, () => {
       authenticatedPage: page,
     }) => {
       const { chatroomId } = await seed(page);
-      await openRoom(page, chatroomId);
+      await openChatroom(page, chatroomId);
       // The note guidance carries the longest lines (`--from-file <path|->`).
       await openRow(page, NOTE_TITLE);
       await openTemplate(page);

@@ -1,14 +1,12 @@
 import type { Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { ConvexHttpClient } from 'convex/browser';
+import type { ConvexHttpClient } from 'convex/browser';
 import type { SessionId } from 'convex-helpers/server/sessions';
 
-import { expect, test } from '../../fixtures/auth.fixture';
-import { getConvexUrl } from '../../support/env';
-import { dismissSetupChecklistIfShown } from '../../support/setup-checklist';
+import { expect, test } from '../../fixtures/downstream.fixture';
+import { createChatroom, openChatroom } from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
-import { readSessionId } from '../../support/wizard-seed';
 
 /**
  * Session-based timeline pages: the open latest session, the first session and the
@@ -69,12 +67,7 @@ async function sendUserRow(
 }
 
 async function seedThreePages(page: Page): Promise<Id<'chatroom_rooms'>> {
-  const sessionId = await readSessionId(page);
-  const client = new ConvexHttpClient(getConvexUrl());
-  const chatroomId = await client.mutation(api.chatrooms.create, {
-    sessionId,
-    teamStructureId: 'duo@1',
-  });
+  const { client, sessionId, chatroomId } = await createChatroom(page);
 
   await sendUserRow(client, sessionId, chatroomId, PRE_SESSION_MESSAGE);
   await sendUserRow(client, sessionId, chatroomId, SESSION_ONE_MESSAGE, true);
@@ -101,12 +94,7 @@ async function expectBottomAnchor(page: Page) {
 
 /** Seeds one session page with more rows than a fetch batch. */
 async function seedLongPage(page: Page): Promise<Id<'chatroom_rooms'>> {
-  const sessionId = await readSessionId(page);
-  const client = new ConvexHttpClient(getConvexUrl());
-  const chatroomId = await client.mutation(api.chatrooms.create, {
-    sessionId,
-    teamStructureId: 'duo@1',
-  });
+  const { client, sessionId, chatroomId } = await createChatroom(page);
 
   await sendUserRow(client, sessionId, chatroomId, LONG_PAGE_MESSAGE, true);
   for (let index = 0; index < LONG_PAGE_FILLER_COUNT; index += 1) {
@@ -115,20 +103,18 @@ async function seedLongPage(page: Page): Promise<Id<'chatroom_rooms'>> {
   return chatroomId;
 }
 
-for (const viewport of VIEWPORTS) {
-  test.describe(
-    `timeline session pages at ${viewport.width}px`,
-    { tag: [TAG_DOWNSTREAM, TAG_MAIN] },
-    () => {
-      test.use({ viewport: { width: viewport.width, height: viewport.height } });
-      test.describe.configure({ timeout: 120_000 });
+test.describe('timeline session pages', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
+  test.describe.configure({ timeout: 120_000 });
 
-      test('walks the latest session, the first session and the pre-session page', async ({
-        authenticatedPage: page,
-      }) => {
-        const chatroomId = await seedThreePages(page);
-        await page.goto(`/app/chatroom?id=${chatroomId}`);
-        await dismissSetupChecklistIfShown(page);
+  test('walks the latest session, the first session and the pre-session page', async ({
+    authenticatedPage: page,
+  }) => {
+    const chatroomId = await seedThreePages(page);
+
+    for (const viewport of VIEWPORTS) {
+      await test.step(`${viewport.width}px`, async () => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+        await openChatroom(page, chatroomId);
 
         const navigator = page.getByTestId('conversation-page-navigator');
         const band = page.getByTestId('conversation-page-label');
@@ -229,8 +215,8 @@ for (const viewport of VIEWPORTS) {
         await expect(nextButton).toBeDisabled();
       });
     }
-  );
-}
+  });
+});
 
 test.describe(
   'timeline session pages: older batch prepend',
@@ -243,8 +229,7 @@ test.describe(
       authenticatedPage: page,
     }) => {
       const chatroomId = await seedLongPage(page);
-      await page.goto(`/app/chatroom?id=${chatroomId}`);
-      await dismissSetupChecklistIfShown(page);
+      await openChatroom(page, chatroomId);
 
       const list = page.getByTestId('conversation-message-list');
       const rows = list.locator('[data-message-id]');

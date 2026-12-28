@@ -1,10 +1,8 @@
 import { api } from '@workspace/backend/convex/_generated/api';
-import { ConvexHttpClient } from 'convex/browser';
 
-import { expect, test } from '../../fixtures/auth.fixture';
-import { getConvexUrl } from '../../support/env';
+import { expect, test } from '../../fixtures/downstream.fixture';
+import { createChatroom, userSession } from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
-import { readSessionId } from '../../support/wizard-seed';
 
 /**
  * The product's primary loop: a user types into the main composer and the room takes the
@@ -27,12 +25,7 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
   test('sends a typed message from the main composer and routes it to the team entry point', async ({
     authenticatedPage: page,
   }) => {
-    const sessionId = await readSessionId(page);
-    const client = new ConvexHttpClient(getConvexUrl());
-    const chatroomId = await client.mutation(api.chatrooms.create, {
-      sessionId,
-      teamStructureId: 'duo@1',
-    });
+    const { client, sessionId, chatroomId } = await createChatroom(page);
 
     await page.goto(`/app/chatroom?id=${chatroomId}`);
 
@@ -92,8 +85,7 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
     test('marks only the message that started a new session, at 375, 320 and 640px', async ({
       authenticatedPage: page,
     }) => {
-      const sessionId = await readSessionId(page);
-      const client = new ConvexHttpClient(getConvexUrl());
+      const { client, sessionId } = await userSession(page);
 
       // A fresh room has no pending task, so the first send writes a timeline row
       // instead of a queued row.

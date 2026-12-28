@@ -68,14 +68,20 @@ tests/e2e/
   playwright.config.ts
   tsconfig.json
   fixtures/
-    auth.fixture.ts        # authenticatedPage fixture (anonymous login)
+    auth.fixture.ts        # upstream authenticatedPage fixture (anonymous login page)
+    downstream.fixture.ts  # downstream authenticatedPage fixture (backend session seed)
     admin.fixture.ts       # systemAdminPage fixture (anonymous login + promote + verify)
   support/
     tags.ts                # TAG_MAIN / TAG_UPSTREAM / TAG_DOWNSTREAM / TAG_AUTH / TAG_NAV / TAG_ADMIN / TAG_MARKDOWN
     upstream-flows.ts      # registry of upstream-owned routes (regression baseline)
     env.ts                 # shared .env.local reader
     convex-client.ts       # ConvexHttpClient wrapper (promoteSessionToSystemAdmin)
+    chatroom-seed.ts       # shared session, chatroom and document-row helpers
     seed-guard.ts          # fail-fast guard when E2E_SEEDING_ENABLED is missing
+    setup-checklist.ts     # dismisses the first-run setup checklist when shown
+    signup-disabled.ts     # SIGNUP_DISABLED rejection classifier for the downstream fixture
+    wizard-layout.ts       # shared wizard viewport list and footer-pinned assertion
+    wizard-seed.ts         # machine and daemon seeds for the wizard specs
   pages/
     base.page.ts           # shared BasePage (do not modify)
     home.page.ts           # public landing page
@@ -137,6 +143,29 @@ for (const viewport of WIZARD_VIEWPORTS) {
 
 `TAG_MARKDOWN` (`@markdown`) — markdown editor/viewer demo flows.
 
+## Matrix Tests and Steps
+
+Run one behavior at several viewports or team shapes as one `test()` with a `test.step` per case. The helper functions stay at file scope. Use a fresh chatroom for a step that mutates chatroom state; read-only steps can share the room seeded once before the loop.
+
+```typescript
+test('keeps the footer pinned', async ({ authenticatedPage: page }) => {
+  const sessionId = await readSessionId(page);
+  await seedConnectedMachine(new ConvexHttpClient(getConvexUrl()), sessionId);
+
+  for (const viewport of WIZARD_VIEWPORTS) {
+    await test.step(viewport.name, async () => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.goto('/app?create=true');
+      // assertions for this viewport
+    });
+  }
+});
+```
+
+When the cases stay separate tests in a loop, tag one case with `mainFlowTag(isMain)` so the pull-request `@main` gate runs one viewport. A merged test tagged `TAG_MAIN` runs all of its steps in the gate.
+
+Tests are independent on CI and run on four Playwright workers. Keep `test.describe.configure({ mode: 'serial' })` only for tests that share state within the group.
+
 ## `support/upstream-flows.ts` Registry
 
 `UPSTREAM_FLOWS` is the canonical registry of upstream-owned routes. These specs form the **regression baseline for the base UI migration** — they must stay green during UI changes.
@@ -163,9 +192,31 @@ cd services/backend && npx convex env set E2E_SEEDING_ENABLED true
 - The mutation is safe by default: when the env var is missing it throws `FORBIDDEN`.
 - If the env var is missing, the `systemAdminPage` fixture fails fast with actionable setup instructions (`support/seed-guard.ts`).
 
+## Shared Helpers
+
+`support/chatroom-seed.ts` holds the setup most downstream specs need:
+
+- `readSessionId(page)` reads the session id the authenticated-page fixture stored in browser storage.
+- `userSession(page)` returns the session id from browser storage plus a Convex client for that user.
+- `createChatroom(page, teamStructureId?, options?)` creates a chatroom owned by the test's session. Pass `dismissTrioMigrationPrompt: true` when the test expects the setup checklist to be the only first-run dialog.
+- `openChatroom(page, chatroomId)` navigates to the chatroom and dismisses the setup checklist when shown.
+- `documentRows(page)` and `documentRowByLabel(page, label)` select document timeline rows.
+
+Use these helpers instead of repeating `api.chatrooms.create`, the checklist dismissal, or the document-row selector.
+
 ## Auth & Admin Fixtures
 
-`fixtures/auth.fixture.ts` uses `test.extend` to provide `authenticatedPage`, which performs an anonymous login before each test:
+`fixtures/downstream.fixture.ts` is the default fixture for downstream specs. Its `authenticatedPage` creates the anonymous session through the backend (`auth.loginAnon`), writes the session id to browser storage, and opens `/app`. A test still gets its own user, but skips the login page. It skips the test when `auth.loginAnon` rejects with `SIGNUP_DISABLED`, using `support/signup-disabled.ts` and the skip reason from `fixtures/auth.fixture.ts`:
+
+```typescript
+import { test } from '../../fixtures/downstream.fixture';
+
+test('shows dashboard when authenticated', async ({ authenticatedPage }) => {
+  // authenticatedPage is already logged in
+});
+```
+
+`fixtures/auth.fixture.ts` drives the `/login` page instead. The upstream specs use it because they cover the login flow itself:
 
 ```typescript
 import { test } from '../../fixtures/auth.fixture';

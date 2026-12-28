@@ -1,14 +1,11 @@
 import type { Locator, Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { ConvexHttpClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
 
-import { expect, test } from '../../fixtures/auth.fixture';
-import { getConvexUrl } from '../../support/env';
+import { expect, test } from '../../fixtures/downstream.fixture';
+import { createChatroom, openChatroom, type SeededChatroom } from '../../support/chatroom-seed';
 import { dismissSetupChecklistIfShown } from '../../support/setup-checklist';
 import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
-import { readSessionId } from '../../support/wizard-seed';
 
 /**
  * The ephemeral chatroom surfaces, proved without a workspace host.
@@ -43,34 +40,18 @@ const BRANCH_NAMES = {
 
 const LONG_BRANCH = `feat/${'x'.repeat(59)}`;
 
-interface SeededRoom {
-  client: ConvexHttpClient;
-  sessionId: SessionId;
-  parentChatroomId: Id<'chatroom_rooms'>;
-}
-
-async function createParent(page: Page): Promise<SeededRoom> {
-  const sessionId = await readSessionId(page);
-  const client = new ConvexHttpClient(getConvexUrl());
-  const parentChatroomId = await client.mutation(api.chatrooms.create, {
-    sessionId,
-    teamStructureId: 'duo@1',
-  });
-  return { client, sessionId, parentChatroomId };
-}
-
-async function seedEligibility(room: SeededRoom, scenario: 'eligible' | 'host-offline') {
+async function seedEligibility(room: SeededChatroom, scenario: 'eligible' | 'host-offline') {
   await room.client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
     sessionId: room.sessionId,
-    parentChatroomId: room.parentChatroomId,
+    parentChatroomId: room.chatroomId,
     eligibility: scenario,
   });
 }
 
-async function seedAllPhases(room: SeededRoom): Promise<void> {
+async function seedAllPhases(room: SeededChatroom): Promise<void> {
   await room.client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
     sessionId: room.sessionId,
-    parentChatroomId: room.parentChatroomId,
+    parentChatroomId: room.chatroomId,
     eligibility: 'eligible',
     children: Object.entries(CHILD_NAMES).map(([phase, name]) => ({
       phase: phase as keyof typeof CHILD_NAMES,
@@ -86,10 +67,10 @@ async function seedAllPhases(room: SeededRoom): Promise<void> {
  * One ready child with a host credential warning and one failed child that also
  * carries a code. The failed row proves the failure line wins.
  */
-async function seedWarning(room: SeededRoom): Promise<void> {
+async function seedWarning(room: SeededChatroom): Promise<void> {
   await room.client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
     sessionId: room.sessionId,
-    parentChatroomId: room.parentChatroomId,
+    parentChatroomId: room.chatroomId,
     eligibility: 'eligible',
     children: [
       { phase: 'ready', name: 'Warned child', credentialWarning: 'gh-unauthenticated' },
@@ -115,11 +96,11 @@ const HEADER_PHASES = new Set<keyof typeof CHILD_NAMES>(['preparing', 'starting'
  * ready child reports a running agent.
  */
 async function seedChildPages(
-  room: SeededRoom
+  room: SeededChatroom
 ): Promise<Record<keyof typeof CHILD_NAMES, Id<'chatroom_rooms'>>> {
   const result = await room.client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
     sessionId: room.sessionId,
-    parentChatroomId: room.parentChatroomId,
+    parentChatroomId: room.chatroomId,
     eligibility: 'eligible',
     children: CHILD_PHASES.map((phase) => ({
       phase,
@@ -140,19 +121,13 @@ async function seedChildPages(
   ) as Record<keyof typeof CHILD_NAMES, Id<'chatroom_rooms'>>;
 }
 
-/** A seeded room can be past setup; dismiss the dialog only when it appears. */
-async function openParent(page: Page, parentChatroomId: string): Promise<void> {
-  await page.goto(`/app/chatroom?id=${parentChatroomId}`);
-  await dismissSetupChecklistIfShown(page);
-}
-
 /**
  * The listing sidebar is CSS-hidden below 1024px but still mounted, so every
  * row selector is scoped through the sheet. An unscoped row query would also
  * match the hidden sidebar rows.
  */
-async function openSheet(page: Page, parentChatroomId: string) {
-  await openParent(page, parentChatroomId);
+async function openSheet(page: Page, parentChatroomId: Id<'chatroom_rooms'>) {
+  await openChatroom(page, parentChatroomId);
   const trigger = page.getByRole('button', { name: /Chatroom:.*Open menu/i });
   // The modal marks the app root aria-hidden, so read the title before opening.
   const parentName = (await trigger.getAttribute('title')) ?? '';
@@ -205,10 +180,10 @@ const RECOVERY_NAMES = {
   failedOld: 'Failed old child',
 } as const;
 
-async function seedRecoveryScenario(room: SeededRoom): Promise<void> {
+async function seedRecoveryScenario(room: SeededChatroom): Promise<void> {
   await room.client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
     sessionId: room.sessionId,
-    parentChatroomId: room.parentChatroomId,
+    parentChatroomId: room.chatroomId,
     eligibility: 'eligible',
     children: [
       { phase: 'ready', name: RECOVERY_NAMES.active },
@@ -230,10 +205,10 @@ async function seedRecoveryScenario(room: SeededRoom): Promise<void> {
   });
 }
 
-async function seedSingleReadyChild(room: SeededRoom, name: string): Promise<void> {
+async function seedSingleReadyChild(room: SeededChatroom, name: string): Promise<void> {
   await room.client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
     sessionId: room.sessionId,
-    parentChatroomId: room.parentChatroomId,
+    parentChatroomId: room.chatroomId,
     eligibility: 'eligible',
     children: [{ phase: 'ready', name }],
   });
@@ -241,11 +216,11 @@ async function seedSingleReadyChild(room: SeededRoom, name: string): Promise<voi
 
 /** Five children covering the known, detached, long, missing and starting branch states. */
 async function seedBranchChildren(
-  room: SeededRoom
+  room: SeededChatroom
 ): Promise<Record<keyof typeof BRANCH_NAMES, Id<'chatroom_rooms'>>> {
   const result = await room.client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
     sessionId: room.sessionId,
-    parentChatroomId: room.parentChatroomId,
+    parentChatroomId: room.chatroomId,
     eligibility: 'eligible',
     children: [
       { phase: 'ready', name: BRANCH_NAMES.known, branch: 'feat/invoices', agentStatus: 'working' },
@@ -502,160 +477,174 @@ async function listingThemeColors(
   }, surface);
 }
 
-for (const viewport of VIEWPORTS) {
-  test.describe(`ephemeral chatroom palette (${viewport.name})`, { tag: [TAG_DOWNSTREAM] }, () => {
-    test.use({ viewport: { width: viewport.width, height: viewport.height } });
-    test.describe.configure({ timeout: 120_000 });
+test.describe('ephemeral chatroom palette', { tag: [TAG_DOWNSTREAM] }, () => {
+  test.describe.configure({ timeout: 120_000 });
 
-    test('shows the row after New Chatroom, disabled with its reason, then enabled', async ({
-      authenticatedPage: page,
-    }) => {
-      const room = await createParent(page);
-      await seedEligibility(room, 'host-offline');
-      await openParent(page, room.parentChatroomId);
-
-      await openPalette(page);
-
-      const labels = await page
-        .getByRole('option')
-        .evaluateAll((options) => options.map((option) => option.textContent ?? ''));
-      const newChatroomIndex = labels.findIndex((label) => label.includes('New Chatroom'));
-      const ephemeralIndex = labels.findIndex((label) => label.includes('New Ephemeral Chatroom'));
-      expect(newChatroomIndex).toBeGreaterThanOrEqual(0);
-      expect(ephemeralIndex).toBe(newChatroomIndex + 1);
-
-      const disabledRow = page.getByRole('option', { name: /New Ephemeral Chatroom/i });
-      await expect(disabledRow).toHaveAttribute('aria-disabled', 'true');
-      await expect(disabledRow).toContainText('The workspace host is offline.');
-
-      // Arrow keys skip the disabled row, so the next selection is not it.
-      await page.keyboard.press('ArrowDown');
-      await expect(disabledRow).not.toHaveAttribute('data-selected', 'true');
-
-      await closePalette(page);
-      await expectNoHorizontalScroll(page);
-
-      // A live host makes the same row enabled with no reason line.
-      await seedEligibility(room, 'eligible');
-      await openPalette(page);
-      const enabledRow = page.getByRole('option', { name: /New Ephemeral Chatroom/i });
-      await expect(enabledRow).not.toHaveAttribute('aria-disabled', 'true');
-      await expect(enabledRow).not.toContainText('The workspace host is offline.');
-
-      await enabledRow.click();
-      await expect(page.getByPlaceholder('Type a command...')).toBeHidden();
-      // The palette row opens the New Ephemeral Chatroom dialog; an empty first message is allowed.
-      await expect(page.getByRole('button', { name: 'Create Chatroom' })).toBeVisible();
-      await page.getByRole('button', { name: 'Create Chatroom' }).click();
-      // An empty first message closes the dialog and opens the new child chatroom. The
-      // parent URL already matches a chatroom route, so poll the id until it changes.
-      await expect
-        .poll(() => new URL(page.url()).searchParams.get('id'), { timeout: 15_000 })
-        .not.toBe(room.parentChatroomId);
-      const childId = new URL(page.url()).searchParams.get('id');
-      expect(childId).toBeTruthy();
-      expect(childId).not.toBe(room.parentChatroomId);
-      await expect(page.getByRole('dialog')).toHaveCount(0);
-      const setupHeader = page.getByTestId('ephemeral-setup-header');
-      await expect(setupHeader).toBeVisible({ timeout: 15_000 });
-      await expect(setupHeader).toHaveAttribute('data-phase', 'preparing');
-      await expectNoHorizontalScroll(page);
-    });
-
-    test('creates a sibling under the main parent from inside a child and opens the new sibling', async ({
-      authenticatedPage: page,
-    }) => {
-      const room = await createParent(page);
-      await seedAllPhases(room);
-      const children = await room.client.query(api.chatrooms.listEphemeralChildren, {
-        sessionId: room.sessionId,
-        parentChatroomId: room.parentChatroomId,
-      });
-      const ready = children.find((child) => child.name === CHILD_NAMES.ready);
-      expect(ready).toBeDefined();
-      const readyId = ready!.chatroomId;
-
-      await page.goto(`/app/chatroom?id=${readyId}`);
-      await dismissSetupChecklistIfShown(page);
-      await openPalette(page);
-      const row = page.getByRole('option', { name: /New Ephemeral Chatroom/i });
-      await expect(row).toBeVisible();
-      await expect(row).not.toHaveAttribute('aria-disabled', 'true');
-      await row.click();
-
-      const submit = page.getByRole('button', { name: 'Create Chatroom' });
-      await expect(submit).toBeVisible();
-      await submit.click();
-      await expect(submit).toBeHidden({ timeout: 15_000 });
-      // An empty first message opens the new sibling chatroom.
-      await expect
-        .poll(() => new URL(page.url()).searchParams.get('id'), { timeout: 15_000 })
-        .not.toBe(readyId);
-      const openedChildId = new URL(page.url()).searchParams.get('id');
-      expect(openedChildId).toBeTruthy();
-      expect(openedChildId).not.toBe(room.parentChatroomId);
-
-      let newSiblingId: Id<'chatroom_rooms'> | undefined;
-      await expect
-        .poll(async () => {
-          const siblings = await room.client.query(api.chatrooms.listEphemeralChildren, {
-            sessionId: room.sessionId,
-            parentChatroomId: room.parentChatroomId,
-          });
-          const newSibling = siblings.find(
-            (child) => !children.some((existing) => existing.chatroomId === child.chatroomId)
-          );
-          newSiblingId = newSibling?.chatroomId;
-          return siblings.length;
-        })
-        .toBe(children.length + 1);
-      expect(newSiblingId).toBeTruthy();
-      expect(newSiblingId).toBe(openedChildId);
-
-      const stored = await room.client.query(api.chatrooms.get, {
-        sessionId: room.sessionId,
-        chatroomId: newSiblingId!,
-      });
-      expect(stored).toMatchObject({ type: 'ephemeral', parentChatroomId: room.parentChatroomId });
-      const current = await room.client.query(api.chatrooms.get, {
-        sessionId: room.sessionId,
-        chatroomId: readyId,
-      });
-      expect(current).toMatchObject({ type: 'ephemeral', parentChatroomId: room.parentChatroomId });
-      expect(
-        await room.client.query(api.chatrooms.listEphemeralChildren, {
-          sessionId: room.sessionId,
-          parentChatroomId: readyId,
-        })
-      ).toEqual([]);
-    });
-
-    if (viewport.name === 'desktop') {
-      test('opens the new child at once when the prompt is not empty', async ({
-        authenticatedPage: page,
-      }) => {
-        const room = await createParent(page);
-        await seedEligibility(room, 'eligible');
-        await openParent(page, room.parentChatroomId);
-
-        await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
-        await expect(page.getByRole('menuitem', { name: 'New Ephemeral Chatroom' })).toHaveCount(0);
-        await page.keyboard.press('Escape');
+  test('shows the row after New Chatroom, disabled with its reason, then enabled', async ({
+    authenticatedPage: page,
+  }) => {
+    for (const viewport of VIEWPORTS) {
+      await test.step(viewport.name, async () => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+        // The palette keeps a per-browser "Recent" group; clear it so the row order is stable.
+        await page.evaluate(() => localStorage.removeItem('chatroom:command-usage'));
+        const room = await createChatroom(page);
+        await seedEligibility(room, 'host-offline');
+        await openChatroom(page, room.chatroomId);
 
         await openPalette(page);
-        await page.getByRole('option', { name: /New Ephemeral Chatroom/i }).click();
-        await page.getByRole('textbox', { name: 'First message' }).fill('Review the diff');
-        await page.getByRole('button', { name: 'Create Chatroom' }).click();
 
-        await expect(page.getByRole('dialog')).toHaveCount(0);
+        const labels = await page
+          .getByRole('option')
+          .evaluateAll((options) => options.map((option) => option.textContent ?? ''));
+        const newChatroomIndex = labels.findIndex((label) => label.includes('New Chatroom'));
+        const ephemeralIndex = labels.findIndex((label) =>
+          label.includes('New Ephemeral Chatroom')
+        );
+        expect(newChatroomIndex).toBeGreaterThanOrEqual(0);
+        expect(ephemeralIndex).toBe(newChatroomIndex + 1);
+
+        const disabledRow = page.getByRole('option', { name: /New Ephemeral Chatroom/i });
+        await expect(disabledRow).toHaveAttribute('aria-disabled', 'true');
+        await expect(disabledRow).toContainText('The workspace host is offline.');
+
+        // Arrow keys skip the disabled row, so the next selection is not it.
+        await page.keyboard.press('ArrowDown');
+        await expect(disabledRow).not.toHaveAttribute('data-selected', 'true');
+
+        await closePalette(page);
+        await expectNoHorizontalScroll(page);
+
+        // A live host makes the same row enabled with no reason line.
+        await seedEligibility(room, 'eligible');
+        await openPalette(page);
+        const enabledRow = page.getByRole('option', { name: /New Ephemeral Chatroom/i });
+        await expect(enabledRow).not.toHaveAttribute('aria-disabled', 'true');
+        await expect(enabledRow).not.toContainText('The workspace host is offline.');
+
+        await enabledRow.click();
+        await expect(page.getByPlaceholder('Type a command...')).toBeHidden();
+        // The palette row opens the New Ephemeral Chatroom dialog; an empty first message is allowed.
+        await expect(page.getByRole('button', { name: 'Create Chatroom' })).toBeVisible();
+        await page.getByRole('button', { name: 'Create Chatroom' }).click();
+        // An empty first message closes the dialog and opens the new child chatroom. The
+        // parent URL already matches a chatroom route, so poll the id until it changes.
         await expect
           .poll(() => new URL(page.url()).searchParams.get('id'), { timeout: 15_000 })
-          .not.toBe(room.parentChatroomId);
+          .not.toBe(room.chatroomId);
+        const childId = new URL(page.url()).searchParams.get('id');
+        expect(childId).toBeTruthy();
+        expect(childId).not.toBe(room.chatroomId);
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        const setupHeader = page.getByTestId('ephemeral-setup-header');
+        await expect(setupHeader).toBeVisible({ timeout: 15_000 });
+        await expect(setupHeader).toHaveAttribute('data-phase', 'preparing');
         await expectNoHorizontalScroll(page);
       });
     }
   });
-}
+
+  test('creates a sibling under the main parent from inside a child and opens the new sibling', async ({
+    authenticatedPage: page,
+  }) => {
+    for (const viewport of VIEWPORTS) {
+      await test.step(viewport.name, async () => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+        // The palette keeps a per-browser "Recent" group; clear it so the row order is stable.
+        await page.evaluate(() => localStorage.removeItem('chatroom:command-usage'));
+        const room = await createChatroom(page);
+        await seedAllPhases(room);
+        const children = await room.client.query(api.chatrooms.listEphemeralChildren, {
+          sessionId: room.sessionId,
+          parentChatroomId: room.chatroomId,
+        });
+        const ready = children.find((child) => child.name === CHILD_NAMES.ready);
+        expect(ready).toBeDefined();
+        const readyId = ready!.chatroomId;
+
+        await page.goto(`/app/chatroom?id=${readyId}`);
+        await dismissSetupChecklistIfShown(page);
+        await openPalette(page);
+        const row = page.getByRole('option', { name: /New Ephemeral Chatroom/i });
+        await expect(row).toBeVisible();
+        await expect(row).not.toHaveAttribute('aria-disabled', 'true');
+        await row.click();
+
+        const submit = page.getByRole('button', { name: 'Create Chatroom' });
+        await expect(submit).toBeVisible();
+        await submit.click();
+        await expect(submit).toBeHidden({ timeout: 15_000 });
+        // An empty first message opens the new sibling chatroom.
+        await expect
+          .poll(() => new URL(page.url()).searchParams.get('id'), { timeout: 15_000 })
+          .not.toBe(readyId);
+        const openedChildId = new URL(page.url()).searchParams.get('id');
+        expect(openedChildId).toBeTruthy();
+        expect(openedChildId).not.toBe(room.chatroomId);
+
+        let newSiblingId: Id<'chatroom_rooms'> | undefined;
+        await expect
+          .poll(async () => {
+            const siblings = await room.client.query(api.chatrooms.listEphemeralChildren, {
+              sessionId: room.sessionId,
+              parentChatroomId: room.chatroomId,
+            });
+            const newSibling = siblings.find(
+              (child) => !children.some((existing) => existing.chatroomId === child.chatroomId)
+            );
+            newSiblingId = newSibling?.chatroomId;
+            return siblings.length;
+          })
+          .toBe(children.length + 1);
+        expect(newSiblingId).toBeTruthy();
+        expect(newSiblingId).toBe(openedChildId);
+
+        const stored = await room.client.query(api.chatrooms.get, {
+          sessionId: room.sessionId,
+          chatroomId: newSiblingId!,
+        });
+        expect(stored).toMatchObject({ type: 'ephemeral', parentChatroomId: room.chatroomId });
+        const current = await room.client.query(api.chatrooms.get, {
+          sessionId: room.sessionId,
+          chatroomId: readyId,
+        });
+        expect(current).toMatchObject({ type: 'ephemeral', parentChatroomId: room.chatroomId });
+        expect(
+          await room.client.query(api.chatrooms.listEphemeralChildren, {
+            sessionId: room.sessionId,
+            parentChatroomId: readyId,
+          })
+        ).toEqual([]);
+      });
+    }
+  });
+
+  test('opens the new child at once when the prompt is not empty', async ({
+    authenticatedPage: page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const room = await createChatroom(page);
+    await seedEligibility(room, 'eligible');
+    await openChatroom(page, room.chatroomId);
+
+    await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
+    await expect(page.getByRole('menu')).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'New Ephemeral Chatroom' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toBeHidden();
+
+    await openPalette(page);
+    await page.getByRole('option', { name: /New Ephemeral Chatroom/i }).click();
+    await page.getByRole('textbox', { name: 'First message' }).fill('Review the diff');
+    await page.getByRole('button', { name: 'Create Chatroom' }).click();
+
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get('id'), { timeout: 15_000 })
+      .not.toBe(room.chatroomId);
+    await expectNoHorizontalScroll(page);
+  });
+});
 
 test.describe('ephemeral chatroom palette and dialog at 320px', { tag: [TAG_DOWNSTREAM] }, () => {
   test.use({ viewport: { width: 320, height: 568 } });
@@ -664,11 +653,11 @@ test.describe('ephemeral chatroom palette and dialog at 320px', { tag: [TAG_DOWN
   test('shows the row inside a child, opens the full-screen dialog, and opens the new child route', async ({
     authenticatedPage: page,
   }) => {
-    const room = await createParent(page);
+    const room = await createChatroom(page);
     await seedAllPhases(room);
     const children = await room.client.query(api.chatrooms.listEphemeralChildren, {
       sessionId: room.sessionId,
-      parentChatroomId: room.parentChatroomId,
+      parentChatroomId: room.chatroomId,
     });
     const ready = children.find((child) => child.name === CHILD_NAMES.ready);
     expect(ready).toBeDefined();
@@ -694,16 +683,16 @@ test.describe('ephemeral chatroom palette and dialog at 320px', { tag: [TAG_DOWN
       .not.toBe(readyId);
     const openedChildId = new URL(page.url()).searchParams.get('id');
     expect(openedChildId).toBeTruthy();
-    expect(openedChildId).not.toBe(room.parentChatroomId);
+    expect(openedChildId).not.toBe(room.chatroomId);
     await expectNoHorizontalScroll(page);
   });
 
   test('starts an ephemeral chatroom with a prompt from the title menu and switches at once', async ({
     authenticatedPage: page,
   }) => {
-    const room = await createParent(page);
+    const room = await createChatroom(page);
     await seedEligibility(room, 'eligible');
-    await openParent(page, room.parentChatroomId);
+    await openChatroom(page, room.chatroomId);
 
     await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
     await page.getByRole('menuitem', { name: 'New Ephemeral Chatroom' }).click();
@@ -719,7 +708,7 @@ test.describe('ephemeral chatroom palette and dialog at 320px', { tag: [TAG_DOWN
     await expect(dialog).toHaveCount(0);
     await expect
       .poll(() => new URL(page.url()).searchParams.get('id'), { timeout: 15_000 })
-      .not.toBe(room.parentChatroomId);
+      .not.toBe(room.chatroomId);
     const childId = new URL(page.url()).searchParams.get('id');
     expect(childId).toBeTruthy();
     const setupHeader = page.getByTestId('ephemeral-setup-header');
@@ -729,16 +718,16 @@ test.describe('ephemeral chatroom palette and dialog at 320px', { tag: [TAG_DOWN
       sessionId: room.sessionId,
       chatroomId: childId as Id<'chatroom_rooms'>,
     });
-    expect(stored).toMatchObject({ type: 'ephemeral', parentChatroomId: room.parentChatroomId });
+    expect(stored).toMatchObject({ type: 'ephemeral', parentChatroomId: room.chatroomId });
     await expectNoHorizontalScroll(page);
   });
 
   test('disables the title menu entry with its reason when the host is offline', async ({
     authenticatedPage: page,
   }) => {
-    const room = await createParent(page);
+    const room = await createChatroom(page);
     await seedEligibility(room, 'host-offline');
-    await openParent(page, room.parentChatroomId);
+    await openChatroom(page, room.chatroomId);
 
     await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
     const item = page.getByRole('menuitem', { name: /New Ephemeral Chatroom/i });
@@ -757,9 +746,9 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
   test('shows live status, controls, menus and archived history', async ({
     authenticatedPage: page,
   }) => {
-    const room = await createParent(page);
+    const room = await createChatroom(page);
     await seedAllPhases(room);
-    await openParent(page, room.parentChatroomId);
+    await openChatroom(page, room.chatroomId);
     const group = page.getByRole('group', { name: 'Ephemeral chatrooms' });
     await expect(group).toBeVisible({ timeout: 15_000 });
     await expect(group.getByTestId('ephemeral-child-row')).toHaveCount(6);
@@ -822,7 +811,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
       await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${childId}`));
       await expect(page.getByTestId('ephemeral-setup-header')).toBeVisible({ timeout: 15_000 });
       await expect(page.getByRole('dialog')).toHaveCount(0);
-      await openParent(page, room.parentChatroomId);
+      await openChatroom(page, room.chatroomId);
       await expect(group).toBeVisible({ timeout: 15_000 });
     }
 
@@ -833,8 +822,10 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await dismissSetupChecklistIfShown(page);
     // At 1440px a child chatroom also offers no New Ephemeral Chatroom menu item.
     await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
+    await expect(page.getByRole('menu')).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'New Ephemeral Chatroom' })).toHaveCount(0);
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toBeHidden();
     await openPalette(page);
     const childRowOption = page.getByRole('option', { name: /New Ephemeral Chatroom/i });
     await expect(childRowOption).toBeVisible();
@@ -848,7 +839,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     );
     expect(childEphemeralIndex).toBe(newChatroomIndex + 1);
     await closePalette(page);
-    await openParent(page, room.parentChatroomId);
+    await openChatroom(page, room.chatroomId);
 
     await room.client.mutation(api.chatrooms.markAsUnread, {
       sessionId: room.sessionId,
@@ -885,7 +876,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await page.goto('/app');
     await page.getByRole('button', { name: 'Complete', exact: true }).click();
     await expect(page.getByText(CHILD_NAMES.ready, { exact: true })).toHaveCount(0);
-    await openParent(page, room.parentChatroomId);
+    await openChatroom(page, room.chatroomId);
 
     await group
       .locator('[data-phase="failed"]')
@@ -903,10 +894,10 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
   test('offers one recovery item for an archived failed cleanup', async ({
     authenticatedPage: page,
   }) => {
-    const room = await createParent(page);
+    const room = await createChatroom(page);
     await room.client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
       sessionId: room.sessionId,
-      parentChatroomId: room.parentChatroomId,
+      parentChatroomId: room.chatroomId,
       children: [
         {
           phase: 'ready',
@@ -917,7 +908,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
         },
       ],
     });
-    await openParent(page, room.parentChatroomId);
+    await openChatroom(page, room.chatroomId);
     const group = page.getByRole('group', { name: 'Ephemeral chatrooms' });
     await expect(group.getByTestId('ephemeral-child-row')).toHaveCount(0);
     const recovery = group.getByRole('group', { name: 'Failed workspace cleanup' });
@@ -939,10 +930,10 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
   test('shows failed cleanup recovery, rejected retry feedback, and parent focus in the sidebar', async ({
     authenticatedPage: page,
   }) => {
-    const room = await createParent(page);
+    const room = await createChatroom(page);
     await seedRecoveryScenario(room);
     await forceNextRetryCleanupFailure(page);
-    await openParent(page, room.parentChatroomId);
+    await openChatroom(page, room.chatroomId);
 
     const group = page.getByRole('group', { name: 'Ephemeral chatrooms' });
     await expect(group).toBeVisible({ timeout: 15_000 });
@@ -1007,7 +998,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
   test('hides archived children from the Cmd K switcher and its search', async ({
     authenticatedPage: page,
   }) => {
-    const room = await createParent(page);
+    const room = await createChatroom(page);
     await seedRecoveryScenario(room);
     await page.goto('/app');
     await waitForAppListingReady(page);
@@ -1029,9 +1020,9 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
   test('hides the mobile listing entry and sheet at 1024px and wider', async ({
     authenticatedPage: page,
   }) => {
-    const room = await createParent(page);
+    const room = await createChatroom(page);
     await seedAllPhases(room);
-    await openParent(page, room.parentChatroomId);
+    await openChatroom(page, room.chatroomId);
 
     await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
     await expect(page.getByRole('menuitem', { name: 'View Ephemeral Chatrooms' })).toHaveCount(0);
@@ -1042,7 +1033,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
   test('keeps ephemeral children out of the desktop /app listing and lists the openable children in the switcher', async ({
     authenticatedPage: page,
   }) => {
-    const room = await createParent(page);
+    const room = await createChatroom(page);
     await seedAllPhases(room);
 
     // At 1440px the /app listing shows no child group.
@@ -1073,9 +1064,9 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
   test('shows one muted host warning and keeps the failure line alone', async ({
     authenticatedPage: page,
   }) => {
-    const room = await createParent(page);
+    const room = await createChatroom(page);
     await seedWarning(room);
-    await openParent(page, room.parentChatroomId);
+    await openChatroom(page, room.chatroomId);
 
     const group = page.getByRole('group', { name: 'Ephemeral chatrooms' });
     await expect(group).toBeVisible({ timeout: 15_000 });
@@ -1102,8 +1093,8 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
   test('renders no group and no placeholder for a parent with no children', async ({
     authenticatedPage: page,
   }) => {
-    const room = await createParent(page);
-    await openParent(page, room.parentChatroomId);
+    const room = await createChatroom(page);
+    await openChatroom(page, room.chatroomId);
 
     await expect(page.getByText('Chatrooms', { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('ephemeral-children')).toHaveCount(0);
@@ -1118,9 +1109,9 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
     authenticatedPage: page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
-    const room = await createParent(page);
+    const room = await createChatroom(page);
     await seedBranchChildren(room);
-    await openParent(page, room.parentChatroomId);
+    await openChatroom(page, room.chatroomId);
     const group = page.getByRole('group', { name: 'Ephemeral chatrooms' });
     await expect(group).toBeVisible({ timeout: 15_000 });
     await expect(group.getByTestId('ephemeral-child-row')).toHaveCount(5);
@@ -1154,7 +1145,7 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
   test('shows the branch labels on /app card and table at 320px and 768px', async ({
     authenticatedPage: page,
   }) => {
-    const room = await createParent(page);
+    const room = await createChatroom(page);
     await seedBranchChildren(room);
 
     for (const width of [320, 768]) {
@@ -1200,12 +1191,12 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
   test('shows the branch labels in the mobile sheet at 320px and 390px', async ({
     authenticatedPage: page,
   }) => {
-    const room = await createParent(page);
+    const room = await createChatroom(page);
     await seedBranchChildren(room);
 
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 568 });
-      const { sheet } = await openSheet(page, room.parentChatroomId);
+      const { sheet } = await openSheet(page, room.chatroomId);
 
       const known = branchRow(sheet, BRANCH_NAMES.known);
       await expect(known).toHaveAttribute('data-density', 'panel');
@@ -1237,15 +1228,15 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
     authenticatedPage: page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
-    const room = await createParent(page);
+    const room = await createChatroom(page);
     const { childChatroomIds } = await room.client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
       sessionId: room.sessionId,
-      parentChatroomId: room.parentChatroomId,
+      parentChatroomId: room.chatroomId,
       eligibility: 'eligible',
       children: [{ phase: 'ready', name: BRANCH_NAMES.known, branch: 'feat/invoices' }],
     });
     const childId = childChatroomIds[0]!;
-    await openParent(page, room.parentChatroomId);
+    await openChatroom(page, room.chatroomId);
     const group = page.getByRole('group', { name: 'Ephemeral chatrooms' });
     const row = group.locator(`[data-testid="ephemeral-child-row"][data-chatroom-id="${childId}"]`);
     await expect(row.getByTestId('ephemeral-child-branch')).toHaveText('feat/invoices');
@@ -1269,19 +1260,18 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
   });
 });
 
-for (const viewport of VIEWPORTS) {
-  test.describe(
-    `ephemeral chatroom child page (${viewport.name})`,
-    { tag: [TAG_DOWNSTREAM] },
-    () => {
-      test.use({ viewport: { width: viewport.width, height: viewport.height } });
-      test.describe.configure({ timeout: 120_000 });
+test.describe('ephemeral chatroom child page', { tag: [TAG_DOWNSTREAM] }, () => {
+  test.describe.configure({ timeout: 120_000 });
 
-      test('renders the setup header on direct load and reload for preparing and starting children', async ({
-        authenticatedPage: page,
-      }) => {
-        const room = await createParent(page);
-        const ids = await seedChildPages(room);
+  test('renders the setup header on direct load and reload for preparing and starting children', async ({
+    authenticatedPage: page,
+  }) => {
+    const room = await createChatroom(page);
+    const ids = await seedChildPages(room);
+
+    for (const viewport of VIEWPORTS) {
+      await test.step(viewport.name, async () => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
 
         for (const phase of ['preparing', 'starting'] as const) {
           await page.goto(`/app/chatroom?id=${ids[phase]}`);
@@ -1321,13 +1311,20 @@ for (const viewport of VIEWPORTS) {
           expect(headerBox!.y + headerBox!.height).toBeLessThanOrEqual(composerBox!.y + 0.5);
         }
       });
+    }
+  });
 
-      test('shows the failed header and retries setup to preparing', async ({
-        authenticatedPage: page,
-      }) => {
-        const room = await createParent(page);
+  test('shows the failed header and retries setup to preparing', async ({
+    authenticatedPage: page,
+  }) => {
+    await delayNextRetrySetup(page, 400);
+
+    for (const viewport of VIEWPORTS) {
+      await test.step(viewport.name, async () => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+
+        const room = await createChatroom(page);
         const ids = await seedChildPages(room);
-        await delayNextRetrySetup(page, 400);
 
         await page.goto(`/app/chatroom?id=${ids.failed}`);
         const header = page.getByTestId('ephemeral-setup-header');
@@ -1362,12 +1359,18 @@ for (const viewport of VIEWPORTS) {
         await expect(header.getByRole('button', { name: 'Retry setup' })).toHaveCount(0);
         await expectNoHorizontalScroll(page);
       });
+    }
+  });
 
-      test('shows the starting warning, hides the ready header, and keeps the setup dialog off every phase', async ({
-        authenticatedPage: page,
-      }) => {
-        const room = await createParent(page);
-        const ids = await seedChildPages(room);
+  test('shows the starting warning, hides the ready header, and keeps the setup dialog off every phase', async ({
+    authenticatedPage: page,
+  }) => {
+    const room = await createChatroom(page);
+    const ids = await seedChildPages(room);
+
+    for (const viewport of VIEWPORTS) {
+      await test.step(viewport.name, async () => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
 
         await page.goto(`/app/chatroom?id=${ids.starting}`);
         const header = page.getByTestId('ephemeral-setup-header');
@@ -1397,23 +1400,33 @@ for (const viewport of VIEWPORTS) {
         }
         await expectNoHorizontalScroll(page);
       });
+    }
+  });
 
-      test('keeps the setup checklist on a new main chatroom', async ({
-        authenticatedPage: page,
-      }) => {
-        const room = await createParent(page);
-        await page.goto(`/app/chatroom?id=${room.parentChatroomId}`);
+  test('keeps the setup checklist on a new main chatroom', async ({ authenticatedPage: page }) => {
+    for (const viewport of VIEWPORTS) {
+      await test.step(viewport.name, async () => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+
+        const room = await createChatroom(page);
+        await page.goto(`/app/chatroom?id=${room.chatroomId}`);
         const setupDialog = page.getByRole('dialog').filter({
           has: page.getByRole('heading', { name: /^(Setup Workspace|Agent Team)$/ }),
         });
         await expect(setupDialog).toBeVisible({ timeout: 15_000 });
         await expect(page.getByTestId('ephemeral-setup-header')).toHaveCount(0);
       });
+    }
+  });
 
-      test('keeps the composer usable and sends messages during preparing, starting and failed', async ({
-        authenticatedPage: page,
-      }) => {
-        const room = await createParent(page);
+  test('keeps the composer usable and sends messages during preparing, starting and failed', async ({
+    authenticatedPage: page,
+  }) => {
+    for (const viewport of VIEWPORTS) {
+      await test.step(viewport.name, async () => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+
+        const room = await createChatroom(page);
         const ids = await seedChildPages(room);
 
         for (const [phase, text] of [
@@ -1442,12 +1455,19 @@ for (const viewport of VIEWPORTS) {
         }
         await expectNoHorizontalScroll(page);
       });
+    }
+  });
 
-      test('lists the openable children in the Cmd K dialog and opens a preparing child on Enter', async ({
-        authenticatedPage: page,
-      }) => {
-        const room = await createParent(page);
-        const ids = await seedChildPages(room);
+  test('lists the openable children in the Cmd K dialog and opens a preparing child on Enter', async ({
+    authenticatedPage: page,
+  }) => {
+    const room = await createChatroom(page);
+    const ids = await seedChildPages(room);
+
+    for (const viewport of VIEWPORTS) {
+      await test.step(viewport.name, async () => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+
         await page.goto('/app');
         await waitForAppListingReady(page);
 
@@ -1475,8 +1495,8 @@ for (const viewport of VIEWPORTS) {
         await expect(page.getByRole('dialog')).toHaveCount(0);
       });
     }
-  );
-}
+  });
+});
 
 const MOBILE_VIEWPORTS = [
   { name: 'phone', width: 390, height: 844 },
@@ -1485,399 +1505,450 @@ const MOBILE_VIEWPORTS = [
   { name: 'tablet', width: 900, height: 1000 },
 ] as const;
 
-for (const viewport of MOBILE_VIEWPORTS) {
-  /**
-   * Each mobile viewport checks the entry, the sheet body and the archive path.
-   * The row selectors stay scoped through the sheet; see `openSheet`.
-   */
-  test.describe(
-    `ephemeral chatroom mobile listing (${viewport.name})`,
-    { tag: [TAG_DOWNSTREAM, TAG_MAIN] },
-    () => {
-      test.use({ viewport: { width: viewport.width, height: viewport.height } });
-      test.describe.configure({ timeout: 120_000 });
+/**
+ * Each mobile viewport checks the entry, the sheet body and the archive path.
+ * The row selectors stay scoped through the sheet; see `openSheet`.
+ */
+test.describe('ephemeral chatroom mobile listing', { tag: [TAG_DOWNSTREAM] }, () => {
+  test.describe.configure({ timeout: 240_000 });
 
-      test('reaches a ready child and keeps its archived history', async ({
-        authenticatedPage: page,
-      }) => {
-        const room = await createParent(page);
-        await seedAllPhases(room);
+  test(
+    'reaches a ready child and keeps its archived history',
+    { tag: [TAG_MAIN] },
+    async ({ authenticatedPage: page }) => {
+      for (const viewport of MOBILE_VIEWPORTS) {
+        await test.step(viewport.name, async () => {
+          await page.setViewportSize({ width: viewport.width, height: viewport.height });
+          const room = await createChatroom(page);
+          await seedAllPhases(room);
 
-        const { sheet, parentName } = await openSheet(page, room.parentChatroomId);
-        expect(parentName).not.toBe('');
-        await expect(sheet.getByTestId('ephemeral-sheet-parent')).toHaveText(parentName);
-        await expect(sheet.getByTestId('ephemeral-child-row')).toHaveCount(6);
-        await expect(sheet.getByRole('button', { name: 'Close' })).toBeVisible();
-        await expectNoHorizontalScroll(page);
-
-        for (const [phase, word] of [
-          ['preparing', 'Preparing'],
-          ['starting', 'Starting'],
-          ['failed', 'Failed'],
-          ['deleting', 'Deleting'],
-          ['delete-failed', 'Delete failed'],
-        ] as const) {
-          const row = sheet.locator(`[data-testid="ephemeral-child-row"][data-phase="${phase}"]`);
-          await expect(row).toHaveCount(1);
-          await expect(row.getByTestId('ephemeral-child-state')).toHaveText(word);
-          await expect(row).toHaveAttribute('data-density', 'panel');
-        }
-
-        const ready = sheet.locator('[data-testid="ephemeral-child-row"][data-phase="ready"]');
-        await expectReadyControls(ready);
-        await expect(ready).toHaveAttribute('data-density', 'panel');
-        expectSquareBox(
-          await ready.getByRole('button', { name: 'Chatroom actions' }).boundingBox(),
-          44
-        );
-        expectSquareBox(
-          await ready.getByRole('button', { name: 'Stop agents and command runs' }).boundingBox(),
-          44
-        );
-        await expect(sheet.getByRole('button', { name: 'Delete ephemeral chatroom' })).toHaveCount(
-          0
-        );
-        const readyChatroomId = await ready.getAttribute('data-chatroom-id');
-        expect(readyChatroomId).toBeTruthy();
-        await ready.getByRole('button', { name: CHILD_NAMES.ready }).click();
-        await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyChatroomId}`));
-        await expect(page.getByTestId('ephemeral-sheet')).toHaveCount(0);
-        await dismissSetupChecklistIfShown(page);
-
-        // A child cannot be a parent, so its title menu offers no listing entry.
-        await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
-        await expect(page.getByRole('menuitem', { name: 'View Ephemeral Chatrooms' })).toHaveCount(
-          0
-        );
-        const childCreateItem = page.getByRole('menuitem', { name: 'New Ephemeral Chatroom' });
-        await expect(childCreateItem).toBeVisible();
-        await expect(childCreateItem).not.toHaveAttribute('aria-disabled', 'true');
-        await page.keyboard.press('Escape');
-
-        const reopened = await openSheet(page, room.parentChatroomId);
-        const archiveTarget = reopened.sheet.locator(
-          '[data-testid="ephemeral-child-row"][data-phase="ready"]'
-        );
-        await expectReadyControls(archiveTarget);
-        await archiveTarget.getByRole('button', { name: 'Chatroom actions' }).click();
-        await expect(page.getByRole('menuitem', { name: 'Mark as Unread' })).toBeVisible();
-        await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
-        await expect(page.getByText('Archive this ephemeral chatroom?')).toBeVisible();
-        await expect(page.getByText('Its copied workspace is removed.')).toBeVisible();
-        await page.getByRole('button', { name: 'Archive', exact: true }).click();
-        await expect(page.getByText('Archive this ephemeral chatroom?')).toHaveCount(0);
-        await expect(reopened.sheet.getByRole('button', { name: 'Close' })).toBeFocused();
-        await expectArchivedHidden(reopened.sheet, readyChatroomId!, 5);
-        await expect(
-          reopened.sheet.locator('[data-testid="ephemeral-child-row"][data-phase="ready"]')
-        ).toHaveCount(0);
-        await expect(
-          reopened.sheet.getByRole('button', { name: 'Delete ephemeral chatroom' })
-        ).toHaveCount(0);
-
-        // The archived history stays readable at its direct route.
-        await page.goto(`/app/chatroom?id=${readyChatroomId}`);
-        await dismissSetupChecklistIfShown(page);
-        await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyChatroomId}`));
-        await expect(page.getByRole('button', { name: /Chatroom:.*Open menu/i })).toBeVisible({
-          timeout: 15_000,
-        });
-        await expectNoHorizontalScroll(page);
-      });
-
-      test('opens preparing, starting and failed panel rows and closes the sheet', async ({
-        authenticatedPage: page,
-      }) => {
-        const room = await createParent(page);
-        const ids = await seedChildPages(room);
-
-        for (const [phase, word] of [
-          ['preparing', 'Preparing'],
-          ['starting', 'Starting'],
-          ['failed', 'Failed'],
-        ] as const) {
-          const { sheet } = await openSheet(page, room.parentChatroomId);
+          const { sheet, parentName } = await openSheet(page, room.chatroomId);
+          expect(parentName).not.toBe('');
+          await expect(sheet.getByTestId('ephemeral-sheet-parent')).toHaveText(parentName);
+          await expect(sheet.getByTestId('ephemeral-child-row')).toHaveCount(6);
           await expect(sheet.getByRole('button', { name: 'Close' })).toBeVisible();
-          await sheet.getByRole('button', { name: `${CHILD_NAMES[phase]}, ${word}` }).click();
-          await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${ids[phase]}`));
+          await expectNoHorizontalScroll(page);
+
+          for (const [phase, word] of [
+            ['preparing', 'Preparing'],
+            ['starting', 'Starting'],
+            ['failed', 'Failed'],
+            ['deleting', 'Deleting'],
+            ['delete-failed', 'Delete failed'],
+          ] as const) {
+            const row = sheet.locator(`[data-testid="ephemeral-child-row"][data-phase="${phase}"]`);
+            await expect(row).toHaveCount(1);
+            await expect(row.getByTestId('ephemeral-child-state')).toHaveText(word);
+            await expect(row).toHaveAttribute('data-density', 'panel');
+          }
+
+          const ready = sheet.locator('[data-testid="ephemeral-child-row"][data-phase="ready"]');
+          await expectReadyControls(ready);
+          await expect(ready).toHaveAttribute('data-density', 'panel');
+          expectSquareBox(
+            await ready.getByRole('button', { name: 'Chatroom actions' }).boundingBox(),
+            44
+          );
+          expectSquareBox(
+            await ready.getByRole('button', { name: 'Stop agents and command runs' }).boundingBox(),
+            44
+          );
+          await expect(
+            sheet.getByRole('button', { name: 'Delete ephemeral chatroom' })
+          ).toHaveCount(0);
+          const readyChatroomId = await ready.getAttribute('data-chatroom-id');
+          expect(readyChatroomId).toBeTruthy();
+          await ready.getByRole('button', { name: CHILD_NAMES.ready }).click();
+          await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyChatroomId}`));
           await expect(page.getByTestId('ephemeral-sheet')).toHaveCount(0);
-          await expect(page.getByTestId('ephemeral-setup-header')).toBeVisible({
+          await dismissSetupChecklistIfShown(page);
+
+          // A child cannot be a parent, so its title menu offers no listing entry.
+          await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
+          await expect(page.getByRole('menu')).toBeVisible();
+          await expect(
+            page.getByRole('menuitem', { name: 'View Ephemeral Chatrooms' })
+          ).toHaveCount(0);
+          const childCreateItem = page.getByRole('menuitem', { name: 'New Ephemeral Chatroom' });
+          await expect(childCreateItem).toBeVisible();
+          await expect(childCreateItem).not.toHaveAttribute('aria-disabled', 'true');
+          await page.keyboard.press('Escape');
+          await expect(page.getByRole('menu')).toBeHidden();
+
+          const reopened = await openSheet(page, room.chatroomId);
+          const archiveTarget = reopened.sheet.locator(
+            '[data-testid="ephemeral-child-row"][data-phase="ready"]'
+          );
+          await expectReadyControls(archiveTarget);
+          await archiveTarget.getByRole('button', { name: 'Chatroom actions' }).click();
+          await expect(page.getByRole('menuitem', { name: 'Mark as Unread' })).toBeVisible();
+          await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
+          await expect(page.getByText('Archive this ephemeral chatroom?')).toBeVisible();
+          await expect(page.getByText('Its copied workspace is removed.')).toBeVisible();
+          await page.getByRole('button', { name: 'Archive', exact: true }).click();
+          await expect(page.getByText('Archive this ephemeral chatroom?')).toHaveCount(0);
+          await expect(reopened.sheet.getByRole('button', { name: 'Close' })).toBeFocused();
+          await expectArchivedHidden(reopened.sheet, readyChatroomId!, 5);
+          await expect(
+            reopened.sheet.locator('[data-testid="ephemeral-child-row"][data-phase="ready"]')
+          ).toHaveCount(0);
+          await expect(
+            reopened.sheet.getByRole('button', { name: 'Delete ephemeral chatroom' })
+          ).toHaveCount(0);
+
+          // The archived history stays readable at its direct route.
+          await page.goto(`/app/chatroom?id=${readyChatroomId}`);
+          await dismissSetupChecklistIfShown(page);
+          await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyChatroomId}`));
+          await expect(page.getByRole('button', { name: /Chatroom:.*Open menu/i })).toBeVisible({
             timeout: 15_000,
           });
-        }
-        await expectNoHorizontalScroll(page);
-      });
-
-      test('shows failed cleanup recovery in the sheet and focuses Close after retry', async ({
-        authenticatedPage: page,
-      }) => {
-        const room = await createParent(page);
-        await seedRecoveryScenario(room);
-        const { sheet } = await openSheet(page, room.parentChatroomId);
-
-        await expect(sheet.getByTestId('ephemeral-child-row')).toHaveCount(1);
-        await expect(sheet.getByTestId('ephemeral-child-row')).toContainText(RECOVERY_NAMES.active);
-        const recovery = sheet.getByRole('group', { name: 'Failed workspace cleanup' });
-        await expect(recovery).toBeVisible();
-        await expect(recovery.getByTestId('ephemeral-cleanup-name')).toHaveText([
-          RECOVERY_NAMES.failedNew,
-          RECOVERY_NAMES.failedOld,
-        ]);
-        await expect(sheet.getByTestId('ephemeral-sheet-empty')).toHaveCount(0);
-        const retry = recovery.getByRole('button', {
-          name: `Retry workspace cleanup for ${RECOVERY_NAMES.failedNew}`,
-        });
-        const box = await retry.boundingBox();
-        expect(box).not.toBeNull();
-        expect(box!.height).toBeGreaterThanOrEqual(44);
-
-        await retry.focus();
-        await page.keyboard.press('Enter');
-        await expect(recovery.getByTestId('ephemeral-cleanup-recovery-item')).toHaveCount(1, {
-          timeout: 15_000,
-        });
-        await expect(recovery.getByTestId('ephemeral-cleanup-name')).toHaveText(
-          RECOVERY_NAMES.failedOld
-        );
-        await expect(sheet.getByRole('button', { name: 'Close' })).toBeFocused();
-        await expectNoHorizontalScroll(page);
-      });
-
-      test('shows the host warning under the panel row', async ({ authenticatedPage: page }) => {
-        const room = await createParent(page);
-        await seedWarning(room);
-
-        const { sheet } = await openSheet(page, room.parentChatroomId);
-
-        const ready = sheet.locator('[data-testid="ephemeral-child-row"][data-phase="ready"]');
-        await expect(ready).toHaveAttribute('data-density', 'panel');
-        await expect(ready.getByTestId('ephemeral-child-credential-warning')).toHaveText(
-          'GitHub CLI is not signed in on the host'
-        );
-        await expect(ready.getByTestId('ephemeral-child-state')).toHaveCount(0);
-        await expect(ready.getByRole('button', { name: 'Delete ephemeral chatroom' })).toHaveCount(
-          0
-        );
-
-        const failed = sheet.locator('[data-testid="ephemeral-child-row"][data-phase="failed"]');
-        await expect(failed.getByTestId('ephemeral-child-credential-warning')).toHaveCount(0);
-        await expect(failed.getByTestId('ephemeral-child-failure')).toBeVisible();
-        await expectNoHorizontalScroll(page);
-
-        // The line takes no focus and the ready row keeps its activation.
-        const row = ready.getByRole('button', { name: 'Warned child' });
-        await row.focus();
-        await expect(row).toBeFocused();
-        await expect(ready.getByTestId('ephemeral-child-credential-warning')).not.toHaveAttribute(
-          'tabindex'
-        );
-        const readyChatroomId = await ready.getAttribute('data-chatroom-id');
-        expect(readyChatroomId).toBeTruthy();
-        await row.click();
-        await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyChatroomId}`));
-      });
-
-      test('shows the empty state for a parent with no children', async ({
-        authenticatedPage: page,
-      }) => {
-        const room = await createParent(page);
-
-        const { sheet } = await openSheet(page, room.parentChatroomId);
-        await expect(sheet.getByTestId('ephemeral-sheet-empty')).toBeVisible();
-        await expect(sheet.getByText('No ephemeral chatrooms yet.')).toBeVisible();
-        await expect(sheet.getByText('Tap New Ephemeral Chatroom to start one.')).toBeVisible();
-        await expectNoHorizontalScroll(page);
-      });
-
-      if (viewport.name === 'phone') {
-        test('starts an ephemeral chatroom with an empty message from the sheet footer', async ({
-          authenticatedPage: page,
-        }) => {
-          const room = await createParent(page);
-          await seedEligibility(room, 'eligible');
-          const { sheet } = await openSheet(page, room.parentChatroomId);
-
-          const footerAction = sheet.getByTestId('ephemeral-sheet-new');
-          const actionBox = await footerAction.boundingBox();
-          const footerBox = await footerAction.locator('xpath=..').boundingBox();
-          expect(actionBox).not.toBeNull();
-          expect(footerBox).not.toBeNull();
-          expect(Math.round(actionBox!.height)).toBe(44);
-          expect(Math.round(footerBox!.width - actionBox!.width)).toBe(32);
-
-          await footerAction.click();
-          const dialog = page.getByRole('dialog');
-          await expect(dialog).toBeVisible();
-          await expect(sheet).toHaveCount(0);
-
-          await page.getByRole('button', { name: 'Create Chatroom' }).click();
-          await expect(dialog).toHaveCount(0);
-          await expect
-            .poll(() => new URL(page.url()).searchParams.get('id'), { timeout: 15_000 })
-            .not.toBe(room.parentChatroomId);
-          const setupHeader = page.getByTestId('ephemeral-setup-header');
-          await expect(setupHeader).toBeVisible({ timeout: 15_000 });
-          await expect(setupHeader).toHaveAttribute('data-phase', 'preparing');
           await expectNoHorizontalScroll(page);
         });
       }
     }
   );
-}
 
-for (const viewport of APP_LISTING_VIEWPORTS) {
-  test.describe(
-    `ephemeral chatroom /app listing (${viewport.name})`,
-    { tag: [TAG_DOWNSTREAM, TAG_MAIN] },
-    () => {
-      test.use({ viewport: { width: viewport.width, height: viewport.height } });
-      test.describe.configure({ timeout: 120_000 });
+  test(
+    'opens preparing, starting and failed panel rows and closes the sheet',
+    { tag: [TAG_MAIN] },
+    async ({ authenticatedPage: page }) => {
+      const room = await createChatroom(page);
+      const ids = await seedChildPages(room);
 
-      test('renders compact listing rows in grid and table views in both themes', async ({
-        authenticatedPage: page,
-      }) => {
-        await page.emulateMedia({ reducedMotion: 'reduce' });
-        const room = await createParent(page);
-        await seedAllPhases(room);
-        await page.goto('/app');
-
-        const group = page.getByTestId('listing-ephemeral-children');
-        const themeColors: Record<string, { border: string; name: string }> = {};
-        const rowBoxes: Record<string, { width: number; height: number }> = {};
-
-        for (const theme of ['light', 'dark'] as const) {
-          await setTheme(page, theme);
-          for (const view of ['grid', 'table'] as const) {
-            await page.getByTitle(view === 'grid' ? 'Grid view' : 'Table view').click();
-            const surface: ListingSurface = view === 'grid' ? 'card' : 'table';
-            await expect(group).toBeVisible({ timeout: 15_000 });
-            await expect(group).toHaveAttribute('data-surface', surface);
-            await expect(group).toHaveClass(surface === 'card' ? /border-t/ : /border-b/);
-            await expectNoHorizontalScroll(page);
-
-            if (surface === 'card') {
-              const cardSurface = page.locator(
-                `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.parentChatroomId}"] [data-testid="chatroom-card-surface"]`
-              );
-              const parentName = cardSurface.locator('[role="button"] span.text-xs').first();
-              await expectListingRowsAttached(group, cardSurface, parentName, viewport.width);
-            } else {
-              const table = group.locator('xpath=..');
-              const parentName = group
-                .locator('xpath=preceding-sibling::*[1]')
-                .locator('span.text-xs')
-                .first();
-              await expectListingRowsAttached(group, table, parentName, viewport.width);
-            }
-
-            const key = `${theme}-${view}`;
-            themeColors[key] = await listingThemeColors(group, surface);
-            const box = await group
-              .locator('[data-testid="ephemeral-child-row"][data-phase="ready"]')
-              .boundingBox();
-            expect(box).not.toBeNull();
-            rowBoxes[key] = { width: Math.round(box!.width), height: Math.round(box!.height) };
-            await expectNoHorizontalScroll(page);
-          }
-        }
-
-        for (const view of ['grid', 'table'] as const) {
-          const light = themeColors[`light-${view}`];
-          const dark = themeColors[`dark-${view}`];
-          expect(dark.border).not.toBe(light.border);
-          expect(dark.name).not.toBe(light.name);
-          expect(rowBoxes[`dark-${view}`]).toEqual(rowBoxes[`light-${view}`]);
-        }
-      });
-
-      test('opens preparing, starting and failed listing rows from card and table', async ({
-        authenticatedPage: page,
-      }) => {
-        const room = await createParent(page);
-        const ids = await seedChildPages(room);
-
-        for (const view of ['grid', 'table'] as const) {
-          const surface = view === 'grid' ? 'card' : 'table';
+      for (const viewport of MOBILE_VIEWPORTS) {
+        await test.step(viewport.name, async () => {
+          await page.setViewportSize({ width: viewport.width, height: viewport.height });
           for (const [phase, word] of [
             ['preparing', 'Preparing'],
             ['starting', 'Starting'],
             ['failed', 'Failed'],
           ] as const) {
-            await page.goto('/app');
-            await page.getByTitle(view === 'grid' ? 'Grid view' : 'Table view').click();
-            const group = page.getByTestId('listing-ephemeral-children');
-            await expect(group).toBeVisible({ timeout: 15_000 });
-            await expect(group).toHaveAttribute('data-surface', surface);
-            await group.getByRole('button', { name: `${CHILD_NAMES[phase]}, ${word}` }).click();
+            const { sheet } = await openSheet(page, room.chatroomId);
+            await expect(sheet.getByRole('button', { name: 'Close' })).toBeVisible();
+            await sheet.getByRole('button', { name: `${CHILD_NAMES[phase]}, ${word}` }).click();
             await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${ids[phase]}`));
+            await expect(page.getByTestId('ephemeral-sheet')).toHaveCount(0);
             await expect(page.getByTestId('ephemeral-setup-header')).toBeVisible({
               timeout: 15_000,
             });
           }
-        }
-        await expectNoHorizontalScroll(page);
-      });
-
-      test('renders failed cleanup recovery in grid and table views in both themes', async ({
-        authenticatedPage: page,
-      }) => {
-        await page.emulateMedia({ reducedMotion: 'reduce' });
-        const room = await createParent(page);
-        await seedRecoveryScenario(room);
-        await page.goto('/app');
-
-        const sizes: Record<string, { width: number; height: number }> = {};
-        for (const theme of ['light', 'dark'] as const) {
-          await setTheme(page, theme);
-          for (const view of ['grid', 'table'] as const) {
-            await page.getByTitle(view === 'grid' ? 'Grid view' : 'Table view').click();
-            const group = page.locator(
-              `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.parentChatroomId}"]`
-            );
-            await expect(group).toBeVisible({ timeout: 15_000 });
-            await expect(group.getByTestId('ephemeral-child-row')).toHaveCount(1);
-            await expect(group.getByTestId('ephemeral-child-row')).toContainText(
-              RECOVERY_NAMES.active
-            );
-            await expect(
-              group.locator(
-                `[data-testid="ephemeral-child-row"]:has-text("${RECOVERY_NAMES.failedNew}")`
-              )
-            ).toHaveCount(0);
-            const recovery = group.getByRole('group', { name: 'Failed workspace cleanup' });
-            await expect(recovery).toBeVisible();
-            await expect(recovery.getByTestId('ephemeral-cleanup-recovery-item')).toHaveCount(2);
-            await expect(recovery.getByTestId('ephemeral-cleanup-name')).toHaveText([
-              RECOVERY_NAMES.failedNew,
-              RECOVERY_NAMES.failedOld,
-            ]);
-            const retry = recovery.getByRole('button', {
-              name: `Retry workspace cleanup for ${RECOVERY_NAMES.failedNew}`,
-            });
-            const retryBox = await retry.boundingBox();
-            expect(retryBox).not.toBeNull();
-            expect(retryBox!.height).toBeGreaterThanOrEqual(44);
-            const groupBox = await group.boundingBox();
-            expect(groupBox).not.toBeNull();
-            expect(retryBox!.x + retryBox!.width).toBeLessThanOrEqual(
-              groupBox!.x + groupBox!.width + 0.5
-            );
-            const box = await recovery.boundingBox();
-            expect(box).not.toBeNull();
-            sizes[`${theme}-${view}`] = {
-              width: Math.round(box!.width),
-              height: Math.round(box!.height),
-            };
-            await expectNoHorizontalScroll(page);
-          }
-        }
-
-        expect(sizes['dark-grid']).toEqual(sizes['light-grid']);
-        expect(sizes['dark-table']).toEqual(sizes['light-table']);
-      });
+          await expectNoHorizontalScroll(page);
+        });
+      }
     }
   );
-}
+
+  test(
+    'shows failed cleanup recovery in the sheet and focuses Close after retry',
+    { tag: [TAG_MAIN] },
+    async ({ authenticatedPage: page }) => {
+      for (const viewport of MOBILE_VIEWPORTS) {
+        await test.step(viewport.name, async () => {
+          await page.setViewportSize({ width: viewport.width, height: viewport.height });
+          const room = await createChatroom(page);
+          await seedRecoveryScenario(room);
+          const { sheet } = await openSheet(page, room.chatroomId);
+
+          await expect(sheet.getByTestId('ephemeral-child-row')).toHaveCount(1);
+          await expect(sheet.getByTestId('ephemeral-child-row')).toContainText(
+            RECOVERY_NAMES.active
+          );
+          const recovery = sheet.getByRole('group', { name: 'Failed workspace cleanup' });
+          await expect(recovery).toBeVisible();
+          await expect(recovery.getByTestId('ephemeral-cleanup-name')).toHaveText([
+            RECOVERY_NAMES.failedNew,
+            RECOVERY_NAMES.failedOld,
+          ]);
+          await expect(sheet.getByTestId('ephemeral-sheet-empty')).toHaveCount(0);
+          const retry = recovery.getByRole('button', {
+            name: `Retry workspace cleanup for ${RECOVERY_NAMES.failedNew}`,
+          });
+          const box = await retry.boundingBox();
+          expect(box).not.toBeNull();
+          expect(box!.height).toBeGreaterThanOrEqual(44);
+
+          await retry.focus();
+          await page.keyboard.press('Enter');
+          await expect(recovery.getByTestId('ephemeral-cleanup-recovery-item')).toHaveCount(1, {
+            timeout: 15_000,
+          });
+          await expect(recovery.getByTestId('ephemeral-cleanup-name')).toHaveText(
+            RECOVERY_NAMES.failedOld
+          );
+          await expect(sheet.getByRole('button', { name: 'Close' })).toBeFocused();
+          await expectNoHorizontalScroll(page);
+        });
+      }
+    }
+  );
+
+  test(
+    'shows the host warning under the panel row',
+    { tag: [TAG_MAIN] },
+    async ({ authenticatedPage: page }) => {
+      const room = await createChatroom(page);
+      await seedWarning(room);
+
+      for (const viewport of MOBILE_VIEWPORTS) {
+        await test.step(viewport.name, async () => {
+          await page.setViewportSize({ width: viewport.width, height: viewport.height });
+          const { sheet } = await openSheet(page, room.chatroomId);
+
+          const ready = sheet.locator('[data-testid="ephemeral-child-row"][data-phase="ready"]');
+          await expect(ready).toHaveAttribute('data-density', 'panel');
+          await expect(ready.getByTestId('ephemeral-child-credential-warning')).toHaveText(
+            'GitHub CLI is not signed in on the host'
+          );
+          await expect(ready.getByTestId('ephemeral-child-state')).toHaveCount(0);
+          await expect(
+            ready.getByRole('button', { name: 'Delete ephemeral chatroom' })
+          ).toHaveCount(0);
+
+          const failed = sheet.locator('[data-testid="ephemeral-child-row"][data-phase="failed"]');
+          await expect(failed.getByTestId('ephemeral-child-credential-warning')).toHaveCount(0);
+          await expect(failed.getByTestId('ephemeral-child-failure')).toBeVisible();
+          await expectNoHorizontalScroll(page);
+
+          // The line takes no focus and the ready row keeps its activation.
+          const row = ready.getByRole('button', { name: 'Warned child' });
+          await row.focus();
+          await expect(row).toBeFocused();
+          await expect(ready.getByTestId('ephemeral-child-credential-warning')).not.toHaveAttribute(
+            'tabindex'
+          );
+          const readyChatroomId = await ready.getAttribute('data-chatroom-id');
+          expect(readyChatroomId).toBeTruthy();
+          await row.click();
+          await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyChatroomId}`));
+        });
+      }
+    }
+  );
+
+  test(
+    'shows the empty state for a parent with no children',
+    { tag: [TAG_MAIN] },
+    async ({ authenticatedPage: page }) => {
+      const room = await createChatroom(page);
+
+      for (const viewport of MOBILE_VIEWPORTS) {
+        await test.step(viewport.name, async () => {
+          await page.setViewportSize({ width: viewport.width, height: viewport.height });
+          const { sheet } = await openSheet(page, room.chatroomId);
+          await expect(sheet.getByTestId('ephemeral-sheet-empty')).toBeVisible();
+          await expect(sheet.getByText('No ephemeral chatrooms yet.')).toBeVisible();
+          await expect(sheet.getByText('Tap New Ephemeral Chatroom to start one.')).toBeVisible();
+          await expectNoHorizontalScroll(page);
+        });
+      }
+    }
+  );
+
+  test(
+    'starts an ephemeral chatroom with an empty message from the sheet footer',
+    { tag: [TAG_MAIN] },
+    async ({ authenticatedPage: page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const room = await createChatroom(page);
+      await seedEligibility(room, 'eligible');
+      const { sheet } = await openSheet(page, room.chatroomId);
+
+      const footerAction = sheet.getByTestId('ephemeral-sheet-new');
+      const actionBox = await footerAction.boundingBox();
+      const footerBox = await footerAction.locator('xpath=..').boundingBox();
+      expect(actionBox).not.toBeNull();
+      expect(footerBox).not.toBeNull();
+      expect(Math.round(actionBox!.height)).toBe(44);
+      expect(Math.round(footerBox!.width - actionBox!.width)).toBe(32);
+
+      await footerAction.click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toBeVisible();
+      await expect(sheet).toHaveCount(0);
+
+      await page.getByRole('button', { name: 'Create Chatroom' }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get('id'), { timeout: 15_000 })
+        .not.toBe(room.chatroomId);
+      const setupHeader = page.getByTestId('ephemeral-setup-header');
+      await expect(setupHeader).toBeVisible({ timeout: 15_000 });
+      await expect(setupHeader).toHaveAttribute('data-phase', 'preparing');
+      await expectNoHorizontalScroll(page);
+    }
+  );
+});
+
+test.describe('ephemeral chatroom /app listing', { tag: [TAG_DOWNSTREAM] }, () => {
+  test.describe.configure({ timeout: 240_000 });
+
+  test(
+    'renders compact listing rows in grid and table views in both themes',
+    { tag: [TAG_MAIN] },
+    async ({ authenticatedPage: page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const room = await createChatroom(page);
+      await seedAllPhases(room);
+
+      for (const viewport of APP_LISTING_VIEWPORTS) {
+        await test.step(viewport.name, async () => {
+          await page.setViewportSize({ width: viewport.width, height: viewport.height });
+          await page.goto('/app');
+
+          const group = page.getByTestId('listing-ephemeral-children');
+          const themeColors: Record<string, { border: string; name: string }> = {};
+          const rowBoxes: Record<string, { width: number; height: number }> = {};
+
+          for (const theme of ['light', 'dark'] as const) {
+            await setTheme(page, theme);
+            for (const view of ['grid', 'table'] as const) {
+              await page.getByTitle(view === 'grid' ? 'Grid view' : 'Table view').click();
+              const surface: ListingSurface = view === 'grid' ? 'card' : 'table';
+              await expect(group).toBeVisible({ timeout: 15_000 });
+              await expect(group).toHaveAttribute('data-surface', surface);
+              await expect(group).toHaveClass(surface === 'card' ? /border-t/ : /border-b/);
+              await expectNoHorizontalScroll(page);
+
+              if (surface === 'card') {
+                const cardSurface = page.locator(
+                  `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.chatroomId}"] [data-testid="chatroom-card-surface"]`
+                );
+                const parentName = cardSurface.locator('[role="button"] span.text-xs').first();
+                await expectListingRowsAttached(group, cardSurface, parentName, viewport.width);
+              } else {
+                const table = group.locator('xpath=..');
+                const parentName = group
+                  .locator('xpath=preceding-sibling::*[1]')
+                  .locator('span.text-xs')
+                  .first();
+                await expectListingRowsAttached(group, table, parentName, viewport.width);
+              }
+
+              const key = `${theme}-${view}`;
+              themeColors[key] = await listingThemeColors(group, surface);
+              const box = await group
+                .locator('[data-testid="ephemeral-child-row"][data-phase="ready"]')
+                .boundingBox();
+              expect(box).not.toBeNull();
+              rowBoxes[key] = { width: Math.round(box!.width), height: Math.round(box!.height) };
+              await expectNoHorizontalScroll(page);
+            }
+          }
+
+          for (const view of ['grid', 'table'] as const) {
+            const light = themeColors[`light-${view}`];
+            const dark = themeColors[`dark-${view}`];
+            expect(dark.border).not.toBe(light.border);
+            expect(dark.name).not.toBe(light.name);
+            expect(rowBoxes[`dark-${view}`]).toEqual(rowBoxes[`light-${view}`]);
+          }
+        });
+      }
+    }
+  );
+
+  test(
+    'opens preparing, starting and failed listing rows from card and table',
+    { tag: [TAG_MAIN] },
+    async ({ authenticatedPage: page }) => {
+      const room = await createChatroom(page);
+      const ids = await seedChildPages(room);
+
+      for (const viewport of APP_LISTING_VIEWPORTS) {
+        await test.step(viewport.name, async () => {
+          await page.setViewportSize({ width: viewport.width, height: viewport.height });
+          for (const view of ['grid', 'table'] as const) {
+            const surface = view === 'grid' ? 'card' : 'table';
+            for (const [phase, word] of [
+              ['preparing', 'Preparing'],
+              ['starting', 'Starting'],
+              ['failed', 'Failed'],
+            ] as const) {
+              await page.goto('/app');
+              await page.getByTitle(view === 'grid' ? 'Grid view' : 'Table view').click();
+              const group = page.getByTestId('listing-ephemeral-children');
+              await expect(group).toBeVisible({ timeout: 15_000 });
+              await expect(group).toHaveAttribute('data-surface', surface);
+              await group.getByRole('button', { name: `${CHILD_NAMES[phase]}, ${word}` }).click();
+              await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${ids[phase]}`));
+              await expect(page.getByTestId('ephemeral-setup-header')).toBeVisible({
+                timeout: 15_000,
+              });
+            }
+          }
+          await expectNoHorizontalScroll(page);
+        });
+      }
+    }
+  );
+
+  test(
+    'renders failed cleanup recovery in grid and table views in both themes',
+    { tag: [TAG_MAIN] },
+    async ({ authenticatedPage: page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const room = await createChatroom(page);
+      await seedRecoveryScenario(room);
+
+      for (const viewport of APP_LISTING_VIEWPORTS) {
+        await test.step(viewport.name, async () => {
+          await page.setViewportSize({ width: viewport.width, height: viewport.height });
+          await page.goto('/app');
+
+          const sizes: Record<string, { width: number; height: number }> = {};
+          for (const theme of ['light', 'dark'] as const) {
+            await setTheme(page, theme);
+            for (const view of ['grid', 'table'] as const) {
+              await page.getByTitle(view === 'grid' ? 'Grid view' : 'Table view').click();
+              const group = page.locator(
+                `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.chatroomId}"]`
+              );
+              await expect(group).toBeVisible({ timeout: 15_000 });
+              await expect(group.getByTestId('ephemeral-child-row')).toHaveCount(1);
+              await expect(group.getByTestId('ephemeral-child-row')).toContainText(
+                RECOVERY_NAMES.active
+              );
+              await expect(
+                group.locator(
+                  `[data-testid="ephemeral-child-row"]:has-text("${RECOVERY_NAMES.failedNew}")`
+                )
+              ).toHaveCount(0);
+              const recovery = group.getByRole('group', { name: 'Failed workspace cleanup' });
+              await expect(recovery).toBeVisible();
+              await expect(recovery.getByTestId('ephemeral-cleanup-recovery-item')).toHaveCount(2);
+              await expect(recovery.getByTestId('ephemeral-cleanup-name')).toHaveText([
+                RECOVERY_NAMES.failedNew,
+                RECOVERY_NAMES.failedOld,
+              ]);
+              const retry = recovery.getByRole('button', {
+                name: `Retry workspace cleanup for ${RECOVERY_NAMES.failedNew}`,
+              });
+              const retryBox = await retry.boundingBox();
+              expect(retryBox).not.toBeNull();
+              expect(retryBox!.height).toBeGreaterThanOrEqual(44);
+              const groupBox = await group.boundingBox();
+              expect(groupBox).not.toBeNull();
+              expect(retryBox!.x + retryBox!.width).toBeLessThanOrEqual(
+                groupBox!.x + groupBox!.width + 0.5
+              );
+              const box = await recovery.boundingBox();
+              expect(box).not.toBeNull();
+              sizes[`${theme}-${view}`] = {
+                width: Math.round(box!.width),
+                height: Math.round(box!.height),
+              };
+              await expectNoHorizontalScroll(page);
+            }
+          }
+
+          expect(sizes['dark-grid']).toEqual(sizes['light-grid']);
+          expect(sizes['dark-table']).toEqual(sizes['light-table']);
+        });
+      }
+    }
+  );
+});
 
 test.describe(
   'ephemeral chatroom /app cleanup recovery actions',
@@ -1889,13 +1960,13 @@ test.describe(
     test('reports a rejected retry and moves focus to the parent card after an accepted retry', async ({
       authenticatedPage: page,
     }) => {
-      const room = await createParent(page);
+      const room = await createChatroom(page);
       await seedRecoveryScenario(room);
       await forceNextRetryCleanupFailure(page);
       await page.goto('/app');
 
       const group = page.locator(
-        `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.parentChatroomId}"]`
+        `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.chatroomId}"]`
       );
       const recovery = group.getByRole('group', { name: 'Failed workspace cleanup' });
       await expect(recovery).toBeVisible({ timeout: 15_000 });
@@ -1922,7 +1993,7 @@ test.describe(
         RECOVERY_NAMES.failedOld
       );
       const parentCardButton = page.locator(
-        `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.parentChatroomId}"] [role="button"][data-chat-status]`
+        `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.chatroomId}"] [role="button"][data-chat-status]`
       );
       await expect(parentCardButton).toBeFocused();
       await expectNoHorizontalScroll(page);
@@ -1931,13 +2002,13 @@ test.describe(
     test('moves focus to the parent table row after an accepted retry', async ({
       authenticatedPage: page,
     }) => {
-      const room = await createParent(page);
+      const room = await createChatroom(page);
       await seedRecoveryScenario(room);
       await page.goto('/app');
       await page.getByTitle('Table view').click();
 
       const group = page.locator(
-        `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.parentChatroomId}"]`
+        `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.chatroomId}"]`
       );
       await expect(group).toBeVisible({ timeout: 15_000 });
       await expect(group).toHaveAttribute('data-surface', 'table');
@@ -1957,12 +2028,12 @@ test.describe(
     test('hides archived children from /app card and table groups after archive', async ({
       authenticatedPage: page,
     }) => {
-      const room = await createParent(page);
+      const room = await createChatroom(page);
       await seedSingleReadyChild(room, 'Card child');
       await page.goto('/app');
 
       const cardGroup = page.locator(
-        `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.parentChatroomId}"]`
+        `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.chatroomId}"]`
       );
       await expect(cardGroup).toBeVisible({ timeout: 15_000 });
       await expect(cardGroup.getByTestId('ephemeral-child-row')).toHaveCount(1);
@@ -1976,7 +2047,7 @@ test.describe(
       await page.getByRole('button', { name: 'Archive', exact: true }).click();
       await expect(cardGroup).toHaveCount(0, { timeout: 15_000 });
       const parentCardButton = page.locator(
-        `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.parentChatroomId}"] [role="button"][data-chat-status]`
+        `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.chatroomId}"] [role="button"][data-chat-status]`
       );
       await expect(parentCardButton).toBeFocused();
 
@@ -1984,7 +2055,7 @@ test.describe(
       await expect(cardGroup).toBeVisible({ timeout: 15_000 });
       await page.getByTitle('Table view').click();
       const tableGroup = page.locator(
-        `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.parentChatroomId}"]`
+        `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.chatroomId}"]`
       );
       await expect(tableGroup).toBeVisible({ timeout: 15_000 });
       await expect(tableGroup).toHaveAttribute('data-surface', 'table');
@@ -2008,7 +2079,7 @@ test.describe(
     test('renders no listing child group at 1024px and wider in either view', async ({
       authenticatedPage: page,
     }) => {
-      const room = await createParent(page);
+      const room = await createChatroom(page);
       await seedAllPhases(room);
       await page.goto('/app');
 
@@ -2029,7 +2100,7 @@ test.describe(
     test('renders no cleanup recovery group at 1024px in either view', async ({
       authenticatedPage: page,
     }) => {
-      const room = await createParent(page);
+      const room = await createChatroom(page);
       await seedRecoveryScenario(room);
       await page.goto('/app');
 
@@ -2059,10 +2130,10 @@ test.describe('ephemeral chatroom listing breakpoint', { tag: [TAG_DOWNSTREAM, T
   test('closes an open sheet on widening and does not reopen it on return', async ({
     authenticatedPage: page,
   }) => {
-    const room = await createParent(page);
+    const room = await createChatroom(page);
     await seedAllPhases(room);
 
-    const { sheet } = await openSheet(page, room.parentChatroomId);
+    const { sheet } = await openSheet(page, room.chatroomId);
     await expect(sheet.getByTestId('ephemeral-child-row')).toHaveCount(6);
 
     await page.setViewportSize({ width: 1440, height: 1000 });

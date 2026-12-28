@@ -1,10 +1,8 @@
 import { api } from '@workspace/backend/convex/_generated/api';
-import { ConvexHttpClient } from 'convex/browser';
 
-import { expect, test } from '../../fixtures/auth.fixture';
-import { getConvexUrl } from '../../support/env';
+import { expect, test } from '../../fixtures/downstream.fixture';
+import { createChatroom } from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM } from '../../support/tags';
-import { readSessionId } from '../../support/wizard-seed';
 
 /**
  * A chatroom link can outlive its deployment. The raw `?id=` value then decodes
@@ -21,12 +19,7 @@ test.describe('Chatroom route gate', { tag: [TAG_DOWNSTREAM] }, () => {
   test('shows not found for an id from another table without a query cascade', async ({
     authenticatedPage: page,
   }) => {
-    const sessionId = await readSessionId(page);
-    const client = new ConvexHttpClient(getConvexUrl());
-    const chatroomId = await client.mutation(api.chatrooms.create, {
-      sessionId,
-      teamStructureId: 'duo@1',
-    });
+    const { client, sessionId, chatroomId } = await createChatroom(page);
     const messageId = await client.mutation(api.messages.sendMessage, {
       sessionId,
       chatroomId,
