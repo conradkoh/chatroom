@@ -335,7 +335,12 @@ describe('scroll pinning and jump chip', () => {
     const list = document.querySelector(
       '[data-testid="conversation-message-list"]'
     ) as HTMLDivElement;
-    setScrollMetrics(list, { clientHeight: 400, scrollHeight: 1200, scrollTop: 800 });
+    // Scroll up on the old page so the anchor must move the offset and re-pin.
+    setScrollMetrics(list, { clientHeight: 400, scrollHeight: 1200, scrollTop: 100 });
+    fireEvent.scroll(list);
+    expect(
+      document.querySelector('[data-testid="conversation-jump-to-new-messages"]')
+    ).not.toBeNull();
 
     rerender(<ConversationMessageList events={events} pageId="a2" chatroomId="room-1" />);
 
