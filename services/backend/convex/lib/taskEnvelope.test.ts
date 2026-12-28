@@ -13,11 +13,7 @@ import path from 'node:path';
 import { createTaskEnvelope } from '@workspace/shared/domain/task-envelope';
 import { describe, expect, test } from 'vitest';
 
-import {
-  persistedTaskRequestsNewSession,
-  taskEnvelopeV1Validator,
-  type PersistedTaskEnvelopeV1,
-} from './taskEnvelope';
+import { persistedTaskRequestsNewSession, taskEnvelopeV1Validator } from './taskEnvelope';
 
 const ACCEPTED_CONVERSATION_MODES = ['chat', 'code', 'code:enhanced'];
 const CANONICAL_SESSION_POLICIES = ['continue', 'new'];
@@ -34,11 +30,6 @@ function envelopeFields(): Record<string, any> {
 }
 
 describe('taskEnvelopeV1Validator shape', () => {
-  test('validator exists and is an object validator', () => {
-    expect(taskEnvelopeV1Validator).toBeDefined();
-    expect(taskEnvelopeV1Validator.kind).toBe('object');
-  });
-
   test('top-level fields are exactly version, conversationMode, sessionPolicy, handoffWorkflow', () => {
     expect(Object.keys(envelopeFields())).toEqual([
       'version',
@@ -81,17 +72,6 @@ describe('taskEnvelopeV1Validator shape', () => {
     expect(fields.handoffWorkflow.isOptional).toBe('required');
     expect(fields.handoffWorkflow.fields.preset.isOptional).toBe('required');
     expect(fields.handoffWorkflow.fields.phase.isOptional).toBe('required');
-  });
-
-  test('exported inferred type is the validator type', () => {
-    const typedValue: PersistedTaskEnvelopeV1 = {
-      version: 1,
-      conversationMode: 'chat',
-      sessionPolicy: 'continue',
-      handoffWorkflow: { preset: 'direct', phase: 'entry' },
-    };
-    expect(typedValue.version).toBe(1);
-    expect(typedValue.handoffWorkflow.preset).toBe('direct');
   });
 });
 

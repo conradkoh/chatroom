@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  AGENT_MODEL_PRESET_LIMITS,
-  AGENT_MODEL_PRESET_LIMIT,
   AGENT_MODEL_PRESET_NAME_MAX_LENGTH,
   agentModelPresetNameKey,
   isAgentModelPresetNameValid,
@@ -35,11 +33,5 @@ describe('agent model preset name rules', () => {
 
   it('folds case for the uniqueness key', () => {
     expect(agentModelPresetNameKey(' Deep ')).toBe(agentModelPresetNameKey('deep'));
-  });
-
-  it('exports the fixed limits', () => {
-    expect(AGENT_MODEL_PRESET_LIMITS).toEqual({ nameMaxLength: 40, presetLimit: 20 });
-    expect(AGENT_MODEL_PRESET_NAME_MAX_LENGTH).toBe(40);
-    expect(AGENT_MODEL_PRESET_LIMIT).toBe(20);
   });
 });

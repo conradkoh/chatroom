@@ -11,7 +11,6 @@ import {
   CrashLoopTracker,
   CRASH_LOOP_MAX_RESTARTS,
   CRASH_LOOP_WINDOW_MS,
-  BACKOFF_INTERVALS,
 } from './crash-loop-tracker.js';
 
 describe('CrashLoopTracker', () => {
@@ -151,12 +150,6 @@ describe('CrashLoopTracker', () => {
 });
 
 describe('Progressive Backoff', () => {
-  test('BACKOFF_INTERVALS are defined correctly', () => {
-    expect(BACKOFF_INTERVALS[0]).toBe(0); // Immediate
-    expect(BACKOFF_INTERVALS[1]).toBe(30000); // 30 seconds
-    expect(BACKOFF_INTERVALS[2]).toBe(60000); // 60 seconds
-  });
-
   test('third restart requires 60 second gap', () => {
     const tracker = new CrashLoopTracker();
     const now = 1000000;

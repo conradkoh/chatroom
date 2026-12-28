@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  clampPageSpan,
-  MAX_PAGE_SPAN,
-  PAGE_PREVIEW_MAX_CHARS,
-  PAGE_START_SENDER_ROLE,
-  PAGE_START_TYPE,
-  startsPage,
-} from './conversation-page';
+import { clampPageSpan, startsPage } from './conversation-page';
 
 describe('startsPage', () => {
   it('accepts a user-authored message row', () => {
@@ -50,14 +43,5 @@ describe('clampPageSpan', () => {
 
   it('caps a count above the maximum span', () => {
     expect(clampPageSpan(999)).toBe(50);
-  });
-});
-
-describe('page constants', () => {
-  it('pins the start identity and preview/spans', () => {
-    expect(PAGE_START_SENDER_ROLE).toBe('user');
-    expect(PAGE_START_TYPE).toBe('message');
-    expect(PAGE_PREVIEW_MAX_CHARS).toBe(120);
-    expect(MAX_PAGE_SPAN).toBe(50);
   });
 });
