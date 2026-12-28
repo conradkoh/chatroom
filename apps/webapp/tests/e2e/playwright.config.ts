@@ -24,6 +24,10 @@ export default defineConfig({
   /* Run the CI suite on four workers to match the four-vCPU runner. Most test time is
      backend round-trips and rendering, so a single worker made the full suite ~24 min. */
   workers: process.env.CI ? 4 : undefined,
+  /* Four workers open the first routes while the Next.js dev server still compiles them; a
+     cold navigation took over 30 s on CI. Keep the default test budget at 90 s so a
+     compile wait cannot fail a test that otherwise passes in seconds. */
+  timeout: 90_000,
   /* The list reporter puts per-test timings in the log, so an audit needs no artifact.
      The html report stays for the failure upload in .github/workflows/e2e.yml. */
   reporter: [['list'], ['html']],
