@@ -79,6 +79,7 @@ tests/e2e/
     chatroom-seed.ts       # shared session, chatroom and document-row helpers
     seed-guard.ts          # fail-fast guard when E2E_SEEDING_ENABLED is missing
     setup-checklist.ts     # dismisses the first-run setup checklist when shown
+    signup-disabled.ts     # SIGNUP_DISABLED rejection classifier for the downstream fixture
     wizard-layout.ts       # shared wizard viewport list and footer-pinned assertion
     wizard-seed.ts         # machine and daemon seeds for the wizard specs
   pages/
@@ -195,6 +196,7 @@ cd services/backend && npx convex env set E2E_SEEDING_ENABLED true
 
 `support/chatroom-seed.ts` holds the setup most downstream specs need:
 
+- `readSessionId(page)` reads the session id the authenticated-page fixture stored in browser storage.
 - `userSession(page)` returns the session id from browser storage plus a Convex client for that user.
 - `createChatroom(page, teamStructureId?, options?)` creates a chatroom owned by the test's session. Pass `dismissTrioMigrationPrompt: true` when the test expects the setup checklist to be the only first-run dialog.
 - `openChatroom(page, chatroomId)` navigates to the chatroom and dismisses the setup checklist when shown.
@@ -204,7 +206,7 @@ Use these helpers instead of repeating `api.chatrooms.create`, the checklist dis
 
 ## Auth & Admin Fixtures
 
-`fixtures/downstream.fixture.ts` is the default fixture for downstream specs. Its `authenticatedPage` creates the anonymous session through the backend (`auth.loginAnon`), writes the session id to browser storage, and opens `/app`. A test still gets its own user, but skips the login page:
+`fixtures/downstream.fixture.ts` is the default fixture for downstream specs. Its `authenticatedPage` creates the anonymous session through the backend (`auth.loginAnon`), writes the session id to browser storage, and opens `/app`. A test still gets its own user, but skips the login page. It skips the test when `auth.loginAnon` rejects with `SIGNUP_DISABLED`, using `support/signup-disabled.ts` and the skip reason from `fixtures/auth.fixture.ts`:
 
 ```typescript
 import { test } from '../../fixtures/downstream.fixture';

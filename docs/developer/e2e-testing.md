@@ -21,20 +21,21 @@ cd apps/webapp && pnpm e2e:upstream    # template-owned flows
 
 ## Folder conventions
 
-| Path                | Purpose                                     |
-| ------------------- | ------------------------------------------- |
-| `specs/upstream/`   | Template-owned flows (`@upstream`)          |
-| `specs/downstream/` | Fork-specific flows (`@downstream`)         |
-| `fixtures/`         | Session fixtures (`downstream` and `admin`) |
-| `pages/`            | Page objects — extend `BasePage`            |
-| `support/`          | Tags, env, seeding and layout helpers       |
+| Path                | Purpose                                          |
+| ------------------- | ------------------------------------------------ |
+| `specs/upstream/`   | Template-owned flows (`@upstream`)               |
+| `specs/downstream/` | Fork-specific flows (`@downstream`)              |
+| `fixtures/`         | Session fixtures (`auth`, `downstream`, `admin`) |
+| `pages/`            | Page objects — extend `BasePage`                 |
+| `support/`          | Tags, env, seeding and layout helpers            |
 
 Filter by tag: `--grep @upstream`, `--grep @markdown`, etc.
 
 ## Suite structure
 
 - `fixtures/downstream.fixture.ts` creates the anonymous session through `auth.loginAnon`, stores its id in browser storage, and opens `/app`. Each test still gets its own user, but it skips the login page.
-- `support/chatroom-seed.ts` shares `userSession`, `createChatroom`, `openChatroom`, `documentRows` and `documentRowByLabel` across downstream specs.
+- `support/chatroom-seed.ts` shares `readSessionId`, `userSession`, `createChatroom`, `openChatroom`, `documentRows` and `documentRowByLabel` across downstream specs.
+- `support/signup-disabled.ts` classifies the `SIGNUP_DISABLED` rejection that the downstream fixture skips on.
 - A viewport or team-shape matrix runs as one `test()` with a `test.step` per case. Read-only steps may share one seeded room; a step that mutates chatroom state creates a fresh room. When the matrix cases stay separate tests, `mainFlowTag` selects one case for `@main`.
 - CI runs four Playwright workers (`workers: process.env.CI ? 4 : undefined`). Keep tests independent, and keep `mode: 'serial'` only for a group that shares state.
 

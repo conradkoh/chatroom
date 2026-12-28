@@ -1,25 +1,19 @@
-import { expect, type Page, type TestInfo } from '@playwright/test';
+import { expect, test as base, type Page, type TestInfo } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
 import { ConvexHttpClient } from 'convex/browser';
 import type { SessionId } from 'convex-helpers/server/sessions';
 
-import { SIGNUP_DISABLED_SKIP_REASON, test as base } from './auth.fixture';
+import { SIGNUP_DISABLED_SKIP_REASON } from './auth.fixture';
+import { AppDashboardPage } from '../pages/app-dashboard.page';
 import { getConvexUrl } from '../support/env';
+import { isSignupDisabledError } from '../support/signup-disabled';
 
-/** Raises the anonymous session through the backend, so tests skip the login page. */
-const SIGNUP_DISABLED_SIGNAL = /SIGNUP_DISABLED|Self-signup is not enabled/;
+/** Bounded below the 90 s test budget so an unknown failure reports the navigation, not a timeout. */
+const DASHBOARD_VISIBLE_TIMEOUT_MS = 20_000;
 
 type DownstreamFixtures = {
   authenticatedPage: Page;
 };
-
-function signupDisabled(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
-  const data = (error as { data?: { code?: unknown } }).data;
-  if (data?.code === 'SIGNUP_DISABLED') return true;
-  const message = error instanceof Error ? error.message : String(error);
-  return SIGNUP_DISABLED_SIGNAL.test(message);
-}
 
 /**
  * Creates a fresh anonymous session for the test through `auth.loginAnon`, stores
@@ -27,12 +21,13 @@ function signupDisabled(error: unknown): boolean {
  * that every authenticated test used to repeat, while keeping one user per test.
  */
 async function openAuthenticatedPage(page: Page, testInfo: TestInfo): Promise<void> {
+  // SessionId is a branded string; a fresh UUID is a valid session id.
   const sessionId = crypto.randomUUID() as SessionId;
   const client = new ConvexHttpClient(getConvexUrl());
   try {
     await client.mutation(api.auth.loginAnon, { sessionId });
   } catch (error) {
-    if (signupDisabled(error)) {
+    if (isSignupDisabledError(error)) {
       testInfo.skip(true, SIGNUP_DISABLED_SKIP_REASON);
     }
     throw error;
@@ -42,8 +37,8 @@ async function openAuthenticatedPage(page: Page, testInfo: TestInfo): Promise<vo
     window.localStorage.setItem('sessionId', id);
   }, sessionId);
   await page.goto('/app');
-  await expect(page.getByRole('heading', { name: 'Welcome', exact: true })).toBeVisible({
-    timeout: 20_000,
+  await expect(new AppDashboardPage(page).heading).toBeVisible({
+    timeout: DASHBOARD_VISIBLE_TIMEOUT_MS,
   });
 }
 
@@ -55,4 +50,4 @@ export const test = base.extend<DownstreamFixtures>({
   },
 });
 
-export { expect } from '@playwright/test';
+export { expect };
