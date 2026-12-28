@@ -146,6 +146,19 @@ chatroom machine harness status
 
 The command is offline: it needs no account, no network access and no model call. Run it with the installed `chatroom` binary, or with `node dist/node-launch.js machine harness status` from a built copy of this package.
 
+### Harness requirements
+
+Every Chatroom harness supports both main-room team sessions and direct-harness sessions. A harness that works in only one session mode is a bug.
+
+Every Chatroom harness also integrates with the local AI Gateway when its SDK supports a custom base URL or provider declaration. Gateway models appear in the model selector as `chatroom-local-ai-gateway/<model>` while the gateway is enabled and ready. A harness that omits gateway integration where its SDK supports it is a bug.
+
+Current limitations:
+
+- `codex-sdk` and `antigravity-sdk` do not support the direct-harness path.
+- `claude-sdk`, `cursor-sdk`, `codex-sdk`, and `antigravity-sdk` do not integrate with the local AI Gateway.
+
+These gaps are existing limitations. They are not acceptable for a new harness.
+
 ### Antigravity (SDK)
 
 Google's Antigravity SDK is Python-only, so Chatroom runs it through one Python sidecar process per agent session. The sidecar script ships inside this package. The TypeScript binding that drives it (`@workspace/antigravity-bridge`) is a private workspace package bundled into the CLI. That binding is not published on its own.
@@ -181,7 +194,7 @@ Detection reads only the installed wheel. It does not check your API key, your a
 
 Each agent process starts a fresh SDK conversation. Stopping or restarting the agent ends that conversation, and Chatroom does not resume conversation history across processes.
 
-Not supported in this release: the direct-harness path, and Windows.
+Not supported in this release: the direct-harness path, the local AI Gateway, and Windows.
 
 #### Live acceptance check (operator only)
 
@@ -196,7 +209,7 @@ This check never runs in the test suites or in CI, and it spends real quota on y
 
 ### DeepSeek (SDK)
 
-DeepSeek Harness (`dsh`) is an external runtime. Chatroom starts one `dsh` child process per open direct-harness session and talks to it over newline-delimited JSON-RPC 2.0 on stdio. Chatroom does not bundle or install `dsh`.
+DeepSeek Harness (`dsh`) is an external runtime. Chatroom starts one `dsh` child process per open main-room or direct-harness session and talks to it over newline-delimited JSON-RPC 2.0 on stdio. Chatroom does not bundle or install `dsh`.
 
 **Requirements:**
 
@@ -214,7 +227,7 @@ DeepSeek Harness (`dsh`) is an external runtime. Chatroom starts one `dsh` child
    ```
 
 2. Refresh the machine's harness and model list from the web app, or restart the daemon.
-3. In a chatroom, open a direct-harness session and choose **DeepSeek (SDK)** — shown as `DeepSeek (SDK) v0.3.0-rc.4` — in the harness selector.
+3. In a chatroom, choose **DeepSeek (SDK)** — shown as `DeepSeek (SDK) v0.3.0-rc.4` — in the harness selector for a main-room role or a direct-harness session.
 
 Direct `deepseek-official` models read `DEEPSEEK_API_KEY`. Set that key in the environment that starts the daemon, then restart the daemon so it inherits the key. Gateway models use the connections you save in the AI Gateway app.
 
@@ -225,15 +238,19 @@ Direct `deepseek-official` models read `DEEPSEEK_API_KEY`. Set that key in the e
 
 Each session fixes its provider, model, and reasoning level when it starts; start a new session to change the model. Text and reasoning reach the session as message deltas when the step commits, not per token.
 
-**Direct-harness only:**
+**Main-room agents:**
 
-`deepseek-sdk` runs direct-harness sessions only. Main-room surfaces do not offer **DeepSeek (SDK)** as a choice; they state the limit with this sentence:
+`deepseek-sdk` serves every main-room team role and direct-harness sessions. A main-room role and a direct-harness session reuse the same harness and session runtime.
 
-> DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only.
+- **Role prompt:** the role prompt reaches the child at start through the `sdk` profile patch. The patch sets a `deployment:persona-prefix` section with `interpolate: false`, so literal `{{...}}` text stays unchanged. The harness reports one `dedicated_system` observation from the first `system/message` event that proves the applied prompt. It reports no observation at spawn, and none for a resumed launch that emits no new `system/message` event.
+- **Task injection:** the daemon sends task text through `session/prompt`, never `session/query`. Task text that starts with `/` goes as prompt text.
+- **Output:** the runtime commits `assistant/message` when a step settles. The harness emits text and reasoning from each committed record, so output arrives after each step, not per token.
+- **Turn completion:** each turn emits exactly one completion. `completed` and `max-tokens` succeed; `error`, `aborted`, `blocked`, and `interrupted` fail.
+- **Permissions:** a main-room session starts in the `workspace-write` preset with approval requests enabled. The harness answers a widening `approval/request` with `allowed-once`, so no turn waits for a user decision. Edits and commands inside the workspace need no approval request.
+- **Session continuity:** a builder delegation starts a fresh session; other roles continue their session. A restart with `wantResume` opens a fresh child and calls `session/resume` for the stored session id. A model or reasoning change starts a new session.
+- **Stop:** stopping a main-room DeepSeek agent sends the protocol `shutdown` to drain persistence, then ends the child with single-PID signals when needed. One live child serves one session id.
 
-The machine report, `chatroom machine harness status`, the direct-harness selector, and the agentic-query harness controls keep it. A main-room agent configured as `deepseek-sdk` fails its start and its turn resume with this message:
-
-> DeepSeek (SDK) is available for direct-harness sessions only. Main-room agents are not supported.
+Direct-harness sessions keep their current behavior. The machine report, `chatroom machine harness status`, the direct-harness and agentic-query pickers, and the machine harness chip keep **DeepSeek (SDK)**.
 
 **Local AI Gateway:**
 
@@ -243,10 +260,13 @@ The daemon writes the provider declaration to the daemon-managed `deepseek-gatew
 
 Automated tests cover this harness against a scripted stdio `dsh` peer: they need no installed `dsh`, no credential and no network, so they cannot show a real reply. A real model turn needs a pinned `dsh` install and a real `deepseek-official` credential or AI Gateway connection. Use a throwaway development room:
 
-1. Start a direct-harness session with **DeepSeek (SDK)** and a direct or gateway model.
-2. Send two short prompts, the second quoting a harmless word from the first reply.
-3. Confirm the reply appears in the session, each turn ends exactly once, and the second answer shows the first turn's context.
-4. Stop the session and confirm no `dsh` child process survived.
+1. Start a main-room role with **DeepSeek (SDK)** and a direct or gateway model.
+2. Send a task and confirm the role ends the turn once and reports output after each step.
+3. Stop the role and confirm no `dsh` child process survived.
+4. Start a direct-harness session with **DeepSeek (SDK)** and a direct or gateway model.
+5. Send two short prompts, the second quoting a harmless word from the first reply.
+6. Confirm the reply appears in the session, each turn ends exactly once, and the second answer shows the first turn's context.
+7. Stop the session and confirm no `dsh` child process survived.
 
 This check never runs in the test suites or in CI, and a paid provider turn spends real quota.
 

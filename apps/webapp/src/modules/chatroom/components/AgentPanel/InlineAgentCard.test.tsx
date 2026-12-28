@@ -208,18 +208,15 @@ describe('InlineAgentCard status error alert', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('shows the direct-harness-only refusal alert and keeps OFFLINE (ERROR)', () => {
-    const refusal =
-      'DeepSeek (SDK) is available for direct-harness sessions only. Main-room agents are not supported.';
-    queryState.status = makeWorkspaceStatus(
-      `Agent start failed: Failed to spawn agent: ${refusal}`,
-      'agent.startFailed'
-    );
+  it('shows an unsupported-provider start failure alert and keeps OFFLINE (ERROR)', () => {
+    const failure =
+      'Agent start failed: Failed to spawn agent: Unsupported DeepSeek provider "cursor". Use deepseek-official or chatroom-local-ai-gateway.';
+    queryState.status = makeWorkspaceStatus(failure, 'agent.startFailed');
     renderCard();
 
     const alert = screen.getByTestId('agent-status-error');
     expect(alert.getAttribute('role')).toBe('alert');
-    expect(alert).toHaveTextContent(refusal);
+    expect(alert).toHaveTextContent(failure);
     expect(alert.querySelector('span')).toHaveClass('line-clamp-5', 'xl:line-clamp-4');
     expect(screen.getByText('OFFLINE (ERROR)')).toBeTruthy();
   });

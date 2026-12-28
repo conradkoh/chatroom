@@ -160,7 +160,7 @@ describe('getAgentConfigForStart — machine models', () => {
     expect(machine!.availableModels).toEqual(models);
   });
 
-  test('filters direct-harness-only harnesses from each machine list', async () => {
+  test('offers deepseek-sdk beside the other reported harnesses', async () => {
     const { sessionId } = await createTestSession('test-gacfs-models-3');
     const chatroomId = await createDuoTeamChatroom(sessionId as any);
     const ownerId = await getOwnerUserId(chatroomId);
@@ -173,7 +173,7 @@ describe('getAgentConfigForStart — machine models', () => {
     await t.mutation(api.machines.register, {
       sessionId: sessionId as any,
       machineId,
-      hostname: 'direct-only-host',
+      hostname: 'deepseek-host',
       os: 'darwin',
       availableHarnesses: ['deepseek-sdk', 'cursor-sdk'],
       availableModels: models,
@@ -184,7 +184,7 @@ describe('getAgentConfigForStart — machine models', () => {
     );
 
     const machine = result!.connectedMachines.find((m) => m.machineId === machineId);
-    expect(machine!.availableHarnesses).toEqual(['cursor-sdk']);
+    expect(machine!.availableHarnesses).toEqual(['deepseek-sdk', 'cursor-sdk']);
     expect(machine!.availableModels).toEqual(models);
   });
 

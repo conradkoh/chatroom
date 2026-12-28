@@ -2,9 +2,9 @@
  * DeepSeek Harness (`deepseek-sdk`) visible surfaces.
  *
  * Seeds the daemon capability read models with machines that report `deepseek-sdk`, then
- * proves the direct/agentic-query picker, the main-room direct-harness-only states, the machine
- * harness chip, and the main-room refusal alert. The local AI Gateway app page lives in the daemon
- * local web app, is unchanged, and carries no harness dimension.
+ * proves the direct/agentic-query picker, DeepSeek (SDK) as a selectable main-room harness,
+ * the machine harness chip, and the inline start-failure alert. The local AI Gateway app page
+ * lives in the daemon local web app, is unchanged, and carries no harness dimension.
  */
 
 import type { Page } from '@playwright/test';
@@ -20,10 +20,6 @@ import { TAG_DOWNSTREAM } from '../../support/tags';
 import { readSessionId } from '../../support/wizard-seed';
 
 const WORKING_DIR = '/e2e/deepseek-surfaces';
-const DIRECT_REFUSAL =
-  'DeepSeek (SDK) is available for direct-harness sessions only. Main-room agents are not supported.';
-const DEEPSEEK_NOTICE =
-  'DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only.';
 
 type SeededHarness = 'deepseek-sdk' | 'cursor-sdk';
 
@@ -78,7 +74,12 @@ function harnessCapability(name: SeededHarness) {
 async function registerMachine(
   client: ConvexHttpClient,
   sessionId: SessionId,
-  options: { hostname: string; idPrefix: string; availableHarnesses: SeededHarness[] }
+  options: {
+    hostname: string;
+    idPrefix: string;
+    availableHarnesses: SeededHarness[];
+    availableModels?: Record<string, string[]>;
+  }
 ): Promise<string> {
   const machineId = `${options.idPrefix}-${crypto.randomUUID()}`;
   await client.mutation(api.machines.register, {
@@ -87,6 +88,7 @@ async function registerMachine(
     hostname: options.hostname,
     os: 'linux',
     availableHarnesses: options.availableHarnesses,
+    ...(options.availableModels ? { availableModels: options.availableModels } : {}),
   });
   await client.mutation(api.machines.daemonHeartbeat, { sessionId, machineId });
   return machineId;
@@ -98,6 +100,8 @@ async function seedRoom(
     hostname: string;
     idPrefix: string;
     availableHarnesses: SeededHarness[];
+    /** Model catalog the machine reports for its harnesses. */
+    availableModels?: Record<string, string[]>;
     /** Publish workspace capability details for the agentic-query selector. */
     publishCapabilities?: boolean;
     /** Save main-room configs for planner and builder with this harness. */
@@ -114,6 +118,7 @@ async function seedRoom(
     hostname: options.hostname,
     idPrefix: options.idPrefix,
     availableHarnesses: options.availableHarnesses,
+    ...(options.availableModels ? { availableModels: options.availableModels } : {}),
   });
   const workspace = await client.mutation(api.workspaces.registerWorkspace, {
     sessionId,
@@ -224,7 +229,7 @@ test.describe('DeepSeek harness surfaces', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(page.getByRole('option', { name: /DeepSeek \(SDK\)/ })).toHaveCount(0);
   });
 
-  test('main-room agent card and setup wizard name DeepSeek (SDK) as direct-harness only', async ({
+  test('main-room agent card lists DeepSeek (SDK) as a selectable harness on a deepseek-sdk-only machine', async ({
     authenticatedPage: page,
   }) => {
     test.setTimeout(120_000);
@@ -232,23 +237,37 @@ test.describe('DeepSeek harness surfaces', { tag: [TAG_DOWNSTREAM] }, () => {
       hostname: 'e2e-deepseek-only',
       idPrefix: 'e2e-deepseek-only',
       availableHarnesses: ['deepseek-sdk'],
+      availableModels: {
+        'deepseek-sdk': [
+          'deepseek-official/deepseek-flash',
+          'chatroom-local-ai-gateway/deepseek-v4.1-flash[thinking=high]',
+        ],
+      },
     });
     await openRoom(page, seeded.chatroomId);
 
     await page.getByTestId('agent-sidebar-row-planner').click();
     const modal = page.getByTestId('agent-config-modal');
     await expect(modal).toBeVisible({ timeout: 15_000 });
-    const trigger = modal
-      .getByRole('button', { name: 'DeepSeek (SDK), direct-harness sessions only' })
-      .first();
+    const trigger = modal.getByRole('button', { name: 'Select Harness' }).first();
     await expect(trigger).toBeVisible();
-    await expect(trigger).toBeDisabled();
+    await expect(trigger).toBeEnabled();
     await expect(trigger).toHaveText('DeepSeek (SDK)');
-    await expect(modal.getByTestId('direct-harness-only-notice')).toHaveText(DEEPSEEK_NOTICE);
+    await expect(modal.getByTestId('direct-harness-only-notice')).toHaveCount(0);
     await expect(modal.getByRole('button', { name: 'No harnesses available' })).toHaveCount(0);
+    await expect(modal.getByRole('button', { name: 'Select model' })).toHaveText(
+      'Deepseek Official / Deepseek Flash'
+    );
+
+    await trigger.click();
+    const option = page.getByRole('option', { name: 'DeepSeek (SDK)' });
+    await expect(option).toBeVisible();
+    await expect(option).toBeEnabled();
+    await expect(page.getByRole('option', { name: /Direct-harness sessions only/ })).toHaveCount(0);
+    await option.click();
     await modal.getByRole('button', { name: 'Close' }).click();
 
-    // Setup wizard: the Agent Team step shows the direct-harness-only block.
+    // Setup wizard: the Agent Team step offers DeepSeek (SDK) for both roles.
     await page.goto('/app?create=true');
     await expect(page.getByRole('heading', { name: 'New Chatroom' })).toBeVisible({
       timeout: 15_000,
@@ -264,17 +283,25 @@ test.describe('DeepSeek harness surfaces', { tag: [TAG_DOWNSTREAM] }, () => {
       timeout: 15_000,
     });
 
+    // Setup wizard: the default Trio v2 team has three permanent roles and seven optional roles.
+    // The permanent roles default to DeepSeek (SDK); the optional roles stay unconfigured.
+    const harnessTriggers = page.getByRole('button', { name: 'Select Harness' });
+    await expect(harnessTriggers).toHaveCount(10);
+    await expect(harnessTriggers.filter({ hasText: 'DeepSeek (SDK)' })).toHaveCount(3);
+    await expect(harnessTriggers.filter({ hasText: 'Harness...' })).toHaveCount(7);
+    await expect(page.getByTestId('direct-harness-only-notice')).toHaveCount(0);
+    const modelTriggers = page.getByRole('button', { name: 'Select model' });
+    await expect(modelTriggers).toHaveCount(3);
+    await expect(modelTriggers.first()).toHaveText('Deepseek Official / Deepseek Flash');
     const start = page.getByRole('button', { name: 'Start Agents' });
     await expect(start).toBeEnabled({ timeout: 15_000 });
     await start.click();
-    const block = page.getByTestId('setup-start-block');
-    await expect(block).toHaveAttribute('data-kind', 'direct-harness-only');
-    await expect(block).toContainText(
-      "DeepSeek (SDK) is installed on e2e-deepseek-only and is available for direct-harness sessions only. Install a main-room harness, then refresh the machine's capabilities."
-    );
+    // A blocked start renders the block and stays in the wizard; a successful start opens the room.
+    await expect(page).toHaveURL(/\/app\/chatroom\?id=/, { timeout: 15_000 });
+    await expect(page.getByTestId('setup-start-block')).toHaveCount(0);
   });
 
-  test('harness picker lists DeepSeek (SDK) as a locked row when cursor-sdk is also reported', async ({
+  test('harness picker lists DeepSeek (SDK) as an enabled option beside cursor-sdk', async ({
     authenticatedPage: page,
   }) => {
     test.setTimeout(120_000);
@@ -288,28 +315,35 @@ test.describe('DeepSeek harness surfaces', { tag: [TAG_DOWNSTREAM] }, () => {
     await page.getByTestId('agent-sidebar-row-planner').click();
     const modal = page.getByTestId('agent-config-modal');
     await expect(modal).toBeVisible({ timeout: 15_000 });
-    await expect(modal.getByTestId('direct-harness-only-notice')).toHaveText(DEEPSEEK_NOTICE);
+    await expect(modal.getByTestId('direct-harness-only-notice')).toHaveCount(0);
 
     const trigger = modal.getByRole('button', { name: 'Select Harness' }).first();
     await expect(trigger).toBeEnabled();
-    await expect(trigger).toHaveText('Cursor (SDK)');
+    await expect(trigger).toHaveText('DeepSeek (SDK)');
     await trigger.click();
 
     const cursor = page.getByRole('option', { name: 'Cursor (SDK)' });
     await expect(cursor).toBeVisible();
     await expect(cursor).toBeEnabled();
-    const locked = page.getByRole('option', { name: /DeepSeek \(SDK\)/ });
-    await expect(locked).toBeDisabled();
-    await expect(locked).toContainText('Direct-harness sessions only');
-    await locked.click({ force: true });
+    const deepseek = page.getByRole('option', { name: 'DeepSeek (SDK)' });
+    await expect(deepseek).toBeEnabled();
+    await expect(deepseek).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('option', { name: /Direct-harness sessions only/ })).toHaveCount(0);
 
+    await cursor.click();
     await expect(trigger).toHaveText('Cursor (SDK)');
+
+    await trigger.click();
+    const deepseekAgain = page.getByRole('option', { name: 'DeepSeek (SDK)' });
+    await expect(deepseekAgain).toBeVisible();
+    await deepseekAgain.click();
+    await expect(trigger).toHaveText('DeepSeek (SDK)');
   });
 
   test.describe('375 px', () => {
     test.use({ viewport: { width: 375, height: 667 } });
 
-    test('keeps the harness trigger and notice inside the viewport', async ({
+    test('keeps the harness trigger and picker row inside the viewport', async ({
       authenticatedPage: page,
     }) => {
       test.setTimeout(120_000);
@@ -328,30 +362,29 @@ test.describe('DeepSeek harness surfaces', { tag: [TAG_DOWNSTREAM] }, () => {
       const modal = page.getByTestId('agent-config-modal');
       await expect(modal).toBeVisible({ timeout: 15_000 });
 
-      const trigger = modal
-        .getByRole('button', { name: 'DeepSeek (SDK), direct-harness sessions only' })
-        .first();
+      const trigger = modal.getByRole('button', { name: 'Select Harness' }).first();
       await expect(trigger).toBeVisible();
+      await expect(trigger).toBeEnabled();
+      await expect(trigger).toHaveText('DeepSeek (SDK)');
       const triggerBox = await trigger.boundingBox();
       expect(triggerBox).not.toBeNull();
       expect(triggerBox!.y + triggerBox!.height).toBeLessThanOrEqual(667);
-
-      const notice = modal.getByTestId('direct-harness-only-notice');
-      const noticeBox = await notice.boundingBox();
-      expect(noticeBox).not.toBeNull();
-      expect(noticeBox!.y + noticeBox!.height).toBeLessThanOrEqual(667);
+      expect(triggerBox!.x + triggerBox!.width).toBeLessThanOrEqual(375);
+      await expect(modal.getByTestId('direct-harness-only-notice')).toHaveCount(0);
 
       const refresh = modal.getByTestId('machine-capabilities-refresh-button');
       const refreshBox = await refresh.boundingBox();
       expect(refreshBox).not.toBeNull();
       expect(refreshBox!.y + refreshBox!.height).toBeLessThanOrEqual(667);
 
-      const noticeText = notice.locator('span');
-      const overflow = await noticeText.evaluate((element) => ({
-        scrollWidth: element.scrollWidth,
-        clientWidth: element.clientWidth,
-      }));
-      expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+      await trigger.click();
+      const row = page.getByRole('option', { name: 'DeepSeek (SDK)' });
+      await expect(row).toBeVisible();
+      await expect(row).toBeEnabled();
+      const rowBox = await row.boundingBox();
+      expect(rowBox).not.toBeNull();
+      expect(rowBox!.x).toBeGreaterThanOrEqual(0);
+      expect(rowBox!.x + rowBox!.width).toBeLessThanOrEqual(375);
     });
   });
 
@@ -374,7 +407,7 @@ test.describe('DeepSeek harness surfaces', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(chips).toContainText('cursor-sdk');
   });
 
-  test('main-room agent configured as deepseek-sdk shows the refusal alert inline', async ({
+  test('main-room agent start failure shows the inline alert', async ({
     authenticatedPage: page,
   }) => {
     test.setTimeout(120_000);
@@ -395,8 +428,9 @@ test.describe('DeepSeek harness surfaces', { tag: [TAG_DOWNSTREAM] }, () => {
         status: 'error',
         errorSource: 'configuration',
         errorCode: 'agent.startFailed',
-        errorMessage: `Agent start failed: Failed to spawn agent: ${DIRECT_REFUSAL}`,
-        revisionKey: 'deepseek-refusal-1',
+        errorMessage:
+          'Agent start failed: Failed to spawn agent: Unsupported DeepSeek provider "cursor". Use deepseek-official or chatroom-local-ai-gateway.',
+        revisionKey: 'deepseek-start-failure-1',
         emittedAt: Date.now(),
       },
     });
@@ -409,7 +443,7 @@ test.describe('DeepSeek harness surfaces', { tag: [TAG_DOWNSTREAM] }, () => {
     const alert = modal.getByTestId('agent-status-error');
     await expect(alert).toBeVisible();
     await expect(alert).toHaveAttribute('role', 'alert');
-    await expect(alert).toContainText(DIRECT_REFUSAL);
+    await expect(alert).toContainText('Failed to spawn agent:');
     await expect(modal.getByText('OFFLINE (ERROR)')).toBeVisible();
   });
 });

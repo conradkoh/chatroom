@@ -2,7 +2,6 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { DIRECT_HARNESS_ONLY_REFUSAL } from '@workspace/backend/src/domain/entities/agent';
 import { isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
 import type { ChatroomAgentActivityVariant } from '@workspace/shared/domain/chatroom-agent-activity-status';
 import { deriveChatroomAgentActivityVariant } from '@workspace/shared/domain/chatroom-agent-activity-status';
@@ -52,9 +51,9 @@ function isDefaultHarnessAllowed(role: string, setupMode: boolean): boolean {
   return !(setupMode && isEphemeralAgentRole(role));
 }
 
-/** Status errors that show inline: gateway errors and the direct-harness-only refusal. */
+/** Status errors that show inline: gateway errors and spawn failures. */
 function isInlineStatusMessage(message: string): boolean {
-  return message.startsWith('AI Gateway ') || message.includes(DIRECT_HARNESS_ONLY_REFUSAL);
+  return message.startsWith('AI Gateway ') || message.includes('Failed to spawn agent:');
 }
 
 // ─── InlineAgentCard ─────────────────────────────────────────────────────────

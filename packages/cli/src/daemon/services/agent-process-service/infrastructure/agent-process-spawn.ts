@@ -781,6 +781,7 @@ export class AgentProcessSpawn {
             },
             resolvedConvexUrl: manager.deps.convexUrl,
             deferInitialTurn,
+            wantResume: start.wantResume,
             ...(initPrompt.promptSnapshotsEnabled
               ? { onSystemPromptObserved: capture.onSystemPromptObserved }
               : {}),

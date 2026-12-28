@@ -1,8 +1,7 @@
 'use client';
 
-import { filterMainRoomHarnesses } from '@workspace/backend/src/domain/entities/agent';
 import { FolderOpen } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { isSameWorkspace } from './lib/switchWorkspaceCopy';
 import { useFocusOnMount } from './useFocusOnMount';
@@ -88,10 +87,6 @@ function ChooseForm({
   const selectedMachine = machines.find((m) => m.machineId === chosenMachineId) ?? null;
   const selectedOffline = chosenMachineId !== null && !connectedMachineIds.has(chosenMachineId);
   const { availableHarnesses } = useMachineCapabilities(chosenMachineId);
-  const mainRoomHarnesses = useMemo(
-    () => filterMainRoomHarnesses(availableHarnesses),
-    [availableHarnesses]
-  );
   const { picker, reset: resetFolderPicker } = useSetupWorkspaceFolderPicker({
     selectedMachineId: chosenMachineId,
     selectedMachine,
@@ -175,7 +170,7 @@ function ChooseForm({
         connectedMachineIds={connectedMachineIds}
         selectedMachineId={chosenMachineId}
         onSelectMachine={selectMachine}
-        detectedHarnesses={mainRoomHarnesses}
+        detectedHarnesses={availableHarnesses}
         offlineSelectable
       />
       {selectedOffline && selectedMachine && (

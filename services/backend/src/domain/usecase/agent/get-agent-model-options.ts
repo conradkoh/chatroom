@@ -5,11 +5,6 @@ import { type AgentConfigTarget } from './resolve-agent-config-target';
 import { BACKEND_ERROR_CODES, type BackendError } from '../../../../config/errorCodes';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { QueryCtx } from '../../../../convex/_generated/server';
-import {
-  filterDirectHarnessOnlyHarnesses,
-  filterMainRoomHarnesses,
-  type AgentHarness,
-} from '../../entities/agent';
 import { getMachineHarnessModels } from '../machine/machine-available-models';
 
 async function readModelsForHarness(
@@ -31,10 +26,8 @@ export interface AgentModelOptions {
   workspaceId: Id<'chatroom_workspaces'>;
   workingDir: string;
   current: { agentHarness: string; model: string } | null;
-  /** Harnesses the target offers for a main-room agent, after the main-room filter. */
+  /** Harnesses the target offers for a main-room agent. */
   harnesses: { harness: string; models: string[]; isCurrent: boolean }[];
-  /** Reported harnesses the machine installed for direct-harness sessions only. */
-  directHarnessOnlyHarnesses: AgentHarness[];
 }
 
 /** Read-only harness/model options for one role: the machine catalog plus the current config. */
@@ -48,8 +41,7 @@ export async function getAgentModelOptions(
   }
 ): Promise<AgentModelOptions> {
   const { target } = input;
-  const reportedHarnesses = await readMachineAvailableHarnesses(ctx, target.machineId);
-  const availableHarnesses = filterMainRoomHarnesses(reportedHarnesses);
+  const availableHarnesses = await readMachineAvailableHarnesses(ctx, target.machineId);
   if (input.harness !== undefined && !availableHarnesses.some((c) => c === input.harness)) {
     throw new ConvexError<BackendError>({
       code: BACKEND_ERROR_CODES.AGENT_CONFIG_HARNESS_UNAVAILABLE,
@@ -86,6 +78,5 @@ export async function getAgentModelOptions(
           isCurrent: current?.agentHarness === harness,
         }))
     ),
-    directHarnessOnlyHarnesses: filterDirectHarnessOnlyHarnesses(reportedHarnesses),
   };
 }

@@ -100,7 +100,7 @@ describe('SetupWorkspaceStep default machine', () => {
 });
 
 describe('SetupWorkspaceStep harness prerequisites', () => {
-  it('keeps Harness installed not done and hides DeepSeek (SDK) when only deepseek-sdk is reported', () => {
+  it('marks Harness installed done and lists deepseek-sdk when only deepseek-sdk is reported', () => {
     machineCapabilities.current = { availableHarnesses: ['deepseek-sdk'] };
     render(
       <SetupWorkspaceStep
@@ -111,8 +111,8 @@ describe('SetupWorkspaceStep harness prerequisites', () => {
     );
 
     expect(screen.getByText('Harness installed')).toBeInTheDocument();
-    expect(screen.getByText(/npm install -g opencode-ai/)).toBeInTheDocument();
-    expect(screen.queryByText(/DeepSeek \(SDK\)/)).toBeNull();
+    expect(screen.getByText(/deepseek-sdk/)).toBeInTheDocument();
+    expect(screen.queryByText(/npm install -g opencode-ai/)).toBeNull();
     machineCapabilities.current = { availableHarnesses: ['cursor-sdk'] };
   });
 });

@@ -363,6 +363,45 @@ describe('DeepseekRpcClient framing and requests', () => {
   });
 });
 
+describe('DeepseekRpcClient child lifecycle', () => {
+  it('exposes the child pid', () => {
+    const peer = new InMemoryPeer();
+    const client = startClient(peer);
+    expect(client.pid).toBe(4242);
+  });
+
+  it('notifies exit listeners with the code and signal and isolates listener faults', async () => {
+    const peer = new InMemoryPeer();
+    const client = startClient(peer);
+    const first: (number | NodeJS.Signals | null)[] = [];
+    const second: (number | NodeJS.Signals | null)[] = [];
+    const removed = vi.fn();
+    client.onExit((code, signal) => {
+      first.push(code, signal);
+      throw new Error('listener fault');
+    });
+    client.onExit((code, signal) => second.push(code, signal));
+    const unsubscribe = client.onExit(removed);
+    unsubscribe();
+
+    peer.emitExit(3, 'SIGTERM');
+    await settle();
+    expect(first).toEqual([3, 'SIGTERM']);
+    expect(second).toEqual([3, 'SIGTERM']);
+    expect(removed).not.toHaveBeenCalled();
+  });
+
+  it('reports a null code and signal when the process exits from a signal only', async () => {
+    const peer = new InMemoryPeer();
+    const client = startClient(peer);
+    const seen: { code: number | null; signal: NodeJS.Signals | null }[] = [];
+    client.onExit((code, signal) => seen.push({ code, signal }));
+    peer.emitExit(null, 'SIGKILL');
+    await settle();
+    expect(seen).toEqual([{ code: null, signal: 'SIGKILL' }]);
+  });
+});
+
 describe('DeepseekRpcClient server requests', () => {
   it('answers approval/request with rejected', async () => {
     const peer = new InMemoryPeer();
@@ -397,6 +436,28 @@ describe('DeepseekRpcClient server requests', () => {
       jsonrpc: '2.0',
       id: 78,
       error: { code: -32601 },
+    });
+  });
+
+  it('uses an installed request handler for approval/request and its result', async () => {
+    const peer = new InMemoryPeer();
+    const client = startClient(peer);
+    client.onRequest(async (method) => {
+      if (method === 'approval/request') return { outcome: 'allowed-once' };
+      throw new Error('unexpected');
+    });
+
+    peer.send({
+      jsonrpc: '2.0',
+      id: 79,
+      method: 'approval/request',
+      params: { sessionId: 's1', toolName: 'bash', callId: 'call-1' },
+    });
+    const response = await peer.nextFrame();
+    expect(response).toEqual({
+      jsonrpc: '2.0',
+      id: 79,
+      result: { outcome: 'allowed-once' },
     });
   });
 

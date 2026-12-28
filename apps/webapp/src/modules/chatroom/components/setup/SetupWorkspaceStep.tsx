@@ -1,6 +1,5 @@
 'use client';
 
-import { filterMainRoomHarnesses } from '@workspace/backend/src/domain/entities/agent';
 import { memo, useCallback, useMemo, useState } from 'react';
 
 import { pickDefaultMachineId } from './pickDefaultMachineId';
@@ -54,12 +53,8 @@ export const SetupWorkspaceStep = memo(function SetupWorkspaceStep({
     [connectedMachines, selectedMachineId]
   );
   const { availableHarnesses } = useMachineCapabilities(selectedMachine?.machineId ?? null);
-  const detectedHarnesses = useMemo(
-    () => filterMainRoomHarnesses(availableHarnesses),
-    [availableHarnesses]
-  );
 
-  const harnessDone = detectedHarnesses.length > 0;
+  const harnessDone = availableHarnesses.length > 0;
   const daemonDone = connectedMachines.length > 0;
 
   const { picker, reset: resetFolderPicker } = useSetupWorkspaceFolderPicker({
@@ -140,7 +135,7 @@ export const SetupWorkspaceStep = memo(function SetupWorkspaceStep({
       <SetupWorkspacePrerequisitesPanel
         daemonDone={daemonDone}
         harnessDone={harnessDone}
-        detectedHarnesses={detectedHarnesses}
+        detectedHarnesses={availableHarnesses}
       />
 
       <SetupMachineSection
@@ -148,7 +143,7 @@ export const SetupWorkspaceStep = memo(function SetupWorkspaceStep({
         connectedMachineIds={connectedMachineIds}
         selectedMachineId={selectedMachineId}
         onSelectMachine={handleSelectMachine}
-        detectedHarnesses={detectedHarnesses}
+        detectedHarnesses={availableHarnesses}
       />
 
       <SetupFolderPickerField

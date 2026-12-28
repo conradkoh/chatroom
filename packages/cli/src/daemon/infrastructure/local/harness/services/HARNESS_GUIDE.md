@@ -2,11 +2,59 @@
 
 End-to-end steps for adding a new remote agent harness to the Chatroom CLI.
 
-**Harness kind:** most harnesses are **SDK-based**: the runtime is a Node SDK (in-process API). `deepseek-sdk` runs a child `dsh --profile sdk` process over stdio JSON-RPC and is direct-harness only. Current harnesses: `cursor-sdk`, `opencode-sdk`, `pi-sdk`, `claude-sdk`, `codex-sdk`, `antigravity-sdk`, `deepseek-sdk`.
+**Harness kind:** most harnesses are **SDK-based**: the runtime is a Node SDK (in-process API). `deepseek-sdk` runs a child `dsh --profile sdk` process over stdio JSON-RPC for main-room and direct-harness sessions. Current harnesses: `cursor-sdk`, `opencode-sdk`, `pi-sdk`, `claude-sdk`, `codex-sdk`, `antigravity-sdk`, `deepseek-sdk`.
 
 Each harness implements the `RemoteAgentService` contract and registers in `init-registry.ts`.
 
-### Native integration
+## Required harness capabilities
+
+A new harness must support both session modes:
+
+- **Direct-harness sessions:** a web-selected session that uses a `BoundHarness` and `DirectHarnessSession` pair.
+- **Main-room team sessions:** a chatroom role that uses the `RemoteAgentService` contract in this guide.
+
+A harness that supports only one session mode is a bug. Do not add a direct-harness-only harness or a main-room-only harness.
+
+A new harness must also integrate with the local AI Gateway when its SDK supports a custom base URL or provider declaration. The harness must show the gateway models in the model selector. See [Local AI Gateway integration](#local-ai-gateway-integration).
+
+This guide covers the main-room half. Follow [`../DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md`](../DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md) for the direct-harness half.
+
+## Local AI Gateway integration
+
+The local AI Gateway routes requests through the saved connections in the AI Gateway app. A new harness must integrate with it when its SDK supports a custom base URL or provider declaration. The gateway models must appear in the model selector.
+
+Use the shared mechanism in `packages/cli/src/daemon/infrastructure/local/harness/gateway-routing/`:
+
+- `constants.ts` defines `GATEWAY_PROVIDER_ID` (`chatroom-local-ai-gateway`) and `GATEWAY_TOKEN_HEADER`.
+- `active-routing.ts` holds the active routing state. `AIGatewayRuntime` in `packages/cli/src/daemon/ai-gateway/` is the only publisher. It publishes routing on start and config changes. It clears routing on stop, start failure, or last deletion.
+- Read active state with `getActiveAIGatewayRouting()`, `getActiveAIGatewayAvailability()`, and the per-harness model accessors. Do not call `setActiveAIGatewayRouting()` from harness code.
+- `opencode-routing.ts`, `pi-routing.ts`, and `deepseek-routing.ts` are the current per-harness helpers. Each helper builds the provider declaration, child environment, or daemon-managed file, and loads model definitions.
+- `selection.ts` defines the `GatewayHarness` union and `assertGatewayModelSelection(model, harness)`. The check refuses a saved gateway selection before spawn when the gateway is disabled, not ready, or missing its model catalog. It never falls back to a direct provider.
+
+Follow these steps for a new harness:
+
+1. Add the harness id to the `GatewayHarness` union in `gateway-routing/selection.ts`.
+2. Add a `<harness>-routing.ts` helper under `gateway-routing/` for the provider declaration, child env, or daemon-managed file.
+3. Add the harness gateway model definitions to `active-routing.ts`. Extend `assertGatewayModelSelection()` to check the harness model catalog.
+4. Include the `chatroom-local-ai-gateway` models in `listModels()` for the main-room `RemoteAgentService` and `listProviders()` for the direct-harness `BoundHarness`.
+5. List the gateway models only while active routing exists. Omit them when the gateway is disabled or not ready.
+6. Call `assertGatewayModelSelection(model, '<harness-id>')` in `spawn()`, `newSession()`, and `resumeSession()` before a child process or session starts. `resumeTurn()` reuses the model chosen at spawn and takes no model argument.
+7. Keep the direct provider entries unchanged. Filter stale gateway entries from already-spawned processes.
+8. Add tests for gateway listing, stale-entry filtering, and selection refusal.
+
+### Gateway exception
+
+Use an exception only when the SDK cannot accept a custom base URL or provider declaration. Record the exception in these places:
+
+1. Leave the harness id out of `GatewayHarness` in `gateway-routing/selection.ts`.
+2. Do not list `chatroom-local-ai-gateway` models for the harness.
+3. State the SDK limitation in the harness section of `packages/cli/README.md`.
+4. Add the limitation to the "Existing harness reference" table in section 7 of this guide.
+5. Record the limitation and the reason in the harness design note under `memory/architecture/`.
+
+Current gateway integrations are `opencode-sdk`, `pi-sdk`, and `deepseek-sdk`. `claude-sdk`, `cursor-sdk`, `codex-sdk`, and `antigravity-sdk` have no gateway integration today. These gaps are existing limitations. They are not acceptable for a new harness.
+
+## Native integration
 
 Harnesses use **native integration**: the chatroom daemon injects tasks directly into the harness session context instead of relying on a blocking `get-next-task` listen loop.
 
@@ -22,7 +70,7 @@ Agents without a harness (`agentType: 'custom'`) are not native. They keep the `
 
 **Current native harnesses:** `cursor-sdk`, `opencode-sdk`, `pi-sdk`, `claude-sdk`, `codex-sdk`, `antigravity-sdk`, `deepseek-sdk`.
 
-`deepseek-sdk` is direct-harness only: its `RemoteAgentService` defines `spawn()` and `resumeTurn()` to throw `DIRECT_HARNESS_ONLY_REFUSAL`, and main-room choices exclude it with `isMainRoomHarness`. A main-room surface that receives a machine report of an excluded harness must name it and print this sentence: DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only. Keep it in the machine report, `chatroom harness status`, and the direct-harness, workspace, and agentic-query controls.
+`deepseek-sdk` serves main-room agents and direct-harness sessions with the same `DeepseekSdkHarness` and `DeepseekSdkSession` runtime. A main-room `spawn()` starts one `dsh --profile sdk` child per open session with the role persona patch, and `stop()` sends protocol `shutdown` before single-PID signals. The role prompt applies through the `sdk` profile patch: one `system-prompt` row clears the default `personaPrefix`, and one inserted plugin row adds an `interpolate: false` section named `deployment:persona-prefix`. The harness reports one `dedicated_system` observation from the first `system/message` event that proves the prompt; a spawned or resumed launch with no live event reports nothing. `resumeTurn()` sends task text through `session/prompt`, never `session/query`. Each committed `assistant/message` emits text and reasoning deltas, and each turn emits exactly one completion. Main-room children start in `workspace-write` with approval requests enabled, and the harness answers a widening `approval/request` with `allowed-once`. A `wantResume` start opens a fresh child and calls `session/resume` for the stored session id. Direct-harness sessions keep their current behavior.
 
 **Turn-end policy:** Native harnesses idle in-process after each turn. The daemon emits `native:waiting` without calling `resumeTurn` when the agent has no active assigned work (`task.acknowledged` / `task.inProgress`). Task injection uses `resumeTurn` only when delivering user work.
 
@@ -55,7 +103,7 @@ Injection wiring:
 Native harnesses use the
 constructed native delivery service for explicit pending-task activation.
 
-### Native multi-turn invariant
+## Native multi-turn invariant
 
 For harnesses that implement `resumeTurn`:
 
@@ -68,12 +116,13 @@ How current native SDKs satisfy (3):
 
 - `cursor-sdk` / `pi-sdk` / `claude-sdk`: new per-turn run; `finish()` emits end.
 - `opencode-sdk`: long-lived session event forwarder; `resumeTurn` calls private `armTurnEnd()` before prompting.
+- `deepseek-sdk`: `resumeTurn` creates one per-turn completion; each settled `turn/end` completes it and emits `onAgentEnd` once. A later `resumeTurn` creates a new completion.
 
 Do **not** add `armTurnEnd` to `RemoteAgentService`.
 
 Regression coverage: unit tests titled `native multi-turn invariant: two resumeTurns each emit onAgentEnd` in `cursor-sdk` and `claude-sdk` agent-service tests. OpenCode is covered by `session-event-forwarder` multi-turn `armTurnEnd` tests.
 
-### Builder delegation: always a fresh session
+## Builder delegation: always a fresh session
 
 Builder role **always** starts a new session per delegation regardless of handoff body content. The planner→builder brief no longer carries a `## Session Augmentation` section. Non-builder roles (planner, enhancer, reviewer) continue to run in their existing session (`none` mode — `wantResume=true`).
 
@@ -304,6 +353,10 @@ Inject optional deps (`sessionMetadataStore`, etc.) for opencode-sdk isolation t
 
 ## 6. New harness checklist
 
+- [ ] Supports both session modes: direct-harness sessions and main-room team sessions (see "Required harness capabilities")
+- [ ] Direct-harness adapter added under `adapters/<name>/` (see [`../DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md`](../DIRECT_HARNESS_IMPLEMENTATION_GUIDE.md))
+- [ ] Local AI Gateway integrated where the SDK allows: gateway models in `listModels()` and `listProviders()`, and `assertGatewayModelSelection()` before spawn or session creation
+- [ ] Gateway exception recorded when the SDK cannot route through the gateway (see "Gateway exception")
 - [ ] `RemoteAgentService` fully implemented
 - [ ] Extends `BaseCLIAgentService` (or documents why not)
 - [ ] Lazy SDK load, keeper + async IIFE spawn, and `stop` override (see §3)
@@ -311,7 +364,6 @@ Inject optional deps (`sessionMetadataStore`, etc.) for opencode-sdk isolation t
 - [ ] `index.ts` barrel export
 - [ ] Registered in `init-registry.ts`
 - [ ] `init-registry.test.ts` updated
-- [ ] Decide if the harness runs as a main-room agent or direct-harness only. For direct-harness only, add it to `MAIN_ROOM_EXCLUDED_HARNESSES` in `services/backend/src/domain/entities/agent.ts` and confirm the main-room surfaces exclude it and print the `directHarnessOnlyInstalledNotice` sentence: `services/backend/src/domain/usecase/agent/get-agent-model-options.ts`, `services/backend/src/domain/usecase/agent/get-agent-config-for-start.ts`, `chatroom agent config models` (`packages/cli/src/commands/agent/index.ts`), the setup and switch-workspace steps, and the agent controls.
 - [ ] Add the harness surface assertions to `apps/webapp/tests/e2e/specs/downstream/deepseek-harness-surfaces.spec.ts`.
 - [ ] Unit tests with mocked `deps` (and mocked SDK if applicable)
 - [ ] No changes to daemon/use-case layers unless the contract requires it
@@ -320,13 +372,17 @@ Inject optional deps (`sessionMetadataStore`, etc.) for opencode-sdk isolation t
 
 ## 7. Existing harness reference
 
-| ID             | Kind                           | Key files                                                                  |
-| -------------- | ------------------------------ | -------------------------------------------------------------------------- |
-| `claude-sdk`   | SDK                            | `claude-sdk/claude-sdk-agent-service.ts`, `claude-sdk-stream-adapter.ts`   |
-| `pi-sdk`       | SDK                            | `pi-sdk/pi-sdk-agent-service.ts`, `pi-sdk-stream-adapter.ts`               |
-| `cursor-sdk`   | SDK                            | `cursor-sdk/cursor-sdk-agent-service.ts`, `cursor-sdk-stream-adapter.ts`   |
-| `opencode-sdk` | SDK (server)                   | `opencode-sdk/opencode-sdk-agent-service.ts`, `session-event-forwarder.ts` |
-| `deepseek-sdk` | Child process (stdio JSON-RPC) | `deepseek-sdk/deepseek-sdk-agent-service.ts`, `deepseek-sdk-package.ts`    |
+| ID                | Kind                           | Direct harness | AI Gateway | Key files                                                                  |
+| ----------------- | ------------------------------ | -------------- | ---------- | -------------------------------------------------------------------------- |
+| `claude-sdk`      | SDK                            | Yes            | No         | `claude-sdk/claude-sdk-agent-service.ts`, `claude-sdk-stream-adapter.ts`   |
+| `pi-sdk`          | SDK                            | Yes            | Yes        | `pi-sdk/pi-sdk-agent-service.ts`, `pi-sdk-stream-adapter.ts`               |
+| `cursor-sdk`      | SDK                            | Yes            | No         | `cursor-sdk/cursor-sdk-agent-service.ts`, `cursor-sdk-stream-adapter.ts`   |
+| `opencode-sdk`    | SDK (server)                   | Yes            | Yes        | `opencode-sdk/opencode-sdk-agent-service.ts`, `session-event-forwarder.ts` |
+| `deepseek-sdk`    | Child process (stdio JSON-RPC) | Yes            | Yes        | `deepseek-sdk/deepseek-sdk-agent-service.ts`, `deepseek-sdk-package.ts`    |
+| `codex-sdk`       | SDK                            | No             | No         | `codex-sdk/codex-sdk-agent-service.ts`, `codex-sdk-model-catalog.ts`       |
+| `antigravity-sdk` | Python sidecar (JSON-RPC)      | No             | No         | `antigravity-sdk/antigravity-sdk-agent-service.ts`                         |
+
+`codex-sdk` and `antigravity-sdk` have no direct-harness adapter. `claude-sdk`, `cursor-sdk`, `codex-sdk`, and `antigravity-sdk` have no local AI Gateway integration. These gaps are existing limitations. They are not acceptable for a new harness.
 
 ---
 
@@ -334,15 +390,16 @@ Inject optional deps (`sessionMetadataStore`, etc.) for opencode-sdk isolation t
 
 When a new `agent.requestStart` arrives for the same chatroom+role, the daemon treats it as an idempotent ensure request. A live tracked process is kept, and the request returns `already_started`. The existing kill/replace path is reserved for explicit restart operations and for recovering persisted orphan processes after a daemon restart.
 
-| Harness        | Tracked PID              | Process model                     | `stop()` behavior                                                                                         | requestStart behavior                                       | Persisted orphan                       |
-| -------------- | ------------------------ | --------------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------- |
-| `opencode-sdk` | `opencode serve` server  | SDK client in-process + server PG | Override: forwarder stop → `session.interrupt` → base stop; removes session metadata                      | idempotent when live; restart uses `doStop` → override stop | `stopPersistedProcess` → override stop |
-| `cursor-sdk`   | Keeper `node -e …` child | SDK in-process + keeper PG        | Override: abort resume wait → `run.cancel` → `agent.close` (skipped when `preserveForResume`) → base stop | `doStop` → override stop                                    | `stopPersistedProcess` → override stop |
-| `claude-sdk`   | Keeper `node -e …` child | SDK in-process + keeper PG        | Override: abort resume wait → `query.interrupt()` → base stop                                             | `doStop` → override stop                                    | `stopPersistedProcess` → override stop |
+| Harness        | Tracked PID               | Process model                     | `stop()` behavior                                                                                                       | requestStart behavior                                       | Persisted orphan                       |
+| -------------- | ------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------- |
+| `opencode-sdk` | `opencode serve` server   | SDK client in-process + server PG | Override: forwarder stop → `session.interrupt` → base stop; removes session metadata                                    | idempotent when live; restart uses `doStop` → override stop | `stopPersistedProcess` → override stop |
+| `cursor-sdk`   | Keeper `node -e …` child  | SDK in-process + keeper PG        | Override: abort resume wait → `run.cancel` → `agent.close` (skipped when `preserveForResume`) → base stop               | `doStop` → override stop                                    | `stopPersistedProcess` → override stop |
+| `claude-sdk`   | Keeper `node -e …` child  | SDK in-process + keeper PG        | Override: abort resume wait → `query.interrupt()` → base stop                                                           | `doStop` → override stop                                    | `stopPersistedProcess` → override stop |
+| `deepseek-sdk` | `dsh --profile sdk` child | Child process + stdio JSON-RPC    | Override: protocol `shutdown` drains persistence, then single-PID SIGTERM → poll → SIGKILL; removes the patch directory | idempotent when live; restart uses `doStop` → override stop | `stopPersistedProcess` → override stop |
 
-Native harnesses (`cursor-sdk`, `opencode-sdk`, `pi-sdk`, `claude-sdk`, `codex-sdk`, `antigravity-sdk`) idle in-process after each turn; the daemon injects tasks via `resumeTurnForSlot` instead of turn-end auto-resume.
+Native harnesses (`cursor-sdk`, `opencode-sdk`, `pi-sdk`, `claude-sdk`, `codex-sdk`, `antigravity-sdk`, `deepseek-sdk`) idle in-process after each turn; the daemon injects tasks via `resumeTurnForSlot` instead of turn-end auto-resume.
 
-`deepseek-sdk` is direct-harness only: it refuses main-room `spawn` and `resumeTurn` with `DIRECT_HARNESS_ONLY_REFUSAL` and is excluded from main-room choices with `filterMainRoomHarnesses`. A main-room surface that receives a machine report of an excluded harness must name it and print this sentence: DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only.
+`deepseek-sdk` runs both main-room and direct-harness sessions. A main-room child boots with `DSH_PERMISSION_MODE=workspace-write` and a widening `approval/request` gets `{ outcome: 'allowed-once' }`. Task text uses `session/prompt` only. One live child serves one session id, and `stop()` sends protocol `shutdown` then single-PID signals; it never signals the process group. A `wantResume` start stops the old child for the session id, opens a fresh child, and calls `session/resume`. Direct-harness sessions keep their current `DeepseekSdkHarness` and `DeepseekSdkSession` behavior.
 
 A **restart** always kills via `doStop` regardless of resume state; a repeated
 `requestStart` is an idempotent ensure when the daemon still tracks a live PID.

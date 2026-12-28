@@ -1,6 +1,5 @@
 'use client';
 
-import { filterMainRoomHarnesses } from '@workspace/backend/src/domain/entities/agent';
 import { Loader2 } from 'lucide-react';
 import { useRef } from 'react';
 
@@ -49,8 +48,7 @@ export function SwitchWorkspaceReviewStep({ flow }: { flow: SwitchWorkspaceFlow 
   if (!target || !from) return null;
 
   // Unknown target data (still loading, or never reported) is null: the preview judges nothing.
-  const targetHarnesses =
-    !capsLoading && reported ? filterMainRoomHarnesses(availableHarnesses) : null;
+  const targetHarnesses = !capsLoading && reported ? availableHarnesses : null;
   const preview = buildCarryOverPreview(
     configs,
     { machineId: from.machineId, workingDir: from.workingDir },

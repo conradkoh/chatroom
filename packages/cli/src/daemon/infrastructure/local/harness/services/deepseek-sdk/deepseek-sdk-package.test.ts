@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   DEEPSEEK_INSTALL_REMEDY,
+  DEEPSEEK_MAIN_ROOM_PERMISSION_MODE,
   DEEPSEEK_NODE_RANGE,
   buildDeepseekChildEnv,
   deepseekHomePath,
@@ -281,6 +282,24 @@ describe('deepseekLaunchArgs', () => {
       '/tmp/deepseek-gateway.patch.yml',
     ]);
   });
+
+  it('accepts multiple patch paths in order and drops undefined and empty entries', () => {
+    expect(deepseekLaunchArgs('/tmp/gateway.patch.yml', '/tmp/main-room.patch.yml')).toEqual([
+      '--profile',
+      'sdk',
+      '--patch',
+      '/tmp/gateway.patch.yml',
+      '--patch',
+      '/tmp/main-room.patch.yml',
+    ]);
+    expect(deepseekLaunchArgs(undefined, '/tmp/main-room.patch.yml')).toEqual([
+      '--profile',
+      'sdk',
+      '--patch',
+      '/tmp/main-room.patch.yml',
+    ]);
+    expect(deepseekLaunchArgs('', undefined)).toEqual(['--profile', 'sdk']);
+  });
 });
 
 describe('buildDeepseekChildEnv', () => {
@@ -323,6 +342,22 @@ describe('buildDeepseekChildEnv', () => {
     expect(env.CHATROOM_LOCAL_AI_GATEWAY_TOKEN).toBeUndefined();
     expect(env.CHATROOM_LOCAL_AI_GATEWAY_API_KEY).toBeUndefined();
     expect(env.DSH_HOME).toBe('/daemon/manager/deepseek-home');
+  });
+
+  it('sets the main-room permission mode to workspace-write', () => {
+    expect(DEEPSEEK_MAIN_ROOM_PERMISSION_MODE).toBe('workspace-write');
+  });
+
+  it('sets an explicit permission mode over an inherited value', () => {
+    const env = buildDeepseekChildEnv({
+      baseEnv: { DSH_PERMISSION_MODE: 'danger-full-access' },
+      dshHome: '/daemon/manager/deepseek-home',
+      gatewayModelsActive: false,
+      permissionMode: 'workspace-write',
+    });
+    expect(env.DSH_PERMISSION_MODE).toBe('workspace-write');
+    expect(env.DSH_HOME).toBe('/daemon/manager/deepseek-home');
+    expect(env.DSH_TELEMETRY_MODE).toBe('DISABLED');
   });
 
   it('rejects an empty DSH_HOME', () => {

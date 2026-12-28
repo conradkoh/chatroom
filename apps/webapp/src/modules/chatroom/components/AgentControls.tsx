@@ -388,7 +388,6 @@ export function useAgentControls({
     runningAgentConfig,
     displayAgentConfig,
     availableHarnessesForMachine,
-    directHarnessOnlyForMachine,
     harnessVersionsForMachine,
   } = useAgentDerivations({
     role,
@@ -561,8 +560,6 @@ export function useAgentControls({
     runningAgentConfig,
     displayAgentConfig,
     availableHarnessesForMachine,
-    /** The reported harnesses this machine cannot use for a main-room agent. */
-    directHarnessOnlyForMachine,
     harnessVersionsForMachine,
     /** The machine harness list is still resolving. */
     harnessListLoading: harnessesLoading,
