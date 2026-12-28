@@ -16,7 +16,11 @@ import React, {
 
 import { ChatroomActionsMenu } from './ChatroomActionsMenu';
 import { ChatroomFavoriteButton } from './ChatroomFavoriteButton';
-import { isChatroomShownInTab, type TabType } from './chatroomSelectorModel';
+import {
+  isChatroomShownInTab,
+  type NewEphemeralChatroomHandler,
+  type TabType,
+} from './chatroomSelectorModel';
 import { ChatroomStatusIndicator } from './ChatroomStatusIndicator';
 import { ListingEphemeralChildren } from './ListingEphemeralChildren';
 import { useChatroomOpening } from './useChatroomOpening';
@@ -58,7 +62,7 @@ interface ChatroomTableRowProps {
   onSelect: (chatroomId: string) => void;
   onToggleFavorite: (e: React.MouseEvent, chatroomId: string) => void;
   onArchive: (e: React.MouseEvent, chatroomId: string) => void;
-  onNewEphemeralChatroom: (chatroomId: string, trigger: HTMLButtonElement | null) => void;
+  onNewEphemeralChatroom: NewEphemeralChatroomHandler;
   /** Stable ref object, so a table re-render never detaches the row node. */
   rowRef: RefObject<HTMLDivElement | null>;
 }
@@ -73,7 +77,7 @@ function ChatroomTableRow({
   onNewEphemeralChatroom,
   rowRef,
 }: ChatroomTableRowProps) {
-  const canArchive = !isChatroomCompleted(chatroom, status?.state);
+  const completed = isChatroomCompleted(chatroom, status?.state);
   const { opening, handleSelect } = useChatroomOpening(onSelect, chatroom._id);
 
   return (
@@ -122,8 +126,8 @@ function ChatroomTableRow({
       <StopClickPropagation className="flex items-center justify-center">
         <ChatroomActionsMenu
           chatroomId={chatroom._id}
-          canArchive={canArchive}
-          allowNewEphemeral={canArchive}
+          canArchive={!completed}
+          allowNewEphemeral={!completed}
           triggerHoverClassName="hover:bg-chatroom-bg-tertiary"
           onArchive={(e) => onArchive(e, chatroom._id)}
           onNewEphemeralChatroom={onNewEphemeralChatroom}
@@ -138,7 +142,7 @@ interface ChatroomTableProps {
   statuses: ReadonlyMap<string, ChatroomStatus>;
   onSelect: (chatroomId: string) => void;
   activeTab: TabType;
-  onNewEphemeralChatroom: (chatroomId: string, trigger: HTMLButtonElement | null) => void;
+  onNewEphemeralChatroom: NewEphemeralChatroomHandler;
 }
 
 function getRowFocusRef(

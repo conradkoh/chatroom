@@ -1,7 +1,7 @@
 'use client';
 
 import { ChatroomCard } from './ChatroomCard';
-import type { TabType } from './chatroomSelectorModel';
+import type { NewEphemeralChatroomHandler, TabType } from './chatroomSelectorModel';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
 
 import { useIsDesktop } from '@/hooks/useIsDesktop';
@@ -19,7 +19,7 @@ export function ChatroomCardGrid({
   chatrooms: ChatroomWithStatus[];
   onSelect: (chatroomId: string) => void;
   activeTab: TabType;
-  onNewEphemeralChatroom: (chatroomId: string, trigger: HTMLButtonElement | null) => void;
+  onNewEphemeralChatroom: NewEphemeralChatroomHandler;
 }) {
   // One media query for the whole grid, not one per card.
   const showEphemeralChildren = !useIsDesktop();

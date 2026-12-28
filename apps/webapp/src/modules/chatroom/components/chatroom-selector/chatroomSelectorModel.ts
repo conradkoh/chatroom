@@ -1,3 +1,5 @@
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
 import { isChatroomCompleted } from '../../viewModels/chatroomViewModel';
 
@@ -5,6 +7,15 @@ import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 
 export type TabType = 'current' | 'complete';
 export type ViewMode = 'grid' | 'table';
+
+/**
+ * Opens the New Ephemeral Chatroom dialog for one listed chatroom.
+ * `trigger` is the "Chatroom actions" button to focus again when the dialog closes.
+ */
+export type NewEphemeralChatroomHandler = (
+  chatroomId: Id<'chatroom_rooms'>,
+  trigger: HTMLButtonElement | null
+) => void;
 
 /**
  * Filters chatrooms by a search query.

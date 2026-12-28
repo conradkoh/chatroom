@@ -10,7 +10,12 @@ import {
   ChatroomTabBar,
   FavoritesSection,
 } from './ChatroomSelectorChrome';
-import { filterChatrooms, type TabType, type ViewMode } from './chatroomSelectorModel';
+import {
+  filterChatrooms,
+  type NewEphemeralChatroomHandler,
+  type TabType,
+  type ViewMode,
+} from './chatroomSelectorModel';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
 import { openContextManagedDialog } from '../../context/contextManagedDialogsController';
 import { InterruptedImportNotice } from '../../features/transfer/components/InterruptedImportNotice';
@@ -45,10 +50,11 @@ export function ChatroomBrowser({
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
+  // The chosen chatroom keeps the host mounted after the first open; `open` selects
+  // the dialog, so closing never unmounts and never needs a fallback parent.
   const [newEphemeralParentId, setNewEphemeralParentId] = useState<Id<'chatroom_rooms'> | null>(
     null
   );
-  const [newEphemeralHostMounted, setNewEphemeralHostMounted] = useState(false);
   const newEphemeralTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const handleClearSearch = useCallback(() => {
@@ -56,11 +62,10 @@ export function ChatroomBrowser({
     searchInputRef.current?.focus();
   }, []);
 
-  const handleNewEphemeralChatroom = useCallback(
-    (chatroomId: string, trigger: HTMLButtonElement | null) => {
+  const handleNewEphemeralChatroom = useCallback<NewEphemeralChatroomHandler>(
+    (chatroomId, trigger) => {
       newEphemeralTriggerRef.current = trigger;
-      setNewEphemeralParentId(chatroomId as Id<'chatroom_rooms'>);
-      setNewEphemeralHostMounted(true);
+      setNewEphemeralParentId(chatroomId);
       openContextManagedDialog('new-ephemeral-chatroom');
     },
     []
@@ -69,7 +74,6 @@ export function ChatroomBrowser({
   const handleNewEphemeralAfterClose = useCallback(() => {
     const trigger = newEphemeralTriggerRef.current;
     newEphemeralTriggerRef.current = null;
-    setNewEphemeralParentId(null);
     setTimeout(() => {
       if (trigger?.isConnected) trigger.focus();
       else searchInputRef.current?.focus();
@@ -130,9 +134,9 @@ export function ChatroomBrowser({
           onNewEphemeralChatroom={handleNewEphemeralChatroom}
         />
       )}
-      {newEphemeralHostMounted && (
+      {newEphemeralParentId !== null && (
         <NewEphemeralChatroomDialog
-          parentChatroomId={(newEphemeralParentId ?? chatrooms[0]._id) as Id<'chatroom_rooms'>}
+          parentChatroomId={newEphemeralParentId}
           onAfterClose={handleNewEphemeralAfterClose}
         />
       )}

@@ -6,8 +6,9 @@ import type { EphemeralEligibility } from '@workspace/backend/src/domain/usecase
 import { useSessionQuery } from 'convex-helpers/react/sessions';
 import { CheckCircle, MoreVertical, Plus } from 'lucide-react';
 import type React from 'react';
-import { useMemo, useRef } from 'react';
+import { useRef } from 'react';
 
+import type { NewEphemeralChatroomHandler } from './chatroomSelectorModel';
 import { NEW_EPHEMERAL_CHATROOM_LABEL } from '../ephemeral/ephemeralCopy';
 import { listingNewEphemeralEntryState } from '../ephemeral/newEphemeralEntry';
 
@@ -27,7 +28,7 @@ export interface ChatroomActionsMenuProps {
   /** Per-surface trigger hover colour: the grid card and the table row use different tokens. */
   triggerHoverClassName: string;
   onArchive: (e: React.MouseEvent) => void;
-  onNewEphemeralChatroom: (chatroomId: string, trigger: HTMLButtonElement | null) => void;
+  onNewEphemeralChatroom: NewEphemeralChatroomHandler;
 }
 
 // fallow-ignore-next-line complexity
@@ -39,11 +40,13 @@ export function ChatroomActionsMenu({
   onArchive,
   onNewEphemeralChatroom,
 }: ChatroomActionsMenuProps) {
+  // The listing model types `_id` as string; the Convex query needs the branded id.
+  const parentChatroomId = chatroomId as Id<'chatroom_rooms'>;
   const eligibility: EphemeralEligibility | undefined = useSessionQuery(
     api.chatrooms.getEphemeralEligibility,
-    allowNewEphemeral ? { parentChatroomId: chatroomId as Id<'chatroom_rooms'> } : 'skip'
+    allowNewEphemeral ? { parentChatroomId } : 'skip'
   );
-  const entry = useMemo(() => listingNewEphemeralEntryState(eligibility), [eligibility]);
+  const entry = listingNewEphemeralEntryState(eligibility);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   // Both hooks run before this return.
@@ -51,7 +54,7 @@ export function ChatroomActionsMenu({
 
   const handleNewEphemeral = (e: React.MouseEvent<HTMLDivElement>) => {
     e.stopPropagation();
-    onNewEphemeralChatroom(chatroomId, triggerRef.current);
+    onNewEphemeralChatroom(parentChatroomId, triggerRef.current);
   };
 
   return (

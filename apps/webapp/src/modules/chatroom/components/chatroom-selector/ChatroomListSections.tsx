@@ -1,7 +1,7 @@
 'use client';
 
 import { ChatroomCardGrid } from './ChatroomCardGrid';
-import type { TabType, ViewMode } from './chatroomSelectorModel';
+import type { NewEphemeralChatroomHandler, TabType, ViewMode } from './chatroomSelectorModel';
 import { ChatroomTable } from './ChatroomTable';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
 import { RECENCY_SECTIONS } from '../../utils/partitionChatroomListing';
@@ -20,7 +20,7 @@ interface ChatroomListProps {
   searchQuery: string;
   onSelect: (chatroomId: string) => void;
   activeTab: TabType;
-  onNewEphemeralChatroom: (chatroomId: string, trigger: HTMLButtonElement | null) => void;
+  onNewEphemeralChatroom: NewEphemeralChatroomHandler;
 }
 
 function EmptyListMessage({ message }: { message: string }) {

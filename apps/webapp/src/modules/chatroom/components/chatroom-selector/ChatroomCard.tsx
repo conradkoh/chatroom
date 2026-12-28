@@ -7,7 +7,11 @@ import React, { memo, useCallback, useRef, useState } from 'react';
 
 import { ChatroomActionsMenu } from './ChatroomActionsMenu';
 import { ChatroomFavoriteButton } from './ChatroomFavoriteButton';
-import { isChatroomShownInTab, type TabType } from './chatroomSelectorModel';
+import {
+  isChatroomShownInTab,
+  type NewEphemeralChatroomHandler,
+  type TabType,
+} from './chatroomSelectorModel';
 import { ChatroomStatusIndicator } from './ChatroomStatusIndicator';
 import { ListingEphemeralChildren } from './ListingEphemeralChildren';
 import { useChatroomOpening } from './useChatroomOpening';
@@ -26,7 +30,7 @@ export interface ChatroomCardProps {
   activeTab: TabType;
   /** Below 1024px the `/app` listing nests this card's ephemeral children under it. */
   showEphemeralChildren?: boolean;
-  onNewEphemeralChatroom: (chatroomId: string, trigger: HTMLButtonElement | null) => void;
+  onNewEphemeralChatroom: NewEphemeralChatroomHandler;
 }
 
 /** Live activity and state for one chatroom. Both are undefined until the status arrives. */
