@@ -240,6 +240,10 @@ The header shows in the main content column in normal flow for a non-archived
 ephemeral child in `preparing`, `starting`, or `failed`. It is hidden for
 `ready`, archived, `deleting`, and `delete-failed`.
 
+The header stacks vertically at every width. The heading block sits above the
+body. The three steps form a vertical checklist. In the failed state, the failed
+step line sits above `Retry setup`.
+
 - It shows the waiting heading and subline for `preparing`, `starting`, and
   `failed`, the three steps in host order, the failure block, the failed step
   line, the credential warning while active with no failure, and `Retry setup`

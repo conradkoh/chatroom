@@ -385,6 +385,34 @@ async function expectNoHorizontalScroll(page: Page): Promise<void> {
   );
 }
 
+async function expectVerticalSetupHeader(header: Locator): Promise<void> {
+  const steps = header.getByTestId('run-steps');
+  const stepsBox = await steps.boundingBox();
+  expect(stepsBox).not.toBeNull();
+
+  for (const above of [
+    header.getByRole('heading', { name: 'Setting up a new chatroom' }),
+    header.getByText('This takes a few minutes.'),
+  ]) {
+    const box = await above.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(stepsBox!.y + 0.5);
+  }
+
+  const rows = [
+    header.getByTestId('run-step-claim-host'),
+    header.getByTestId('run-step-copy-workspace'),
+    header.getByTestId('run-step-register-workspace'),
+  ];
+  const boxes = await Promise.all(rows.map((row) => row.boundingBox()));
+  for (const box of boxes) {
+    expect(box).not.toBeNull();
+    expect(Math.abs(box!.x - boxes[0]!.x)).toBeLessThanOrEqual(0.5);
+  }
+  expect(boxes[0]!.y).toBeLessThan(boxes[1]!.y);
+  expect(boxes[1]!.y).toBeLessThan(boxes[2]!.y);
+}
+
 const APP_LISTING_VIEWPORTS = [
   { name: 'small', width: 320, height: 568 },
   { name: 'phone', width: 390, height: 844 },
@@ -1274,6 +1302,7 @@ for (const viewport of VIEWPORTS) {
           await expect(page.getByRole('dialog')).toHaveCount(0);
           await expect(page.getByRole('button', { name: 'Open setup' })).toHaveCount(0);
           await expect(header.getByRole('button')).toHaveCount(0);
+          await expectVerticalSetupHeader(header);
           await expectNoHorizontalScroll(page);
 
           await page.reload();
@@ -1281,6 +1310,7 @@ for (const viewport of VIEWPORTS) {
           await expect(header).toHaveAttribute('data-phase', phase);
           await expect(page.getByRole('dialog')).toHaveCount(0);
           await expect(page.getByRole('button', { name: 'Open setup' })).toHaveCount(0);
+          await expectVerticalSetupHeader(header);
 
           const composer = page.locator('[data-main-chat-composer]').first();
           await expect(composer).toBeVisible({ timeout: 15_000 });
@@ -1315,6 +1345,12 @@ for (const viewport of VIEWPORTS) {
         const retry = header.getByRole('button', { name: 'Retry setup' });
         await expect(retry).toHaveCount(1);
         await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expectVerticalSetupHeader(header);
+        const failedStepBox = await header.getByTestId('run-failed-step').boundingBox();
+        const retryBox = await retry.boundingBox();
+        expect(failedStepBox).not.toBeNull();
+        expect(retryBox).not.toBeNull();
+        expect(failedStepBox!.y + failedStepBox!.height).toBeLessThanOrEqual(retryBox!.y + 0.5);
 
         await enableNextRetrySetupDelay(page);
         await retry.click();
