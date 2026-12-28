@@ -1950,6 +1950,137 @@ test.describe('ephemeral chatroom /app listing', { tag: [TAG_DOWNSTREAM] }, () =
   );
 });
 
+for (const viewport of VIEWPORTS) {
+  test.describe(
+    `ephemeral chatroom /app listing entry (${viewport.name})`,
+    { tag: [TAG_DOWNSTREAM] },
+    () => {
+      test.use({ viewport: { width: viewport.width, height: viewport.height } });
+      test.describe.configure({ timeout: 120_000 });
+
+      test('opens the dialog from the card and table menus and closes it by each path', async ({
+        authenticatedPage: page,
+      }) => {
+        const room = await createParent(page);
+        await seedEligibility(room, 'eligible');
+        await page.goto('/app');
+        await waitForAppListingReady(page);
+
+        const card = page.locator(
+          `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.parentChatroomId}"]`
+        );
+        const cardTrigger = card.getByRole('button', { name: 'Chatroom actions' });
+        const dialog = page.getByRole('dialog');
+
+        const openFromCard = async () => {
+          await cardTrigger.click();
+          const item = page.getByRole('menuitem', { name: /New Ephemeral Chatroom/i });
+          await expect(item).toBeVisible();
+          await expect(item).not.toHaveAttribute('aria-disabled', 'true');
+          await item.click();
+          await expect(dialog).toBeVisible();
+          await expect(page.getByRole('textbox', { name: 'First message' })).toBeFocused();
+          expect(new URL(page.url()).pathname).toBe('/app');
+        };
+
+        const expectClosed = async (trigger: Locator) => {
+          await expect(dialog).toHaveCount(0);
+          await expect(trigger).toBeFocused();
+        };
+
+        await openFromCard();
+        await page.keyboard.press('Escape');
+        await expectClosed(cardTrigger);
+        await expectNoHorizontalScroll(page);
+
+        await openFromCard();
+        await dialog.getByRole('button', { name: 'Cancel' }).click();
+        await expectClosed(cardTrigger);
+
+        await openFromCard();
+        await dialog.getByRole('button', { name: 'Close' }).click();
+        await expectClosed(cardTrigger);
+
+        if (viewport.name === 'desktop') {
+          await openFromCard();
+          await page.mouse.click(8, 8);
+          await expectClosed(cardTrigger);
+        }
+        await expectNoHorizontalScroll(page);
+
+        await page.getByTitle('Table view').click();
+        const row = page.locator(
+          `[data-testid="chatroom-table-row"][data-chatroom-id="${room.parentChatroomId}"]`
+        );
+        const rowTrigger = row.getByRole('button', { name: 'Chatroom actions' });
+
+        await rowTrigger.click();
+        const rowItem = page.getByRole('menuitem', { name: /New Ephemeral Chatroom/i });
+        await expect(rowItem).toBeVisible();
+        await expect(rowItem).not.toHaveAttribute('aria-disabled', 'true');
+        await rowItem.click();
+        await expect(dialog).toBeVisible();
+        await expect(page.getByRole('textbox', { name: 'First message' })).toBeFocused();
+        expect(new URL(page.url()).pathname).toBe('/app');
+        await page.keyboard.press('Escape');
+        await expectClosed(rowTrigger);
+        await expectNoHorizontalScroll(page);
+      });
+
+      test('disables the listing item with its reason and creates a child from the listing', async ({
+        authenticatedPage: page,
+      }) => {
+        const room = await createParent(page);
+        await seedEligibility(room, 'host-offline');
+        await page.goto('/app');
+        await waitForAppListingReady(page);
+
+        await page.getByTitle('Table view').click();
+        const row = page.locator(
+          `[data-testid="chatroom-table-row"][data-chatroom-id="${room.parentChatroomId}"]`
+        );
+        const rowTrigger = row.getByRole('button', { name: 'Chatroom actions' });
+        await rowTrigger.click();
+        const disabledItem = page.getByRole('menuitem', { name: /New Ephemeral Chatroom/i });
+        await expect(disabledItem).toBeVisible();
+        await expect(disabledItem).toHaveAttribute('aria-disabled', 'true');
+        await expect(disabledItem).toContainText('The workspace host is offline.');
+        await disabledItem.click({ force: true });
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        expect(new URL(page.url()).pathname).toBe('/app');
+        await expectNoHorizontalScroll(page);
+
+        await page.keyboard.press('Escape');
+        await seedEligibility(room, 'eligible');
+        await rowTrigger.click();
+        const enabledItem = page.getByRole('menuitem', { name: /New Ephemeral Chatroom/i });
+        await expect(enabledItem).toBeVisible();
+        await expect(enabledItem).not.toHaveAttribute('aria-disabled', 'true', { timeout: 15_000 });
+        await enabledItem.click();
+        const dialog = page.getByRole('dialog');
+        await expect(dialog).toBeVisible();
+        await dialog.getByRole('button', { name: 'Create Chatroom' }).click();
+        await expect
+          .poll(() => new URL(page.url()).pathname, { timeout: 15_000 })
+          .toBe('/app/chatroom');
+        const childId = new URL(page.url()).searchParams.get('id');
+        expect(childId).toBeTruthy();
+        expect(childId).not.toBe(room.parentChatroomId);
+        await expect(dialog).toHaveCount(0);
+        const stored = await room.client.query(api.chatrooms.get, {
+          sessionId: room.sessionId,
+          chatroomId: childId as Id<'chatroom_rooms'>,
+        });
+        expect(stored).toMatchObject({
+          type: 'ephemeral',
+          parentChatroomId: room.parentChatroomId,
+        });
+        await expectNoHorizontalScroll(page);
+      });
+    }
+  );
+}
+
 test.describe(
   'ephemeral chatroom /app cleanup recovery actions',
   { tag: [TAG_DOWNSTREAM, TAG_MAIN] },
