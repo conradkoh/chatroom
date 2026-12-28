@@ -20,7 +20,7 @@ export interface SeededChatroom extends UserSession {
 }
 
 /** Creates a Convex client for the same deployment the webapp reaches. */
-export function convexClient(): ConvexHttpClient {
+function convexClient(): ConvexHttpClient {
   return new ConvexHttpClient(getConvexUrl());
 }
 
@@ -54,11 +54,6 @@ export async function createChatroom(
     });
   }
   return { ...session, chatroomId };
-}
-
-/** Connects to the deployment from a session already read from the page. */
-export function sessionClient(sessionId: SessionId): UserSession {
-  return { client: convexClient(), sessionId };
 }
 
 /** Navigates to a chatroom and closes the setup checklist only when it appears. */
