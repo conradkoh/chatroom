@@ -58,6 +58,7 @@ interface ChatroomTableRowProps {
   onSelect: (chatroomId: string) => void;
   onToggleFavorite: (e: React.MouseEvent, chatroomId: string) => void;
   onArchive: (e: React.MouseEvent, chatroomId: string) => void;
+  onNewEphemeralChatroom: (chatroomId: string, trigger: HTMLButtonElement | null) => void;
   /** Stable ref object, so a table re-render never detaches the row node. */
   rowRef: RefObject<HTMLDivElement | null>;
 }
@@ -69,6 +70,7 @@ function ChatroomTableRow({
   onSelect,
   onToggleFavorite,
   onArchive,
+  onNewEphemeralChatroom,
   rowRef,
 }: ChatroomTableRowProps) {
   const canArchive = !isChatroomCompleted(chatroom, status?.state);
@@ -81,6 +83,8 @@ function ChatroomTableRow({
       tabIndex={0}
       aria-busy={opening}
       data-opening={opening}
+      data-testid="chatroom-table-row"
+      data-chatroom-id={chatroom._id}
       className={cn(
         'grid grid-cols-[32px_1fr_auto_40px] gap-4 px-4 py-3 border-b border-chatroom-border last:border-b-0 hover:bg-chatroom-bg-hover transition-all duration-100 text-left w-full cursor-pointer',
         opening && 'bg-chatroom-bg-hover cursor-progress'
@@ -117,9 +121,12 @@ function ChatroomTableRow({
       {/* Actions */}
       <StopClickPropagation className="flex items-center justify-center">
         <ChatroomActionsMenu
+          chatroomId={chatroom._id}
           canArchive={canArchive}
+          allowNewEphemeral={canArchive}
           triggerHoverClassName="hover:bg-chatroom-bg-tertiary"
           onArchive={(e) => onArchive(e, chatroom._id)}
+          onNewEphemeralChatroom={onNewEphemeralChatroom}
         />
       </StopClickPropagation>
     </div>
@@ -131,6 +138,7 @@ interface ChatroomTableProps {
   statuses: ReadonlyMap<string, ChatroomStatus>;
   onSelect: (chatroomId: string) => void;
   activeTab: TabType;
+  onNewEphemeralChatroom: (chatroomId: string, trigger: HTMLButtonElement | null) => void;
 }
 
 function getRowFocusRef(
@@ -153,6 +161,7 @@ export const ChatroomTable = memo(function ChatroomTable({
   statuses,
   onSelect,
   activeTab,
+  onNewEphemeralChatroom,
 }: ChatroomTableProps) {
   const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
   const [pendingArchiveChatroomId, setPendingArchiveChatroomId] = useState<string | null>(null);
@@ -222,6 +231,7 @@ export const ChatroomTable = memo(function ChatroomTable({
                 onSelect={onSelect}
                 onToggleFavorite={handleToggleFavorite}
                 onArchive={handleArchive}
+                onNewEphemeralChatroom={onNewEphemeralChatroom}
                 rowRef={rowFocusRef}
               />
               {showEphemeralChildren && (

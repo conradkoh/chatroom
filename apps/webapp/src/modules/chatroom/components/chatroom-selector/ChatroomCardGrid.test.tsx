@@ -35,6 +35,7 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       markAsUnread: { name: 'chatrooms:markAsUnread' },
       retryEphemeralArchiveCleanup: { name: 'chatrooms:retryEphemeralArchiveCleanup' },
       getLifecycleImpacts: { name: 'chatrooms:getLifecycleImpacts' },
+      getEphemeralEligibility: { name: 'chatrooms:getEphemeralEligibility' },
       archive: { name: 'chatrooms:archive' },
     },
     commands: { stopAllCommandRunsForChatroom: { name: 'commands:stopAllCommandRuns' } },
@@ -99,12 +100,18 @@ function listedChild(chatroomId: string, parentChatroomId = PARENT_ID): ListedEp
 }
 
 function renderGrid(onSelect = vi.fn(), chatrooms = [mainChatroom(PARENT_ID, 'Alpha')]) {
+  const onNewEphemeralChatroom = vi.fn();
   render(
     <ChatroomListingProvider>
-      <ChatroomCardGrid chatrooms={chatrooms} onSelect={onSelect} activeTab="current" />
+      <ChatroomCardGrid
+        chatrooms={chatrooms}
+        onSelect={onSelect}
+        activeTab="current"
+        onNewEphemeralChatroom={onNewEphemeralChatroom}
+      />
     </ChatroomListingProvider>
   );
-  return { onSelect };
+  return { onSelect, onNewEphemeralChatroom };
 }
 
 describe('ChatroomCardGrid', () => {
@@ -114,6 +121,7 @@ describe('ChatroomCardGrid', () => {
     sessionQueryMocks['chatrooms:listFavoriteIds'] = [];
     sessionQueryMocks['chatrooms:listUnreadStatus'] = [];
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [];
+    sessionQueryMocks['chatrooms:getEphemeralEligibility'] = undefined;
     mockUseQueries.mockReturnValue({});
   });
 

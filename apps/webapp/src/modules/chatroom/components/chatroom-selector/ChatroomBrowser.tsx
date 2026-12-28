@@ -1,5 +1,6 @@
 'use client';
 
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useCallback, useMemo, useRef, useState } from 'react';
 
 import { CompletedChatroomList, CurrentChatroomList } from './ChatroomListSections';
@@ -11,11 +12,13 @@ import {
 } from './ChatroomSelectorChrome';
 import { filterChatrooms, type TabType, type ViewMode } from './chatroomSelectorModel';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
+import { openContextManagedDialog } from '../../context/contextManagedDialogsController';
 import { InterruptedImportNotice } from '../../features/transfer/components/InterruptedImportNotice';
 import {
   flattenPartitionedCurrent,
   partitionChatroomListing,
 } from '../../utils/partitionChatroomListing';
+import { NewEphemeralChatroomDialog } from '../ephemeral/NewEphemeralChatroomDialog';
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 
@@ -42,10 +45,35 @@ export function ChatroomBrowser({
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const [newEphemeralParentId, setNewEphemeralParentId] = useState<Id<'chatroom_rooms'> | null>(
+    null
+  );
+  const [newEphemeralHostMounted, setNewEphemeralHostMounted] = useState(false);
+  const newEphemeralTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const handleClearSearch = useCallback(() => {
     setSearchQuery('');
     searchInputRef.current?.focus();
+  }, []);
+
+  const handleNewEphemeralChatroom = useCallback(
+    (chatroomId: string, trigger: HTMLButtonElement | null) => {
+      newEphemeralTriggerRef.current = trigger;
+      setNewEphemeralParentId(chatroomId as Id<'chatroom_rooms'>);
+      setNewEphemeralHostMounted(true);
+      openContextManagedDialog('new-ephemeral-chatroom');
+    },
+    []
+  );
+
+  const handleNewEphemeralAfterClose = useCallback(() => {
+    const trigger = newEphemeralTriggerRef.current;
+    newEphemeralTriggerRef.current = null;
+    setNewEphemeralParentId(null);
+    setTimeout(() => {
+      if (trigger?.isConnected) trigger.focus();
+      else searchInputRef.current?.focus();
+    }, 0);
   }, []);
 
   // Filter by the search query, then group into priority sections.
@@ -72,6 +100,7 @@ export function ChatroomBrowser({
         activeTab={activeTab}
         searchQuery={searchQuery}
         onSelect={onSelect}
+        onNewEphemeralChatroom={handleNewEphemeralChatroom}
       />
       <ChatroomTabBar
         activeTab={activeTab}
@@ -88,6 +117,7 @@ export function ChatroomBrowser({
           searchQuery={searchQuery}
           onSelect={onSelect}
           activeTab={activeTab}
+          onNewEphemeralChatroom={handleNewEphemeralChatroom}
         />
       ) : (
         <CompletedChatroomList
@@ -97,6 +127,13 @@ export function ChatroomBrowser({
           searchQuery={searchQuery}
           onSelect={onSelect}
           activeTab={activeTab}
+          onNewEphemeralChatroom={handleNewEphemeralChatroom}
+        />
+      )}
+      {newEphemeralHostMounted && (
+        <NewEphemeralChatroomDialog
+          parentChatroomId={(newEphemeralParentId ?? chatrooms[0]._id) as Id<'chatroom_rooms'>}
+          onAfterClose={handleNewEphemeralAfterClose}
         />
       )}
     </div>

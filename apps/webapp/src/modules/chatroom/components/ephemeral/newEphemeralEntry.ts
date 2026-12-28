@@ -1,7 +1,8 @@
 /**
- * Whether the mobile surfaces offer New Ephemeral Chatroom, and why the read
- * blocks it. The palette row has the same rule: hide on `not-main`, hide while
- * the read loads, and disable with ELIGIBILITY_REASON_LABELS otherwise.
+ * Whether a surface offers New Ephemeral Chatroom, and why the read blocks it.
+ * The title menu adds a below-1024px gate; the `/app` listing menu has no
+ * viewport gate. Both hide while the read loads and on `not-main`, and disable
+ * with ELIGIBILITY_REASON_LABELS otherwise.
  */
 
 import type { EphemeralEligibility } from '@workspace/backend/src/domain/usecase/chatroom/ephemeral-eligibility';
@@ -16,20 +17,18 @@ export interface NewEphemeralEntryInput {
 }
 
 export interface NewEphemeralEntryState {
-  /** Render the title-menu item. False on desktop, while loading, and for `not-main`. */
+  /** Render the menu item. False on the desktop title menu, while loading, and for `not-main`. */
   menuItemVisible: boolean;
-  /** Disable the title-menu item and the sheet footer button. */
+  /** Disable the menu item and the sheet footer button. */
   disabled: boolean;
   /** The muted reason line under the control while `disabled` is true. */
   reason?: string;
 }
 
 // fallow-ignore-next-line complexity
-export function newEphemeralEntryState({
-  isDesktopViewport,
-  eligibility,
-}: NewEphemeralEntryInput): NewEphemeralEntryState {
-  if (isDesktopViewport) return { menuItemVisible: false, disabled: false };
+function eligibilityEntryState(
+  eligibility: EphemeralEligibility | undefined
+): NewEphemeralEntryState {
   if (eligibility === undefined || eligibility.reason === 'not-main') {
     return { menuItemVisible: false, disabled: false };
   }
@@ -39,4 +38,19 @@ export function newEphemeralEntryState({
   return reason === undefined
     ? { menuItemVisible: true, disabled: true }
     : { menuItemVisible: true, disabled: true, reason };
+}
+
+/** The `/app` listing actions menu item. Same rule, no viewport gate. */
+export function listingNewEphemeralEntryState(
+  eligibility: EphemeralEligibility | undefined
+): NewEphemeralEntryState {
+  return eligibilityEntryState(eligibility);
+}
+
+export function newEphemeralEntryState({
+  isDesktopViewport,
+  eligibility,
+}: NewEphemeralEntryInput): NewEphemeralEntryState {
+  if (isDesktopViewport) return { menuItemVisible: false, disabled: false };
+  return eligibilityEntryState(eligibility);
 }

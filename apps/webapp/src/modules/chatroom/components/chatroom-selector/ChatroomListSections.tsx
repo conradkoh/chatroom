@@ -20,6 +20,7 @@ interface ChatroomListProps {
   searchQuery: string;
   onSelect: (chatroomId: string) => void;
   activeTab: TabType;
+  onNewEphemeralChatroom: (chatroomId: string, trigger: HTMLButtonElement | null) => void;
 }
 
 function EmptyListMessage({ message }: { message: string }) {
@@ -43,6 +44,7 @@ export function CurrentChatroomList({
   searchQuery,
   onSelect,
   activeTab,
+  onNewEphemeralChatroom,
 }: ChatroomListProps & {
   partitioned: PartitionedChatrooms;
   orderedCurrent: ChatroomWithStatus[];
@@ -54,6 +56,7 @@ export function CurrentChatroomList({
         statuses={statuses}
         onSelect={onSelect}
         activeTab={activeTab}
+        onNewEphemeralChatroom={onNewEphemeralChatroom}
       />
     );
   }
@@ -74,6 +77,7 @@ export function CurrentChatroomList({
             chatrooms={partitioned.active}
             onSelect={onSelect}
             activeTab={activeTab}
+            onNewEphemeralChatroom={onNewEphemeralChatroom}
           />
         </div>
       )}
@@ -86,7 +90,12 @@ export function CurrentChatroomList({
             <h2 className="text-xs font-bold uppercase tracking-widest text-chatroom-text-muted mb-3">
               {label}
             </h2>
-            <ChatroomCardGrid chatrooms={items} onSelect={onSelect} activeTab={activeTab} />
+            <ChatroomCardGrid
+              chatrooms={items}
+              onSelect={onSelect}
+              activeTab={activeTab}
+              onNewEphemeralChatroom={onNewEphemeralChatroom}
+            />
           </div>
         );
       })}
@@ -102,6 +111,7 @@ export function CompletedChatroomList({
   searchQuery,
   onSelect,
   activeTab,
+  onNewEphemeralChatroom,
 }: ChatroomListProps & { completed: ChatroomWithStatus[] }) {
   if (viewMode === 'table') {
     return (
@@ -110,11 +120,19 @@ export function CompletedChatroomList({
         statuses={statuses}
         onSelect={onSelect}
         activeTab={activeTab}
+        onNewEphemeralChatroom={onNewEphemeralChatroom}
       />
     );
   }
   if (completed.length === 0) {
     return <EmptyListMessage message={completedEmptyMessage(searchQuery)} />;
   }
-  return <ChatroomCardGrid chatrooms={completed} onSelect={onSelect} activeTab={activeTab} />;
+  return (
+    <ChatroomCardGrid
+      chatrooms={completed}
+      onSelect={onSelect}
+      activeTab={activeTab}
+      onNewEphemeralChatroom={onNewEphemeralChatroom}
+    />
+  );
 }

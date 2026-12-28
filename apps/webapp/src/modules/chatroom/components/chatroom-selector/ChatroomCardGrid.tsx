@@ -14,10 +14,12 @@ export function ChatroomCardGrid({
   chatrooms,
   onSelect,
   activeTab,
+  onNewEphemeralChatroom,
 }: {
   chatrooms: ChatroomWithStatus[];
   onSelect: (chatroomId: string) => void;
   activeTab: TabType;
+  onNewEphemeralChatroom: (chatroomId: string, trigger: HTMLButtonElement | null) => void;
 }) {
   // One media query for the whole grid, not one per card.
   const showEphemeralChildren = !useIsDesktop();
@@ -32,6 +34,7 @@ export function ChatroomCardGrid({
           onSelect={onSelect}
           activeTab={activeTab}
           showEphemeralChildren={showEphemeralChildren}
+          onNewEphemeralChatroom={onNewEphemeralChatroom}
         />
       ))}
     </div>
