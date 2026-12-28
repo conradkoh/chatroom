@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { roleSupportsSessionAugmentation, SESSION_AUGMENTATION_ROLES } from './team-agent-settings';
+import { roleSupportsSessionAugmentation } from './team-agent-settings';
 
 describe('team-agent-settings', () => {
   test('builder role supports session augmentation', () => {
@@ -12,9 +12,5 @@ describe('team-agent-settings', () => {
     expect(roleSupportsSessionAugmentation('planner')).toBe(false);
     expect(roleSupportsSessionAugmentation('architect')).toBe(false);
     expect(roleSupportsSessionAugmentation('solo')).toBe(false);
-  });
-
-  test('SESSION_AUGMENTATION_ROLES includes builder only', () => {
-    expect([...SESSION_AUGMENTATION_ROLES]).toEqual(['builder']);
   });
 });

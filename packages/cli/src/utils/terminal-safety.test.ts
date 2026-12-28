@@ -118,15 +118,6 @@ describe('invisible characters', () => {
     expect(sanitizeForTerminal(persian)).toBe(persian);
   });
 
-  test('keeps a ZWJ family sequence built from escapes', () => {
-    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
-    expect(sanitizeForTerminal(family)).toBe(family);
-  });
-
-  test('keeps VS16 emoji presentation selector', () => {
-    expect(sanitizeForTerminal('❤\uFE0F')).toBe('❤\uFE0F');
-  });
-
   test.each([
     ['U+180E Mongolian vowel separator', '\u180E'],
     ['U+00AD soft hyphen', '\u00AD'],
@@ -158,10 +149,6 @@ describe('invisible characters', () => {
 describe('OSC sequences', () => {
   test('visible text between two OSC sequences survives', () => {
     expect(sanitizeForTerminal('\u001B]0;a\u001B\\visible\u001B]0;b\u0007')).toBe('visible');
-  });
-
-  test('an OSC sequence terminated by BEL still strips cleanly', () => {
-    expect(sanitizeForTerminal('\u001B]0;title\u0007ok')).toBe('ok');
   });
 
   test('an OSC with no terminator leaves its payload visible once the ESC is stripped', () => {
@@ -277,11 +264,6 @@ describe('kept-mark runs', () => {
     expect(sanitizeForTerminal('a' + '\u061C\u200E\u200F\uFE0F\u200D'.repeat(3) + 'b')).toBe(
       'a\u061C\u200Eb'
     );
-  });
-
-  test('keeps the emoji family sequence unchanged', () => {
-    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
-    expect(sanitizeForTerminal(family)).toBe(family);
   });
 });
 

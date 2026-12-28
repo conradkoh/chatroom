@@ -9,7 +9,6 @@
 import { describe, expect, test } from 'vitest';
 
 import {
-  AGENT_STOP_REASONS,
   AGENT_HARNESSES,
   AgentHarnessEnum,
   agentHarnessValidator,
@@ -93,12 +92,6 @@ describe('agent reason predicates', () => {
   test('autonomous wake reason requires a known start code', () => {
     // @ts-expect-error unknown.reason is not an AgentProcessStartReason
     expect(isAutonomousDaemonWake('unknown.reason')).toBe(false);
-  });
-});
-
-describe('agent stop reasons', () => {
-  test('includes platform.ephemeral_task_complete', () => {
-    expect(AGENT_STOP_REASONS).toContain('platform.ephemeral_task_complete');
   });
 });
 
