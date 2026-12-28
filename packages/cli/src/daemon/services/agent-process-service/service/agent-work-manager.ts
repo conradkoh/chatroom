@@ -766,7 +766,9 @@ export class AgentWorkManager {
         role: args.role,
       });
     }
-    // resetRole closed the prior gate: open the fresh gate this recovery owns.
+    // The kept gate is not prepared again, so drain the role's deliveries here.
+    await this.nativeTaskDeliveryQueue.invalidateRole(args.chatroomId, args.role);
+    // Open a fresh gate only when the kept one is gone.
     await this.prepareRoleRecovery(args);
     return this.recoverStoppedRole({
       chatroomId: args.chatroomId,

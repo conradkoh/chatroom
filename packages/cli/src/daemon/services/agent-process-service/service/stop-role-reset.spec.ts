@@ -86,6 +86,8 @@ function createHarness(
     getSlot?: () => { state: string; pid?: number } | undefined;
     assignedTaskForAction?: (args: Record<string, unknown>) => unknown;
     acquireNativeDeliverySlot?: (input: never) => Promise<unknown>;
+    /** Runs inside the serialized stop call, before the role resets. */
+    onStopAgent?: (input: { chatroomId: string; role: string }) => void;
   } = {}
 ) {
   const snapshots = createInMemoryTaskDeliverySnapshotStore();
@@ -173,6 +175,7 @@ function createHarness(
           startAgent: vi.fn(async () => ({ success: true, pid: 1001 })),
           stopAgent: vi.fn(async (input: { chatroomId: string; role: string }) => {
             stoppedRoles.push(input.role.toLowerCase());
+            options.onStopAgent?.(input);
             for (const [key, slot] of processState.slots) {
               if (
                 slot.chatroomId === input.chatroomId &&
@@ -891,6 +894,53 @@ describe('AgentWorkManager.stopRole role handoff row', () => {
       targetRole: ROLE_B,
       handedOffAt: 1,
     });
+
+    harness.manager.dispose();
+    harness.taskService.stopTaskInbox();
+  });
+});
+
+describe('AgentWorkManager.stopRole delivery drain', () => {
+  test('the recovery waits for a delivery that starts during the stop', async () => {
+    let releaseSender: (() => void) | undefined;
+    type QueueInternals = {
+      nativeTaskDeliveryQueue: {
+        sender: (entry: NativeTaskDeliveryQueueEntryShape) => Promise<void>;
+        enqueue: (entry: unknown) => Promise<void>;
+      };
+    };
+    // The stop hook needs the manager, which the harness returns after it wires the hook.
+    const late: { enqueueDelivery?: () => void } = {};
+    const harness = createHarness({ onStopAgent: () => late.enqueueDelivery?.() });
+    const internals = harness.manager as unknown as QueueInternals;
+    late.enqueueDelivery = () => {
+      void internals.nativeTaskDeliveryQueue.enqueue({
+        task: task('task-a-inflight', ROLE_A, 'pending'),
+        harnessSessionId: undefined,
+        onTaskDelivered: undefined,
+      } as never);
+    };
+    // The delivery starts inside the stop call, after the first role drain.
+    internals.nativeTaskDeliveryQueue.sender = () =>
+      new Promise<void>((resolve) => {
+        releaseSender = resolve;
+      });
+    const recoverSpy = vi.spyOn(harness.taskService, 'recoverInFlightTasks');
+
+    const stopping = harness.manager.stopRole({
+      chatroomId: CHATROOM,
+      role: ROLE_A,
+      reason: 'user.stop',
+      mode: 'explicit',
+    });
+    await settleTicks();
+    expect(releaseSender).toBeDefined();
+    // The stop must not release tasks while the delivery is in flight.
+    expect(recoverSpy).not.toHaveBeenCalled();
+
+    releaseSender?.();
+    await expect(stopping).resolves.toEqual({ released: 0 });
+    expect(recoverSpy).toHaveBeenCalledTimes(1);
 
     harness.manager.dispose();
     harness.taskService.stopTaskInbox();
