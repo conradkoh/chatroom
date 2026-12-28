@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-import { TAG_DOWNSTREAM, TAG_MAIN, mainFlowTag } from '../../support/tags';
+import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 
 type Box = NonNullable<Awaited<ReturnType<Locator['boundingBox']>>>;
 
@@ -301,14 +301,12 @@ test.describe('Timeline handoff collapse', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(popup.getByTestId('timeline-message-footer')).toBeVisible();
   });
 
-  for (const viewport of [
-    { width: 375, height: 667 },
-    { width: 1280, height: 800 },
-  ]) {
-    test(
-      `contains a tall handoff with a scrolling body at ${viewport.width}px`,
-      { tag: mainFlowTag(viewport.width === 1280) },
-      async ({ page }) => {
+  test('contains a tall handoff with a scrolling body', { tag: [TAG_MAIN] }, async ({ page }) => {
+    for (const viewport of [
+      { width: 375, height: 667 },
+      { width: 1280, height: 800 },
+    ]) {
+      await test.step(`${viewport.width}px`, async () => {
         await page.setViewportSize(viewport);
         await triggerFor(page, 'collapse-tall').click();
 
@@ -354,9 +352,11 @@ test.describe('Timeline handoff collapse', { tag: [TAG_DOWNSTREAM] }, () => {
         });
         expect(tableScroll.found).toBe(true);
         expect(tableScroll.scrolls).toBe(true);
-      }
-    );
-  }
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+      });
+    }
+  });
 
   test.describe('dialog footer', () => {
     test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
@@ -427,62 +427,62 @@ test.describe('Timeline handoff collapse', { tag: [TAG_DOWNSTREAM] }, () => {
     );
   });
 
-  for (const width of [375, 320]) {
-    test(`stacks the timestamp and duration on their own row below the content at ${width}px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
+  test(`stacks the timestamp and duration on their own row below the content`, async ({ page }) => {
+    for (const width of [375, 320]) {
+      await test.step(`${width}px`, async () => {
+        await page.setViewportSize({ width, height: 800 });
 
-      const fixture = page.getByTestId('collapse-long-duration');
-      const trigger = fixture.getByTestId('timeline-handoff-trigger');
-      const preview = fixture.getByTestId('timeline-handoff-preview');
-      const timestamp = fixture.getByTestId('timeline-handoff-timestamp');
-      const duration = fixture.getByTestId('timeline-handoff-duration');
+        const fixture = page.getByTestId('collapse-long-duration');
+        const trigger = fixture.getByTestId('timeline-handoff-trigger');
+        const preview = fixture.getByTestId('timeline-handoff-preview');
+        const timestamp = fixture.getByTestId('timeline-handoff-timestamp');
+        const duration = fixture.getByTestId('timeline-handoff-duration');
 
-      await expect(timestamp).toHaveText('15th November 2023, 12:14pm');
-      // The timestamp carries `truncate`, so matching text alone does not prove it fits.
-      expect(await timestamp.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
-      await expect(duration).toHaveText('1h 5m');
+        await expect(timestamp).toHaveText('15th November 2023, 12:14pm');
+        // The timestamp carries `truncate`, so matching text alone does not prove it fits.
+        expect(await timestamp.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
+        await expect(duration).toHaveText('1h 5m');
 
-      const triggerBox = await readBox(trigger);
-      const previewBox = await readBox(preview, (box) =>
-        expect(box.height).toBeLessThanOrEqual(41)
-      );
-      const timeBox = await readBox(timestamp);
-      const durationBox = await readBox(duration);
+        const triggerBox = await readBox(trigger);
+        const previewBox = await readBox(preview, (box) =>
+          expect(box.height).toBeLessThanOrEqual(41)
+        );
+        const timeBox = await readBox(timestamp);
+        const durationBox = await readBox(duration);
 
-      // Stacked: the meta row starts at or below the preview's bottom edge.
-      expect(timeBox.y).toBeGreaterThanOrEqual(previewBox.y + previewBox.height - 1);
-      // Right-anchored: the duration's right edge sits on the content's right edge (bar padding-right, ±1).
-      const barPadding = parseFloat(
-        await trigger.evaluate((el) => getComputedStyle(el).paddingRight)
-      );
-      expect(
-        Math.abs(rightEdge(durationBox) - (rightEdge(triggerBox) - barPadding))
-      ).toBeLessThanOrEqual(1);
-      // Timestamp and duration share one row (vertical centres within 1px), duration after the timestamp.
-      const centreY = (box: Box) => box.y + box.height / 2;
-      expect(Math.abs(centreY(durationBox) - centreY(timeBox))).toBeLessThanOrEqual(1);
-      expect(durationBox.x).toBeGreaterThanOrEqual(rightEdge(timeBox) - 1);
-      // Duration fully visible: inside the trigger and not clipped by its slot.
-      expect(rightEdge(durationBox)).toBeLessThanOrEqual(rightEdge(triggerBox) + 1);
-      // The timestamp sits inside the bar too.
-      expect(rightEdge(timeBox)).toBeLessThanOrEqual(rightEdge(triggerBox) + 1);
-      expect(
-        await fixture
-          .getByTestId('timeline-handoff-duration-slot')
-          .evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)
-      ).toBe(true);
+        // Stacked: the meta row starts at or below the preview's bottom edge.
+        expect(timeBox.y).toBeGreaterThanOrEqual(previewBox.y + previewBox.height - 1);
+        // Right-anchored: the duration's right edge sits on the content's right edge (bar padding-right, ±1).
+        const barPadding = parseFloat(
+          await trigger.evaluate((el) => getComputedStyle(el).paddingRight)
+        );
+        expect(
+          Math.abs(rightEdge(durationBox) - (rightEdge(triggerBox) - barPadding))
+        ).toBeLessThanOrEqual(1);
+        // Timestamp and duration share one row (vertical centres within 1px), duration after the timestamp.
+        const centreY = (box: Box) => box.y + box.height / 2;
+        expect(Math.abs(centreY(durationBox) - centreY(timeBox))).toBeLessThanOrEqual(1);
+        expect(durationBox.x).toBeGreaterThanOrEqual(rightEdge(timeBox) - 1);
+        // Duration fully visible: inside the trigger and not clipped by its slot.
+        expect(rightEdge(durationBox)).toBeLessThanOrEqual(rightEdge(triggerBox) + 1);
+        // The timestamp sits inside the bar too.
+        expect(rightEdge(timeBox)).toBeLessThanOrEqual(rightEdge(triggerBox) + 1);
+        expect(
+          await fixture
+            .getByTestId('timeline-handoff-duration-slot')
+            .evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)
+        ).toBe(true);
 
-      await readBox(preview, (box) => expect(box.width).toBeGreaterThanOrEqual(120));
-      expect(await trigger.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
-      expect(
-        await page.evaluate(
-          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth
-        )
-      ).toBe(true);
-    });
-  }
+        await readBox(preview, (box) => expect(box.width).toBeGreaterThanOrEqual(120));
+        expect(await trigger.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth
+          )
+        ).toBe(true);
+      });
+    }
+  });
 
   test('stacks the handoff and plan meta below the content under 640px and sits beside it from 640px', async ({
     page,
@@ -543,65 +543,67 @@ test.describe('Timeline handoff collapse', { tag: [TAG_DOWNSTREAM] }, () => {
     expect(sidePlan.height).toBeLessThanOrEqual(64);
   });
 
-  for (const width of [320, 375]) {
-    test(`puts the chip cluster above the preview and the stamp last at ${width}px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      const fixture = page.getByTestId('collapse-chips-stack');
-      const header = fixture.getByTestId('timeline-message-header');
-      const cluster = fixture.getByTestId('timeline-handoff-chips');
-      const trigger = fixture.getByTestId('timeline-handoff-trigger');
-      const preview = fixture.getByTestId('timeline-handoff-preview');
-      const timestamp = fixture.getByTestId('timeline-handoff-timestamp');
-      const agent = fixture.getByTestId('timeline-sender-agent');
+  test(`puts the chip cluster above the preview and the stamp last`, async ({ page }) => {
+    for (const width of [320, 375]) {
+      await test.step(`${width}px`, async () => {
+        await page.setViewportSize({ width, height: 800 });
+        const fixture = page.getByTestId('collapse-chips-stack');
+        const header = fixture.getByTestId('timeline-message-header');
+        const cluster = fixture.getByTestId('timeline-handoff-chips');
+        const trigger = fixture.getByTestId('timeline-handoff-trigger');
+        const preview = fixture.getByTestId('timeline-handoff-preview');
+        const timestamp = fixture.getByTestId('timeline-handoff-timestamp');
+        const agent = fixture.getByTestId('timeline-sender-agent');
 
-      const headerBox = await readBox(header);
-      const clusterBox = await readBox(cluster);
-      const triggerBox = await readBox(trigger);
-      const previewBox = await readBox(preview);
-      const timeBox = await readBox(timestamp);
-      const agentBox = await readBox(agent);
+        const headerBox = await readBox(header);
+        const clusterBox = await readBox(cluster);
+        const triggerBox = await readBox(trigger);
+        const previewBox = await readBox(preview);
+        const timeBox = await readBox(timestamp);
+        const agentBox = await readBox(agent);
 
-      // A chip's outer shell (its bordered parent) carries the chip's top and left edge.
-      const docChipShell = fixture.getByTestId('handoff-document-chip').locator('xpath=..');
-      const taskChipShell = cluster
-        .getByRole('button', { name: 'View attached task' })
-        .locator('xpath=..');
-      const docChipBox = await readBox(docChipShell);
-      const taskChipBox = await readBox(taskChipShell);
-      const stripBox = await readBox(cluster.getByTestId('message-file-attachments'));
+        // A chip's outer shell (its bordered parent) carries the chip's top and left edge.
+        const docChipShell = fixture.getByTestId('handoff-document-chip').locator('xpath=..');
+        const taskChipShell = cluster
+          .getByRole('button', { name: 'View attached task' })
+          .locator('xpath=..');
+        const docChipBox = await readBox(docChipShell);
+        const taskChipBox = await readBox(taskChipShell);
+        const stripBox = await readBox(cluster.getByTestId('message-file-attachments'));
 
-      // Gaps: the cluster's border box touches the header, and its `max-sm:pt-2` puts the first
-      // chip 8px lower. The bar's `py-2` puts the preview 8px under the cluster.
-      expect(Math.abs(clusterBox.y - (headerBox.y + headerBox.height))).toBeLessThanOrEqual(1);
-      expect(Math.abs(docChipBox.y - (headerBox.y + headerBox.height) - 8)).toBeLessThanOrEqual(1);
-      expect(Math.abs(triggerBox.y - (clusterBox.y + clusterBox.height))).toBeLessThanOrEqual(1);
-      expect(Math.abs(previewBox.y - (clusterBox.y + clusterBox.height) - 8)).toBeLessThanOrEqual(
-        1
-      );
+        // Gaps: the cluster's border box touches the header, and its `max-sm:pt-2` puts the first
+        // chip 8px lower. The bar's `py-2` puts the preview 8px under the cluster.
+        expect(Math.abs(clusterBox.y - (headerBox.y + headerBox.height))).toBeLessThanOrEqual(1);
+        expect(Math.abs(docChipBox.y - (headerBox.y + headerBox.height) - 8)).toBeLessThanOrEqual(
+          1
+        );
+        expect(Math.abs(triggerBox.y - (clusterBox.y + clusterBox.height))).toBeLessThanOrEqual(1);
+        expect(Math.abs(previewBox.y - (clusterBox.y + clusterBox.height) - 8)).toBeLessThanOrEqual(
+          1
+        );
 
-      // Order: cluster, preview, timestamp, then the harness · model line.
-      expect(clusterBox.y + clusterBox.height).toBeLessThanOrEqual(previewBox.y);
-      expect(timeBox.y).toBeGreaterThanOrEqual(previewBox.y + previewBox.height - 1);
-      expect(agentBox.y).toBeGreaterThanOrEqual(timeBox.y + timeBox.height - 1);
+        // Order: cluster, preview, timestamp, then the harness · model line.
+        expect(clusterBox.y + clusterBox.height).toBeLessThanOrEqual(previewBox.y);
+        expect(timeBox.y).toBeGreaterThanOrEqual(previewBox.y + previewBox.height - 1);
+        expect(agentBox.y).toBeGreaterThanOrEqual(timeBox.y + timeBox.height - 1);
 
-      // The 16px indent lines the chips up with the preview text.
-      expect(Math.abs(docChipBox.x - clusterBox.x - 16)).toBeLessThanOrEqual(1);
-      expect(Math.abs(docChipBox.x - previewBox.x)).toBeLessThanOrEqual(1);
+        // The 16px indent lines the chips up with the preview text.
+        expect(Math.abs(docChipBox.x - clusterBox.x - 16)).toBeLessThanOrEqual(1);
+        expect(Math.abs(docChipBox.x - previewBox.x)).toBeLessThanOrEqual(1);
 
-      // Order inside the cluster: document chip, task chip, file strip.
-      expect(docChipBox.y).toBeLessThanOrEqual(taskChipBox.y);
-      expect(taskChipBox.y).toBeLessThanOrEqual(stripBox.y);
+        // Order inside the cluster: document chip, task chip, file strip.
+        expect(docChipBox.y).toBeLessThanOrEqual(taskChipBox.y);
+        expect(taskChipBox.y).toBeLessThanOrEqual(stripBox.y);
 
-      // No horizontal overflow.
-      expect(
-        await page.evaluate(
-          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth
-        )
-      ).toBe(true);
-    });
-  }
+        // No horizontal overflow.
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth
+          )
+        ).toBe(true);
+      });
+    }
+  });
 
   test('keeps the chip cluster below the summary bar from 640px', async ({ page }) => {
     await page.setViewportSize({ width: 640, height: 800 });
@@ -748,42 +750,48 @@ test.describe('Timeline handoff collapse', { tag: [TAG_DOWNSTREAM] }, () => {
     ).toBeLessThanOrEqual(1);
   });
 
-  for (const width of [320, 375, 1280]) {
-    test(`aligns the eager footer timestamp with and without a duration at ${width}px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      const plain = page.getByTestId('eager-control').getByTestId('timeline-handoff-timestamp');
-      const withDuration = page
-        .getByTestId('eager-long-harness')
-        .getByTestId('timeline-handoff-timestamp');
-      await expect(
-        page.getByTestId('eager-long-harness').getByTestId('timeline-handoff-duration')
-      ).toHaveText('1m 2s');
+  test('aligns the eager footer timestamp with and without a duration', async ({ page }) => {
+    for (const width of [320, 375, 1280]) {
+      await test.step(`${width}px`, async () => {
+        await page.setViewportSize({ width, height: 800 });
+        const plain = page.getByTestId('eager-control').getByTestId('timeline-handoff-timestamp');
+        const withDuration = page
+          .getByTestId('eager-long-harness')
+          .getByTestId('timeline-handoff-timestamp');
+        await expect(
+          page.getByTestId('eager-long-harness').getByTestId('timeline-handoff-duration')
+        ).toHaveText('1m 2s');
 
-      expect(
-        Math.abs(rightEdge(await readBox(plain)) - rightEdge(await readBox(withDuration)))
-      ).toBeLessThanOrEqual(0.5);
-    });
+        expect(
+          Math.abs(rightEdge(await readBox(plain)) - rightEdge(await readBox(withDuration)))
+        ).toBeLessThanOrEqual(0.5);
+      });
+    }
+  });
 
-    test(`keeps the model visible beside a 64-character harness in the eager footer at ${width}px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      const agentRow = page
-        .getByTestId('eager-long-harness')
-        .getByTestId('timeline-footer-agent-row');
-      await expect(agentRow.getByTestId('timeline-sender-agent-harness')).toHaveText(LONG_HARNESS);
-      const model = agentRow.getByTestId('timeline-sender-agent-model');
-      await expect(model).toHaveText(LONG_MODEL);
+  test('keeps the model visible beside a 64-character harness in the eager footer', async ({
+    page,
+  }) => {
+    for (const width of [320, 375, 1280]) {
+      await test.step(`${width}px`, async () => {
+        await page.setViewportSize({ width, height: 800 });
+        const agentRow = page
+          .getByTestId('eager-long-harness')
+          .getByTestId('timeline-footer-agent-row');
+        await expect(agentRow.getByTestId('timeline-sender-agent-harness')).toHaveText(
+          LONG_HARNESS
+        );
+        const model = agentRow.getByTestId('timeline-sender-agent-model');
+        await expect(model).toHaveText(LONG_MODEL);
 
-      const modelBox = await readBox(model);
-      const rowBox = await readBox(agentRow);
-      expect(modelBox.width).toBeGreaterThanOrEqual(60);
-      expect(rightEdge(modelBox)).toBeLessThanOrEqual(rightEdge(rowBox) + 0.5);
-      expect(await agentRow.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
-    });
-  }
+        const modelBox = await readBox(model);
+        const rowBox = await readBox(agentRow);
+        expect(modelBox.width).toBeGreaterThanOrEqual(60);
+        expect(rightEdge(modelBox)).toBeLessThanOrEqual(rightEdge(rowBox) + 0.5);
+        expect(await agentRow.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
+      });
+    }
+  });
 
   test('keeps a 100h duration inside its slot at 1280px', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -809,59 +817,65 @@ test.describe('Timeline handoff collapse', { tag: [TAG_DOWNSTREAM] }, () => {
     expect(await huge.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
   });
 
-  for (const width of [375, 320]) {
-    test(`renders 100h 10m unclipped on the stacked row at ${width}px`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      const huge = page
-        .getByTestId('collapse-huge-duration')
-        .getByTestId('timeline-handoff-trigger');
-      const duration = huge.getByTestId('timeline-handoff-duration');
-      const slot = huge.getByTestId('timeline-handoff-duration-slot');
-      await expect(duration).toHaveText('100h 10m');
-      await expect(duration).toHaveAttribute(
-        'title',
-        'Time since last user message or handoff: 100h 10m'
-      );
-      await expect(slot).toHaveCSS('overflow-x', 'visible');
+  test(`renders 100h 10m unclipped on the stacked row`, async ({ page }) => {
+    for (const width of [375, 320]) {
+      await test.step(`${width}px`, async () => {
+        await page.setViewportSize({ width, height: 800 });
+        const huge = page
+          .getByTestId('collapse-huge-duration')
+          .getByTestId('timeline-handoff-trigger');
+        const duration = huge.getByTestId('timeline-handoff-duration');
+        const slot = huge.getByTestId('timeline-handoff-duration-slot');
+        await expect(duration).toHaveText('100h 10m');
+        await expect(duration).toHaveAttribute(
+          'title',
+          'Time since last user message or handoff: 100h 10m'
+        );
+        await expect(slot).toHaveCSS('overflow-x', 'visible');
 
-      const durationBox = await readBox(duration);
-      const slotBox = await readBox(slot);
-      const triggerBox = await readBox(huge);
-      expect(slotBox.width).toBeGreaterThanOrEqual(durationBox.width - 0.5);
-      const barPadding = parseFloat(await huge.evaluate((el) => getComputedStyle(el).paddingRight));
-      expect(
-        Math.abs(rightEdge(durationBox) - (rightEdge(triggerBox) - barPadding))
-      ).toBeLessThanOrEqual(1);
-      expect(await huge.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
-      expect(
-        await page.evaluate(
-          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth
-        )
-      ).toBe(true);
-    });
-  }
+        const durationBox = await readBox(duration);
+        const slotBox = await readBox(slot);
+        const triggerBox = await readBox(huge);
+        expect(slotBox.width).toBeGreaterThanOrEqual(durationBox.width - 0.5);
+        const barPadding = parseFloat(
+          await huge.evaluate((el) => getComputedStyle(el).paddingRight)
+        );
+        expect(
+          Math.abs(rightEdge(durationBox) - (rightEdge(triggerBox) - barPadding))
+        ).toBeLessThanOrEqual(1);
+        expect(await huge.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth
+          )
+        ).toBe(true);
+      });
+    }
+  });
 
-  for (const width of [1280, 767, 641]) {
-    test(`shows the agent line beside a 64-character harness in the summary bar at ${width}px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      const trigger = page
-        .getByTestId('collapse-long-harness')
-        .getByTestId('timeline-handoff-trigger');
-      const line = trigger.getByTestId('timeline-sender-agent');
-      const model = trigger.getByTestId('timeline-sender-agent-model');
-      await expect(line).toBeVisible();
-      await expect(trigger.getByTestId('timeline-sender-agent-harness')).toHaveText(LONG_HARNESS);
-      await expect(model).toHaveText(LONG_MODEL);
+  test(`shows the agent line beside a 64-character harness in the summary bar`, async ({
+    page,
+  }) => {
+    for (const width of [1280, 767, 641]) {
+      await test.step(`${width}px`, async () => {
+        await page.setViewportSize({ width, height: 800 });
+        const trigger = page
+          .getByTestId('collapse-long-harness')
+          .getByTestId('timeline-handoff-trigger');
+        const line = trigger.getByTestId('timeline-sender-agent');
+        const model = trigger.getByTestId('timeline-sender-agent-model');
+        await expect(line).toBeVisible();
+        await expect(trigger.getByTestId('timeline-sender-agent-harness')).toHaveText(LONG_HARNESS);
+        await expect(model).toHaveText(LONG_MODEL);
 
-      const modelBox = await readBox(model);
-      const triggerBox = await readBox(trigger);
-      expect(modelBox.width).toBeGreaterThanOrEqual(60);
-      expect(rightEdge(modelBox)).toBeLessThanOrEqual(rightEdge(triggerBox) + 0.5);
-      expect(await trigger.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
-    });
-  }
+        const modelBox = await readBox(model);
+        const triggerBox = await readBox(trigger);
+        expect(modelBox.width).toBeGreaterThanOrEqual(60);
+        expect(rightEdge(modelBox)).toBeLessThanOrEqual(rightEdge(triggerBox) + 0.5);
+        expect(await trigger.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
+      });
+    }
+  });
 
   test('keeps the bar harness on its 12ch budget up to md and its 16ch budget from md', async ({
     page,
@@ -889,119 +903,125 @@ test.describe('Timeline handoff collapse', { tag: [TAG_DOWNSTREAM] }, () => {
     expect(await cap(1280)).toBeGreaterThan(base);
   });
 
-  for (const width of [320, 375]) {
-    test(`shows the agent line on the stacked summary bar at ${width}px`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-
-      const trigger = page
-        .getByTestId('collapse-long-harness')
-        .getByTestId('timeline-handoff-trigger');
-      const line = trigger.getByTestId('timeline-sender-agent');
-      const harness = trigger.getByTestId('timeline-sender-agent-harness');
-      const model = trigger.getByTestId('timeline-sender-agent-model');
-      const meta = trigger.getByTestId('timeline-handoff-meta');
-      const timeRow = meta.locator(':scope > :first-child');
-
-      // The reported symptom: the second meta line rendered nothing on mobile.
-      await expect(line).toBeVisible();
-      await expect(harness).toHaveText(LONG_HARNESS);
-      await expect(model).toHaveText(LONG_MODEL);
-
-      const lineBox = await readBox(line);
-      const metaBox = await readBox(meta);
-      const timeBox = await readBox(timeRow);
-      const triggerBox = await readBox(trigger);
-      const modelBox = await readBox(model);
-
-      // Stacked under the time row and right-anchored with the meta column.
-      expect(lineBox.y).toBeGreaterThanOrEqual(timeBox.y + timeBox.height - 1);
-      expect(Math.abs(rightEdge(lineBox) - rightEdge(metaBox))).toBeLessThanOrEqual(1);
-      // The model keeps a readable width inside the bar.
-      expect(modelBox.width).toBeGreaterThanOrEqual(60);
-      expect(rightEdge(modelBox)).toBeLessThanOrEqual(rightEdge(triggerBox) + 1);
-      // No horizontal overflow, in the bar or in the page.
-      expect(await trigger.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
-      expect(
-        await page.evaluate(
-          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth
-        )
-      ).toBe(true);
-    });
-  }
-
-  for (const width of [1280, 375, 320]) {
-    test(
-      `collapses a plan to one compact bar that opens the plan dialog at ${width}px`,
-      { tag: mainFlowTag(width === 1280) },
-      async ({ page }) => {
+  test(`shows the agent line on the stacked summary bar`, async ({ page }) => {
+    for (const width of [320, 375]) {
+      await test.step(`${width}px`, async () => {
         await page.setViewportSize({ width, height: 800 });
 
-        const fixture = page.getByTestId('collapse-plan');
-        const row = fixture.getByTestId('timeline-team-message');
-        const trigger = fixture.getByTestId('timeline-plan-trigger');
-        const title = fixture.getByTestId('timeline-plan-summary-title');
-        const phases = fixture.getByTestId('timeline-plan-summary-phases');
+        const trigger = page
+          .getByTestId('collapse-long-harness')
+          .getByTestId('timeline-handoff-trigger');
+        const line = trigger.getByTestId('timeline-sender-agent');
+        const harness = trigger.getByTestId('timeline-sender-agent-harness');
+        const model = trigger.getByTestId('timeline-sender-agent-model');
+        const meta = trigger.getByTestId('timeline-handoff-meta');
+        const timeRow = meta.locator(':scope > :first-child');
 
-        // One summary button: no handoff bar, no markdown body and no dialog until the bar is opened.
-        await expect(row).toHaveAttribute('data-message-type', 'plan');
-        await expect(fixture.getByTestId('timeline-handoff-trigger')).toHaveCount(0);
-        await expect(trigger).toHaveAttribute('aria-label', 'Show full plan: Ship the plan row');
-        await expect(page.getByTestId('timeline-plan-body')).toHaveCount(0);
-        await expect(page.getByRole('dialog')).toHaveCount(0);
+        // The reported symptom: the second meta line rendered nothing on mobile.
+        await expect(line).toBeVisible();
+        await expect(harness).toHaveText(LONG_HARNESS);
+        await expect(model).toHaveText(LONG_MODEL);
 
-        // Title and phase overview render from the parsed fixture.
-        await expect(title).toHaveText('Ship the plan row');
-        await expect(phases).toContainText('2 phases');
-        await expect(phases).toContainText('P1');
-        await expect(phases).toContainText('Schema');
-        await expect(phases).toContainText('Render');
+        const lineBox = await readBox(line);
+        const metaBox = await readBox(meta);
+        const timeBox = await readBox(timeRow);
+        const triggerBox = await readBox(trigger);
+        const modelBox = await readBox(model);
 
-        // Compact geometry. Below 640px the meta stacks under the content (measured 75px); side by side it is
-        // 55px. The caps leave a few px of slack, not a whole extra line.
-        const stacked = width < 640;
-        const triggerBox = await readBox(trigger, (box) =>
-          expect(box.height).toBeLessThanOrEqual(stacked ? 84 : 64)
-        );
-        const titleBox = await readBox(title);
-        const phasesBox = await readBox(phases, (box) =>
-          expect(box.height).toBeLessThanOrEqual(33)
-        );
-        const metaBox = await readBox(trigger.locator(':scope > :last-child'));
-        if (stacked) {
-          // Stacked: the plain meta sits below the phases overview.
-          expect(metaBox.y).toBeGreaterThanOrEqual(phasesBox.y + phasesBox.height - 1);
-          // Right-anchored: the plain meta spans the content width, so its right edge is the content's right edge.
-          const planPadding = parseFloat(
-            await trigger.evaluate((el) => getComputedStyle(el).paddingRight)
-          );
-          expect(
-            Math.abs(rightEdge(metaBox) - (rightEdge(triggerBox) - planPadding))
-          ).toBeLessThanOrEqual(1);
-        } else {
-          // Side by side: the plain meta starts right of the title.
-          expect(metaBox.x).toBeGreaterThanOrEqual(rightEdge(titleBox) - 1);
-        }
-        // The header may wrap below the breakpoint, so the whole row gets a looser cap.
-        await readBox(row, (box) => expect(box.height).toBeLessThanOrEqual(140));
-
-        // Nothing overflows the bar horizontally: the bar scrolls by no width and the text stays inside its right edge.
+        // Stacked under the time row and right-anchored with the meta column.
+        expect(lineBox.y).toBeGreaterThanOrEqual(timeBox.y + timeBox.height - 1);
+        expect(Math.abs(rightEdge(lineBox) - rightEdge(metaBox))).toBeLessThanOrEqual(1);
+        // The model keeps a readable width inside the bar.
+        expect(modelBox.width).toBeGreaterThanOrEqual(60);
+        expect(rightEdge(modelBox)).toBeLessThanOrEqual(rightEdge(triggerBox) + 1);
+        // No horizontal overflow, in the bar or in the page.
         expect(await trigger.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
-        expect(rightEdge(titleBox)).toBeLessThanOrEqual(rightEdge(triggerBox) + 0.5);
-        expect(rightEdge(phasesBox)).toBeLessThanOrEqual(rightEdge(triggerBox) + 0.5);
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth
+          )
+        ).toBe(true);
+      });
+    }
+  });
 
-        // Click opens the full plan; initial focus lands in the dialog body.
-        await trigger.click();
-        await expect(page.getByRole('dialog', { name: 'Full plan from specifier' })).toBeVisible();
-        await expect(page.getByTestId('timeline-plan-body')).toBeVisible();
-        await expect(page.getByTestId('timeline-handoff-dialog-body')).toBeFocused();
+  test(
+    'collapses a plan to one compact bar that opens the plan dialog',
+    { tag: [TAG_MAIN] },
+    async ({ page }) => {
+      for (const width of [1280, 375, 320]) {
+        await test.step(`${width}px`, async () => {
+          await page.setViewportSize({ width, height: 800 });
 
-        // Escape closes the dialog and returns focus to the bar.
-        await page.keyboard.press('Escape');
-        await expect(page.getByRole('dialog')).toHaveCount(0);
-        await expect(trigger).toBeFocused();
+          const fixture = page.getByTestId('collapse-plan');
+          const row = fixture.getByTestId('timeline-team-message');
+          const trigger = fixture.getByTestId('timeline-plan-trigger');
+          const title = fixture.getByTestId('timeline-plan-summary-title');
+          const phases = fixture.getByTestId('timeline-plan-summary-phases');
+
+          // One summary button: no handoff bar, no markdown body and no dialog until the bar is opened.
+          await expect(row).toHaveAttribute('data-message-type', 'plan');
+          await expect(fixture.getByTestId('timeline-handoff-trigger')).toHaveCount(0);
+          await expect(trigger).toHaveAttribute('aria-label', 'Show full plan: Ship the plan row');
+          await expect(page.getByTestId('timeline-plan-body')).toHaveCount(0);
+          await expect(page.getByRole('dialog')).toHaveCount(0);
+
+          // Title and phase overview render from the parsed fixture.
+          await expect(title).toHaveText('Ship the plan row');
+          await expect(phases).toContainText('2 phases');
+          await expect(phases).toContainText('P1');
+          await expect(phases).toContainText('Schema');
+          await expect(phases).toContainText('Render');
+
+          // Compact geometry. Below 640px the meta stacks under the content (measured 75px); side by side it is
+          // 55px. The caps leave a few px of slack, not a whole extra line.
+          const stacked = width < 640;
+          const triggerBox = await readBox(trigger, (box) =>
+            expect(box.height).toBeLessThanOrEqual(stacked ? 84 : 64)
+          );
+          const titleBox = await readBox(title);
+          const phasesBox = await readBox(phases, (box) =>
+            expect(box.height).toBeLessThanOrEqual(33)
+          );
+          const metaBox = await readBox(trigger.locator(':scope > :last-child'));
+          if (stacked) {
+            // Stacked: the plain meta sits below the phases overview.
+            expect(metaBox.y).toBeGreaterThanOrEqual(phasesBox.y + phasesBox.height - 1);
+            // Right-anchored: the plain meta spans the content width, so its right edge is the content's right edge.
+            const planPadding = parseFloat(
+              await trigger.evaluate((el) => getComputedStyle(el).paddingRight)
+            );
+            expect(
+              Math.abs(rightEdge(metaBox) - (rightEdge(triggerBox) - planPadding))
+            ).toBeLessThanOrEqual(1);
+          } else {
+            // Side by side: the plain meta starts right of the title.
+            expect(metaBox.x).toBeGreaterThanOrEqual(rightEdge(titleBox) - 1);
+          }
+          // The header may wrap below the breakpoint, so the whole row gets a looser cap.
+          await readBox(row, (box) => expect(box.height).toBeLessThanOrEqual(140));
+
+          // Nothing overflows the bar horizontally: the bar scrolls by no width and the text stays inside its right edge.
+          expect(await trigger.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5)).toBe(true);
+          expect(rightEdge(titleBox)).toBeLessThanOrEqual(rightEdge(triggerBox) + 0.5);
+          expect(rightEdge(phasesBox)).toBeLessThanOrEqual(rightEdge(triggerBox) + 0.5);
+
+          // Click opens the full plan; initial focus lands in the dialog body.
+          await trigger.click();
+          await expect(
+            page.getByRole('dialog', { name: 'Full plan from specifier' })
+          ).toBeVisible();
+          await expect(page.getByTestId('timeline-plan-body')).toBeVisible();
+          await expect(page.getByTestId('timeline-handoff-dialog-body')).toBeFocused();
+
+          // Escape closes the dialog and returns focus to the bar.
+          await page.keyboard.press('Escape');
+          await expect(page.getByRole('dialog')).toHaveCount(0);
+          await expect(trigger).toBeFocused();
+        });
       }
-    );
-  }
+    }
+  );
 
   test('keeps the stacked bars the same height in dark mode at 320px', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 });
