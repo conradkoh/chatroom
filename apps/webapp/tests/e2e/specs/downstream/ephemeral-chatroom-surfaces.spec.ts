@@ -1961,13 +1961,13 @@ for (const viewport of VIEWPORTS) {
       test('opens the dialog from the card and table menus and closes it by each path', async ({
         authenticatedPage: page,
       }) => {
-        const room = await createParent(page);
+        const room = await createChatroom(page);
         await seedEligibility(room, 'eligible');
         await page.goto('/app');
         await waitForAppListingReady(page);
 
         const card = page.locator(
-          `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.parentChatroomId}"]`
+          `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.chatroomId}"]`
         );
         const cardTrigger = card.getByRole('button', { name: 'Chatroom actions' });
         const dialog = page.getByRole('dialog');
@@ -2010,7 +2010,7 @@ for (const viewport of VIEWPORTS) {
 
         await page.getByTitle('Table view').click();
         const row = page.locator(
-          `[data-testid="chatroom-table-row"][data-chatroom-id="${room.parentChatroomId}"]`
+          `[data-testid="chatroom-table-row"][data-chatroom-id="${room.chatroomId}"]`
         );
         const rowTrigger = row.getByRole('button', { name: 'Chatroom actions' });
 
@@ -2030,14 +2030,14 @@ for (const viewport of VIEWPORTS) {
       test('disables the listing item with its reason and creates a child from the listing', async ({
         authenticatedPage: page,
       }) => {
-        const room = await createParent(page);
+        const room = await createChatroom(page);
         await seedEligibility(room, 'host-offline');
         await page.goto('/app');
         await waitForAppListingReady(page);
 
         await page.getByTitle('Table view').click();
         const row = page.locator(
-          `[data-testid="chatroom-table-row"][data-chatroom-id="${room.parentChatroomId}"]`
+          `[data-testid="chatroom-table-row"][data-chatroom-id="${room.chatroomId}"]`
         );
         const rowTrigger = row.getByRole('button', { name: 'Chatroom actions' });
         await rowTrigger.click();
@@ -2065,7 +2065,7 @@ for (const viewport of VIEWPORTS) {
           .toBe('/app/chatroom');
         const childId = new URL(page.url()).searchParams.get('id');
         expect(childId).toBeTruthy();
-        expect(childId).not.toBe(room.parentChatroomId);
+        expect(childId).not.toBe(room.chatroomId);
         await expect(dialog).toHaveCount(0);
         const stored = await room.client.query(api.chatrooms.get, {
           sessionId: room.sessionId,
@@ -2073,7 +2073,7 @@ for (const viewport of VIEWPORTS) {
         });
         expect(stored).toMatchObject({
           type: 'ephemeral',
-          parentChatroomId: room.parentChatroomId,
+          parentChatroomId: room.chatroomId,
         });
         await expectNoHorizontalScroll(page);
       });
