@@ -77,7 +77,6 @@ async function openHarnessDrawer(page: Page, triggerTestId: string): Promise<voi
 
 test.use({ ...devices['iPhone 14'] });
 test.describe('Mobile picker harness', { tag: [TAG_DOWNSTREAM] }, () => {
-  test.describe.configure({ mode: 'serial' });
   test.beforeEach(async ({ page }) => {
     await page.goto(HARNESS_PATH);
     await expect(page.getByRole('heading', { name: 'Mobile Picker Harness' })).toBeVisible();

@@ -43,7 +43,6 @@ async function waitForHarnessDesktopPickersHydrated(page: Page): Promise<void> {
 
 test.use({ ...devices['Desktop Chrome'] });
 test.describe('Mobile picker harness (desktop)', { tag: [TAG_DOWNSTREAM] }, () => {
-  test.describe.configure({ mode: 'serial' });
   test.beforeEach(async ({ page }) => {
     await page.goto(HARNESS_PATH);
     await expect(page.getByRole('heading', { name: 'Mobile Picker Harness' })).toBeVisible();

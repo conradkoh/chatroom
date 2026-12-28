@@ -10,7 +10,6 @@ async function waitForStandingInstructionsHarnessHydrated(page: Page): Promise<v
 
 test.use({ ...devices['Desktop Chrome'] });
 test.describe('Standing instructions release harness (desktop)', { tag: [TAG_DOWNSTREAM] }, () => {
-  test.describe.configure({ mode: 'serial' });
   test.beforeEach(async ({ page }) => {
     await page.goto(HARNESS_PATH);
     await expect(
