@@ -144,8 +144,11 @@ test.describe('chatroom header archive', { tag: [TAG_DOWNSTREAM] }, () => {
         expect(reopenedLabels).not.toContain('Archive Chat');
         await expect(page.getByRole('menuitem', { name: 'Archive Chat' })).toHaveCount(0);
         for (const item of await page.getByRole('menuitem').all()) {
-          // The New Ephemeral Chatroom entry stays disabled until a host is eligible.
-          if ((await item.getAttribute('data-testid')) === 'menu-new-ephemeral-chatroom') continue;
+          // The room has no workspace host, so New Ephemeral Chatroom stays disabled.
+          if ((await item.getAttribute('data-testid')) === 'menu-new-ephemeral-chatroom') {
+            await expect(item).toHaveAttribute('aria-disabled', 'true');
+            continue;
+          }
           await expect(item).toBeEnabled();
         }
       });
