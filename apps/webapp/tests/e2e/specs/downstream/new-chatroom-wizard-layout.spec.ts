@@ -1,10 +1,11 @@
 import { ConvexHttpClient } from 'convex/browser';
 
 import { expect, test } from '../../fixtures/downstream.fixture';
+import { readSessionId } from '../../support/chatroom-seed';
 import { getConvexUrl } from '../../support/env';
 import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 import { expectFooterPinned, WIZARD_VIEWPORTS } from '../../support/wizard-layout';
-import { readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
+import { seedConnectedMachine } from '../../support/wizard-seed';
 
 const MANY_MACHINE_COUNT = 12;
 

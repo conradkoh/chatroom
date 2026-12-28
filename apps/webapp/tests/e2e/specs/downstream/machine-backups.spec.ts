@@ -7,9 +7,10 @@ import { ConvexHttpClient } from 'convex/browser';
 import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/downstream.fixture';
+import { readSessionId } from '../../support/chatroom-seed';
 import { getConvexUrl } from '../../support/env';
 import { TAG_DOWNSTREAM } from '../../support/tags';
-import { CLAIM_TIMEOUT_MS, readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
+import { CLAIM_TIMEOUT_MS, seedConnectedMachine } from '../../support/wizard-seed';
 
 const BACKUP_FILENAME = 'backup-20260301-141502.zip';
 const BACKUP_BYTES = new TextEncoder().encode('e2e machine backup bytes');

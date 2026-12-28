@@ -1,19 +1,10 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { ConvexHttpClient } from 'convex/browser';
 import type { SessionId } from 'convex-helpers/server/sessions';
 
-import { expect } from '../fixtures/auth.fixture';
-
 /** Bounded wait for the daemon-stand-in to claim a queued clone command. */
 export const CLAIM_TIMEOUT_MS = 15_000;
-
-/** Reads the session the anonymous login persisted. The backend calls are made as that user. */
-export async function readSessionId(page: Page): Promise<SessionId> {
-  const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
-  expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
-  return rawSessionId as SessionId;
-}
 
 export interface SeedConnectedMachineOptions {
   /** Hostname shown on the machine row. Defaults to the shared `e2e-host`. */

@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 
 import { expect, test } from '../../fixtures/downstream.fixture';
 import { createChatroom, openChatroom } from '../../support/chatroom-seed';
@@ -18,7 +19,7 @@ const DOCUMENT_CONTENT = [
   `${DOC_MARKER} with the doc body and [the doc link](https://example.com/doc/spec.html).`,
 ].join('\n');
 
-type SeededRoom = { chatroomId: string };
+type SeededRoom = { chatroomId: Id<'chatroom_rooms'> };
 
 async function seedRoom(page: Page): Promise<SeededRoom> {
   const { client, sessionId, chatroomId } = await createChatroom(page);
@@ -53,7 +54,7 @@ async function seedRoom(page: Page): Promise<SeededRoom> {
   return { chatroomId };
 }
 
-async function openRoom(page: Page, chatroomId: string) {
+async function openRoom(page: Page, chatroomId: Id<'chatroom_rooms'>) {
   await openChatroom(page, chatroomId);
   await expect(page.getByRole('region', { name: 'Message content' })).toBeVisible();
 }

@@ -2,9 +2,10 @@ import type { Page } from '@playwright/test';
 import { ConvexHttpClient } from 'convex/browser';
 
 import { expect, test } from '../../fixtures/downstream.fixture';
+import { readSessionId } from '../../support/chatroom-seed';
 import { getConvexUrl } from '../../support/env';
 import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
-import { openWorkspaceStep, readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
+import { openWorkspaceStep, seedConnectedMachine } from '../../support/wizard-seed';
 
 /**
  * Export runs entirely in the browser: the page reads Convex and saves the file with an anchor

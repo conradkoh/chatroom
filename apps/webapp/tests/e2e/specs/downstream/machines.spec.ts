@@ -5,9 +5,10 @@ import { ConvexHttpClient } from 'convex/browser';
 import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/downstream.fixture';
+import { readSessionId } from '../../support/chatroom-seed';
 import { getConvexUrl } from '../../support/env';
 import { TAG_DOWNSTREAM, TAG_MAIN, TAG_NAV } from '../../support/tags';
-import { CLAIM_TIMEOUT_MS, readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
+import { CLAIM_TIMEOUT_MS, seedConnectedMachine } from '../../support/wizard-seed';
 
 const DESKTOP_VIEWPORT = { width: 1440, height: 1000 } as const;
 const MOBILE_VIEWPORT = { width: 390, height: 844 } as const;

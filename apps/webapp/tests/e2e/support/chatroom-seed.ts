@@ -6,7 +6,6 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { getConvexUrl } from './env';
 import { dismissSetupChecklistIfShown } from './setup-checklist';
-import { readSessionId } from './wizard-seed';
 
 /** The authenticated session plus the backend client that acts as its user. */
 export interface UserSession {
@@ -24,7 +23,15 @@ function convexClient(): ConvexHttpClient {
   return new ConvexHttpClient(getConvexUrl());
 }
 
-/** Reads the session persisted by the authenticated-page fixture. */
+/** Reads the session id the authenticated-page fixture stored in browser storage. */
+export async function readSessionId(page: Page): Promise<SessionId> {
+  const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
+  expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
+  // SessionId is a branded string; the stored value is the id the backend issued.
+  return rawSessionId as SessionId;
+}
+
+/** Reads the session id plus a Convex client that acts as its user. */
 export async function userSession(page: Page): Promise<UserSession> {
   const sessionId = await readSessionId(page);
   return { client: convexClient(), sessionId };
@@ -57,10 +64,7 @@ export async function createChatroom(
 }
 
 /** Navigates to a chatroom and closes the setup checklist only when it appears. */
-export async function openChatroom(
-  page: Page,
-  chatroomId: Id<'chatroom_rooms'> | string
-): Promise<void> {
+export async function openChatroom(page: Page, chatroomId: Id<'chatroom_rooms'>): Promise<void> {
   await page.goto(`/app/chatroom?id=${chatroomId}`);
   await dismissSetupChecklistIfShown(page);
 }

@@ -126,7 +126,7 @@ async function seedChildPages(
  * row selector is scoped through the sheet. An unscoped row query would also
  * match the hidden sidebar rows.
  */
-async function openSheet(page: Page, parentChatroomId: string) {
+async function openSheet(page: Page, parentChatroomId: Id<'chatroom_rooms'>) {
   await openChatroom(page, parentChatroomId);
   const trigger = page.getByRole('button', { name: /Chatroom:.*Open menu/i });
   // The modal marks the app root aria-hidden, so read the title before opening.

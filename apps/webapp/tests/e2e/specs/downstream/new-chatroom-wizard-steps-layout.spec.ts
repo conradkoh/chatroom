@@ -2,13 +2,13 @@ import { api } from '@workspace/backend/convex/_generated/api';
 import { ConvexHttpClient } from 'convex/browser';
 
 import { expect, test } from '../../fixtures/downstream.fixture';
+import { readSessionId } from '../../support/chatroom-seed';
 import { getConvexUrl } from '../../support/env';
 import { TAG_DOWNSTREAM } from '../../support/tags';
 import { expectFooterPinned, WIZARD_VIEWPORTS } from '../../support/wizard-layout';
 import {
   claimGitCloneCommand,
   openWorkspaceStep,
-  readSessionId,
   seedConnectedMachine,
 } from '../../support/wizard-seed';
 
