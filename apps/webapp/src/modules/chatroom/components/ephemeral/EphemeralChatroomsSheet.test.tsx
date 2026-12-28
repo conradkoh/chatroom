@@ -162,9 +162,7 @@ describe('EphemeralChatroomsSheet', () => {
     expect(screen.getByText('Ephemeral chatrooms')).toBeInTheDocument();
     expect(screen.getByTestId('ephemeral-sheet-empty')).toBeInTheDocument();
     expect(screen.getByText('No ephemeral chatrooms yet.')).toBeInTheDocument();
-    expect(
-      screen.getByText('Run New Ephemeral Chatroom from the Command Palette.')
-    ).toBeInTheDocument();
+    expect(screen.getByText('Tap New Ephemeral Chatroom to start one.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
   });

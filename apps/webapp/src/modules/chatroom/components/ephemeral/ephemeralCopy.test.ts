@@ -20,6 +20,7 @@ import {
   EPHEMERAL_STEP_LABELS,
   lookupCleanupFailure,
   lookupDeleteFailure,
+  NEW_EPHEMERAL_CHATROOM_DIALOG,
   NEW_EPHEMERAL_CHATROOM_LABEL,
 } from './ephemeralCopy';
 
@@ -154,11 +155,18 @@ describe('ephemeralCopy', () => {
       close: 'Close',
       loading: 'Loading ephemeral chatrooms',
       empty: 'No ephemeral chatrooms yet.',
-      emptyHint: 'Run New Ephemeral Chatroom from the Command Palette.',
+      emptyHint: 'Tap New Ephemeral Chatroom to start one.',
       error: 'Could not load ephemeral chatrooms.',
       errorHint: 'Check your connection and try again.',
       retry: 'Try again',
     });
     expect(EPHEMERAL_LISTING.title).toBe(EPHEMERAL_GROUP_LABEL);
+  });
+
+  it('pins the dialog footnote and keeps the title on the shared label', () => {
+    expect(NEW_EPHEMERAL_CHATROOM_DIALOG.emptyNote).toBe(
+      'Create Chatroom opens the new chatroom at once. An empty message creates it without a first message.'
+    );
+    expect(NEW_EPHEMERAL_CHATROOM_DIALOG.title).toBe(NEW_EPHEMERAL_CHATROOM_LABEL);
   });
 });
