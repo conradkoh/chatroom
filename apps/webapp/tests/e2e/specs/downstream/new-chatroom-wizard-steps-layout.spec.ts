@@ -256,7 +256,8 @@ test.describe('New chatroom wizard steps layout', { tag: [TAG_DOWNSTREAM] }, () 
         await page.getByRole('button', { name: 'Create chatroom' }).click();
 
         // The wizard stays on the step and shows the create error above the tabs.
-        await expect(page.getByRole('alert')).toBeVisible({ timeout: 15_000 });
+        // Scope to `main` so Next.js's route announcer (also role=alert) cannot match.
+        await expect(page.locator('main').getByRole('alert')).toBeVisible({ timeout: 15_000 });
 
         await expectFooterPinned(page, viewport, 'workspace (create error)', [
           page.getByRole('button', { name: 'Create chatroom' }),
