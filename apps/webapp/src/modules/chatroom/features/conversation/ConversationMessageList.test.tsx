@@ -934,8 +934,8 @@ describe('jump to top button', () => {
     userScrollList(list, 920);
     expect(jumpButton()).not.toBeNull();
 
-    // The list's page effect writes scrollTop = 0; pin it so that write cannot move the
-    // position and the hide can only come from the hook's resetKey effect.
+    // The list's page effect re-anchors the feed; pin the position so that write cannot
+    // move it and the hide can only come from the hook's resetKey effect.
     Object.defineProperty(list, 'scrollTop', {
       get: () => 920,
       set: () => {},
@@ -1183,6 +1183,31 @@ describe('bottom anchor and older-batch prepend', () => {
       );
 
       expect(metricList().scrollTop).toBe(3000);
+
+      stub.container.scrollHeight = 6030;
+      rerender(
+        <ConversationMessageList
+          events={olderEvents}
+          pageId="a1"
+          chatroomId="room-1"
+          canLoadMore
+          isLoadingMore
+        />
+      );
+
+      const oldestEvents = Array.from({ length: 150 }, (_, index) => makeEvent(`msg-${index}`));
+      stub.container.scrollHeight = 9000;
+      rerender(
+        <ConversationMessageList
+          events={oldestEvents}
+          pageId="a1"
+          chatroomId="room-1"
+          canLoadMore
+          isLoadingMore={false}
+        />
+      );
+
+      expect(metricList().scrollTop).toBe(6000);
     } finally {
       stub.restore();
     }
