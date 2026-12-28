@@ -141,6 +141,8 @@ type ObserverRecord = {
 function recordResizeObservers() {
   const original = globalThis.ResizeObserver;
   const records: ObserverRecord[] = [];
+  // The controller ignores the observer argument, so a no-op handle is enough.
+  const observer: ResizeObserver = { observe() {}, unobserve() {}, disconnect() {} };
 
   globalThis.ResizeObserver = class RecordingResizeObserver {
     private readonly record: ObserverRecord;
@@ -157,18 +159,19 @@ function recordResizeObservers() {
     unobserve() {}
 
     disconnect() {}
-  } as unknown as typeof ResizeObserver;
+  };
 
   return {
     /** Deliver a resize notification for the elements whose size changed. */
     deliver(changed: Element[]) {
       act(() => {
         for (const record of records) {
+          // The controller ignores entry details, so a target-only entry is enough.
           const entries = record.targets
             .filter((target) => changed.includes(target))
             .map((target) => ({ target }) as ResizeObserverEntry);
           if (entries.length > 0) {
-            record.callback(entries, {} as ResizeObserver);
+            record.callback(entries, observer);
           }
         }
       });
