@@ -12,6 +12,7 @@ import {
   Monitor,
   PanelRightOpen,
   Pencil,
+  Plus,
   Settings,
   User,
 } from 'lucide-react';
@@ -19,7 +20,7 @@ import { memo, useRef, useState } from 'react';
 
 import { ChatroomFocusModeToggle } from './ChatroomFocusModeToggle';
 import { CHATROOM_MENU } from './chatroomMenuCopy';
-import { EPHEMERAL_LISTING } from './ephemeral/ephemeralCopy';
+import { EPHEMERAL_LISTING, NEW_EPHEMERAL_CHATROOM_LABEL } from './ephemeral/ephemeralCopy';
 import { LifecycleConfirmDialog, type LifecycleDialogVariant } from './LifecycleConfirmDialog';
 import { useChatroomTitleEditor } from './useChatroomTitleEditor';
 import { normalizePastedChatroomName } from '../utils/normalizeChatroomName';
@@ -65,6 +66,15 @@ export interface ChatroomTitleEditorProps {
    * action and the menu offers the sheet. Above 1024px the dashboard omits it.
    */
   onViewEphemeralChatrooms?: () => void;
+  /**
+   * Below 1024px the dashboard supplies this action and the menu offers New
+   * Ephemeral Chatroom. Above 1024px the dashboard omits it.
+   */
+  onNewEphemeralChatroom?: () => void;
+  /** False when the eligibility read fails. The item stays visible and explains itself. */
+  newEphemeralDisabled?: boolean;
+  /** The one muted eligibility reason line under the item. */
+  newEphemeralReason?: string;
   /** False when the chatroom is completed. The menu then omits Archive Chat. */
   canArchive: boolean;
   /** Archive confirmation copy. Defaults to the main-room copy. */
@@ -85,6 +95,9 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
   onDisableFocusMode,
   onShowAgentsSidebar,
   onViewEphemeralChatrooms,
+  onNewEphemeralChatroom,
+  newEphemeralDisabled = false,
+  newEphemeralReason,
   canArchive,
   archiveVariant = 'chatroom',
 }: ChatroomTitleEditorProps) {
@@ -128,12 +141,14 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
     isDesktop && (focusModeActive ? !!onDisableFocusMode : !!onEnableFocusMode);
   const showAgentsItem = !isDesktop && !!onShowAgentsSidebar;
   const showEphemeralItem = !!onViewEphemeralChatrooms;
+  const showNewEphemeralItem = !!onNewEphemeralChatroom;
   const showNavSection = !!(
     onSwitchChatrooms ||
     onOpenProfile ||
     showFocusModeItem ||
     showAgentsItem ||
-    showEphemeralItem
+    showEphemeralItem ||
+    showNewEphemeralItem
   );
 
   const showFocusModeToggle = showFocusModeItem;
@@ -215,6 +230,28 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
             >
               <ArrowRightLeft size={14} />
               Switch Chatrooms
+            </DropdownMenuItem>
+          )}
+
+          {showNewEphemeralItem && (
+            <DropdownMenuItem
+              onClick={onNewEphemeralChatroom}
+              disabled={newEphemeralDisabled}
+              data-testid="menu-new-ephemeral-chatroom"
+              className="flex items-start gap-2 cursor-pointer"
+            >
+              <Plus size={14} className="mt-0.5 shrink-0" aria-hidden />
+              <span className="flex min-w-0 flex-col">
+                <span className="whitespace-nowrap">{NEW_EPHEMERAL_CHATROOM_LABEL}</span>
+                {newEphemeralReason && (
+                  <span
+                    data-testid="menu-new-ephemeral-chatroom-reason"
+                    className="max-w-[208px] whitespace-normal text-[10px] leading-3 text-chatroom-text-muted"
+                  >
+                    {newEphemeralReason}
+                  </span>
+                )}
+              </span>
             </DropdownMenuItem>
           )}
 

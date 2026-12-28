@@ -255,6 +255,61 @@ describe('ChatroomTitleEditor menu', () => {
     expect(screen.queryByText('View Ephemeral Chatrooms')).not.toBeInTheDocument();
   });
 
+  it('shows New Ephemeral Chatroom directly above View Ephemeral Chatrooms and calls the action', async () => {
+    const onNewEphemeralChatroom = vi.fn();
+    render(
+      <ChatroomTitleEditor
+        {...base}
+        isDesktop={false}
+        onViewEphemeralChatrooms={vi.fn()}
+        onNewEphemeralChatroom={onNewEphemeralChatroom}
+      />
+    );
+
+    const user = await openMenu();
+    const labels = screen.getAllByRole('menuitem').map((item) => item.textContent?.trim());
+    expect(labels.indexOf('New Ephemeral Chatroom')).toBe(
+      labels.indexOf('View Ephemeral Chatrooms') - 1
+    );
+
+    const item = screen.getByTestId('menu-new-ephemeral-chatroom');
+    expect(item).toHaveTextContent('New Ephemeral Chatroom');
+    await user.click(item);
+    expect(onNewEphemeralChatroom).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables New Ephemeral Chatroom and shows the reason when ineligible', async () => {
+    const onNewEphemeralChatroom = vi.fn();
+    render(
+      <ChatroomTitleEditor
+        {...base}
+        isDesktop={false}
+        onViewEphemeralChatrooms={vi.fn()}
+        onNewEphemeralChatroom={onNewEphemeralChatroom}
+        newEphemeralDisabled
+        newEphemeralReason="The workspace host is offline."
+      />
+    );
+
+    const user = await openMenu();
+    const item = screen.getByTestId('menu-new-ephemeral-chatroom');
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('menu-new-ephemeral-chatroom-reason')).toHaveTextContent(
+      'The workspace host is offline.'
+    );
+    await user.click(item);
+    expect(onNewEphemeralChatroom).not.toHaveBeenCalled();
+  });
+
+  it('hides New Ephemeral Chatroom when the dashboard supplies no action', async () => {
+    render(<ChatroomTitleEditor {...base} isDesktop={false} onViewEphemeralChatrooms={vi.fn()} />);
+
+    await openMenu();
+    expect(
+      screen.queryByRole('menuitem', { name: /New Ephemeral Chatroom/ })
+    ).not.toBeInTheDocument();
+  });
+
   it('shows Archive Chat directly after Settings in the error color', async () => {
     render(<ChatroomTitleEditor {...base} isDesktop />);
 
