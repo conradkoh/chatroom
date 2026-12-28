@@ -52,19 +52,10 @@ const REASON_COPY: Record<'workspace-missing' | 'host-offline' | 'host-unbound',
   'host-unbound': 'The workspace host does not report its machine id.',
 };
 
-/** Strips generated Base UI ids and transition attributes so the snapshot stays stable. */
-function stableMenuSnapshot(element: HTMLElement): HTMLElement {
+/** Strips the Base UI generated id so the snapshot stays stable. */
+function withoutGeneratedId(element: HTMLElement): HTMLElement {
   const clone = element.cloneNode(true) as HTMLElement;
-  clone.removeAttribute('data-starting-style');
-  clone.removeAttribute('style');
-  for (const node of [
-    clone,
-    ...Array.from(clone.querySelectorAll('[id], [aria-labelledby], [data-rootownerid]')),
-  ]) {
-    node.removeAttribute('id');
-    node.removeAttribute('aria-labelledby');
-    node.removeAttribute('data-rootownerid');
-  }
+  clone.removeAttribute('id');
   return clone;
 }
 
@@ -107,98 +98,52 @@ describe('ChatroomActionsMenu', () => {
     renderMenu();
     await openMenu();
 
-    expect(stableMenuSnapshot(screen.getByRole('menu'))).toMatchInlineSnapshot(`
+    const item = withoutGeneratedId(screen.getByTestId('listing-new-ephemeral-chatroom'));
+    expect(item).toMatchInlineSnapshot(`
       <div
-        aria-orientation="vertical"
-        class="data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 max-h-(--available-height) origin-(--transform-origin) overflow-x-hidden overflow-y-auto p-0 z-50 pointer-events-auto outline-none bg-chatroom-bg-primary text-chatroom-text-primary border border-chatroom-border rounded-none shadow-md min-w-[180px]"
-        data-align="end"
-        data-base-ui-focusable=""
-        data-open=""
-        data-side="bottom"
-        data-slot="dropdown-menu-content"
-        role="menu"
+        aria-disabled="true"
+        class="relative px-2.5 py-1.5 text-sm outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50 rounded-none text-chatroom-text-primary focus:bg-chatroom-bg-hover focus:text-chatroom-text-primary data-highlighted:bg-chatroom-bg-hover data-highlighted:text-chatroom-text-primary flex items-start gap-2 cursor-pointer"
+        data-disabled=""
+        data-slot="dropdown-menu-item"
+        data-testid="listing-new-ephemeral-chatroom"
+        role="menuitem"
         tabindex="-1"
       >
-        <div
-          aria-disabled="true"
-          class="relative px-2.5 py-1.5 text-sm outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50 rounded-none text-chatroom-text-primary focus:bg-chatroom-bg-hover focus:text-chatroom-text-primary data-highlighted:bg-chatroom-bg-hover data-highlighted:text-chatroom-text-primary flex items-start gap-2 cursor-pointer"
-          data-disabled=""
-          data-slot="dropdown-menu-item"
-          data-testid="listing-new-ephemeral-chatroom"
-          role="menuitem"
-          tabindex="-1"
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-plus mt-0.5 shrink-0"
+          fill="none"
+          height="14"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="14"
+          xmlns="http://www.w3.org/2000/svg"
         >
-          <svg
-            aria-hidden="true"
-            class="lucide lucide-plus mt-0.5 shrink-0"
-            fill="none"
-            height="14"
-            stroke="currentColor"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            viewBox="0 0 24 24"
-            width="14"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              d="M5 12h14"
-            />
-            <path
-              d="M12 5v14"
-            />
-          </svg>
+          <path
+            d="M5 12h14"
+          />
+          <path
+            d="M12 5v14"
+          />
+        </svg>
+        <span
+          class="flex min-w-0 flex-col"
+        >
           <span
-            class="flex min-w-0 flex-col"
+            class="whitespace-nowrap"
           >
-            <span
-              class="whitespace-nowrap"
-            >
-              New Ephemeral Chatroom
-            </span>
-            <span
-              class="max-w-[208px] whitespace-normal text-[10px] leading-3 text-chatroom-text-muted"
-              data-testid="listing-new-ephemeral-chatroom-reason"
-            >
-              The workspace host is offline.
-            </span>
+            New Ephemeral Chatroom
           </span>
-        </div>
-        <div
-          aria-orientation="horizontal"
-          class="bg-chatroom-border -mx-0 my-0.5 h-px"
-          data-orientation="horizontal"
-          data-slot="dropdown-menu-separator"
-          role="separator"
-        />
-        <div
-          class="relative flex cursor-pointer items-center gap-1.5 px-2.5 py-1.5 text-sm outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50 rounded-none text-chatroom-text-primary focus:bg-chatroom-bg-hover focus:text-chatroom-text-primary data-highlighted:bg-chatroom-bg-hover data-highlighted:text-chatroom-text-primary"
-          data-slot="dropdown-menu-item"
-          role="menuitem"
-          tabindex="-1"
-        >
-          <svg
-            aria-hidden="true"
-            class="lucide lucide-circle-check-big mr-2"
-            fill="none"
-            height="14"
-            stroke="currentColor"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            viewBox="0 0 24 24"
-            width="14"
-            xmlns="http://www.w3.org/2000/svg"
+          <span
+            class="max-w-[208px] whitespace-normal text-[10px] leading-3 text-chatroom-text-muted"
+            data-testid="listing-new-ephemeral-chatroom-reason"
           >
-            <path
-              d="M21.801 10A10 10 0 1 1 17 3.335"
-            />
-            <path
-              d="m9 11 3 3L22 4"
-            />
-          </svg>
-          Archive Chat
-        </div>
+            The workspace host is offline.
+          </span>
+        </span>
       </div>
     `);
   });

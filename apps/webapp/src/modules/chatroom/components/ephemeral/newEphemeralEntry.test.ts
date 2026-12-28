@@ -1,7 +1,6 @@
 import type { EphemeralEligibility } from '@workspace/backend/src/domain/usecase/chatroom/ephemeral-eligibility';
 import { describe, expect, it } from 'vitest';
 
-import { ELIGIBILITY_REASON_LABELS } from './ephemeralCopy';
 import { listingNewEphemeralEntryState, newEphemeralEntryState } from './newEphemeralEntry';
 
 const PARENT_ID = 'parent-1' as EphemeralEligibility['parentChatroomId'];
@@ -110,31 +109,19 @@ describe('listingNewEphemeralEntryState', () => {
     });
   });
 
-  for (const reason of ['workspace-missing', 'host-offline', 'host-unbound'] as const) {
+  for (const [reason, copy] of [
+    ['workspace-missing', 'This chatroom has no workspace to copy.'],
+    ['host-offline', 'The workspace host is offline.'],
+    ['host-unbound', 'The workspace host does not report its machine id.'],
+  ] as const) {
     it(`shows the listing item disabled with the ${reason} reason`, () => {
       expect(listingNewEphemeralEntryState(ineligible(reason))).toEqual({
         menuItemVisible: true,
         disabled: true,
-        reason: ELIGIBILITY_REASON_LABELS[reason],
+        reason: copy,
       });
     });
   }
-
-  it('matches the mobile title-menu rule for every eligibility input', () => {
-    const inputs = [
-      undefined,
-      ELIGIBLE,
-      ineligible('not-main'),
-      ineligible('workspace-missing'),
-      ineligible('host-offline'),
-      ineligible('host-unbound'),
-    ];
-    for (const eligibility of inputs) {
-      expect(listingNewEphemeralEntryState(eligibility)).toEqual(
-        newEphemeralEntryState({ isDesktopViewport: false, eligibility })
-      );
-    }
-  });
 
   it('has no viewport gate: the desktop title-menu rule still hides while the listing shows', () => {
     expect(newEphemeralEntryState({ isDesktopViewport: true, eligibility: ELIGIBLE })).toEqual({

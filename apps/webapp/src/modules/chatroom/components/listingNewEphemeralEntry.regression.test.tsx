@@ -237,6 +237,23 @@ describe('New Ephemeral Chatroom entry on the /app listing', () => {
     expect(mocks.eligibilityArgs).toContainEqual({ parentChatroomId: PARENT_ID });
   });
 
+  it('creates the child from the listing dialog and opens it at its own route', async () => {
+    seedOfflineParentAndIdleRoom();
+    mocks.eligibilityByChatroom.set(PARENT_ID, eligible(PARENT_ID));
+    const { onSelect } = renderListing();
+
+    const { user } = await openCardMenu(PARENT_ID);
+    await user.click(newEphemeralItem());
+    await user.type(await screen.findByRole('textbox', { name: 'First message' }), 'Hello');
+    await user.click(screen.getByRole('button', { name: 'Create Chatroom' }));
+
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/app/chatroom?id=chr_new_child'));
+    expect(mocks.createCalls).toEqual([
+      expect.objectContaining({ parentChatroomId: PARENT_ID, firstMessage: 'Hello' }),
+    ]);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
   it('offers New Ephemeral Chatroom in a listing table row menu', async () => {
     seedOfflineParentAndIdleRoom();
     mocks.eligibilityByChatroom.set(PARENT_ID, eligible(PARENT_ID));
