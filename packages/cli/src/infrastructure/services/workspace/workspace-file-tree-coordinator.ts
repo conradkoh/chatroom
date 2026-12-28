@@ -4,7 +4,6 @@ import path from 'node:path';
 
 import type { FileTree } from '@workspace/backend/src/domain/entities/workspace-files.js';
 
-
 import { computeFileTreeDataHash } from './file-tree-data-hash.js';
 import { scanFileTree } from './file-tree-scanner.js';
 import type { GitRootSnapshotReader } from './git-workspace-change-source.js';

@@ -47,7 +47,7 @@ export function startSubscribeLoop<TItem, TArgs>(opts: {
   def: IncrementalFeedDef<TItem, TArgs>;
   config: SubscribeLoopConfig;
   initialAfterKey?: StreamKey | null | undefined;
-  onError?:( (err: unknown) => void) | undefined;
+  onError?: ((err: unknown) => void) | undefined;
 }): SubscribeLoopHandle {
   let afterKey: StreamKey | null = opts.initialAfterKey ?? null;
   let stopped = false;
