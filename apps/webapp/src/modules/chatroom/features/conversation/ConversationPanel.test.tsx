@@ -431,7 +431,7 @@ describe('ConversationPanel', () => {
     }
   });
 
-  it('scrolls the latest page to the top on navigation without pinning the bottom', () => {
+  it('anchors the latest page at the bottom on navigation and pins it', () => {
     const { container, listEl, restore } = stubFeedScroll({
       clientHeight: 400,
       scrollHeight: 1600,
@@ -462,7 +462,9 @@ describe('ConversationPanel', () => {
       );
 
       container.scrollTop = 500;
-      listEl().dispatchEvent(new Event('scroll'));
+      act(() => {
+        listEl().dispatchEvent(new Event('scroll'));
+      });
       act(() => registered.current!.goToLatestPage());
 
       state = latestPage;
@@ -470,7 +472,10 @@ describe('ConversationPanel', () => {
         <ConversationPanel chatroomId="room-1" onRegisterConversationNavigation={register} />
       );
 
-      expect(container.scrollTop).toBe(0);
+      expect(container.scrollTop).toBe(1200);
+      expect(
+        document.querySelector('[data-testid="conversation-jump-to-new-messages"]')
+      ).toBeNull();
     } finally {
       restore();
     }

@@ -262,6 +262,14 @@ The webapp reads the window with `listSessions`, the selected session rows with
 `listSessionMessages`, the pre-session rows with `listPreSessionMessages`, and the
 live tail with `subscribePageTail` bounded by the page `endExclusive`.
 
+On page selection, the webapp captures the chatroom's
+`getLatestTimelineCreationTime` once and freezes it for the selected open page. It
+passes `newestFirst: true` with that value as `newestCreationTime`, so batches walk
+from the newest row downward while newer rows stay outside the range.
+`subscribePageTail` is the live source for the open latest page while older rows
+remain unloaded. A closed page passes `newestFirst: true` and its derived
+`endExclusive`, with no snapshot bound.
+
 ### Start-message identity and `endExclusive`
 
 Because a page id is the start message's `_id`, a page survives edits to its
@@ -322,19 +330,32 @@ Session API, in the same module:
 - `conversation.getSessionMessageCount({ sessionId, chatroomId, sessionMarkerId })`
   → `{ messageCount, capped }`. Reads one session's row range. The CLI calls it
   once per visible row, one call at a time.
-- `conversation.listSessionMessages({ sessionId, chatroomId, sessionMarkerId, endExclusive, paginationOpts, includeDocumentBodies? })`
+- `conversation.getLatestTimelineCreationTime({ sessionId, chatroomId })`
+  → `number | null`. The `_creationTime` of the chatroom's newest timeline row, or
+  `null` when the chatroom has no timeline row. It ignores newer `join` and
+  `progress` rows. The webapp captures this value on page selection and passes it
+  as `newestCreationTime` to a newest-first read.
+- `conversation.listSessionMessages({ sessionId, chatroomId, sessionMarkerId, endExclusive, paginationOpts, includeDocumentBodies?, newestFirst?, newestCreationTime? })`
   → `{ page: Message[], isDone, continueCursor }`. The range starts at the marker
   row, inclusive. The backend derives the end from the next marker. A supplied
   `endExclusive` may narrow the range but never widen it, so `null` cannot open a
   closed session. A missing, deleted or foreign marker rejects with
   `SESSION_NOT_FOUND`; a row that is not a marker rejects with
-  `NOT_A_SESSION_START`.
-- `conversation.listPreSessionMessages({ sessionId, chatroomId, endExclusive, paginationOpts })`
+  `NOT_A_SESSION_START`. Omit `newestFirst` for ascending batches; the CLI and
+  agent history keep their behaviour. With `newestFirst: true`, batches start at
+  the newest row and walk downward, and each batch stays chronological.
+  `newestCreationTime` is an inclusive upper snapshot bound: the query uses the
+  tighter of it and `endExclusive`, a tie keeps `endExclusive`, and it never
+  widens a closed page. A `continueCursor` from a newest-first call must return
+  with the same `newestFirst` and `newestCreationTime`, because Convex rejects a
+  cursor from a different query or range.
+- `conversation.listPreSessionMessages({ sessionId, chatroomId, endExclusive, paginationOpts, newestFirst?, newestCreationTime? })`
   → `{ page: Message[], isDone, continueCursor }`. The range starts at the chatroom
   start and ends at the first New Session marker, or at the chatroom end when the
   chatroom has no marker. The backend derives the end and clamps a supplied
   `endExclusive` with `narrowEndExclusive`, so a caller can narrow the range but
-  never widen it. `join` and `progress` rows are excluded.
+  never widen it. `join` and `progress` rows are excluded. `newestFirst` and
+  `newestCreationTime` follow the same rules and tie rule as `listSessionMessages`.
 
 The session queries are read-only and take the auth `sessionId` through
 `SessionIdArg`. The selector argument is `selectedSessionMarkerId`, so it cannot be

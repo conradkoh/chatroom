@@ -35,7 +35,14 @@ import type { TimelineEvent } from '../../timeline/types';
 
 import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 
-const LOAD_MORE_THRESHOLD = 120;
+/** Distance from the top of the scroll content that requests older rows. */
+// Exported for unit tests; the only consumer is the scroll handler below.
+// fallow-ignore-next-line unused-export
+export const LOAD_MORE_THRESHOLD = 120;
+/** Height in px of the older-batch loader row: 8 + 14 + 8. */
+// Exported for unit tests; the only consumer is the prepend correction below.
+// fallow-ignore-next-line unused-export
+export const LOAD_MORE_ROW_HEIGHT_PX = 30;
 
 /**
  * Memoized timeline row. Its props are only the event, its index and a primitive
@@ -185,8 +192,7 @@ export function ConversationMessageList({
   const handleScroll = useCallback(() => {
     const el = containerRef.current;
     if (!el || !canLoadMore || isLoadingMore || !onLoadMore) return;
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < LOAD_MORE_THRESHOLD;
-    if (nearBottom) onLoadMore();
+    if (el.scrollTop <= LOAD_MORE_THRESHOLD) onLoadMore();
   }, [canLoadMore, isLoadingMore, onLoadMore]);
 
   const {
@@ -200,17 +206,22 @@ export function ConversationMessageList({
     resetKey: pageId,
   });
 
-  // Page change → scroll to top + sync pin (dispatch scroll so controller unpins).
-  // Layout timing keeps the reset and the send pin in one commit, before paint.
+  const hasRows = events.length > 0;
+
+  // Page anchor: a selected page opens at its newest row, pinned, before paint.
+  // The declaration order is a contract: this effect resets the counters before
+  // the anchor-preserving effect below reads them.
   useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    el.scrollTop = 0;
-    el.dispatchEvent(new Event('scroll'));
+    // A page open is not an older-batch load; the passive effect below restores the flag.
+    wasLoadingMoreRef.current = false;
+    if (!hasRows) return;
+    controller.current.anchorToBottom();
     prevScrollHeightRef.current = el.scrollHeight;
     prevEventCountRef.current = events.length;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageId]);
+  }, [pageId, hasRows]);
 
   // Send-driven pin: a pending send pins the feed and snaps it to the bottom.
   // It returns early on the empty state so the request survives until rows exist.
@@ -220,20 +231,36 @@ export function ConversationMessageList({
     onPinToBottomApplied?.();
   }, [pinToBottomPending, events.length, controller, onPinToBottomApplied]);
 
-  // Tail follow when pinned + content grows at bottom
+  // Keep the scroll anchor: older rows prepend above the viewport, or rows append below it.
   useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const newScrollHeight = el.scrollHeight;
-    const heightDiff = newScrollHeight - prevScrollHeightRef.current;
+    const heightDelta = el.scrollHeight - prevScrollHeightRef.current;
     const eventsAdded = events.length > prevEventCountRef.current;
-    if (eventsAdded && heightDiff > 0 && prevScrollHeightRef.current > 0) {
-      controller.current.onNewMessages(heightDiff, wasLoadingMoreRef.current, false);
+    const loaderClosed = wasLoadingMoreRef.current && !isLoadingMore;
+
+    if (eventsAdded && wasLoadingMoreRef.current) {
+      // Prepend: add the growth above the viewport plus the loader band that closed.
+      const correction = heightDelta + (loaderClosed ? LOAD_MORE_ROW_HEIGHT_PX : 0);
+      if (correction !== 0) controller.current.onNewMessages(correction, true, false);
+    } else if (loaderClosed) {
+      // The older batch returned no rows: give back the loader band only.
+      const correction = heightDelta + LOAD_MORE_ROW_HEIGHT_PX;
+      if (correction !== 0) controller.current.onNewMessages(correction, true, false);
+    } else if (eventsAdded && heightDelta > 0 && prevScrollHeightRef.current > 0) {
+      // Append below the viewport (live tail). Pinned -> snap to the bottom.
+      controller.current.onNewMessages(heightDelta, false, false);
     }
-    prevScrollHeightRef.current = newScrollHeight;
+  }, [events.length, isLoadingMore, controller]);
+
+  // Age the measured baseline after every commit so a later prepend measures only
+  // its own growth. Declared last so the effects above see the previous commit's numbers.
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    prevScrollHeightRef.current = el.scrollHeight;
     prevEventCountRef.current = events.length;
-    // The effect keys on the length; `events` itself is not read here.
-  }, [events.length, controller]);
+  });
 
   // Two answers from a single pass over the page: whether a provider is needed at all (any
   // shape candidate, so an agent-only page can still confirm the handoff its dialog opens —
@@ -269,10 +296,18 @@ export function ConversationMessageList({
         ref={containerRefCallback}
         onScroll={handleScroll}
         tabIndex={-1}
-        className={`relative z-0 flex-1 focus:outline-none ${TIMELINE_SCROLL_CONTAINER}`}
+        className={`relative z-0 flex-1 focus:outline-none [overflow-anchor:none] ${TIMELINE_SCROLL_CONTAINER}`}
         style={TIMELINE_SCROLL_CONTAINER_STYLE}
         data-testid="conversation-message-list"
       >
+        {isLoadingMore && (
+          <div
+            className="flex h-[30px] items-center justify-center"
+            data-testid="conversation-loading-more"
+          >
+            <ChatroomLoader size="sm" />
+          </div>
+        )}
         <MaybePromptAvailability
           chatroomId={chatroomId}
           mountProvider={mountAvailability}
@@ -284,11 +319,6 @@ export function ConversationMessageList({
             candidateMessageIds={userCandidateIds}
           />
         </MaybePromptAvailability>
-        {isLoadingMore && (
-          <div className="py-2 flex justify-center" data-testid="conversation-loading-more">
-            <ChatroomLoader size="sm" />
-          </div>
-        )}
       </div>
 
       {!isPinned && events.length > 0 && (

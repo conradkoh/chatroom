@@ -646,4 +646,25 @@ describe('downloadMessagesEffect', () => {
       expect(args).toMatchObject({ includeDocumentBodies: true });
     }
   });
+
+  test('keeps ascending output by omitting newestFirst and newestCreationTime', async () => {
+    const start = marker(S1, 1_000);
+    const { exit, backend } = await runDownload(
+      {
+        window: windowFor([session(S1, 1_000, null, 1)], S1),
+        messagesBySession: { [S1]: [start] },
+      },
+      { role: 'builder' }
+    );
+
+    expect(exit._tag).toBe('Success');
+    const batchCalls = backend.query.mock.calls.filter(
+      ([endpoint]) => getFunctionName(endpoint as never) === LIST_SESSION_MESSAGES
+    );
+    expect(batchCalls.length).toBeGreaterThan(0);
+    for (const [, args] of batchCalls) {
+      expect(args).not.toHaveProperty('newestFirst');
+      expect(args).not.toHaveProperty('newestCreationTime');
+    }
+  });
 });

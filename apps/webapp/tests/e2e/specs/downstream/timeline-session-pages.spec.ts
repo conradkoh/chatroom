@@ -22,6 +22,12 @@ const SESSION_ONE_MESSAGE = 'Session one opens here.';
 const SESSION_TWO_MESSAGE = 'Session two opens here.';
 const SESSION_ONE_FILLER_PREFIX = 'Session one filler row';
 const SESSION_ONE_FILLER_COUNT = 10;
+const SESSION_ONE_LAST_MESSAGE = `${SESSION_ONE_FILLER_PREFIX} ${SESSION_ONE_FILLER_COUNT}.`;
+const LONG_PAGE_MESSAGE = 'Long page opening message.';
+const LONG_PAGE_FILLER_PREFIX = 'Long page filler row';
+const LONG_PAGE_FILLER_COUNT = 60;
+/** The opening user row (with the session marker) and the filler rows. */
+const LONG_PAGE_TIMELINE_ROWS = 1 + LONG_PAGE_FILLER_COUNT;
 
 const PREV_NAME = 'Previous session page';
 const JUMP_NAME = 'Jump to latest session page';
@@ -79,6 +85,36 @@ async function seedThreePages(page: Page): Promise<Id<'chatroom_rooms'>> {
   return chatroomId;
 }
 
+/** The feed is anchored at the bottom: scrollTop equals scrollHeight - clientHeight (1 px delta). */
+async function expectBottomAnchor(page: Page) {
+  const list = page.getByTestId('conversation-message-list');
+  await expect
+    .poll(() =>
+      list.evaluate((element) => {
+        const bottom = Math.max(0, element.scrollHeight - element.clientHeight);
+        return Math.abs(element.scrollTop - bottom);
+      })
+    )
+    .toBeLessThanOrEqual(1);
+  await expect(page.getByTestId('conversation-jump-to-new-messages')).toHaveCount(0);
+}
+
+/** Seeds one session page with more rows than a fetch batch. */
+async function seedLongPage(page: Page): Promise<Id<'chatroom_rooms'>> {
+  const sessionId = await readSessionId(page);
+  const client = new ConvexHttpClient(getConvexUrl());
+  const chatroomId = await client.mutation(api.chatrooms.create, {
+    sessionId,
+    teamStructureId: 'duo@1',
+  });
+
+  await sendUserRow(client, sessionId, chatroomId, LONG_PAGE_MESSAGE, true);
+  for (let index = 0; index < LONG_PAGE_FILLER_COUNT; index += 1) {
+    await sendUserRow(client, sessionId, chatroomId, `${LONG_PAGE_FILLER_PREFIX} ${index + 1}.`);
+  }
+  return chatroomId;
+}
+
 for (const viewport of VIEWPORTS) {
   test.describe(
     `timeline session pages at ${viewport.width}px`,
@@ -101,6 +137,7 @@ for (const viewport of VIEWPORTS) {
         const jumpButton = page.getByRole('button', { name: JUMP_NAME, exact: true });
         const nextButton = page.getByRole('button', { name: NEXT_NAME, exact: true });
         const firstRow = list.locator('[data-message-id]').first();
+        const lastRow = list.locator('[data-message-id]').last();
         const firstUserRow = list.locator('[data-testid="timeline-user-message"]').first();
         const userRows = list.locator('[data-testid="timeline-user-message"]');
 
@@ -133,6 +170,8 @@ for (const viewport of VIEWPORTS) {
         await expect(nextButton).toBeDisabled();
         await expect(page.getByLabel('Previous user message')).toHaveCount(0);
         await expect(page.getByLabel('Next user message')).toHaveCount(0);
+        await expect(lastRow).toContainText(SESSION_TWO_MESSAGE);
+        await expectBottomAnchor(page);
         await expectNavigatorHeight(viewport.navigatorHeight);
         await expectBandDoesNotWrap();
 
@@ -144,27 +183,29 @@ for (const viewport of VIEWPORTS) {
         await expect(list.getByTestId('timeline-new-session-marker')).toHaveCount(1);
         await expect(userRows).toHaveCount(SESSION_ONE_FILLER_COUNT + 1);
         await expect(list.getByText(SESSION_TWO_MESSAGE)).toHaveCount(0);
-        await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(0);
+        await expect(lastRow).toContainText(SESSION_ONE_LAST_MESSAGE);
+        await expectBottomAnchor(page);
         await expect
           .poll(() => list.evaluate((element) => element.scrollHeight))
           .toBeGreaterThan(640);
 
-        // Scroll the long session page, then Previous to the pre-session page.
+        // Scroll the long session page to the top, then Previous to the pre-session page.
         await list.evaluate((element) => {
-          element.scrollTop = element.scrollHeight;
+          element.scrollTop = 0;
         });
-        await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+        await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(0);
 
         await prevButton.click();
         await expect(band).toHaveText('Before first session');
         await expect(firstUserRow).toContainText(PRE_SESSION_MESSAGE, { timeout: 15_000 });
         await expect(firstRow).toContainText(PRE_SESSION_MESSAGE);
+        await expect(lastRow).toContainText(PRE_SESSION_MESSAGE);
         await expect(userRows).toHaveCount(1);
         await expect(page.getByTestId('timeline-new-session-marker')).toHaveCount(0);
         await expect(prevButton).toBeDisabled();
         await expect(jumpButton).toBeEnabled();
         await expect(nextButton).toBeEnabled();
-        await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(0);
+        await expectBottomAnchor(page);
         await expectNavigatorHeight(viewport.navigatorHeight);
         await expectBandDoesNotWrap();
 
@@ -173,12 +214,16 @@ for (const viewport of VIEWPORTS) {
         await expect(band).toHaveText('Session');
         await expect(firstUserRow).toContainText(SESSION_ONE_MESSAGE, { timeout: 15_000 });
         await expect(firstRow.getByTestId('timeline-new-session-marker')).toBeVisible();
+        await expect(lastRow).toContainText(SESSION_ONE_LAST_MESSAGE);
+        await expectBottomAnchor(page);
 
         // Jump to latest: the second session page is open and selected.
         await jumpButton.click();
         await expect(band).toHaveText('Session');
         await expect(firstUserRow).toContainText(SESSION_TWO_MESSAGE, { timeout: 15_000 });
         await expect(firstRow.getByTestId('timeline-new-session-marker')).toBeVisible();
+        await expect(lastRow).toContainText(SESSION_TWO_MESSAGE);
+        await expectBottomAnchor(page);
         await expect(prevButton).toBeEnabled();
         await expect(jumpButton).toBeDisabled();
         await expect(nextButton).toBeDisabled();
@@ -186,3 +231,53 @@ for (const viewport of VIEWPORTS) {
     }
   );
 }
+
+test.describe(
+  'timeline session pages: older batch prepend',
+  { tag: [TAG_DOWNSTREAM, TAG_MAIN] },
+  () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+    test.describe.configure({ timeout: 120_000 });
+
+    test('holds the top row in place while an older batch prepends', async ({
+      authenticatedPage: page,
+    }) => {
+      const chatroomId = await seedLongPage(page);
+      await page.goto(`/app/chatroom?id=${chatroomId}`);
+      await dismissSetupChecklistIfShown(page);
+
+      const list = page.getByTestId('conversation-message-list');
+      const rows = list.locator('[data-message-id]');
+
+      // The first batch returns the newest 50 rows and the feed opens at the bottom.
+      await expect(rows).toHaveCount(50, { timeout: 30_000 });
+      await expectBottomAnchor(page);
+
+      // Scroll to the top and capture the top row before the older batch arrives.
+      const before = await list.evaluate((element) => {
+        element.scrollTop = 0;
+        const row = element.querySelector('[data-message-id]');
+        return {
+          id: row?.getAttribute('data-message-id') ?? '',
+          top: row?.getBoundingClientRect().top ?? 0,
+        };
+      });
+      expect(before.id).not.toBe('');
+
+      // The older batch loads above the loaded rows and the captured row holds its place.
+      await expect(rows).toHaveCount(LONG_PAGE_TIMELINE_ROWS, { timeout: 30_000 });
+      await expect(list.getByTestId('conversation-loading-more')).toHaveCount(0);
+      const afterTop = await list.evaluate((element, id) => {
+        const row = element.querySelector(`[data-message-id="${id}"]`);
+        return row ? row.getBoundingClientRect().top : null;
+      }, before.id);
+      expect(afterTop).not.toBeNull();
+      expect(Math.abs((afterTop ?? 0) - before.top)).toBeLessThanOrEqual(1);
+
+      // The scroll moved past the top trigger, so no further batch request fires.
+      await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeGreaterThan(120);
+      await page.waitForTimeout(300);
+      await expect(rows).toHaveCount(LONG_PAGE_TIMELINE_ROWS);
+    });
+  }
+);
