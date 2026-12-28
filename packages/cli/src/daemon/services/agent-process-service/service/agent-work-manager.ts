@@ -122,7 +122,8 @@ interface PendingRespawnStart {
   timer?: ReturnType<typeof setTimeout> | undefined;
 }
 
-type RespawnStartOutcome =
+/** Result of one agent start call shared by the respawn and offline-restart ladders. */
+type AgentStartOutcome =
   | { readonly kind: 'started' }
   | { readonly kind: 'start-failed'; readonly error: string }
   | { readonly kind: 'skipped'; readonly reason: string };
@@ -138,11 +139,6 @@ interface OfflineRestartLadder {
   nextDelayMs: number | null;
   timer?: ReturnType<typeof setTimeout> | undefined;
 }
-
-type OfflineRestartAttemptOutcome =
-  | { readonly kind: 'started' }
-  | { readonly kind: 'start-failed'; readonly error: string }
-  | { readonly kind: 'skipped'; readonly reason: string };
 
 interface OfflinePresenceRoleState {
   readonly chatroomId: string;
@@ -455,8 +451,8 @@ class UncoveredRestartRequestError extends Data.TaggedError('UncoveredRestartReq
   readonly cause: unknown;
 }> {}
 
-/** One respawn start call rejected. */
-class RespawnStartAttemptError extends Data.TaggedError('RespawnStartAttemptError')<{
+/** One agent start call rejected. */
+class AgentStartAttemptError extends Data.TaggedError('AgentStartAttemptError')<{
   readonly cause: unknown;
 }> {}
 
@@ -467,11 +463,6 @@ class RespawnRetryError extends Data.TaggedError('RespawnRetryError')<{
 
 /** The post-turn reconcile pass failed. */
 class PostTurnDeliveryError extends Data.TaggedError('PostTurnDeliveryError')<{
-  readonly cause: unknown;
-}> {}
-
-/** One offline-agent restart start call rejected. */
-class OfflineRestartStartError extends Data.TaggedError('OfflineRestartStartError')<{
   readonly cause: unknown;
 }> {}
 
@@ -1257,6 +1248,7 @@ export class AgentWorkManager {
     const startInput: EnsureAgentProcessInput = {
       chatroomId: ladder.chatroomId,
       role: ladder.role,
+      // The applied configuration is a wire string; start admission rejects an unknown harness.
       agentHarness: decision.agentHarness as AgentHarness,
       model: decision.model,
       workingDir: decision.workingDir,
@@ -1272,7 +1264,7 @@ export class AgentWorkManager {
   private finishOfflineRestartAttempt(
     key: string,
     ladder: OfflineRestartLadder,
-    outcome: OfflineRestartAttemptOutcome
+    outcome: AgentStartOutcome
   ): void {
     if (outcome.kind === 'started') return void this.cancelOfflineRestart(key, 'started');
     if (outcome.kind === 'start-failed') {
@@ -1329,19 +1321,19 @@ export class AgentWorkManager {
     key: string,
     ladder: OfflineRestartLadder,
     startInput: EnsureAgentProcessInput
-  ): Promise<OfflineRestartAttemptOutcome> {
+  ): Promise<AgentStartOutcome> {
     const { chatroomId, role, workingDir } = startInput;
     try {
       return await this.deps.runSerializedForAgent(
         { chatroomId, role, workingDir },
         { timeoutMs: AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS },
-        async (ops, context): Promise<OfflineRestartAttemptOutcome> => {
+        async (ops, context): Promise<AgentStartOutcome> => {
           if (!this.isCurrentOfflineLadder(key, ladder)) {
             return { kind: 'skipped', reason: 'superseded' };
           }
           const decision = this.decideOfflineRestartAttempt(ladder);
           if (decision.kind !== 'start') return { kind: 'skipped', reason: decision.reason };
-          return this.attemptOfflineRestartStart(ops, startInput, context.signal);
+          return this.attemptAgentStart(ops, startInput, context.signal);
         }
       );
     } catch (cause) {
@@ -1349,15 +1341,16 @@ export class AgentWorkManager {
     }
   }
 
-  private async attemptOfflineRestartStart(
+  /** One start call inside a serialized section. Reports the result instead of throwing, so a failed start stays retryable. */
+  private async attemptAgentStart(
     ops: SerializedAgentOperations,
     startInput: EnsureAgentProcessInput,
     signal: AbortSignal
-  ): Promise<OfflineRestartAttemptOutcome> {
+  ): Promise<AgentStartOutcome> {
     const started = await Effect.runPromise(
       Effect.tryPromise({
         try: () => ops.startAgent(startInput, signal),
-        catch: (cause) => new OfflineRestartStartError({ cause }),
+        catch: (cause) => new AgentStartAttemptError({ cause }),
       }).pipe(Effect.result)
     );
     if (started._tag === 'Failure') {
@@ -2006,7 +1999,7 @@ export class AgentWorkManager {
           this.deps.runSerializedForAgent(
             { chatroomId, role, workingDir },
             { timeoutMs: AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS },
-            async (ops, context): Promise<RespawnStartOutcome> => {
+            async (ops, context): Promise<AgentStartOutcome> => {
               const current = this.deps.agentMgr.getSlot(chatroomId, role);
               if (
                 this.deps.agentMgr.isStopRequested(chatroomId, role) ||
@@ -2034,7 +2027,7 @@ export class AgentWorkManager {
                 context.signal
               );
               await this.recoverStoppedRole({ chatroomId, role, mode: 'automatic' });
-              return this.attemptRespawnStart(ops, startInput, context.signal);
+              return this.attemptAgentStart(ops, startInput, context.signal);
             }
           ),
         catch: (cause) => new UncoveredRestartRequestError({ cause }),
@@ -2059,26 +2052,6 @@ export class AgentWorkManager {
       );
       this.beginRespawnStartRetries({ chatroomId, role, workingDir, startInput });
     }
-  }
-
-  /** One start call inside a serialized section. Reports the result instead of throwing, so a failed start stays retryable. */
-  private async attemptRespawnStart(
-    ops: SerializedAgentOperations,
-    startInput: EnsureAgentProcessInput,
-    signal: AbortSignal
-  ): Promise<RespawnStartOutcome> {
-    const started = await Effect.runPromise(
-      Effect.tryPromise({
-        try: () => ops.startAgent(startInput, signal),
-        catch: (cause) => new RespawnStartAttemptError({ cause }),
-      }).pipe(Effect.result)
-    );
-    if (started._tag === 'Failure') {
-      return { kind: 'start-failed', error: errorMessage(started.failure.cause) };
-    }
-    return started.success.success
-      ? { kind: 'started' }
-      : { kind: 'start-failed', error: started.success.error ?? 'start_rejected' };
   }
 
   /** Records a failed respawn start and arms the first retry. The ladder is not re-run. */
@@ -2186,7 +2159,7 @@ export class AgentWorkManager {
     const outcome = await this.deps.runSerializedForAgent(
       { chatroomId, role, workingDir },
       { timeoutMs: AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS },
-      async (ops, context): Promise<RespawnStartOutcome> => {
+      async (ops, context): Promise<AgentStartOutcome> => {
         // Re-check under the serialized section: the intent may have changed while queued.
         if (this.respawnStartRetries.get(key)?.restartId !== restartId) {
           return { kind: 'skipped', reason: 'superseded' };
@@ -2198,7 +2171,7 @@ export class AgentWorkManager {
         if (current && isSlotRunning(current.state)) {
           return { kind: 'skipped', reason: 'agent_already_running' };
         }
-        return this.attemptRespawnStart(ops, startInput, context.signal);
+        return this.attemptAgentStart(ops, startInput, context.signal);
       }
     );
 

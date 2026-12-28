@@ -8,6 +8,7 @@
 import type { AgentConfigEntry, AgentConfigState } from './reconcile-agent-config-inbox.js';
 import type { AgentProcessSlotView } from '../entities/agent-process.js';
 import { AGENT_SLOT_STATE, isAgentSlotStarted } from '../entities/agent-slot.js';
+import type { AgentStopReason } from '../entities/agent-stop-reason.js';
 import { isActiveTaskStatus, type AssignedTask } from '../entities/assigned-task.js';
 
 /** Stop reasons directed by the user or platform. The offline watcher must not restart past them. */
@@ -19,7 +20,7 @@ export const DIRECTED_STOP_REASONS = [
   'platform.task_cancelled',
   'platform.ephemeral_task_complete',
   'daemon.shutdown',
-] as const;
+] as const satisfies readonly AgentStopReason[];
 
 /** True for a stop intent that blocks the offline-agent watcher. */
 // fallow-ignore-next-line unused-export
