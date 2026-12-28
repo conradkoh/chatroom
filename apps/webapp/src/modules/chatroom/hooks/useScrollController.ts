@@ -78,11 +78,13 @@ export class ScrollController {
     this.lastAtBottom = this.computeIsAtBottom();
 
     // ResizeObserver — snap when pinned and the container resizes
-    // (e.g., textarea height changes cause the feed container to shrink/grow)
-    // Skip during active textarea resize (beginResize/endResize bracket)
+    // (e.g., textarea height changes cause the feed container to shrink/grow).
+    // The callback runs after layout and before paint, so snapping here lands in
+    // the same frame. Setting scrollTop changes no observed size, so no loop results.
+    // Skip during active textarea resize (beginResize/endResize bracket).
     this.resizeObserver = new ResizeObserver(() => {
       if (this.pinned && !this.resizing) {
-        this.enqueueSnap();
+        this.snapImmediate();
       }
     });
     this.resizeObserver.observe(el);
@@ -366,8 +368,9 @@ export class ScrollController {
 
     if (!atBottom && this.pinned) {
       // Composer growth changes height without user intent; keep the feed pinned.
+      // Snap synchronously: the feed stays at the bottom in this turn.
       if (layoutResized) {
-        this.enqueueSnap();
+        this.snapImmediate();
         return;
       }
       this.pinned = false;
