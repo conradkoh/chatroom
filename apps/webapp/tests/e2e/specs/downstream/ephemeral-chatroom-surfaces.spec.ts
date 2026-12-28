@@ -601,6 +601,31 @@ for (const viewport of VIEWPORTS) {
         })
       ).toEqual([]);
     });
+
+    if (viewport.name === 'desktop') {
+      test('opens the new child at once when the prompt is not empty', async ({
+        authenticatedPage: page,
+      }) => {
+        const room = await createParent(page);
+        await seedEligibility(room, 'eligible');
+        await openParent(page, room.parentChatroomId);
+
+        await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
+        await expect(page.getByRole('menuitem', { name: 'New Ephemeral Chatroom' })).toHaveCount(0);
+        await page.keyboard.press('Escape');
+
+        await openPalette(page);
+        await page.getByRole('option', { name: /New Ephemeral Chatroom/i }).click();
+        await page.getByRole('textbox', { name: 'First message' }).fill('Review the diff');
+        await page.getByRole('button', { name: 'Create Chatroom' }).click();
+
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect
+          .poll(() => new URL(page.url()).searchParams.get('id'), { timeout: 15_000 })
+          .not.toBe(room.parentChatroomId);
+        await expectNoHorizontalScroll(page);
+      });
+    }
   });
 }
 
@@ -642,6 +667,57 @@ test.describe('ephemeral chatroom palette and dialog at 320px', { tag: [TAG_DOWN
     const openedChildId = new URL(page.url()).searchParams.get('id');
     expect(openedChildId).toBeTruthy();
     expect(openedChildId).not.toBe(room.parentChatroomId);
+    await expectNoHorizontalScroll(page);
+  });
+
+  test('starts an ephemeral chatroom with a prompt from the title menu and switches at once', async ({
+    authenticatedPage: page,
+  }) => {
+    const room = await createParent(page);
+    await seedEligibility(room, 'eligible');
+    await openParent(page, room.parentChatroomId);
+
+    await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
+    await page.getByRole('menuitem', { name: 'New Ephemeral Chatroom' }).click();
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    const box = await dialog.boundingBox();
+    expect(box).toMatchObject({ x: 0, y: 0, width: 320, height: 568 });
+
+    await page.getByRole('textbox', { name: 'First message' }).fill('Review the diff');
+    await page.getByRole('button', { name: 'Create Chatroom' }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get('id'), { timeout: 15_000 })
+      .not.toBe(room.parentChatroomId);
+    const childId = new URL(page.url()).searchParams.get('id');
+    expect(childId).toBeTruthy();
+    const setupHeader = page.getByTestId('ephemeral-setup-header');
+    await expect(setupHeader).toBeVisible({ timeout: 15_000 });
+    await expect(setupHeader).toHaveAttribute('data-phase', 'preparing');
+    const stored = await room.client.query(api.chatrooms.get, {
+      sessionId: room.sessionId,
+      chatroomId: childId as Id<'chatroom_rooms'>,
+    });
+    expect(stored).toMatchObject({ type: 'ephemeral', parentChatroomId: room.parentChatroomId });
+    await expectNoHorizontalScroll(page);
+  });
+
+  test('disables the title menu entry with its reason when the host is offline', async ({
+    authenticatedPage: page,
+  }) => {
+    const room = await createParent(page);
+    await seedEligibility(room, 'host-offline');
+    await openParent(page, room.parentChatroomId);
+
+    await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
+    const item = page.getByRole('menuitem', { name: /New Ephemeral Chatroom/i });
+    await expect(item).toHaveAttribute('aria-disabled', 'true');
+    await expect(item).toContainText('The workspace host is offline.');
+    await item.click({ force: true });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await expectNoHorizontalScroll(page);
   });
 });
@@ -727,6 +803,10 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyId}`));
     await dismissSetupChecklistIfShown(page);
+    // At 1440px a child chatroom also offers no New Ephemeral Chatroom menu item.
+    await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
+    await expect(page.getByRole('menuitem', { name: 'New Ephemeral Chatroom' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await openPalette(page);
     const childRowOption = page.getByRole('option', { name: /New Ephemeral Chatroom/i });
     await expect(childRowOption).toBeVisible();
@@ -927,6 +1007,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
 
     await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
     await expect(page.getByRole('menuitem', { name: 'View Ephemeral Chatrooms' })).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: 'New Ephemeral Chatroom' })).toHaveCount(0);
     await expect(page.getByTestId('ephemeral-sheet')).toHaveCount(0);
   });
 
@@ -1432,6 +1513,9 @@ for (const viewport of MOBILE_VIEWPORTS) {
         await expect(page.getByRole('menuitem', { name: 'View Ephemeral Chatrooms' })).toHaveCount(
           0
         );
+        const childCreateItem = page.getByRole('menuitem', { name: 'New Ephemeral Chatroom' });
+        await expect(childCreateItem).toBeVisible();
+        await expect(childCreateItem).not.toHaveAttribute('aria-disabled', 'true');
         await page.keyboard.press('Escape');
 
         const reopened = await openSheet(page, room.parentChatroomId);
@@ -1565,11 +1649,42 @@ for (const viewport of MOBILE_VIEWPORTS) {
         const { sheet } = await openSheet(page, room.parentChatroomId);
         await expect(sheet.getByTestId('ephemeral-sheet-empty')).toBeVisible();
         await expect(sheet.getByText('No ephemeral chatrooms yet.')).toBeVisible();
-        await expect(
-          sheet.getByText('Run New Ephemeral Chatroom from the Command Palette.')
-        ).toBeVisible();
+        await expect(sheet.getByText('Tap New Ephemeral Chatroom to start one.')).toBeVisible();
         await expectNoHorizontalScroll(page);
       });
+
+      if (viewport.name === 'phone') {
+        test('starts an ephemeral chatroom with an empty message from the sheet footer', async ({
+          authenticatedPage: page,
+        }) => {
+          const room = await createParent(page);
+          await seedEligibility(room, 'eligible');
+          const { sheet } = await openSheet(page, room.parentChatroomId);
+
+          const footerAction = sheet.getByTestId('ephemeral-sheet-new');
+          const actionBox = await footerAction.boundingBox();
+          const footerBox = await footerAction.locator('xpath=..').boundingBox();
+          expect(actionBox).not.toBeNull();
+          expect(footerBox).not.toBeNull();
+          expect(Math.round(actionBox!.height)).toBe(44);
+          expect(Math.round(footerBox!.width - actionBox!.width)).toBe(32);
+
+          await footerAction.click();
+          const dialog = page.getByRole('dialog');
+          await expect(dialog).toBeVisible();
+          await expect(sheet).toHaveCount(0);
+
+          await page.getByRole('button', { name: 'Create Chatroom' }).click();
+          await expect(dialog).toHaveCount(0);
+          await expect
+            .poll(() => new URL(page.url()).searchParams.get('id'), { timeout: 15_000 })
+            .not.toBe(room.parentChatroomId);
+          const setupHeader = page.getByTestId('ephemeral-setup-header');
+          await expect(setupHeader).toBeVisible({ timeout: 15_000 });
+          await expect(setupHeader).toHaveAttribute('data-phase', 'preparing');
+          await expectNoHorizontalScroll(page);
+        });
+      }
     }
   );
 }

@@ -1,4 +1,3 @@
-// fallow-ignore-file unused-file
 /**
  * Whether the mobile surfaces offer New Ephemeral Chatroom, and why the read
  * blocks it. The palette row has the same rule: hide on `not-main`, hide while
