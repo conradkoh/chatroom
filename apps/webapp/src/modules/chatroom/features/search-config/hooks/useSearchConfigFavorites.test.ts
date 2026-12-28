@@ -45,15 +45,6 @@ describe('useSearchConfigFavorites', () => {
     expect(mockUseSessionQuery).toHaveBeenCalledWith('search:get', { machineId: 'machine-1' });
   });
 
-  it('addFavorite deduplicates', async () => {
-    const existing = { harnessName: 'opencode-sdk', modelKey: 'openai::gpt-4o' };
-    mockUseSessionQuery.mockReturnValue({ favorites: [existing] } as any);
-
-    const { result } = renderHook(() => useSearchConfigFavorites('machine-1'));
-    await result.current.addFavorite(existing);
-    // Since already a favorite, should not call setFavoritesMutation again
-  });
-
   it('moveFavorite reorders', async () => {
     const favA = { harnessName: 'h1', modelKey: 'm1' };
     const favB = { harnessName: 'h2', modelKey: 'm2' };
