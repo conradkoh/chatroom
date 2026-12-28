@@ -172,6 +172,7 @@ export function ConversationMessageList({
 }: ConversationMessageListProps) {
   const { controller, isPinned, scrollToBottom } = useScrollController();
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
   const prevScrollHeightRef = useRef(0);
   const prevEventCountRef = useRef(0);
   const wasLoadingMoreRef = useRef(false);
@@ -183,7 +184,8 @@ export function ConversationMessageList({
   const containerRefCallback = useCallback(
     (node: HTMLDivElement | null) => {
       containerRef.current = node;
-      if (node) controller.current.attach(node);
+      // Refs attach child-first, so contentRef is set before the container callback.
+      if (node) controller.current.attach(node, contentRef.current);
       else controller.current.detach();
     },
     [controller]
@@ -308,17 +310,20 @@ export function ConversationMessageList({
             <ChatroomLoader size="sm" />
           </div>
         )}
-        <MaybePromptAvailability
-          chatroomId={chatroomId}
-          mountProvider={mountAvailability}
-          candidateMessageIds={userCandidateIds}
-        >
-          <ConversationRows
-            events={events}
+        {/* Content box the scroll controller observes for post-mount row growth. */}
+        <div ref={contentRef} data-testid="conversation-message-content">
+          <MaybePromptAvailability
             chatroomId={chatroomId}
+            mountProvider={mountAvailability}
             candidateMessageIds={userCandidateIds}
-          />
-        </MaybePromptAvailability>
+          >
+            <ConversationRows
+              events={events}
+              chatroomId={chatroomId}
+              candidateMessageIds={userCandidateIds}
+            />
+          </MaybePromptAvailability>
+        </div>
       </div>
 
       {!isPinned && events.length > 0 && (

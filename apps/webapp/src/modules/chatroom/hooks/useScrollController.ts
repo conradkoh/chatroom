@@ -32,6 +32,13 @@ export class ScrollController {
   private el: HTMLElement | null = null;
   /** Remember dimensions so composer layout events are not treated as user intent. */
   private lastClientHeight: number | null = null;
+  /**
+   * Whether the feed sat at the bottom when it was last measured. Content growth
+   * re-anchors only while this holds: an older-batch prepend runs with the user at
+   * the top, so `lastAtBottom` is false even when `pinned` is still true inside the
+   * wheel/touch grace window.
+   */
+  private lastAtBottom = false;
 
   // ─── Action queue (rAF-based) ───────────────
   private pendingSnap = false;
@@ -41,6 +48,7 @@ export class ScrollController {
 
   // ─── Observers ──────────────────────────────
   private resizeObserver: ResizeObserver | null = null;
+  private contentResizeObserver: ResizeObserver | null = null;
 
   // ─── React state sync ──────────────────────
   private onPinnedChange: PinnedChangeCallback;
@@ -54,8 +62,12 @@ export class ScrollController {
   /**
    * Attach to a DOM element.
    * Sets up ResizeObserver and wheel / touch / scroll listeners.
+   *
+   * @param el      Scroll container whose viewport size is observed.
+   * @param content Optional scroll-content element, observed so row growth after mount
+   *                (prompt-record button, image load) re-anchors a pinned feed.
    */
-  attach(el: HTMLElement): void {
+  attach(el: HTMLElement, content?: HTMLElement | null): void {
     // Detach any previous element first
     if (this.el) {
       this.detach();
@@ -63,6 +75,7 @@ export class ScrollController {
 
     this.el = el;
     this.lastClientHeight = el.clientHeight;
+    this.lastAtBottom = this.computeIsAtBottom();
 
     // ResizeObserver — snap when pinned and the container resizes
     // (e.g., textarea height changes cause the feed container to shrink/grow)
@@ -73,6 +86,19 @@ export class ScrollController {
       }
     });
     this.resizeObserver.observe(el);
+
+    // Content observer — keep a pinned feed at the bottom when row content grows
+    // (prompt-record button, image load, mermaid swap) without resizing the viewport.
+    // An older-batch prepend runs with the user at the top, so `lastAtBottom` is false
+    // and the observer does not fight the prepend correction.
+    if (content) {
+      this.contentResizeObserver = new ResizeObserver(() => {
+        if (this.pinned && !this.resizing && this.lastAtBottom) {
+          this.snapImmediate();
+        }
+      });
+      this.contentResizeObserver.observe(content);
+    }
 
     // User-initiated scroll detection (wheel / touch)
     el.addEventListener('wheel', this.handleUserScroll, { passive: true });
@@ -89,6 +115,11 @@ export class ScrollController {
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
       this.resizeObserver = null;
+    }
+
+    if (this.contentResizeObserver) {
+      this.contentResizeObserver.disconnect();
+      this.contentResizeObserver = null;
     }
 
     if (this.el) {
@@ -110,6 +141,7 @@ export class ScrollController {
     this.pendingSnap = false;
     this.el = null;
     this.lastClientHeight = null;
+    this.lastAtBottom = false;
   }
 
   /** Get current pinned state */
@@ -135,6 +167,7 @@ export class ScrollController {
     if (wasLoadingMore || wasNearTop) {
       // Preserve scroll position — offset by the height of newly-inserted content
       this.el.scrollTop += heightDiff;
+      this.lastAtBottom = this.computeIsAtBottom();
     } else if (this.pinned) {
       // Pinned → snap to bottom immediately (synchronous for useLayoutEffect)
       this.snapImmediate();
@@ -240,7 +273,7 @@ export class ScrollController {
   /** Process the pending action (called via rAF) */
   private processQueue(): void {
     if (this.pendingSnap && this.pinned && this.el) {
-      this.el.scrollTop = this.getMaxScrollTop();
+      this.snapImmediate();
     }
 
     this.pendingSnap = false;
@@ -251,6 +284,7 @@ export class ScrollController {
   private snapImmediate(): void {
     if (this.el) {
       this.el.scrollTop = this.getMaxScrollTop();
+      this.lastAtBottom = true;
     }
   }
 
@@ -294,6 +328,7 @@ export class ScrollController {
 
       // After the user stops scrolling, sync pinned state with position
       const atBottom = this.computeIsAtBottom();
+      this.lastAtBottom = atBottom;
       if (!atBottom && this.pinned) {
         this.pinned = false;
         this.onPinnedChange(false);
@@ -313,6 +348,7 @@ export class ScrollController {
     const el = this.el;
     if (!el) return;
     const atBottom = this.computeIsAtBottom();
+    this.lastAtBottom = atBottom;
     const layoutResized =
       this.lastClientHeight !== null &&
       this.lastClientHeight > 0 &&
