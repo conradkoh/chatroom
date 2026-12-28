@@ -51,63 +51,71 @@ async function applyDarkMode(page: Page): Promise<void> {
 }
 
 test.describe('Team entry-point role colour', { tag: [TAG_DOWNSTREAM] }, () => {
-  for (const { teamStructureId, entryRole, peerRole } of TEAM_COLOUR_CASES) {
-    const marker = `entry-point colour marker ${teamStructureId}`;
+  test.describe.configure({ timeout: 120_000 });
 
-    test(`${teamStructureId} paints ${entryRole} cyan and ${peerRole} blue at 375px`, async ({
-      authenticatedPage: page,
-    }) => {
-      const { client, sessionId, chatroomId } = await createChatroom(page, teamStructureId, {
-        dismissTrioMigrationPrompt: teamStructureId === 'trio@1',
+  test('paints each entry role cyan and its peer blue at 375px', async ({
+    authenticatedPage: page,
+  }) => {
+    for (const { teamStructureId, entryRole, peerRole } of TEAM_COLOUR_CASES) {
+      const marker = `entry-point colour marker ${teamStructureId}`;
+
+      await test.step(`${teamStructureId}: ${entryRole} cyan, ${peerRole} blue`, async () => {
+        await page.evaluate(() => {
+          localStorage.setItem('theme', 'light');
+          document.documentElement.classList.remove('dark');
+        });
+        const { client, sessionId, chatroomId } = await createChatroom(page, teamStructureId, {
+          dismissTrioMigrationPrompt: teamStructureId === 'trio@1',
+        });
+
+        // The conversation slice anchors at the latest user message, so write it before the handoff.
+        await client.mutation(api.messages.sendMessage, {
+          sessionId,
+          chatroomId,
+          senderRole: 'user',
+          content: `Show me the ${entryRole} handoff.`,
+          type: 'message',
+        });
+        const handoff = await client.mutation(api.messages.handoff, {
+          sessionId,
+          chatroomId,
+          senderRole: entryRole,
+          targetRole: peerRole,
+          content: [
+            '## Summary',
+            `${marker}.`,
+            '',
+            '## Goal',
+            'Show the delegation loop signal.',
+          ].join('\n'),
+        });
+        expect(handoff.success, JSON.stringify(handoff.error)).toBe(true);
+
+        await page.setViewportSize({ width: 375, height: 667 });
+        await openChatroom(page, chatroomId);
+
+        const row = page.getByTestId('timeline-team-message').filter({ hasText: marker });
+        const route = row.getByTestId('timeline-message-header-route');
+        const entryLabel = route.getByText(entryRole, { exact: true });
+        const peerLabel = route.getByText(peerRole, { exact: true });
+
+        await test.step(`light mode: ${entryRole} is cyan and ${peerRole} stays blue`, async () => {
+          await expect(route).toBeVisible();
+          await expect(entryLabel).toHaveCSS('color', COORDINATION_LIGHT);
+          await expect(peerLabel).toHaveCSS('color', INFO_LIGHT);
+        });
+
+        await test.step('the handoff badge stays purple beside the cyan route', async () => {
+          await expect(row.getByText('handoff', { exact: true })).toHaveCSS('color', PURPLE_LIGHT);
+          await expect(entryLabel).toHaveCSS('color', COORDINATION_LIGHT);
+        });
+
+        await test.step(`dark mode: ${entryRole} is cyan-300 and ${peerRole} keeps blue-400`, async () => {
+          await applyDarkMode(page);
+          await expect(entryLabel).toHaveCSS('color', COORDINATION_DARK);
+          await expect(peerLabel).toHaveCSS('color', INFO_DARK);
+        });
       });
-
-      // The conversation slice anchors at the latest user message, so write it before the handoff.
-      await client.mutation(api.messages.sendMessage, {
-        sessionId,
-        chatroomId,
-        senderRole: 'user',
-        content: `Show me the ${entryRole} handoff.`,
-        type: 'message',
-      });
-      const handoff = await client.mutation(api.messages.handoff, {
-        sessionId,
-        chatroomId,
-        senderRole: entryRole,
-        targetRole: peerRole,
-        content: [
-          '## Summary',
-          `${marker}.`,
-          '',
-          '## Goal',
-          'Show the delegation loop signal.',
-        ].join('\n'),
-      });
-      expect(handoff.success, JSON.stringify(handoff.error)).toBe(true);
-
-      await page.setViewportSize({ width: 375, height: 667 });
-      await openChatroom(page, chatroomId);
-
-      const row = page.getByTestId('timeline-team-message').filter({ hasText: marker });
-      const route = row.getByTestId('timeline-message-header-route');
-      const entryLabel = route.getByText(entryRole, { exact: true });
-      const peerLabel = route.getByText(peerRole, { exact: true });
-
-      await test.step(`light mode: ${entryRole} is cyan and ${peerRole} stays blue`, async () => {
-        await expect(route).toBeVisible();
-        await expect(entryLabel).toHaveCSS('color', COORDINATION_LIGHT);
-        await expect(peerLabel).toHaveCSS('color', INFO_LIGHT);
-      });
-
-      await test.step('the handoff badge stays purple beside the cyan route', async () => {
-        await expect(row.getByText('handoff', { exact: true })).toHaveCSS('color', PURPLE_LIGHT);
-        await expect(entryLabel).toHaveCSS('color', COORDINATION_LIGHT);
-      });
-
-      await test.step(`dark mode: ${entryRole} is cyan-300 and ${peerRole} keeps blue-400`, async () => {
-        await applyDarkMode(page);
-        await expect(entryLabel).toHaveCSS('color', COORDINATION_DARK);
-        await expect(peerLabel).toHaveCSS('color', INFO_DARK);
-      });
-    });
-  }
+    }
+  });
 });

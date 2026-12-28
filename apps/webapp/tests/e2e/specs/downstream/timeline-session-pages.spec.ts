@@ -103,18 +103,17 @@ async function seedLongPage(page: Page): Promise<Id<'chatroom_rooms'>> {
   return chatroomId;
 }
 
-for (const viewport of VIEWPORTS) {
-  test.describe(
-    `timeline session pages at ${viewport.width}px`,
-    { tag: [TAG_DOWNSTREAM, TAG_MAIN] },
-    () => {
-      test.use({ viewport: { width: viewport.width, height: viewport.height } });
-      test.describe.configure({ timeout: 120_000 });
+test.describe('timeline session pages', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
+  test.describe.configure({ timeout: 120_000 });
 
-      test('walks the latest session, the first session and the pre-session page', async ({
-        authenticatedPage: page,
-      }) => {
-        const chatroomId = await seedThreePages(page);
+  test('walks the latest session, the first session and the pre-session page', async ({
+    authenticatedPage: page,
+  }) => {
+    const chatroomId = await seedThreePages(page);
+
+    for (const viewport of VIEWPORTS) {
+      await test.step(`${viewport.width}px`, async () => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
         await openChatroom(page, chatroomId);
 
         const navigator = page.getByTestId('conversation-page-navigator');
@@ -216,8 +215,8 @@ for (const viewport of VIEWPORTS) {
         await expect(nextButton).toBeDisabled();
       });
     }
-  );
-}
+  });
+});
 
 test.describe(
   'timeline session pages: older batch prepend',
