@@ -85,6 +85,20 @@ async function seedThreePages(page: Page): Promise<Id<'chatroom_rooms'>> {
   return chatroomId;
 }
 
+/** The feed is anchored at the bottom: scrollTop equals scrollHeight - clientHeight (1 px delta). */
+async function expectBottomAnchor(page: Page) {
+  const list = page.getByTestId('conversation-message-list');
+  await expect
+    .poll(() =>
+      list.evaluate((element) => {
+        const bottom = Math.max(0, element.scrollHeight - element.clientHeight);
+        return Math.abs(element.scrollTop - bottom);
+      })
+    )
+    .toBeLessThanOrEqual(1);
+  await expect(page.getByTestId('conversation-jump-to-new-messages')).toHaveCount(0);
+}
+
 /** Seeds one session page with more rows than a fetch batch. */
 async function seedLongPage(page: Page): Promise<Id<'chatroom_rooms'>> {
   const sessionId = await readSessionId(page);
@@ -127,21 +141,6 @@ for (const viewport of VIEWPORTS) {
         const firstUserRow = list.locator('[data-testid="timeline-user-message"]').first();
         const userRows = list.locator('[data-testid="timeline-user-message"]');
 
-        const expectBottomAnchor = async () => {
-          await expect
-            .poll(() =>
-              list.evaluate((element) => {
-                const bottom = Math.max(0, element.scrollHeight - element.clientHeight);
-                return Math.abs(element.scrollTop - bottom);
-              })
-            )
-            .toBeLessThanOrEqual(1);
-        };
-
-        const expectNoJumpChip = async () => {
-          await expect(page.getByTestId('conversation-jump-to-new-messages')).toHaveCount(0);
-        };
-
         const expectNavigatorHeight = async (expected: number) => {
           const box = await navigator.boundingBox();
           expect(box).not.toBeNull();
@@ -172,8 +171,7 @@ for (const viewport of VIEWPORTS) {
         await expect(page.getByLabel('Previous user message')).toHaveCount(0);
         await expect(page.getByLabel('Next user message')).toHaveCount(0);
         await expect(lastRow).toContainText(SESSION_TWO_MESSAGE);
-        await expectBottomAnchor();
-        await expectNoJumpChip();
+        await expectBottomAnchor(page);
         await expectNavigatorHeight(viewport.navigatorHeight);
         await expectBandDoesNotWrap();
 
@@ -186,8 +184,7 @@ for (const viewport of VIEWPORTS) {
         await expect(userRows).toHaveCount(SESSION_ONE_FILLER_COUNT + 1);
         await expect(list.getByText(SESSION_TWO_MESSAGE)).toHaveCount(0);
         await expect(lastRow).toContainText(SESSION_ONE_LAST_MESSAGE);
-        await expectBottomAnchor();
-        await expectNoJumpChip();
+        await expectBottomAnchor(page);
         await expect
           .poll(() => list.evaluate((element) => element.scrollHeight))
           .toBeGreaterThan(640);
@@ -208,8 +205,7 @@ for (const viewport of VIEWPORTS) {
         await expect(prevButton).toBeDisabled();
         await expect(jumpButton).toBeEnabled();
         await expect(nextButton).toBeEnabled();
-        await expectBottomAnchor();
-        await expectNoJumpChip();
+        await expectBottomAnchor(page);
         await expectNavigatorHeight(viewport.navigatorHeight);
         await expectBandDoesNotWrap();
 
@@ -219,8 +215,7 @@ for (const viewport of VIEWPORTS) {
         await expect(firstUserRow).toContainText(SESSION_ONE_MESSAGE, { timeout: 15_000 });
         await expect(firstRow.getByTestId('timeline-new-session-marker')).toBeVisible();
         await expect(lastRow).toContainText(SESSION_ONE_LAST_MESSAGE);
-        await expectBottomAnchor();
-        await expectNoJumpChip();
+        await expectBottomAnchor(page);
 
         // Jump to latest: the second session page is open and selected.
         await jumpButton.click();
@@ -228,8 +223,7 @@ for (const viewport of VIEWPORTS) {
         await expect(firstUserRow).toContainText(SESSION_TWO_MESSAGE, { timeout: 15_000 });
         await expect(firstRow.getByTestId('timeline-new-session-marker')).toBeVisible();
         await expect(lastRow).toContainText(SESSION_TWO_MESSAGE);
-        await expectBottomAnchor();
-        await expectNoJumpChip();
+        await expectBottomAnchor(page);
         await expect(prevButton).toBeEnabled();
         await expect(jumpButton).toBeDisabled();
         await expect(nextButton).toBeDisabled();
@@ -257,15 +251,7 @@ test.describe(
 
       // The first batch returns the newest 50 rows and the feed opens at the bottom.
       await expect(rows).toHaveCount(50, { timeout: 30_000 });
-      await expect
-        .poll(() =>
-          list.evaluate((element) => {
-            const bottom = Math.max(0, element.scrollHeight - element.clientHeight);
-            return Math.abs(element.scrollTop - bottom);
-          })
-        )
-        .toBeLessThanOrEqual(1);
-      await expect(page.getByTestId('conversation-jump-to-new-messages')).toHaveCount(0);
+      await expectBottomAnchor(page);
 
       // Scroll to the top and capture the top row before the older batch arrives.
       const before = await list.evaluate((element) => {
