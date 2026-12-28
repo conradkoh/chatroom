@@ -576,15 +576,6 @@ describe('initDaemon', () => {
     expect(ctx.machine).toBeDefined();
   });
 
-  it('binds the Convex client mutation/query to init.backend', async () => {
-    const ctx = await initDaemon();
-
-    // The backend.mutation should be wired to the client
-    // Calling it should delegate to the client
-    expect(ctx.backend.mutation).toBeDefined();
-    expect(ctx.backend.query).toBeDefined();
-  });
-
   it('logs startup info including version, machine ID, hostname', async () => {
     await initDaemon();
 

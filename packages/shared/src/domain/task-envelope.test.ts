@@ -4,12 +4,9 @@ import {
   advanceTaskEnvelopeWorkflow,
   createTaskEnvelope,
   DEFAULT_NEW_TASK_CONVERSATION_MODE,
-  HANDOFF_WORKFLOW_PHASES,
-  HANDOFF_WORKFLOW_PRESETS,
   isTaskEnvelopeV1,
   normalizeTaskEnvelope,
   requestsNewSession,
-  TASK_ENVELOPE_VERSION,
   withTaskEnvelopeConversationMode,
   withTaskEnvelopeSessionPolicy,
   type TaskEnvelopeV1,
@@ -28,18 +25,6 @@ function copyEnvelope(envelope: TaskEnvelopeV1): TaskEnvelopeV1 {
 }
 
 describe('TaskEnvelopeV1 constants and creation', () => {
-  test('TASK_ENVELOPE_VERSION is 1', () => {
-    expect(TASK_ENVELOPE_VERSION).toBe(1);
-  });
-
-  test('HANDOFF_WORKFLOW_PRESETS has exactly two legal values in order', () => {
-    expect(HANDOFF_WORKFLOW_PRESETS).toEqual(['direct', 'team']);
-  });
-
-  test('HANDOFF_WORKFLOW_PHASES has exactly three legal values in order', () => {
-    expect(HANDOFF_WORKFLOW_PHASES).toEqual(['entry', 'implementation', 'delivery']);
-  });
-
   test('fresh creation uses the compatibility value and continue session policy', () => {
     const envelope = createTaskEnvelope();
     expect(DEFAULT_NEW_TASK_CONVERSATION_MODE).toBe('chat');

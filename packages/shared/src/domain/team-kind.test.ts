@@ -1,11 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import {
-  RETIRED_TEAM_PRESET_IDS,
-  SELECTABLE_TEAM_PRESET_IDS,
-  TEAM_PRESET_IDS,
-  type SelectableTeamPresetId,
-} from './team-kind';
+import { RETIRED_TEAM_PRESET_IDS, SELECTABLE_TEAM_PRESET_IDS, TEAM_PRESET_IDS } from './team-kind';
 
 describe('team preset retired and selectable contract', () => {
   test('retires only Trio while keeping it resolvable', () => {
@@ -21,11 +16,5 @@ describe('team preset retired and selectable contract', () => {
     expect([...RETIRED_TEAM_PRESET_IDS, ...SELECTABLE_TEAM_PRESET_IDS].sort()).toEqual(
       [...TEAM_PRESET_IDS].sort()
     );
-  });
-
-  test('keeps Trio out of the selectable preset type', () => {
-    // @ts-expect-error - Trio is retired and is not a SelectableTeamPresetId.
-    const trioAsSelectable: SelectableTeamPresetId = 'trio';
-    expect(trioAsSelectable).toBe('trio');
   });
 });

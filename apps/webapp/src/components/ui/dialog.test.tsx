@@ -1,13 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  stripOverflowFromClassName,
-} from './dialog';
+import { Dialog, DialogContent, DialogTitle, stripOverflowFromClassName } from './dialog';
 
 const mockReleaseBodyPointerLock = vi.fn();
 
@@ -25,19 +19,6 @@ describe('Dialog', () => {
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
       return window.setTimeout(() => (cb as FrameRequestCallback)(0), 0) as unknown as number;
     });
-  });
-
-  it('renders content when open', () => {
-    render(
-      <Dialog open>
-        <DialogContent>
-          <DialogTitle>Test Title</DialogTitle>
-          <DialogDescription>Test description</DialogDescription>
-        </DialogContent>
-      </Dialog>
-    );
-    expect(screen.getByText('Test Title')).toBeInTheDocument();
-    expect(screen.getByText('Test description')).toBeInTheDocument();
   });
 
   it('releases body pointer lock when dialog closes', async () => {

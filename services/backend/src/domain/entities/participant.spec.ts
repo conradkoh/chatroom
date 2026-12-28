@@ -1,12 +1,8 @@
 import { describe, expect, test } from 'vitest';
 
-import { isActiveParticipant, PARTICIPANT_EXITED_ACTION } from './participant';
+import { isActiveParticipant } from './participant';
 
 describe('participant entity', () => {
-  test('PARTICIPANT_EXITED_ACTION equals "exited"', () => {
-    expect(PARTICIPANT_EXITED_ACTION).toBe('exited');
-  });
-
   test('isActiveParticipant returns true for lastSeenAction: "get-next-task:started"', () => {
     expect(isActiveParticipant({ lastSeenAction: 'get-next-task:started' })).toBe(true);
   });

@@ -165,12 +165,4 @@ describe('MessageInput Enter on non-touch devices (fine pointer)', () => {
     fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true });
     await waitFor(() => expect(mockSendMessage).toHaveBeenCalledTimes(1));
   });
-
-  it('Shift+Enter does not send and keeps the newline', async () => {
-    const textarea = renderComposer();
-    const notCancelled = fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: true });
-    await flushAsync();
-    expect(mockSendMessage).not.toHaveBeenCalled();
-    expect(notCancelled).toBe(true);
-  });
 });

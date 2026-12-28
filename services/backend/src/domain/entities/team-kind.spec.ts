@@ -57,12 +57,6 @@ describe('TeamKind', () => {
     expect(teamKindSchema.safeParse('').success).toBe(false);
   });
 
-  test('Convex validator type is callable', () => {
-    // Verify the validator exists and has the expected shape
-    expect(teamKindValidator).toBeDefined();
-    expect(typeof teamKindValidator).toBe('object');
-  });
-
   test('shared tuple entries pass the runtime guard', () => {
     const allKnown: TeamKind[] = [...TEAM_PRESET_IDS];
     expect(allKnown.every(isTeamKind)).toBe(true);

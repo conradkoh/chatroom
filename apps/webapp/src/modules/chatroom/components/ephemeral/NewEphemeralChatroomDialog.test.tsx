@@ -209,8 +209,8 @@ describe('NewEphemeralChatroomDialog', () => {
     const args = mocks.create.mock.calls[0]?.[0];
     expect(args).toMatchObject({ parentChatroomId: CURRENT_EPHEMERAL_ID });
     expect(args?.firstMessage).toContain('notes.txt');
-    await waitFor(() => expect(onAfterClose).toHaveBeenCalledTimes(1));
-    expect(mocks.push).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/app/chatroom?id=child-1'));
+    expect(onAfterClose).not.toHaveBeenCalled();
   });
 
   it('opens the new child when an empty create runs inside an ephemeral chatroom', async () => {
@@ -313,8 +313,8 @@ describe('NewEphemeralChatroomDialog', () => {
       idempotencyKey: expect.any(String),
       firstMessage: 'Review the diff',
     });
-    await waitFor(() => expect(onAfterClose).toHaveBeenCalledTimes(1));
-    expect(mocks.push).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/app/chatroom?id=child-1'));
+    expect(onAfterClose).not.toHaveBeenCalled();
     expect(getActiveContextManagedDialog()).toBeNull();
     expect(screen.queryByRole('textbox', { name: 'First message' })).toBeNull();
   });
@@ -332,7 +332,6 @@ describe('NewEphemeralChatroomDialog', () => {
     await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/app/chatroom?id=child-1'));
     expect(getActiveContextManagedDialog()).toBeNull();
     expect(screen.queryByRole('textbox', { name: 'First message' })).toBeNull();
-    // The parent composer focus request belongs to the stay-in-parent path only.
     expect(onAfterClose).not.toHaveBeenCalled();
   });
 
@@ -390,8 +389,8 @@ describe('NewEphemeralChatroomDialog', () => {
     await act(async () => {
       pending.resolve({ chatroomId: CHILD_ID });
     });
-    await waitFor(() => expect(onAfterClose).toHaveBeenCalledTimes(1));
-    expect(mocks.push).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/app/chatroom?id=child-1'));
+    expect(onAfterClose).not.toHaveBeenCalled();
     expect(screen.queryByRole('textbox', { name: 'First message' })).toBeNull();
   });
 
@@ -427,8 +426,8 @@ describe('NewEphemeralChatroomDialog', () => {
     await act(async () => {
       pending.resolve({ chatroomId: CHILD_ID });
     });
-    await waitFor(() => expect(onAfterClose).toHaveBeenCalledTimes(1));
-    expect(mocks.push).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/app/chatroom?id=child-1'));
+    expect(onAfterClose).not.toHaveBeenCalled();
   });
 
   it('shows one inline error on failure, keeps the text, and retries with a new key', async () => {
@@ -455,8 +454,8 @@ describe('NewEphemeralChatroomDialog', () => {
     const firstKey = mocks.create.mock.calls[0]?.[0].idempotencyKey;
     const secondKey = mocks.create.mock.calls[1]?.[0].idempotencyKey;
     expect(secondKey).not.toBe(firstKey);
-    await waitFor(() => expect(onAfterClose).toHaveBeenCalledTimes(1));
-    expect(mocks.push).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/app/chatroom?id=child-1'));
+    expect(onAfterClose).not.toHaveBeenCalled();
   });
 
   it.each(['Cancel', 'Escape', 'Close', 'backdrop'] as const)(
@@ -526,7 +525,8 @@ describe('NewEphemeralChatroomDialog', () => {
     const args = mocks.create.mock.calls[0]?.[0];
     expect(args?.firstMessage).toContain('Review');
     expect(args?.firstMessage).toContain(uploadPath);
-    await waitFor(() => expect(onAfterClose).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/app/chatroom?id=child-1'));
+    expect(onAfterClose).not.toHaveBeenCalled();
   });
 
   it('removes the reference text when a failed upload row is dismissed', async () => {
@@ -578,6 +578,74 @@ describe('NewEphemeralChatroomDialog', () => {
     await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1));
     expect(getTextarea().value).toContain('sketch-20260101-120000.png');
     expect(mocks.uploadFile.mock.calls[0]?.[3]).toEqual({ uploadKind: 'chatAttachment' });
+  });
+
+  it.each([
+    ['a text prompt', 'Review the diff'],
+    ['an empty prompt', ''],
+  ] as const)('pushes one child route for %s', async (_label, text) => {
+    const user = userEvent.setup();
+    const { onAfterClose } = renderOpenDialog();
+
+    if (text) await user.type(getTextarea(), text);
+    await user.click(screen.getByRole('button', { name: 'Create Chatroom' }));
+
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledTimes(1));
+    expect(mocks.push).toHaveBeenCalledWith('/app/chatroom?id=child-1');
+    expect(onAfterClose).not.toHaveBeenCalled();
+    expect(getActiveContextManagedDialog()).toBeNull();
+  });
+
+  it.each(['Cancel', 'Escape', 'Close', 'backdrop'] as const)(
+    'calls onAfterClose once and never pushes on %s',
+    async (path) => {
+      const user = userEvent.setup();
+      const { onAfterClose } = renderOpenDialog();
+
+      if (path === 'Cancel') {
+        await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      } else if (path === 'Escape') {
+        fireEvent.keyDown(window, { key: 'Escape' });
+      } else if (path === 'Close') {
+        await user.click(screen.getByRole('button', { name: 'Close' }));
+      } else {
+        await user.click(getBackdrop());
+      }
+
+      await waitFor(() => expect(getActiveContextManagedDialog()).toBeNull());
+      expect(onAfterClose).toHaveBeenCalledTimes(1);
+      expect(mocks.push).not.toHaveBeenCalled();
+      expect(mocks.create).not.toHaveBeenCalled();
+    }
+  );
+
+  it('shows the retry error and keeps the dialog open when create fails', async () => {
+    const user = userEvent.setup();
+    mocks.create.mockRejectedValueOnce(new Error('offline'));
+    renderOpenDialog();
+
+    await user.type(getTextarea(), 'Try me');
+    await user.click(screen.getByRole('button', { name: 'Create Chatroom' }));
+
+    const feedback = await screen.findByTestId('new-ephemeral-create-feedback');
+    expect(feedback).toHaveAttribute('role', 'alert');
+    expect(feedback).toHaveTextContent(CREATE_FAILED_COPY);
+    expect(getActiveContextManagedDialog()).toBe('new-ephemeral-chatroom');
+    expect(screen.getByRole('button', { name: 'Create Chatroom' })).toBeEnabled();
+  });
+
+  it('clears the create-failed error on the next edit', async () => {
+    const user = userEvent.setup();
+    mocks.create.mockRejectedValueOnce(new Error('offline'));
+    renderOpenDialog();
+
+    await user.type(getTextarea(), 'Try me');
+    await user.click(screen.getByRole('button', { name: 'Create Chatroom' }));
+    expect(await screen.findByText(CREATE_FAILED_COPY)).toBeInTheDocument();
+
+    await user.type(getTextarea(), ' more');
+
+    expect(screen.queryByText(CREATE_FAILED_COPY)).toBeNull();
   });
 
   it('calls onAfterClose on cancel and opens the new child on an empty create', async () => {
