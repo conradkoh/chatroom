@@ -3,7 +3,7 @@ import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { ConvexHttpClient } from 'convex/browser';
 
-import { expect, test } from '../../fixtures/auth.fixture';
+import { expect, test } from '../../fixtures/downstream.fixture';
 import { getConvexUrl } from '../../support/env';
 import { dismissSetupChecklistIfShown } from '../../support/setup-checklist';
 import { TAG_DOWNSTREAM } from '../../support/tags';

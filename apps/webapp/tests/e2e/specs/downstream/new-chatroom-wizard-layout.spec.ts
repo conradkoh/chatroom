@@ -1,6 +1,6 @@
 import { ConvexHttpClient } from 'convex/browser';
 
-import { expect, test } from '../../fixtures/auth.fixture';
+import { expect, test } from '../../fixtures/downstream.fixture';
 import { getConvexUrl } from '../../support/env';
 import { TAG_DOWNSTREAM, mainFlowTag } from '../../support/tags';
 import { expectFooterPinned, WIZARD_VIEWPORTS } from '../../support/wizard-layout';

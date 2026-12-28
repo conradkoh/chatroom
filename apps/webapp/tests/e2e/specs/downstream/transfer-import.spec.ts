@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { ConvexHttpClient } from 'convex/browser';
 
-import { expect, test } from '../../fixtures/auth.fixture';
+import { expect, test } from '../../fixtures/downstream.fixture';
 import { getConvexUrl } from '../../support/env';
 import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 import { openWorkspaceStep, readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
