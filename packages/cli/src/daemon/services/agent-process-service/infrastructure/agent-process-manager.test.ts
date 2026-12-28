@@ -2707,6 +2707,47 @@ describe('AgentProcessManager', () => {
 
       expect(manager.getSlot(CHATROOM_ID, ROLE)?.nativeTurnPhase).toBe('turn_in_flight');
     });
+
+    test('a turn that settles before resumeTurn resolves stays idle', async () => {
+      type TurnResultCallback = Parameters<NonNullable<SpawnResult['onTurnResult']>>[0];
+      let turnResultCb: TurnResultCallback | undefined;
+      const service = {
+        ...createMockService(),
+        id: 'opencode-sdk',
+        resumeTurn: vi.fn(async () => {
+          // A fast harness can answer the prompt and emit its completion in the same read;
+          // wait for that completion's cleanup before returning from resumeTurn.
+          turnResultCb?.({
+            turnId: 'turn-early',
+            status: 'completed',
+            source: 'test.early-completion',
+          });
+          await manager.whenTurnEndsIdle();
+        }),
+        spawn: vi.fn().mockResolvedValue({
+          pid: PID,
+          harnessSessionId: 'sess-opencode-early',
+          onExit: vi.fn(),
+          onOutput: vi.fn(),
+          onTurnResult: (cb: TurnResultCallback) => {
+            turnResultCb = cb;
+          },
+        }),
+      };
+      deps.agentServices = new Map([['opencode-sdk', service]]);
+      manager = new AgentProcessManager(deps);
+
+      await manager.ensureRunning(
+        createOpts({ agentHarness: 'opencode-sdk' as EnsureRunningOpts['agentHarness'] })
+      );
+      await manager.resumeTurnForSlot({
+        chatroomId: CHATROOM_ID,
+        role: ROLE,
+        prompt: 'Continue working',
+      });
+
+      expect(manager.getSlot(CHATROOM_ID, ROLE)?.nativeTurnPhase).toBe('idle');
+    });
   });
 
   // ── resumeTurnForSlot failures ───────────────────────────────────────
