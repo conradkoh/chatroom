@@ -15,23 +15,6 @@ const mockUseViewportOffsetTop = vi.fn(); // raw visualViewport offsetTop (iOS)
 const mockUseViewportScale = vi.fn(); // visualViewport.scale (pinch-zoom factor)
 const mockUseChatroomWorkspace = vi.fn();
 
-function serializeShellHierarchy(outer: HTMLElement) {
-  const inner = outer.querySelector(
-    '[data-testid="workspace-bottom-bar-content"]'
-  ) as HTMLElement | null;
-  return {
-    outer: {
-      testId: outer.getAttribute('data-testid'),
-      className: outer.className,
-      paddingBottom: outer.style.paddingBottom,
-      paddingLeft: outer.style.paddingLeft,
-      paddingRight: outer.style.paddingRight,
-      transform: outer.style.transform,
-    },
-    inner: inner ? { testId: inner.getAttribute('data-testid'), className: inner.className } : null,
-  };
-}
-
 vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => mockUseIsDesktop() }));
 vi.mock('../../features/switch-workspace/SwitchWorkspaceDialog', () => ({
   SwitchWorkspaceDialog: ({ onClose }: { onClose: () => void }) => (
@@ -87,6 +70,9 @@ describe('WorkspaceBottomBarShell', () => {
     const outer = screen.getByTestId('workspace-bottom-bar');
     expect(outer.className).toContain('bg-chatroom-bg-primary');
     expect(outer.className).not.toContain('bg-chatroom-bg-surface');
+    expect(outer.className).toContain('border-t-2');
+    expect(outer.className).toContain('border-chatroom-border-strong');
+    expect(outer.className).toContain('select-none');
   });
 
   it('renders the bar on mobile', () => {
@@ -193,8 +179,12 @@ describe('WorkspaceBottomBarShell', () => {
     expect(outer.className).toContain('shrink-0');
     expect(outer.className).not.toMatch(/\bh-8\b/);
     const inner = outer.firstElementChild as HTMLElement;
+    expect(inner).toHaveAttribute('data-testid', 'workspace-bottom-bar-content');
     expect(inner.className).toMatch(/\bh-8\b/);
     expect(inner.className).toContain('min-h-[32px]');
+    expect(inner.className).toContain('flex');
+    expect(inner.className).toContain('items-center');
+    expect(inner.className).toContain('px-2');
   });
 
   it('composes mobile shell safe-area styles without a keyboard transform', () => {
@@ -308,139 +298,6 @@ describe('WorkspaceBottomBarShell tap guard', () => {
     fireEvent.mouseDown(button);
     fireEvent.click(button);
     expect(onChildClick).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('runtime hierarchy snapshots', () => {
-  beforeEach(() => {
-    mockUseIsDesktop.mockReturnValue(false);
-    mockUseKeyboardInset.mockReturnValue(0);
-    mockUseViewportOffsetTop.mockReturnValue(0);
-    mockUseViewportScale.mockReturnValue(1);
-  });
-  const renderSnapshot = () =>
-    render(
-      <WorkspaceBottomBarShell>
-        <span>content</span>
-      </WorkspaceBottomBarShell>
-    );
-  const snapshot = () => serializeShellHierarchy(screen.getByTestId('workspace-bottom-bar'));
-  it('mobile — keyboard closed', () => {
-    vi.useFakeTimers();
-    renderSnapshot();
-    act(() => vi.advanceTimersByTime(300));
-    expect(snapshot()).toMatchInlineSnapshot(`
-    {
-      "inner": {
-        "className": "flex items-center h-8 min-h-[32px] px-2",
-        "testId": "workspace-bottom-bar-content",
-      },
-      "outer": {
-        "className": "shrink-0 border-t-2 border-chatroom-border-strong bg-chatroom-bg-primary select-none",
-        "paddingBottom": "",
-        "paddingLeft": "",
-        "paddingRight": "",
-        "testId": "workspace-bottom-bar",
-        "transform": "",
-      },
-    }
-  `);
-    vi.useRealTimers();
-  });
-  it('mobile — keyboard open, bar never translates', () => {
-    vi.useFakeTimers();
-    mockUseKeyboardInset.mockReturnValue(300);
-    renderSnapshot();
-    act(() => vi.advanceTimersByTime(300));
-    expect(snapshot()).toMatchInlineSnapshot(`
-    {
-      "inner": {
-        "className": "flex items-center h-8 min-h-[32px] px-2",
-        "testId": "workspace-bottom-bar-content",
-      },
-      "outer": {
-        "className": "shrink-0 border-t-2 border-chatroom-border-strong bg-chatroom-bg-primary select-none",
-        "paddingBottom": "",
-        "paddingLeft": "",
-        "paddingRight": "",
-        "testId": "workspace-bottom-bar",
-        "transform": "",
-      },
-    }
-  `);
-    vi.useRealTimers();
-  });
-  it('mobile — keyboard open, composer NOT focused (no lift)', () => {
-    vi.useFakeTimers();
-    mockUseKeyboardInset.mockReturnValue(300);
-    renderSnapshot();
-    act(() => vi.advanceTimersByTime(300));
-    expect(screen.getByTestId('workspace-bottom-bar').style.transform).toBe('');
-    expect(snapshot()).toMatchInlineSnapshot(`
-    {
-      "inner": {
-        "className": "flex items-center h-8 min-h-[32px] px-2",
-        "testId": "workspace-bottom-bar-content",
-      },
-      "outer": {
-        "className": "shrink-0 border-t-2 border-chatroom-border-strong bg-chatroom-bg-primary select-none",
-        "paddingBottom": "",
-        "paddingLeft": "",
-        "paddingRight": "",
-        "testId": "workspace-bottom-bar",
-        "transform": "",
-      },
-    }
-  `);
-    vi.useRealTimers();
-  });
-  it('mobile — no keyboard inset (iOS fallback)', () => {
-    vi.useFakeTimers();
-    renderSnapshot();
-    act(() => vi.advanceTimersByTime(300));
-    expect(screen.getByTestId('workspace-bottom-bar').style.transform).toBe('');
-    expect(snapshot()).toMatchInlineSnapshot(`
-    {
-      "inner": {
-        "className": "flex items-center h-8 min-h-[32px] px-2",
-        "testId": "workspace-bottom-bar-content",
-      },
-      "outer": {
-        "className": "shrink-0 border-t-2 border-chatroom-border-strong bg-chatroom-bg-primary select-none",
-        "paddingBottom": "",
-        "paddingLeft": "",
-        "paddingRight": "",
-        "testId": "workspace-bottom-bar",
-        "transform": "",
-      },
-    }
-  `);
-    vi.useRealTimers();
-  });
-  it('desktop — unchanged', () => {
-    vi.useFakeTimers();
-    mockUseIsDesktop.mockReturnValue(true);
-    mockUseKeyboardInset.mockReturnValue(300);
-    renderSnapshot();
-    act(() => vi.advanceTimersByTime(300));
-    expect(screen.getByTestId('workspace-bottom-bar').style.cssText).toBe('');
-    expect(snapshot()).toMatchInlineSnapshot(`
-    {
-      "inner": {
-        "className": "flex items-center h-8 min-h-[32px] px-2",
-        "testId": "workspace-bottom-bar-content",
-      },
-      "outer": {
-        "className": "shrink-0 border-t-2 border-chatroom-border-strong bg-chatroom-bg-primary select-none",
-        "paddingBottom": "",
-        "paddingLeft": "",
-        "paddingRight": "",
-        "testId": "workspace-bottom-bar",
-        "transform": "",
-      },
-    }
-  `);
-    vi.useRealTimers();
   });
 });
 
