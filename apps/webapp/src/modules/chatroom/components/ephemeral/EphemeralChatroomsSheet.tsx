@@ -140,6 +140,7 @@ export function EphemeralChatroomsSheet({
   const [retryToken, setRetryToken] = useState(0);
 
   const handleRetry = useCallback(() => setRetryToken((token) => token + 1), []);
+  // Close the sheet first, then open the dialog on the same tap.
   const handleNewChatroom = useCallback(() => {
     onOpenChange(false);
     onNewChatroom();

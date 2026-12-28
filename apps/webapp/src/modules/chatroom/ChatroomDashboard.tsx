@@ -1660,11 +1660,6 @@ function ChatroomDashboardContent({
     openDialog('new-ephemeral-chatroom');
   }, [openDialog]);
 
-  // The sheet closes first, then the dialog opens on the same tap.
-  const handleNewEphemeralChatroomFromSheet = useCallback(() => {
-    openDialog('new-ephemeral-chatroom');
-  }, [openDialog]);
-
   const handleGoToMachines = useCallback(() => {
     router.push('/app/machines');
   }, [router]);
@@ -2379,7 +2374,7 @@ function ChatroomDashboardContent({
                     parentName={displayName}
                     newChatroomDisabled={newEphemeralEntry.disabled}
                     newChatroomReason={newEphemeralEntry.reason}
-                    onNewChatroom={handleNewEphemeralChatroomFromSheet}
+                    onNewChatroom={handleOpenNewEphemeralChatroomDialog}
                   />
                 )}
 
