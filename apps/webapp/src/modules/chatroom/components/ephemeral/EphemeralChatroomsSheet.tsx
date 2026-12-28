@@ -3,7 +3,7 @@
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useSessionQuery } from 'convex-helpers/react/sessions';
-import { AlertTriangle, MessagesSquare, X } from 'lucide-react';
+import { AlertTriangle, MessagesSquare, Plus, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useRef, useState, type RefObject } from 'react';
 
@@ -11,7 +11,7 @@ import { ErrorBoundary } from '../ErrorBoundary';
 import { MOBILE_DRAWER_CONTENT_CLASSNAME, MOBILE_DRAWER_POPUP_CLASSNAME } from '../picker';
 import { EphemeralChildList } from './EphemeralChildList';
 import { EphemeralCleanupRecovery } from './EphemeralCleanupRecovery';
-import { EPHEMERAL_LISTING } from './ephemeralCopy';
+import { EPHEMERAL_LISTING, NEW_EPHEMERAL_CHATROOM_LABEL } from './ephemeralCopy';
 import { splitEphemeralListing } from './ephemeralRowState';
 
 import { Drawer, DrawerClose, DrawerContent, DrawerTitle } from '@/components/ui/drawer';
@@ -25,6 +25,12 @@ export interface EphemeralChatroomsSheetProps {
   onOpenChange: (open: boolean) => void;
   parentChatroomId: Id<'chatroom_rooms'>;
   parentName: string;
+  /** True when eligibility fails. The footer button stays visible and disabled. */
+  newChatroomDisabled: boolean;
+  /** The one muted eligibility reason line above the button. */
+  newChatroomReason?: string;
+  /** Opens the New Ephemeral Chatroom dialog after the sheet closes. */
+  onNewChatroom: () => void;
 }
 
 function SheetLoadError({ onRetry }: { onRetry: () => void }) {
@@ -125,12 +131,20 @@ export function EphemeralChatroomsSheet({
   onOpenChange,
   parentChatroomId,
   parentName,
+  newChatroomDisabled,
+  newChatroomReason,
+  onNewChatroom,
 }: EphemeralChatroomsSheetProps) {
   const router = useRouter();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const [retryToken, setRetryToken] = useState(0);
 
   const handleRetry = useCallback(() => setRetryToken((token) => token + 1), []);
+  // Close the sheet first, then open the dialog on the same tap.
+  const handleNewChatroom = useCallback(() => {
+    onOpenChange(false);
+    onNewChatroom();
+  }, [onNewChatroom, onOpenChange]);
   const handleOpenChild = useCallback(
     (childChatroomId: Id<'chatroom_rooms'>) => {
       onOpenChange(false);
@@ -172,7 +186,7 @@ export function EphemeralChatroomsSheet({
             <X size={18} />
           </DrawerClose>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-3">
           <ErrorBoundary
             resetKey={String(retryToken)}
             fallback={<SheetLoadError onRetry={handleRetry} />}
@@ -186,6 +200,26 @@ export function EphemeralChatroomsSheet({
               finalFocus={closeButtonRef}
             />
           </ErrorBoundary>
+        </div>
+        <div className="shrink-0 border-t-2 border-chatroom-border bg-chatroom-bg-tertiary px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]">
+          {newChatroomReason && (
+            <p
+              data-testid="ephemeral-sheet-new-reason"
+              className="mb-2 text-[10px] leading-3 text-chatroom-text-muted"
+            >
+              {newChatroomReason}
+            </p>
+          )}
+          <button
+            type="button"
+            data-testid="ephemeral-sheet-new"
+            onClick={handleNewChatroom}
+            disabled={newChatroomDisabled}
+            className="inline-flex h-11 w-full items-center justify-center gap-1.5 bg-chatroom-accent px-4 text-[11px] font-bold uppercase tracking-wide text-chatroom-text-on-accent transition-colors hover:bg-chatroom-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-chatroom-accent focus-visible:ring-offset-2 focus-visible:ring-offset-chatroom-bg-tertiary disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Plus size={16} aria-hidden />
+            {NEW_EPHEMERAL_CHATROOM_LABEL}
+          </button>
         </div>
       </DrawerContent>
     </Drawer>

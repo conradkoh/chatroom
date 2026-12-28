@@ -7,6 +7,7 @@ import {
   normalizeChatroomType,
   type ChatroomType,
 } from '@workspace/backend/src/domain/entities/chatroom';
+import type { EphemeralEligibility } from '@workspace/backend/src/domain/usecase/chatroom/ephemeral-eligibility';
 import type { ChatroomStatus as PersistedChatroomStatus } from '@workspace/shared/domain/chatroom-status';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
 import {
@@ -55,6 +56,7 @@ import { EphemeralChatroomsSheet } from './components/ephemeral/EphemeralChatroo
 import { showEphemeralListingEntry } from './components/ephemeral/ephemeralListingEntry';
 import { EphemeralSetupHeader } from './components/ephemeral/EphemeralSetupHeader';
 import { NewEphemeralChatroomDialog } from './components/ephemeral/NewEphemeralChatroomDialog';
+import { newEphemeralEntryState } from './components/ephemeral/newEphemeralEntry';
 import { FileSelectorModal, FilePreviewDialog, useFileSelector } from './components/FileSelector';
 import { isBinaryFile } from './components/FileSelector/binaryDetection';
 import type { FileEntry } from './components/FileSelector/useFileSelector';
@@ -824,6 +826,15 @@ function ChatroomDashboardContent({
   const isSmallScreen = useIsSmallScreen();
   // The listing sidebar breakpoint (lg, 1024px). The title menu entry and the sheet use it.
   const isDesktopViewport = useIsDesktop();
+  // Read the one eligibility rule only below 1024px, where the mobile entry exists.
+  const newEphemeralEligibility: EphemeralEligibility | undefined = useSessionQuery(
+    api.chatrooms.getEphemeralEligibility,
+    !isDesktopViewport ? { parentChatroomId: chatroomId as Id<'chatroom_rooms'> } : 'skip'
+  );
+  const newEphemeralEntry = useMemo(
+    () => newEphemeralEntryState({ isDesktopViewport, eligibility: newEphemeralEligibility }),
+    [isDesktopViewport, newEphemeralEligibility]
+  );
   const [ephemeralSheetOpen, setEphemeralSheetOpen] = useState(false);
   const handleViewEphemeralChatrooms = useCallback(() => setEphemeralSheetOpen(true), []);
   // The keyboard lift belongs to the layout, not the bar: reserving the inset here keeps the
@@ -1907,6 +1918,11 @@ function ChatroomDashboardContent({
             onViewEphemeralChatrooms={
               showEphemeralListing ? handleViewEphemeralChatrooms : undefined
             }
+            onNewEphemeralChatroom={
+              newEphemeralEntry.menuItemVisible ? handleOpenNewEphemeralChatroomDialog : undefined
+            }
+            newEphemeralDisabled={newEphemeralEntry.disabled}
+            newEphemeralReason={newEphemeralEntry.reason}
             canArchive={canArchive}
             archiveVariant={isEphemeralChatroom ? 'ephemeral-child' : 'chatroom'}
           />
@@ -1962,6 +1978,8 @@ function ChatroomDashboardContent({
     isSmallScreen,
     showEphemeralListing,
     handleViewEphemeralChatrooms,
+    newEphemeralEntry,
+    handleOpenNewEphemeralChatroomDialog,
     activeWorkspace,
     canArchive,
     isEphemeralChatroom,
@@ -2354,10 +2372,13 @@ function ChatroomDashboardContent({
                     onOpenChange={setEphemeralSheetOpen}
                     parentChatroomId={chatroomId as Id<'chatroom_rooms'>}
                     parentName={displayName}
+                    newChatroomDisabled={newEphemeralEntry.disabled}
+                    newChatroomReason={newEphemeralEntry.reason}
+                    onNewChatroom={handleOpenNewEphemeralChatroomDialog}
                   />
                 )}
 
-                {/* New Ephemeral Chatroom dialog, opened from the palette row. */}
+                {/* New Ephemeral Chatroom dialog, opened from the mobile entries and palette. */}
                 <NewEphemeralChatroomDialog
                   parentChatroomId={chatroomId as Id<'chatroom_rooms'>}
                   onAfterClose={handleRequestComposerFocus}

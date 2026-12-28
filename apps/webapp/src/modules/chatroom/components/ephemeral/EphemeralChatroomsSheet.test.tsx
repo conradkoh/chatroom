@@ -13,6 +13,7 @@ const {
   mockRetrySetup,
   mockRetryCleanup,
   mockOpenChange,
+  mockNewChatroom,
   mockArchive,
   mockStatuses,
 } = vi.hoisted(() => ({
@@ -26,6 +27,7 @@ const {
   mockRetrySetup: vi.fn(async () => undefined),
   mockRetryCleanup: vi.fn(async () => undefined),
   mockOpenChange: vi.fn(),
+  mockNewChatroom: vi.fn(),
   mockArchive: vi.fn(async () => ({ success: true, disabledPromptCount: 0 })),
   mockStatuses: new Map<string, ChatroomStatus>(),
 }));
@@ -112,13 +114,22 @@ function child(id: string, phase: EphemeralChild['phase'], name = `${phase} copy
   };
 }
 
-function renderSheet() {
-  render(
+function renderSheet(
+  overrides: {
+    newChatroomDisabled?: boolean;
+    newChatroomReason?: string;
+    onNewChatroom?: () => void;
+  } = {}
+) {
+  return render(
     <EphemeralChatroomsSheet
       open
       onOpenChange={mockOpenChange}
       parentChatroomId={PARENT_ID}
       parentName="Demo Room"
+      newChatroomDisabled={overrides.newChatroomDisabled ?? false}
+      newChatroomReason={overrides.newChatroomReason}
+      onNewChatroom={overrides.onNewChatroom ?? mockNewChatroom}
     />
   );
 }
@@ -133,6 +144,7 @@ describe('EphemeralChatroomsSheet', () => {
     mockRetryCleanup.mockReset();
     mockRetryCleanup.mockResolvedValue(undefined);
     mockOpenChange.mockClear();
+    mockNewChatroom.mockClear();
     mockArchive.mockClear();
     mockArchive.mockResolvedValue({ success: true, disabledPromptCount: 0 });
     mockStatuses.clear();
@@ -155,6 +167,60 @@ describe('EphemeralChatroomsSheet', () => {
     expect(loading.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(3);
   });
 
+  it('renders the footer action in the loading, empty, error, and rows states', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const states: Record<string, EphemeralChild[] | undefined | Error> = {
+      loading: undefined,
+      empty: [],
+      error: new Error('children read failed'),
+      rows: [child('ready-id', 'ready', 'Ready copy')],
+    };
+
+    for (const [state, value] of Object.entries(states)) {
+      mockQueryState.error = value instanceof Error ? value : null;
+      mockQueryState.value = value instanceof Error ? undefined : value;
+      const view = renderSheet();
+
+      const button = screen.getByTestId('ephemeral-sheet-new');
+      expect(button, state).toHaveTextContent('New Ephemeral Chatroom');
+      expect(button, state).toBeEnabled();
+      expect(button, state).toHaveClass('h-11', 'w-full');
+      expect(button.querySelector('svg.lucide-plus'), state).not.toBeNull();
+      view.unmount();
+    }
+    consoleError.mockRestore();
+  });
+
+  it('closes the sheet and opens the dialog on the footer action', () => {
+    mockQueryState.value = [];
+    renderSheet();
+
+    fireEvent.click(screen.getByTestId('ephemeral-sheet-new'));
+
+    expect(mockOpenChange).toHaveBeenCalledWith(false);
+    expect(mockNewChatroom).toHaveBeenCalledTimes(1);
+    expect(mockOpenChange.mock.invocationCallOrder[0]).toBeLessThan(
+      mockNewChatroom.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY
+    );
+  });
+
+  it('disables the footer action and shows the reason when ineligible', () => {
+    mockQueryState.value = [];
+    renderSheet({
+      newChatroomDisabled: true,
+      newChatroomReason: 'The workspace host is offline.',
+    });
+
+    const button = screen.getByTestId('ephemeral-sheet-new');
+    expect(button).toBeDisabled();
+    expect(screen.getByTestId('ephemeral-sheet-new-reason')).toHaveTextContent(
+      'The workspace host is offline.'
+    );
+    fireEvent.click(button);
+    expect(mockOpenChange).not.toHaveBeenCalled();
+    expect(mockNewChatroom).not.toHaveBeenCalled();
+  });
+
   it('renders the empty state and keeps the Close button reachable', () => {
     mockQueryState.value = [];
     renderSheet();
@@ -162,9 +228,7 @@ describe('EphemeralChatroomsSheet', () => {
     expect(screen.getByText('Ephemeral chatrooms')).toBeInTheDocument();
     expect(screen.getByTestId('ephemeral-sheet-empty')).toBeInTheDocument();
     expect(screen.getByText('No ephemeral chatrooms yet.')).toBeInTheDocument();
-    expect(
-      screen.getByText('Run New Ephemeral Chatroom from the Command Palette.')
-    ).toBeInTheDocument();
+    expect(screen.getByText('Tap New Ephemeral Chatroom to start one.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
   });

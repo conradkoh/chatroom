@@ -16,6 +16,14 @@ actions. The sheet shows loading, empty and error states, and its header and
 `Close` button stay in every state. Its `Try again` button retries the read
 without a reload. A viewport that grows past 1024px closes the sheet.
 
+Below 1024px the name menu also offers **New Ephemeral Chatroom**, directly
+above **View Ephemeral Chatrooms**, and a child chatroom's menu offers it too.
+The sheet footer holds a second **New Ephemeral Chatroom** button in every
+sheet state. The title menu item hides on desktop, while the eligibility read
+loads, and when the read returns `not-main`. Both controls disable with the
+reason line when the parent has no workspace, the host is offline, or the host
+is unbound.
+
 The "New Ephemeral Chatroom" palette row appears in a main chatroom and in an
 owned ephemeral chatroom whose main parent exists. From an ephemeral chatroom,
 the dialog targets that chatroom's main parent. Its three refusal lines
@@ -26,10 +34,12 @@ attachments, paste, and drop. Submit with empty text and no attachments
 creates the child with no first message, as before. Submit with text passes
 `firstMessage` to the create call. From a main chatroom, the child's parent is
 that chatroom. From an ephemeral chatroom, the child is a sibling under the
-main parent. On success the dialog closes. With no first message, the browser
-opens the new child at `/app/chatroom?id=<chatroomId>`. With a first message,
-focus returns to the composer and the user stays in the current chatroom.
-Cancel and Escape discard the text and the upload rows.
+main parent. The title menu item, the sheet footer button and the palette row
+all open the same dialog. On success the dialog closes and the browser opens
+the new child at `/app/chatroom?id=<chatroomId>`, with or without a first
+message. The first message arrives when setup becomes ready. Cancel, Escape, a
+backdrop click and the header `Close` button return focus to the parent
+composer. They also discard the text and the upload rows.
 
 ## The chatroom row
 

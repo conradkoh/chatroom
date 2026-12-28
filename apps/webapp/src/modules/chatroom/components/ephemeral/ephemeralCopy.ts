@@ -1,10 +1,10 @@
 /**
  * The one source of ephemeral-chatroom copy.
  *
- * The palette row, the dialog, the nested sidebar row and (from slice 6) the
- * setup progress view read these strings. Slice 6's `runInChatroomCopy`
- * re-exports the step and category labels from here so the two surfaces cannot
- * drift.
+ * The palette row, the dialog, the title menu, the sheet footer, the nested
+ * sidebar row and (from slice 6) the setup progress view read these strings.
+ * Slice 6's `runInChatroomCopy` re-exports the step and category labels from
+ * here so the two surfaces cannot drift.
  */
 
 import type {
@@ -21,7 +21,8 @@ export const NEW_EPHEMERAL_CHATROOM_DIALOG = {
   title: NEW_EPHEMERAL_CHATROOM_LABEL,
   inputLabel: 'First message',
   placeholder: 'Type the first message...',
-  emptyNote: 'An empty message creates the chatroom without a first message.',
+  emptyNote:
+    'Create Chatroom opens the new chatroom at once. An empty message creates it without a first message.',
   attachLabel: 'Add Attachment',
   attachAriaLabel: 'Add attachment',
   submit: 'Create Chatroom',
@@ -172,7 +173,7 @@ export const EPHEMERAL_LISTING = {
   close: 'Close',
   loading: 'Loading ephemeral chatrooms',
   empty: 'No ephemeral chatrooms yet.',
-  emptyHint: 'Run New Ephemeral Chatroom from the Command Palette.',
+  emptyHint: 'Tap New Ephemeral Chatroom to start one.',
   error: 'Could not load ephemeral chatrooms.',
   errorHint: 'Check your connection and try again.',
   retry: 'Try again',
