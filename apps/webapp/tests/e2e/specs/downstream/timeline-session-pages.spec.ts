@@ -26,8 +26,8 @@ const SESSION_ONE_LAST_MESSAGE = `${SESSION_ONE_FILLER_PREFIX} ${SESSION_ONE_FIL
 const LONG_PAGE_MESSAGE = 'Long page opening message.';
 const LONG_PAGE_FILLER_PREFIX = 'Long page filler row';
 const LONG_PAGE_FILLER_COUNT = 60;
-/** One session marker, the opening user row, and the filler rows. */
-const LONG_PAGE_TIMELINE_ROWS = 2 + LONG_PAGE_FILLER_COUNT;
+/** The opening user row (with the session marker) and the filler rows. */
+const LONG_PAGE_TIMELINE_ROWS = 1 + LONG_PAGE_FILLER_COUNT;
 
 const PREV_NAME = 'Previous session page';
 const JUMP_NAME = 'Jump to latest session page';
