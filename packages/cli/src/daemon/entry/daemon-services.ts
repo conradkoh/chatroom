@@ -31,6 +31,7 @@ import type {
   AgentLifecycleOutboxResult,
 } from '../infrastructure/outbox/agent-lifecycle-outbox.js';
 import type {
+  AgentPresenceChangedHandler,
   AgentProcessManager,
   AgentProcessSlotView,
   AgentSessionLostHandler,
@@ -176,6 +177,8 @@ export interface DaemonAgentProcessManagerServiceShape {
   isProcessPidAlive: (pid: number) => boolean;
   isStopRequested: (chatroomId: string, role: string) => boolean;
   listActive: () => { chatroomId: string; role: string; slot: AgentProcessSlotView }[];
+  listAllSlots: () => { chatroomId: string; role: string; slot: AgentProcessSlotView }[];
+  subscribeAgentPresenceChanged: (handler: AgentPresenceChangedHandler) => () => void;
   clearStuckStoppingSlot: (
     chatroomId: string,
     role: string,
@@ -220,6 +223,8 @@ export const DaemonAgentProcessManagerServiceLive = (
     isProcessPidAlive: (pid) => mgr.isProcessPidAlive(pid),
     isStopRequested: (chatroomId, role) => mgr.isStopRequested(chatroomId, role),
     listActive: () => mgr.listActive(),
+    listAllSlots: () => mgr.listAllSlots(),
+    subscribeAgentPresenceChanged: (handler) => mgr.subscribeAgentPresenceChanged(handler),
     clearStuckStoppingSlot: (chatroomId, role, options) =>
       Effect.promise(() => mgr.clearStuckStoppingSlot(chatroomId, role, options)),
     whenTurnEndsIdle: () => Effect.promise(() => mgr.whenTurnEndsIdle()),

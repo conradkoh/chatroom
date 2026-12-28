@@ -17,6 +17,10 @@ export interface AgentProcessSlotView {
   readonly nativeTurnPhase?: NativeTurnPhase | undefined;
   /** True once the live harness session has accepted a prompt turn; absent when unobserved. */
   readonly hasServedTurn?: boolean | undefined;
+  /** Stop intent held for this slot; cleared only by a reset or an explicit start. */
+  readonly stopRequested?: boolean | undefined;
+  /** Why the slot is stopping (for example user.stop or daemon.respawn). */
+  readonly expectedStopReason?: string | undefined;
 }
 
 export interface AgentTurnEndedEvent {

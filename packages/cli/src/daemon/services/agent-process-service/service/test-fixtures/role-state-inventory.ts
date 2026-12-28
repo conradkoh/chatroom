@@ -349,6 +349,26 @@ export const ROLE_STATE_INVENTORY: readonly RoleStateEntry[] = [
   {
     service: 'AgentWorkManager',
     file: WORK_MANAGER,
+    holder: 'offlineLiveRoles',
+    reset: 'resetRole',
+    reason: 'explicit reset clears the session live-role tracking',
+  },
+  {
+    service: 'AgentWorkManager',
+    file: WORK_MANAGER,
+    holder: 'offlineRestartLadders',
+    reset: 'resetRole',
+  },
+  {
+    service: 'AgentWorkManager',
+    file: WORK_MANAGER,
+    holder: 'slotsByKey',
+    reset: 'survives',
+    reason: LOCAL_TEMPORARY,
+  },
+  {
+    service: 'AgentWorkManager',
+    file: WORK_MANAGER,
     holder: 'nativeTaskDeliveryQueue',
     reset: 'resetRole',
     reason: 'invalidateRole drains the role tail and clears its epoch',

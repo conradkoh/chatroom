@@ -44,6 +44,8 @@ const CLEAN_WORK_MANAGER_COUNTS = {
   recoveryGates: 0,
   respawnStartRetries: 0,
   turnFailureReleaseTimers: 0,
+  offlineRestartLadders: 0,
+  offlineLiveRoles: 0,
   deliveryQueueTails: 0,
   deliveryQueueEpochs: 0,
   deliveryInFlight: false,
@@ -161,6 +163,8 @@ function createHarness(
       subscribeAgentTurnEnded: () => () => undefined,
       subscribeAgentSessionLost: () => () => undefined,
       subscribeAgentTurnProgress: () => () => undefined,
+      subscribeAgentPresenceChanged: () => () => undefined,
+      listAllSlots: () => [],
     } as never,
     runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
       operation(
@@ -384,6 +388,8 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
       reconcileStates: Map<string, unknown>;
       respawnStartRetries: Map<string, unknown>;
       turnFailureReleaseTimers: Map<string, unknown>;
+      offlineRestartLadders: Map<string, unknown>;
+      offlineLiveRoles: Set<string>;
       recoveryGates: Map<string, { retryTimer?: ReturnType<typeof setTimeout> }>;
       nativeTaskDeliveryQueue: {
         sender: (entry: NativeTaskDeliveryQueueEntryShape) => Promise<void>;
@@ -412,6 +418,15 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
           timer: setTimeout(() => undefined, 60_000),
         }
       );
+      internals.offlineLiveRoles.add(key);
+      internals.offlineRestartLadders.set(key, {
+        chatroomId: CHATROOM,
+        role,
+        taskId: `task-${suffix}-inflight`,
+        attempts: 1,
+        nextDelayMs: 1_000,
+        timer: setTimeout(() => undefined, 60_000),
+      });
       const gate = internals.recoveryGates.get(key);
       if (!gate) throw new Error(`recovery gate missing for ${role}`);
       gate.retryTimer = setTimeout(() => undefined, 60_000);
@@ -461,6 +476,8 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
       recoveryGates: 1,
       respawnStartRetries: 1,
       turnFailureReleaseTimers: 1,
+      offlineRestartLadders: 1,
+      offlineLiveRoles: 1,
       deliveryQueueTails: 1,
       deliveryQueueEpochs: 1,
       deliveryInFlight: true,
@@ -597,6 +614,8 @@ describe('AgentWorkManager.stopRole automatic session-loss mode', () => {
       reconcileStates: Map<string, unknown>;
       respawnStartRetries: Map<string, unknown>;
       turnFailureReleaseTimers: Map<string, unknown>;
+      offlineRestartLadders: Map<string, unknown>;
+      offlineLiveRoles: Set<string>;
       recoveryGates: Map<string, { retryTimer?: ReturnType<typeof setTimeout> }>;
     };
     for (const role of [ROLE_A, ROLE_B]) {
@@ -620,6 +639,15 @@ describe('AgentWorkManager.stopRole automatic session-loss mode', () => {
           timer: setTimeout(() => undefined, 60_000),
         }
       );
+      internals.offlineLiveRoles.add(key);
+      internals.offlineRestartLadders.set(key, {
+        chatroomId: CHATROOM,
+        role,
+        taskId: `task-${suffix}-inflight`,
+        attempts: 1,
+        nextDelayMs: 1_000,
+        timer: setTimeout(() => undefined, 60_000),
+      });
       const gate = internals.recoveryGates.get(key);
       if (!gate) throw new Error(`recovery gate missing for ${role}`);
       gate.retryTimer = setTimeout(() => undefined, 60_000);
@@ -644,6 +672,8 @@ describe('AgentWorkManager.stopRole automatic session-loss mode', () => {
       recoveryGates: 1,
       respawnStartRetries: 1,
       turnFailureReleaseTimers: 1,
+      offlineRestartLadders: 1,
+      offlineLiveRoles: 1,
       deliveryQueueTails: 0,
       deliveryQueueEpochs: 0,
       deliveryInFlight: true,
@@ -679,6 +709,9 @@ describe('AgentWorkManager.stopRole automatic session-loss mode', () => {
       respawnStartRetries: 0,
       // The redelivery ladder keeps its pending release timers on automatic mode.
       turnFailureReleaseTimers: 1,
+      // The watcher ladder survives the automatic session-loss recovery.
+      offlineRestartLadders: 1,
+      offlineLiveRoles: 1,
       deliveryQueueTails: 0,
       deliveryQueueEpochs: 0,
       deliveryInFlight: false,

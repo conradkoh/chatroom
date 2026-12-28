@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import {
+  offlineRestartRetryDelay,
   recoveryRetryDelay,
   respawnRetryDelay,
   turnFailureReleaseDelay,
@@ -42,6 +43,16 @@ describe('retry ladders', () => {
     expect(respawnRetryDelay(1)).toBe(1_000);
     expect(respawnRetryDelay(2)).toBe(2_000);
     expect(respawnRetryDelay(20)).toBe(600_000);
+  });
+
+  test('offline restart retries double from 1s and cap at 15 seconds', () => {
+    expect(offlineRestartRetryDelay(1)).toBe(1_000);
+    expect(offlineRestartRetryDelay(2)).toBe(2_000);
+    expect(offlineRestartRetryDelay(3)).toBe(4_000);
+    expect(offlineRestartRetryDelay(4)).toBe(8_000);
+    expect(offlineRestartRetryDelay(5)).toBe(15_000);
+    expect(offlineRestartRetryDelay(8)).toBe(15_000);
+    expect(offlineRestartRetryDelay(50)).toBe(15_000);
   });
 });
 
