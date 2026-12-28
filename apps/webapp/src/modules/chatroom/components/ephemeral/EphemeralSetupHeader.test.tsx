@@ -61,7 +61,8 @@ function innerWrapper(): HTMLElement {
 }
 
 function expectNoRowClass(root: HTMLElement) {
-  for (const element of Array.from(root.querySelectorAll('[class]'))) {
+  const elements = [root, ...Array.from(root.querySelectorAll('[class]'))];
+  for (const element of elements) {
     const className = element.getAttribute('class') ?? '';
     expect(className, element.getAttribute('data-testid') ?? element.tagName).not.toMatch(
       /\bflex-row\b/
