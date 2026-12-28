@@ -23,6 +23,12 @@ const FETCH_BATCH_SIZE = 50;
 
 type SelectedPageId = Id<'chatroom_messages'> | typeof PRE_SESSION_PAGE_ID | null;
 
+/** The frozen newest-row snapshot bound for one page selection. */
+type SnapshotBound = {
+  selectionKey: string;
+  newestCreationTime: number | null;
+};
+
 /** Merge live tail messages into paginated results, deduping by id and sorting by time. */
 function mergeMessagesById(base: Message[], extra: Message[]): Message[] {
   if (extra.length === 0) return base;
@@ -150,10 +156,7 @@ export function useConversation(chatroomId: string) {
   // the selection changes. The write during render is idempotent per selection and
   // head value, like the identity-stabilisation refs below.
   const selectionKey = `${pageKind}:${pageId ?? ''}`;
-  const boundRef = useRef<{ selectionKey: string; newestCreationTime: number | null }>({
-    selectionKey: '',
-    newestCreationTime: null,
-  });
+  const boundRef = useRef<SnapshotBound>({ selectionKey: '', newestCreationTime: null });
   if (boundRef.current.selectionKey !== selectionKey) {
     boundRef.current = { selectionKey, newestCreationTime: null };
   }
@@ -162,12 +165,11 @@ export function useConversation(chatroomId: string) {
     boundRef.current.newestCreationTime === null &&
     typeof latestTimelineCreationTime === 'number'
   ) {
-    boundRef.current = { selectionKey, newestCreationTime: latestTimelineCreationTime };
+    boundRef.current.newestCreationTime = latestTimelineCreationTime;
   }
-  const newestCreationTime =
-    isOpenPage && boundRef.current.selectionKey === selectionKey
-      ? (boundRef.current.newestCreationTime ?? undefined)
-      : undefined;
+  const newestCreationTime = isOpenPage
+    ? (boundRef.current.newestCreationTime ?? undefined)
+    : undefined;
   const snapshotBoundReady = !isOpenPage || newestCreationTime !== undefined;
 
   // The page ids on each side of the selected page. No next page means the latest
@@ -232,13 +234,8 @@ export function useConversation(chatroomId: string) {
   const canLoadMore = pageKind !== 'none' && active.status === 'CanLoadMore';
 
   // The newest loaded paginated row bounds the live tail: only newer rows arrive from it.
-  const newestPaginatedCreationTime = useMemo(() => {
-    let newest = 0;
-    for (const message of paginatedMessages) {
-      if (message._creationTime > newest) newest = message._creationTime;
-    }
-    return newest;
-  }, [paginatedMessages]);
+  // `paginatedMessages` is ascending, so its last row is the newest.
+  const newestPaginatedCreationTime = paginatedMessages.at(-1)?._creationTime ?? 0;
 
   // The latest page receives live rows even while older batches remain unloaded
   // (PRD D4). A closed page never receives new rows, so the tail stays off.
