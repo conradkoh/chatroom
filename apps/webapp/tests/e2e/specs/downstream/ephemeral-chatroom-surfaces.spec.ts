@@ -600,8 +600,10 @@ test.describe('ephemeral chatroom palette', { tag: [TAG_DOWNSTREAM] }, () => {
     await openChatroom(page, room.chatroomId);
 
     await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
+    await expect(page.getByRole('menu')).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'New Ephemeral Chatroom' })).toHaveCount(0);
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toBeHidden();
 
     await openPalette(page);
     await page.getByRole('option', { name: /New Ephemeral Chatroom/i }).click();
@@ -792,8 +794,10 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await dismissSetupChecklistIfShown(page);
     // At 1440px a child chatroom also offers no New Ephemeral Chatroom menu item.
     await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
+    await expect(page.getByRole('menu')).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'New Ephemeral Chatroom' })).toHaveCount(0);
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toBeHidden();
     await openPalette(page);
     const childRowOption = page.getByRole('option', { name: /New Ephemeral Chatroom/i });
     await expect(childRowOption).toBeVisible();
@@ -1525,6 +1529,7 @@ test.describe('ephemeral chatroom mobile listing', { tag: [TAG_DOWNSTREAM] }, ()
 
           // A child cannot be a parent, so its title menu offers no listing entry.
           await page.getByRole('button', { name: /Chatroom:.*Open menu/i }).click();
+          await expect(page.getByRole('menu')).toBeVisible();
           await expect(
             page.getByRole('menuitem', { name: 'View Ephemeral Chatrooms' })
           ).toHaveCount(0);
@@ -1532,6 +1537,7 @@ test.describe('ephemeral chatroom mobile listing', { tag: [TAG_DOWNSTREAM] }, ()
           await expect(childCreateItem).toBeVisible();
           await expect(childCreateItem).not.toHaveAttribute('aria-disabled', 'true');
           await page.keyboard.press('Escape');
+          await expect(page.getByRole('menu')).toBeHidden();
 
           const reopened = await openSheet(page, room.chatroomId);
           const archiveTarget = reopened.sheet.locator(
