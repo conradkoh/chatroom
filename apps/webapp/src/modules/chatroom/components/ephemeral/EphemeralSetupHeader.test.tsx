@@ -54,6 +54,21 @@ function header() {
   return screen.getByTestId('ephemeral-setup-header');
 }
 
+function innerWrapper(): HTMLElement {
+  const inner = header().firstElementChild;
+  if (!(inner instanceof HTMLElement)) throw new Error('missing header inner wrapper');
+  return inner;
+}
+
+function expectNoRowClass(root: HTMLElement) {
+  for (const element of Array.from(root.querySelectorAll('[class]'))) {
+    const className = element.getAttribute('class') ?? '';
+    expect(className, element.getAttribute('data-testid') ?? element.tagName).not.toMatch(
+      /\bflex-row\b/
+    );
+  }
+}
+
 function failedProgress(overrides: Partial<EphemeralSetupProgress> = {}): EphemeralSetupProgress {
   return progress({
     phase: 'failed',
@@ -89,10 +104,10 @@ describe('EphemeralSetupHeader', () => {
         data-testid="ephemeral-setup-header"
       >
         <div
-          class="flex flex-col gap-1 px-3 py-2 @lg:flex-row @lg:items-start @lg:gap-4 @lg:px-4 @lg:py-3"
+          class="flex flex-col gap-1 px-3 py-2 @lg:px-4 @lg:py-3"
         >
           <div
-            class="flex min-w-0 items-center gap-1.5 @lg:w-56 @lg:shrink-0"
+            class="flex min-w-0 items-center gap-1.5"
           >
             <svg
               aria-hidden="true"
@@ -130,11 +145,11 @@ describe('EphemeralSetupHeader', () => {
             class="flex min-w-0 flex-1 flex-col gap-1 @lg:gap-2"
           >
             <ol
-              class="flex flex-col @lg:flex-row @lg:items-center @lg:gap-3"
+              class="flex flex-col"
               data-testid="run-steps"
             >
               <li
-                class="flex min-h-5 flex-1 items-center gap-2 @lg:min-h-0"
+                class="flex min-h-5 flex-1 items-center gap-2"
                 data-state="pending"
                 data-testid="run-step-claim-host"
               >
@@ -171,7 +186,7 @@ describe('EphemeralSetupHeader', () => {
                 </span>
               </li>
               <li
-                class="flex min-h-5 flex-1 items-center gap-2 @lg:min-h-0"
+                class="flex min-h-5 flex-1 items-center gap-2"
                 data-state="pending"
                 data-testid="run-step-copy-workspace"
               >
@@ -208,7 +223,7 @@ describe('EphemeralSetupHeader', () => {
                 </span>
               </li>
               <li
-                class="flex min-h-5 flex-1 items-center gap-2 @lg:min-h-0"
+                class="flex min-h-5 flex-1 items-center gap-2"
                 data-state="pending"
                 data-testid="run-step-register-workspace"
               >
@@ -298,10 +313,10 @@ describe('EphemeralSetupHeader', () => {
         data-testid="ephemeral-setup-header"
       >
         <div
-          class="flex flex-col gap-1 px-3 py-2 @lg:flex-row @lg:items-start @lg:gap-4 @lg:px-4 @lg:py-3"
+          class="flex flex-col gap-1 px-3 py-2 @lg:px-4 @lg:py-3"
         >
           <div
-            class="flex min-w-0 items-center gap-1.5 @lg:w-56 @lg:shrink-0"
+            class="flex min-w-0 items-center gap-1.5"
           >
             <svg
               aria-hidden="true"
@@ -544,5 +559,58 @@ describe('EphemeralSetupHeader', () => {
     rerender(<EphemeralSetupHeader chatroomId={CHILD_ID} />);
 
     expect(screen.queryByTestId('ephemeral-setup-header')).toBeNull();
+  });
+
+  it.each([
+    ['loading', { value: undefined, error: null }],
+    ['error', { value: undefined, error: new Error('setup read failed') }],
+    ['preparing', { value: progress({ phase: 'preparing' }), error: null }],
+    ['starting', { value: progress({ phase: 'starting' }), error: null }],
+    ['failed', { value: failedProgress(), error: null }],
+  ] as const)('keeps the %s header inner wrapper vertical', (phase, state) => {
+    const consoleError =
+      state.error === null ? null : vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockQueryState.value = state.value;
+    mockQueryState.error = state.error;
+    renderHeader();
+
+    expect(header()).toHaveAttribute('data-phase', phase);
+    const inner = innerWrapper();
+    expect(inner.className).toContain('flex-col');
+    expect(inner.className).not.toMatch(/\bflex-row\b/);
+    expect(inner.children[0]?.className).not.toContain('@lg:w-56');
+    expectNoRowClass(header());
+    consoleError?.mockRestore();
+  });
+
+  it.each([
+    ['preparing', progress({ phase: 'preparing' })],
+    ['starting', progress({ phase: 'starting' })],
+    ['failed', failedProgress()],
+  ] as const)('keeps the %s step list and step rows vertical', (_phase, state) => {
+    mockQueryState.value = state;
+    renderHeader();
+
+    const list = screen.getByTestId('run-steps');
+    expect(list.className).toContain('flex-col');
+    expect(list.className).not.toMatch(/\bflex-row\b/);
+
+    const rows = screen.getAllByTestId(/^run-step-/);
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.className).not.toMatch(/\bflex-row\b/);
+    }
+  });
+
+  it('stacks the failed step line above Retry setup in the failed header', () => {
+    mockQueryState.value = failedProgress();
+    renderHeader();
+
+    const retry = screen.getByTestId('setup-header-retry');
+    const row = retry.parentElement;
+    expect(row).not.toBeNull();
+    expect(row!.className).toContain('flex-col');
+    expect(row!.className).not.toMatch(/\bflex-row\b/);
+    expect(row).toContainElement(screen.getByTestId('run-failed-step'));
   });
 });

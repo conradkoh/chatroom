@@ -52,13 +52,13 @@ const ICON_SIZE: Record<EphemeralSetupVariant, number> = { dialog: 14, header: 1
 
 const LIST_CLASS: Record<EphemeralSetupVariant, string> = {
   dialog: 'mt-4',
-  header: 'flex flex-col @lg:flex-row @lg:items-center @lg:gap-3',
+  header: 'flex flex-col',
 };
 
 const ROW_CLASS: Record<EphemeralSetupVariant, string> = {
   dialog:
     'flex min-h-10 items-center gap-2.5 border-b border-chatroom-border py-2.5 last:border-b-0',
-  header: 'flex min-h-5 flex-1 items-center gap-2 @lg:min-h-0',
+  header: 'flex min-h-5 flex-1 items-center gap-2',
 };
 
 const LABEL_CLASS: Record<EphemeralSetupVariant, string> = {
