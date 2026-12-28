@@ -176,6 +176,8 @@ export const AGENT_START_REASONS = [
 export const DaemonStartReasonCode = {
   /** Respawn after the daemon replaces an agent process. */
   RESPAWN: 'daemon.respawn',
+  /** Restart an offline agent that still has an active task (offline-agent watcher). */
+  OFFLINE_RESTART: 'daemon.offline_restart',
 } as const;
 
 export type DaemonStartReason = (typeof DaemonStartReasonCode)[keyof typeof DaemonStartReasonCode];

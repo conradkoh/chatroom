@@ -49,6 +49,7 @@ const autonomousDaemonWakeCases = [
   [AgentStartReasonCode.PLATFORM_TASK_START_IN_NEW_SESSION, false],
   [AgentStartReasonCode.PLATFORM_TEAM_SWITCH, false],
   [DaemonStartReasonCode.RESPAWN, false],
+  [DaemonStartReasonCode.OFFLINE_RESTART, false],
 ] as const satisfies readonly (readonly [AgentProcessStartReason, boolean])[];
 
 describe('agent reason predicates', () => {
@@ -64,6 +65,13 @@ describe('agent reason predicates', () => {
     expect(DaemonStartReasonCode.RESPAWN).toBe('daemon.respawn');
     expect(isAgentStartReason(DaemonStartReasonCode.RESPAWN)).toBe(false);
     expect(isExplicitDaemonStart(DaemonStartReasonCode.RESPAWN)).toBe(true);
+  });
+
+  test('the offline restart reason is daemon-owned, automatic, and non-explicit', () => {
+    expect(DaemonStartReasonCode.OFFLINE_RESTART).toBe('daemon.offline_restart');
+    expect(isAgentStartReason(DaemonStartReasonCode.OFFLINE_RESTART)).toBe(false);
+    expect(isExplicitDaemonStart(DaemonStartReasonCode.OFFLINE_RESTART)).toBe(false);
+    expect(AGENT_START_REASONS).not.toContain(DaemonStartReasonCode.OFFLINE_RESTART);
   });
 
   test('isUserExplicitStart accepts user.start and user.restart only', () => {

@@ -87,6 +87,8 @@ function createFakeAgents(options: { startFailures?: number } = {}) {
     subscribeAgentTurnEnded: () => () => undefined,
     subscribeAgentSessionLost: () => () => undefined,
     subscribeAgentTurnProgress: () => () => undefined,
+    subscribeAgentPresenceChanged: () => () => undefined,
+    listAllSlots: () => [],
   };
 
   const runSerializedForAgent = async <T>(

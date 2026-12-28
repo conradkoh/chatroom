@@ -104,6 +104,8 @@ function createHarness(
     subscribeAgentTurnEnded: () => () => undefined,
     subscribeAgentSessionLost: () => () => undefined,
     subscribeAgentTurnProgress: () => () => undefined,
+    subscribeAgentPresenceChanged: () => () => undefined,
+    listAllSlots: () => [],
   };
 
   const taskService = createTaskService({

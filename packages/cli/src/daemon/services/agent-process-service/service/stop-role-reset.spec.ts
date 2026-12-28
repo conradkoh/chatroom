@@ -44,6 +44,8 @@ const CLEAN_WORK_MANAGER_COUNTS = {
   recoveryGates: 0,
   respawnStartRetries: 0,
   turnFailureReleaseTimers: 0,
+  offlineRestartLadders: 0,
+  offlineLiveRoles: 0,
   deliveryQueueTails: 0,
   deliveryQueueEpochs: 0,
   deliveryInFlight: false,
@@ -84,6 +86,8 @@ function createHarness(
     getSlot?: () => { state: string; pid?: number } | undefined;
     assignedTaskForAction?: (args: Record<string, unknown>) => unknown;
     acquireNativeDeliverySlot?: (input: never) => Promise<unknown>;
+    /** Runs inside the serialized stop call, before the role resets. */
+    onStopAgent?: (input: { chatroomId: string; role: string }) => void;
   } = {}
 ) {
   const snapshots = createInMemoryTaskDeliverySnapshotStore();
@@ -161,6 +165,8 @@ function createHarness(
       subscribeAgentTurnEnded: () => () => undefined,
       subscribeAgentSessionLost: () => () => undefined,
       subscribeAgentTurnProgress: () => () => undefined,
+      subscribeAgentPresenceChanged: () => () => undefined,
+      listAllSlots: () => [],
     } as never,
     runSerializedForAgent: vi.fn(async (_key, _options, operation) =>
       operation(
@@ -169,6 +175,7 @@ function createHarness(
           startAgent: vi.fn(async () => ({ success: true, pid: 1001 })),
           stopAgent: vi.fn(async (input: { chatroomId: string; role: string }) => {
             stoppedRoles.push(input.role.toLowerCase());
+            options.onStopAgent?.(input);
             for (const [key, slot] of processState.slots) {
               if (
                 slot.chatroomId === input.chatroomId &&
@@ -384,6 +391,8 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
       reconcileStates: Map<string, unknown>;
       respawnStartRetries: Map<string, unknown>;
       turnFailureReleaseTimers: Map<string, unknown>;
+      offlineRestartLadders: Map<string, unknown>;
+      offlineLiveRoles: Set<string>;
       recoveryGates: Map<string, { retryTimer?: ReturnType<typeof setTimeout> }>;
       nativeTaskDeliveryQueue: {
         sender: (entry: NativeTaskDeliveryQueueEntryShape) => Promise<void>;
@@ -412,6 +421,15 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
           timer: setTimeout(() => undefined, 60_000),
         }
       );
+      internals.offlineLiveRoles.add(key);
+      internals.offlineRestartLadders.set(key, {
+        chatroomId: CHATROOM,
+        role,
+        taskId: `task-${suffix}-inflight`,
+        attempts: 1,
+        nextDelayMs: 1_000,
+        timer: setTimeout(() => undefined, 60_000),
+      });
       const gate = internals.recoveryGates.get(key);
       if (!gate) throw new Error(`recovery gate missing for ${role}`);
       gate.retryTimer = setTimeout(() => undefined, 60_000);
@@ -461,6 +479,8 @@ describe('AgentWorkManager.stopRole reset completeness', () => {
       recoveryGates: 1,
       respawnStartRetries: 1,
       turnFailureReleaseTimers: 1,
+      offlineRestartLadders: 1,
+      offlineLiveRoles: 1,
       deliveryQueueTails: 1,
       deliveryQueueEpochs: 1,
       deliveryInFlight: true,
@@ -597,6 +617,8 @@ describe('AgentWorkManager.stopRole automatic session-loss mode', () => {
       reconcileStates: Map<string, unknown>;
       respawnStartRetries: Map<string, unknown>;
       turnFailureReleaseTimers: Map<string, unknown>;
+      offlineRestartLadders: Map<string, unknown>;
+      offlineLiveRoles: Set<string>;
       recoveryGates: Map<string, { retryTimer?: ReturnType<typeof setTimeout> }>;
     };
     for (const role of [ROLE_A, ROLE_B]) {
@@ -620,6 +642,15 @@ describe('AgentWorkManager.stopRole automatic session-loss mode', () => {
           timer: setTimeout(() => undefined, 60_000),
         }
       );
+      internals.offlineLiveRoles.add(key);
+      internals.offlineRestartLadders.set(key, {
+        chatroomId: CHATROOM,
+        role,
+        taskId: `task-${suffix}-inflight`,
+        attempts: 1,
+        nextDelayMs: 1_000,
+        timer: setTimeout(() => undefined, 60_000),
+      });
       const gate = internals.recoveryGates.get(key);
       if (!gate) throw new Error(`recovery gate missing for ${role}`);
       gate.retryTimer = setTimeout(() => undefined, 60_000);
@@ -644,6 +675,8 @@ describe('AgentWorkManager.stopRole automatic session-loss mode', () => {
       recoveryGates: 1,
       respawnStartRetries: 1,
       turnFailureReleaseTimers: 1,
+      offlineRestartLadders: 1,
+      offlineLiveRoles: 1,
       deliveryQueueTails: 0,
       deliveryQueueEpochs: 0,
       deliveryInFlight: true,
@@ -679,6 +712,9 @@ describe('AgentWorkManager.stopRole automatic session-loss mode', () => {
       respawnStartRetries: 0,
       // The redelivery ladder keeps its pending release timers on automatic mode.
       turnFailureReleaseTimers: 1,
+      // The watcher ladder survives the automatic session-loss recovery.
+      offlineRestartLadders: 1,
+      offlineLiveRoles: 1,
       deliveryQueueTails: 0,
       deliveryQueueEpochs: 0,
       deliveryInFlight: false,
@@ -858,6 +894,53 @@ describe('AgentWorkManager.stopRole role handoff row', () => {
       targetRole: ROLE_B,
       handedOffAt: 1,
     });
+
+    harness.manager.dispose();
+    harness.taskService.stopTaskInbox();
+  });
+});
+
+describe('AgentWorkManager.stopRole delivery drain', () => {
+  test('the recovery waits for a delivery that starts during the stop', async () => {
+    let releaseSender: (() => void) | undefined;
+    type QueueInternals = {
+      nativeTaskDeliveryQueue: {
+        sender: (entry: NativeTaskDeliveryQueueEntryShape) => Promise<void>;
+        enqueue: (entry: unknown) => Promise<void>;
+      };
+    };
+    // The stop hook needs the manager, which the harness returns after it wires the hook.
+    const late: { enqueueDelivery?: () => void } = {};
+    const harness = createHarness({ onStopAgent: () => late.enqueueDelivery?.() });
+    const internals = harness.manager as unknown as QueueInternals;
+    late.enqueueDelivery = () => {
+      void internals.nativeTaskDeliveryQueue.enqueue({
+        task: task('task-a-inflight', ROLE_A, 'pending'),
+        harnessSessionId: undefined,
+        onTaskDelivered: undefined,
+      } as never);
+    };
+    // The delivery starts inside the stop call, after the first role drain.
+    internals.nativeTaskDeliveryQueue.sender = () =>
+      new Promise<void>((resolve) => {
+        releaseSender = resolve;
+      });
+    const recoverSpy = vi.spyOn(harness.taskService, 'recoverInFlightTasks');
+
+    const stopping = harness.manager.stopRole({
+      chatroomId: CHATROOM,
+      role: ROLE_A,
+      reason: 'user.stop',
+      mode: 'explicit',
+    });
+    await settleTicks();
+    expect(releaseSender).toBeDefined();
+    // The stop must not release tasks while the delivery is in flight.
+    expect(recoverSpy).not.toHaveBeenCalled();
+
+    releaseSender?.();
+    await expect(stopping).resolves.toEqual({ released: 0 });
+    expect(recoverSpy).toHaveBeenCalledTimes(1);
 
     harness.manager.dispose();
     harness.taskService.stopTaskInbox();

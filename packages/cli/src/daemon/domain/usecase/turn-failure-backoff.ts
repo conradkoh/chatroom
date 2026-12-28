@@ -15,6 +15,9 @@ const RESPAWN_RETRY_BASE_MS = 1_000;
 /** Deterministic retry ladder for daemon-owned role recovery. */
 const RECOVERY_RETRY_BACKOFF = { baseMs: 1_000, maxMs: 30_000, jitter: 0 } as const;
 
+/** Deterministic retry ladder for the offline-agent watcher: 1s base, 15s cap. */
+const OFFLINE_RESTART_RETRY_BACKOFF = { baseMs: 1_000, maxMs: 15_000, jitter: 0 } as const;
+
 /** Deterministic retry ladder for a failed respawn start: 1s base, 10-minute cap. */
 const RESPAWN_RETRY_BACKOFF = {
   baseMs: RESPAWN_RETRY_BASE_MS,
@@ -52,6 +55,11 @@ export function recoveryRetryDelay(attempt: number): number {
 /** Delay before the next respawn start retry, from the attempt count. */
 export function respawnRetryDelay(attempt: number): number {
   return computeBackoffDelay(attempt, RESPAWN_RETRY_BACKOFF);
+}
+
+/** Delay before the next offline-agent restart attempt, from the attempt count. */
+export function offlineRestartRetryDelay(attempt: number): number {
+  return computeBackoffDelay(attempt, OFFLINE_RESTART_RETRY_BACKOFF);
 }
 
 /** Why a backoff release is skipped, or undefined when the release may run. */
