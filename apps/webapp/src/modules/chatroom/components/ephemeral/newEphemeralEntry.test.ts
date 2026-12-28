@@ -27,7 +27,7 @@ describe('newEphemeralEntryState', () => {
     });
   });
 
-  it('hides the item while the availability read is undefined', () => {
+  it('hides the menu item and keeps the sheet action enabled while the eligibility read loads', () => {
     expect(newEphemeralEntryState({ isDesktopViewport: false, eligibility: undefined })).toEqual({
       menuItemVisible: false,
       disabled: false,
@@ -84,10 +84,5 @@ describe('newEphemeralEntryState', () => {
       disabled: true,
       reason: 'The workspace host does not report its machine id.',
     });
-  });
-
-  it('leaves the sheet action enabled while the read loads', () => {
-    const state = newEphemeralEntryState({ isDesktopViewport: false, eligibility: undefined });
-    expect(state.disabled).toBe(false);
   });
 });

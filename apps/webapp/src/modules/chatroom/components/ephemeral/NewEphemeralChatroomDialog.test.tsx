@@ -580,35 +580,36 @@ describe('NewEphemeralChatroomDialog', () => {
     expect(mocks.uploadFile.mock.calls[0]?.[3]).toEqual({ uploadKind: 'chatAttachment' });
   });
 
-  it('pushes one child route for a text prompt and for an empty prompt', async () => {
-    for (const text of ['Review the diff', '']) {
-      const user = userEvent.setup();
-      const { onAfterClose, unmount } = renderOpenDialog();
+  it.each([
+    ['a text prompt', 'Review the diff'],
+    ['an empty prompt', ''],
+  ] as const)('pushes one child route for %s', async (_label, text) => {
+    const user = userEvent.setup();
+    const { onAfterClose } = renderOpenDialog();
 
-      if (text) await user.type(getTextarea(), text);
-      await user.click(screen.getByRole('button', { name: 'Create Chatroom' }));
+    if (text) await user.type(getTextarea(), text);
+    await user.click(screen.getByRole('button', { name: 'Create Chatroom' }));
 
-      await waitFor(() => expect(mocks.push).toHaveBeenCalledTimes(1));
-      expect(mocks.push).toHaveBeenCalledWith('/app/chatroom?id=child-1');
-      expect(onAfterClose).not.toHaveBeenCalled();
-      expect(getActiveContextManagedDialog()).toBeNull();
-      unmount();
-      mocks.push.mockClear();
-      mocks.create.mockClear();
-      resetContextManagedDialogsForTests();
-    }
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledTimes(1));
+    expect(mocks.push).toHaveBeenCalledWith('/app/chatroom?id=child-1');
+    expect(onAfterClose).not.toHaveBeenCalled();
+    expect(getActiveContextManagedDialog()).toBeNull();
   });
 
-  it.each(['Cancel', 'Escape'] as const)(
-    'calls onAfterClose and never pushes on %s',
+  it.each(['Cancel', 'Escape', 'Close', 'backdrop'] as const)(
+    'calls onAfterClose once and never pushes on %s',
     async (path) => {
       const user = userEvent.setup();
       const { onAfterClose } = renderOpenDialog();
 
       if (path === 'Cancel') {
         await user.click(screen.getByRole('button', { name: 'Cancel' }));
-      } else {
+      } else if (path === 'Escape') {
         fireEvent.keyDown(window, { key: 'Escape' });
+      } else if (path === 'Close') {
+        await user.click(screen.getByRole('button', { name: 'Close' }));
+      } else {
+        await user.click(getBackdrop());
       }
 
       await waitFor(() => expect(getActiveContextManagedDialog()).toBeNull());
