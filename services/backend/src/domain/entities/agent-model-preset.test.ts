@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  AGENT_MODEL_PRESET_NAME_MAX_LENGTH,
   agentModelPresetNameKey,
   isAgentModelPresetNameValid,
   normalizeAgentModelPresetName,
@@ -14,21 +13,17 @@ describe('agent model preset name rules', () => {
 
   it('accepts one character and exactly forty characters', () => {
     expect(isAgentModelPresetNameValid('a')).toBe(true);
-    expect(isAgentModelPresetNameValid('a'.repeat(AGENT_MODEL_PRESET_NAME_MAX_LENGTH))).toBe(true);
+    expect(isAgentModelPresetNameValid('a'.repeat(40))).toBe(true);
   });
 
   it('rejects an empty, whitespace-only or 41-character name', () => {
     expect(isAgentModelPresetNameValid('')).toBe(false);
     expect(isAgentModelPresetNameValid('   ')).toBe(false);
-    expect(isAgentModelPresetNameValid('a'.repeat(AGENT_MODEL_PRESET_NAME_MAX_LENGTH + 1))).toBe(
-      false
-    );
+    expect(isAgentModelPresetNameValid('a'.repeat(41))).toBe(false);
   });
 
   it('trims before counting', () => {
-    expect(
-      isAgentModelPresetNameValid(`  ${'a'.repeat(AGENT_MODEL_PRESET_NAME_MAX_LENGTH)}  `)
-    ).toBe(true);
+    expect(isAgentModelPresetNameValid(`  ${'a'.repeat(40)}  `)).toBe(true);
   });
 
   it('folds case for the uniqueness key', () => {
