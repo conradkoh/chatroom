@@ -10,14 +10,13 @@
 import type { Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { ConvexHttpClient } from 'convex/browser';
+import type { ConvexHttpClient } from 'convex/browser';
 import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/downstream.fixture';
-import { getConvexUrl } from '../../support/env';
+import { createChatroom, openChatroom, userSession } from '../../support/chatroom-seed';
 import { dismissSetupChecklistIfShown } from '../../support/setup-checklist';
 import { TAG_DOWNSTREAM } from '../../support/tags';
-import { readSessionId } from '../../support/wizard-seed';
 
 const WORKING_DIR = '/e2e/deepseek-surfaces';
 
@@ -108,12 +107,7 @@ async function seedRoom(
     configureHarness?: SeededHarness;
   }
 ): Promise<SeededRoom> {
-  const sessionId: SessionId = await readSessionId(page);
-  const client = new ConvexHttpClient(getConvexUrl());
-  const chatroomId = await client.mutation(api.chatrooms.create, {
-    sessionId,
-    teamStructureId: 'duo@1',
-  });
+  const { client, sessionId, chatroomId } = await createChatroom(page);
   const machineId = await registerMachine(client, sessionId, {
     hostname: options.hostname,
     idPrefix: options.idPrefix,
@@ -167,8 +161,7 @@ async function seedRoom(
 }
 
 async function openRoom(page: Page, chatroomId: Id<'chatroom_rooms'>): Promise<void> {
-  await page.goto(`/app/chatroom?id=${chatroomId}`);
-  await dismissSetupChecklistIfShown(page);
+  await openChatroom(page, chatroomId);
   await expect(page.getByTestId('agent-sidebar')).toBeVisible({ timeout: 15_000 });
 }
 
@@ -391,8 +384,7 @@ test.describe('DeepSeek harness surfaces', { tag: [TAG_DOWNSTREAM] }, () => {
   test('machine card renders the deepseek-sdk harness chip', async ({
     authenticatedPage: page,
   }) => {
-    const sessionId: SessionId = await readSessionId(page);
-    const client = new ConvexHttpClient(getConvexUrl());
+    const { client, sessionId } = await userSession(page);
     const machineId = await registerMachine(client, sessionId, {
       hostname: 'e2e-deepseek-chip',
       idPrefix: 'e2e-deepseek-chip',

@@ -1,9 +1,7 @@
 import { api } from '@workspace/backend/convex/_generated/api';
-import { ConvexHttpClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/downstream.fixture';
-import { getConvexUrl } from '../../support/env';
+import { createChatroom } from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM } from '../../support/tags';
 
 // Built from a char code so this file never holds a literal out-of-range numeric entity.
@@ -32,16 +30,9 @@ test.describe('Chat panel with out-of-range numeric entity', { tag: [TAG_DOWNSTR
       if (CRASH_PATTERN.test(error.message)) crashLogs.push(error.message);
     });
 
-    const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
-    expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
-    const sessionId = rawSessionId as SessionId;
-    const client = new ConvexHttpClient(getConvexUrl());
-    const chatroomId = await client.mutation(api.chatrooms.create, {
-      sessionId,
-      teamStructureId: 'trio@1',
+    const { client, sessionId, chatroomId } = await createChatroom(page, 'trio@1', {
+      dismissTrioMigrationPrompt: true,
     });
-    // Answer the Trio migration prompt so the existing setup-dialog flow is unchanged.
-    await client.mutation(api.chatrooms.dismissTrioMigrationPrompt, { sessionId, chatroomId });
 
     await test.step('open the empty chatroom', async () => {
       await page.goto(`/app/chatroom?id=${chatroomId}`);

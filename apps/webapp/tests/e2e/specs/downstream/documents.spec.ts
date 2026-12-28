@@ -1,11 +1,14 @@
 import type { Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { ConvexHttpClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/downstream.fixture';
-import { getConvexUrl } from '../../support/env';
+import {
+  createChatroom,
+  documentRows,
+  openChatroom,
+  type SeededChatroom,
+} from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 
 const PRD_TITLE = 'PRD: Documents in the room';
@@ -63,24 +66,12 @@ const PRD_V1 = [
 const PRD_V2 = PRD_V1.replace(V1_MARKER, V2_MARKER);
 const PRD_V1_TWO = PRD_V1.replace(`# ${PRD_TITLE}`, `# ${PRD_TITLE_TWO}`);
 
-type Seed = {
-  client: ConvexHttpClient;
-  sessionId: SessionId;
-  chatroomId: Id<'chatroom_rooms'>;
-  documentId: Id<'chatroom_artifacts'>;
-};
+type Seed = SeededChatroom & { documentId: Id<'chatroom_artifacts'> };
 
 async function seed(page: Page): Promise<Seed> {
-  const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
-  expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
-  const sessionId = rawSessionId as SessionId;
-  const client = new ConvexHttpClient(getConvexUrl());
-  const chatroomId = await client.mutation(api.chatrooms.create, {
-    sessionId,
-    teamStructureId: 'trio@1',
+  const { client, sessionId, chatroomId } = await createChatroom(page, 'trio@1', {
+    dismissTrioMigrationPrompt: true,
   });
-  // Answer the Trio migration prompt so the existing setup-dialog flow is unchanged.
-  await client.mutation(api.chatrooms.dismissTrioMigrationPrompt, { sessionId, chatroomId });
 
   // Anchor the conversation page first: with no active task the user message is written
   // directly (a later user message would queue behind the handoff's task).
@@ -122,25 +113,6 @@ async function seed(page: Page): Promise<Seed> {
   return { client, sessionId, chatroomId, documentId: published.documentId };
 }
 
-async function openRoom(page: Page, chatroomId: Id<'chatroom_rooms'>) {
-  await page.goto(`/app/chatroom?id=${chatroomId}`);
-  // A seeded room may already be past setup; dismiss the dialog only when it appears.
-  const setupWorkspaceDialog = page
-    .getByRole('dialog')
-    .filter({ has: page.getByRole('heading', { name: 'Setup Workspace' }) });
-  const setupShown = await setupWorkspaceDialog
-    .waitFor({ state: 'visible', timeout: 3_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (setupShown) {
-    await setupWorkspaceDialog.getByRole('button', { name: 'Close' }).click();
-    await expect(setupWorkspaceDialog).toHaveCount(0);
-  }
-}
-
-const documentRows = (page: Page) =>
-  page.locator('[data-testid="timeline-team-message"][data-message-type="document"]');
-
 /** The PRD's rows: the seed's two notes also publish document rows. */
 const prdRows = (page: Page) =>
   documentRows(page).filter({
@@ -158,7 +130,7 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
     authenticatedPage: page,
   }) => {
     const { chatroomId } = await seed(page);
-    await openRoom(page, chatroomId);
+    await openChatroom(page, chatroomId);
 
     await expect(documentRows(page)).toHaveCount(3);
     const row = prdRows(page);
@@ -187,7 +159,7 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
     { tag: [TAG_MAIN] },
     async ({ authenticatedPage: page }) => {
       const { chatroomId, documentId } = await seed(page);
-      await openRoom(page, chatroomId);
+      await openChatroom(page, chatroomId);
 
       await prdRows(page).getByTestId('timeline-document-trigger').click();
 
@@ -212,7 +184,7 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
     authenticatedPage: page,
   }) => {
     const { chatroomId } = await seed(page);
-    await openRoom(page, chatroomId);
+    await openChatroom(page, chatroomId);
 
     const trigger = prdRows(page).getByTestId('timeline-document-trigger');
     await trigger.click();
@@ -229,7 +201,7 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
     { tag: [TAG_MAIN] },
     async ({ authenticatedPage: page }) => {
       const { client, sessionId, chatroomId, documentId } = await seed(page);
-      await openRoom(page, chatroomId);
+      await openChatroom(page, chatroomId);
 
       await client.mutation(api.documents.revise, {
         sessionId,
@@ -277,7 +249,7 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
     authenticatedPage: page,
   }) => {
     const { chatroomId, documentId } = await seed(page);
-    await openRoom(page, chatroomId);
+    await openChatroom(page, chatroomId);
 
     const sidebar = page.getByTestId('agent-sidebar');
     await expect(sidebar).toBeVisible();
@@ -305,7 +277,7 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
     authenticatedPage: page,
   }) => {
     const { client, sessionId, chatroomId } = await seed(page);
-    await openRoom(page, chatroomId);
+    await openChatroom(page, chatroomId);
 
     await client.mutation(api.documents.publish, {
       sessionId,
@@ -339,7 +311,7 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
     authenticatedPage: page,
   }) => {
     const { client, sessionId, chatroomId } = await seed(page);
-    await openRoom(page, chatroomId);
+    await openChatroom(page, chatroomId);
 
     await expect(documentRows(page)).toHaveCount(3);
 
@@ -367,7 +339,7 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
     authenticatedPage: page,
   }) => {
     const { chatroomId } = await seed(page);
-    await openRoom(page, chatroomId);
+    await openChatroom(page, chatroomId);
     await page.setViewportSize({ width: 390, height: 844 });
 
     expect(
@@ -407,7 +379,7 @@ test.describe('Documents in the room', { tag: [TAG_DOWNSTREAM] }, () => {
       });
 
       const { chatroomId } = await seed(page);
-      await openRoom(page, chatroomId);
+      await openChatroom(page, chatroomId);
 
       await prdRows(page).getByTestId('timeline-document-trigger').click();
       const trigger = page.getByTestId('document-download-trigger');

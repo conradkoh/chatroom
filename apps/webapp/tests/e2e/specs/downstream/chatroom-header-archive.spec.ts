@@ -1,14 +1,9 @@
 import type { Locator, Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
-import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { ConvexHttpClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/downstream.fixture';
-import { getConvexUrl } from '../../support/env';
-import { dismissSetupChecklistIfShown } from '../../support/setup-checklist';
+import { createChatroom, openChatroom } from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM } from '../../support/tags';
-import { readSessionId } from '../../support/wizard-seed';
 
 /**
  * Archive from the chatroom header dropdown menu. The main-room dialog reads
@@ -22,29 +17,8 @@ const VIEWPORTS = [
   { name: 'desktop', width: 1440, height: 900 },
 ] as const;
 
-interface SeededRoom {
-  client: ConvexHttpClient;
-  sessionId: SessionId;
-  parentChatroomId: Id<'chatroom_rooms'>;
-}
-
-async function seedParentRoom(page: Page): Promise<SeededRoom> {
-  const sessionId = await readSessionId(page);
-  const client = new ConvexHttpClient(getConvexUrl());
-  const parentChatroomId = await client.mutation(api.chatrooms.create, {
-    sessionId,
-    teamStructureId: 'duo@1',
-  });
-  return { client, sessionId, parentChatroomId };
-}
-
 function headerTrigger(page: Page): Locator {
   return page.getByRole('button', { name: /Chatroom:.*Open menu/i });
-}
-
-async function openRoom(page: Page, chatroomId: string): Promise<void> {
-  await page.goto(`/app/chatroom?id=${chatroomId}`);
-  await dismissSetupChecklistIfShown(page);
 }
 
 async function openHeaderMenu(page: Page): Promise<void> {
@@ -76,8 +50,8 @@ for (const viewport of VIEWPORTS) {
     test('cancels and confirms archive from the header menu', async ({
       authenticatedPage: page,
     }) => {
-      const room = await seedParentRoom(page);
-      await openRoom(page, room.parentChatroomId);
+      const room = await createChatroom(page);
+      await openChatroom(page, room.chatroomId);
       const trigger = headerTrigger(page);
 
       await openHeaderMenu(page);
@@ -184,16 +158,16 @@ test.describe('chatroom header archive (ephemeral child)', { tag: [TAG_DOWNSTREA
   test('opens the ephemeral-child dialog and keeps Archive Chat after cancel', async ({
     authenticatedPage: page,
   }) => {
-    const room = await seedParentRoom(page);
+    const room = await createChatroom(page);
     const { childChatroomIds } = await room.client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
       sessionId: room.sessionId,
-      parentChatroomId: room.parentChatroomId,
+      parentChatroomId: room.chatroomId,
       eligibility: 'eligible',
       children: [{ phase: 'ready', name: 'Header archive child' }],
     });
     const childId = childChatroomIds[0]!;
 
-    await openRoom(page, childId);
+    await openChatroom(page, childId);
     const trigger = headerTrigger(page);
     await openHeaderMenu(page);
 

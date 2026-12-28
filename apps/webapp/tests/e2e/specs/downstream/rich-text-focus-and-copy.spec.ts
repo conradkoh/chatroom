@@ -1,11 +1,8 @@
 import type { Locator, Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
-import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { ConvexHttpClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/downstream.fixture';
-import { getConvexUrl } from '../../support/env';
+import { createChatroom, openChatroom } from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM } from '../../support/tags';
 
 const RUNBOOK_LABEL = 'the deployment runbook';
@@ -21,19 +18,10 @@ const DOCUMENT_CONTENT = [
   `${DOC_MARKER} with the doc body and [the doc link](https://example.com/doc/spec.html).`,
 ].join('\n');
 
-type SeededRoom = {
-  chatroomId: Id<'chatroom_rooms'>;
-};
+type SeededRoom = { chatroomId: string };
 
 async function seedRoom(page: Page): Promise<SeededRoom> {
-  const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
-  expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
-  const sessionId = rawSessionId as SessionId;
-  const client = new ConvexHttpClient(getConvexUrl());
-  const chatroomId = await client.mutation(api.chatrooms.create, {
-    sessionId,
-    teamStructureId: 'duo@1',
-  });
+  const { client, sessionId, chatroomId } = await createChatroom(page);
   await client.mutation(api.messages.sendMessage, {
     sessionId,
     chatroomId,
@@ -65,19 +53,8 @@ async function seedRoom(page: Page): Promise<SeededRoom> {
   return { chatroomId };
 }
 
-async function openRoom(page: Page, chatroomId: Id<'chatroom_rooms'>) {
-  await page.goto(`/app/chatroom?id=${chatroomId}`);
-  const setupWorkspaceDialog = page
-    .getByRole('dialog')
-    .filter({ has: page.getByRole('heading', { name: 'Setup Workspace' }) });
-  const setupShown = await setupWorkspaceDialog
-    .waitFor({ state: 'visible', timeout: 3_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (setupShown) {
-    await setupWorkspaceDialog.getByRole('button', { name: 'Close' }).click();
-    await expect(setupWorkspaceDialog).toHaveCount(0);
-  }
+async function openRoom(page: Page, chatroomId: string) {
+  await openChatroom(page, chatroomId);
   await expect(page.getByRole('region', { name: 'Message content' })).toBeVisible();
 }
 

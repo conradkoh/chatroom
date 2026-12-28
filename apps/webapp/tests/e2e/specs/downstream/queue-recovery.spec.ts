@@ -1,10 +1,8 @@
 import type { Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
-import { ConvexHttpClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/downstream.fixture';
-import { getConvexUrl } from '../../support/env';
+import { createChatroom, openChatroom } from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 
 function sidebarSection(page: Page, title: 'Current' | 'Queued') {
@@ -19,14 +17,7 @@ test.describe('Manual queue recovery', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () =
     authenticatedPage: page,
   }) => {
     await test.step('create an isolated chatroom with an agent task and queued message', async () => {
-      const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
-      expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
-      const sessionId = rawSessionId as SessionId;
-      const client = new ConvexHttpClient(getConvexUrl());
-      const chatroomId = await client.mutation(api.chatrooms.create, {
-        sessionId,
-        teamStructureId: 'duo@1',
-      });
+      const { client, sessionId, chatroomId } = await createChatroom(page);
       const { taskId } = await client.mutation(api.tasks.createTask, {
         sessionId,
         chatroomId,
@@ -39,13 +30,7 @@ test.describe('Manual queue recovery', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () =
         content: 'Queued message to recover',
       });
 
-      await page.goto(`/app/chatroom?id=${chatroomId}`);
-      const setupWorkspaceDialog = page.getByRole('dialog');
-      await expect(
-        setupWorkspaceDialog.getByRole('heading', { name: 'Setup Workspace' })
-      ).toBeVisible();
-      await setupWorkspaceDialog.getByRole('button', { name: 'Close' }).click();
-      await expect(setupWorkspaceDialog).toHaveCount(0);
+      await openChatroom(page, chatroomId);
       const currentSection = sidebarSection(page, 'Current');
       const queuedSection = sidebarSection(page, 'Queued');
       await expect(page.getByRole('button', { name: 'Start Next' })).toHaveCount(0);

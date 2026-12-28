@@ -12,14 +12,13 @@
 import type { Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { ConvexHttpClient } from 'convex/browser';
+import type { ConvexHttpClient } from 'convex/browser';
 import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/downstream.fixture';
-import { getConvexUrl } from '../../support/env';
-import { dismissSetupChecklistIfShown } from '../../support/setup-checklist';
+import { openChatroom, userSession } from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM } from '../../support/tags';
-import { readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
+import { seedConnectedMachine } from '../../support/wizard-seed';
 
 const HOSTNAME = 'e2e-apply-machine';
 const OTHER_HOSTNAME = 'e2e-apply-other-machine';
@@ -145,8 +144,7 @@ const SOURCE_SAVED_SETTINGS: Record<string, SavedSetting> = {
 };
 
 async function seedRooms(page: Page): Promise<SeededRooms> {
-  const sessionId = await readSessionId(page);
-  const client = new ConvexHttpClient(getConvexUrl());
+  const { client, sessionId } = await userSession(page);
 
   const machineId = await seedConnectedMachine(client, sessionId, {
     hostname: HOSTNAME,
@@ -316,8 +314,7 @@ async function seedRooms(page: Page): Promise<SeededRooms> {
 
 /** Opens the room, closes the setup checklist, and waits for the Agents sidebar controls. */
 async function openRoom(page: Page, chatroomId: Id<'chatroom_rooms'>) {
-  await page.goto(`/app/chatroom?id=${chatroomId}`);
-  await dismissSetupChecklistIfShown(page);
+  await openChatroom(page, chatroomId);
   await expect(page.getByTestId('preset-trigger')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId('apply-to-machine-trigger')).toBeVisible({ timeout: 15_000 });
 }

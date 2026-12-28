@@ -1,13 +1,10 @@
 import type { Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
-import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { ConvexHttpClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/downstream.fixture';
-import { getConvexUrl } from '../../support/env';
+import { createChatroom, openChatroom } from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM } from '../../support/tags';
-import { readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
+import { seedConnectedMachine } from '../../support/wizard-seed';
 
 const WORKING_DIR = '/e2e/model-presets';
 const HOSTNAME = 'e2e-model-presets';
@@ -17,12 +14,7 @@ const SECOND_MODEL = 'claude-sonnet-4-6';
 
 /** A room plus its connected machine, workspace and two configured agents. */
 async function seedRoom(page: Page) {
-  const sessionId: SessionId = await readSessionId(page);
-  const client = new ConvexHttpClient(getConvexUrl());
-  const chatroomId = await client.mutation(api.chatrooms.create, {
-    sessionId,
-    teamStructureId: 'duo@1',
-  });
+  const { client, sessionId, chatroomId } = await createChatroom(page);
   const machineId = await seedConnectedMachine(client, sessionId, {
     hostname: HOSTNAME,
     idPrefix: 'e2e-presets',
@@ -52,17 +44,6 @@ async function seedRoom(page: Page) {
   return { client, sessionId, chatroomId, machineId, workspace };
 }
 
-/** Opens the room and closes the setup checklist so the sidebar is interactive. */
-async function openRoom(page: Page, chatroomId: Id<'chatroom_rooms'>) {
-  await page.goto(`/app/chatroom?id=${chatroomId}`);
-  const dialog = page.getByRole('dialog').first();
-  await expect(dialog).toBeVisible({ timeout: 30_000 });
-  const close = page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true });
-  if ((await close.count()) > 0) await close.first().click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByTestId('preset-trigger')).toBeVisible({ timeout: 15_000 });
-}
-
 const presetTrigger = (page: Page) => page.getByTestId('preset-trigger');
 
 test.describe('Model presets', { tag: [TAG_DOWNSTREAM] }, () => {
@@ -73,7 +54,8 @@ test.describe('Model presets', { tag: [TAG_DOWNSTREAM] }, () => {
   }) => {
     test.setTimeout(120_000);
     const { client, sessionId, chatroomId, machineId, workspace } = await seedRoom(page);
-    await openRoom(page, chatroomId);
+    await openChatroom(page, chatroomId);
+    await expect(page.getByTestId('preset-trigger')).toBeVisible({ timeout: 15_000 });
 
     // Save the current configuration under a name.
     await expect(presetTrigger(page)).toHaveText(/No preset/);
@@ -87,7 +69,7 @@ test.describe('Model presets', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(page.getByTestId('preset-save-changes')).toHaveCount(0);
 
     // The active preset survives a reload.
-    await openRoom(page, chatroomId);
+    await openChatroom(page, chatroomId);
     await expect(presetTrigger(page)).toHaveText(PRESET_NAME);
 
     // Change one agent by hand: the marker and the save shortcut appear.

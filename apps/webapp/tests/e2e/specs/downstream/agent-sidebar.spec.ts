@@ -1,11 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { ConvexHttpClient } from 'convex/browser';
+import type { ConvexHttpClient } from 'convex/browser';
 import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/downstream.fixture';
-import { getConvexUrl } from '../../support/env';
+import { createChatroom, openChatroom } from '../../support/chatroom-seed';
+import { dismissSetupChecklistIfShown } from '../../support/setup-checklist';
 import { TAG_DOWNSTREAM, mainFlowTag } from '../../support/tags';
 
 /** Display label per builtin role, so the row's accessible name can be asserted exactly. */
@@ -200,15 +201,6 @@ function roleOrder(section: Locator) {
   );
 }
 
-async function dismissSetupWorkspace(page: Page): Promise<void> {
-  const setupWorkspaceDialog = page.getByRole('dialog');
-  await expect(
-    setupWorkspaceDialog.getByRole('heading', { name: 'Setup Workspace' })
-  ).toBeVisible();
-  await setupWorkspaceDialog.getByRole('button', { name: 'Close' }).click();
-  await expect(setupWorkspaceDialog).toHaveCount(0);
-}
-
 /** Below `md` the agent panel is an off-canvas overlay; open it from the header menu. */
 async function showAgentSidebarOnMobile(page: Page): Promise<void> {
   await page.getByRole('button', { name: /^Chatroom: .*\. Open menu$/ }).click();
@@ -317,17 +309,8 @@ test.describe('Right sidebar scrolls as a single container', { tag: [TAG_DOWNSTR
   test('keeps the full task list reachable at a short viewport', async ({
     authenticatedPage: page,
   }) => {
-    const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
-    expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
-    const sessionId = rawSessionId as SessionId;
-    const client = new ConvexHttpClient(getConvexUrl());
-    const chatroomId = await client.mutation(api.chatrooms.create, {
-      sessionId,
-      teamStructureId: 'duo@1',
-    });
-
-    await page.goto(`/app/chatroom?id=${chatroomId}`);
-    await dismissSetupWorkspace(page);
+    const { chatroomId } = await createChatroom(page);
+    await openChatroom(page, chatroomId);
 
     // The collapsed disclosure leaves the sidebar shorter than this viewport.
     // Expand it so the sidebar carries its full row density and must scroll.
@@ -393,30 +376,16 @@ test.describe('Builtin agent sidebar', { tag: [TAG_DOWNSTREAM] }, () => {
       `shows every ${team.teamId} role offline without workspace configuration`,
       { tag: mainFlowTag(team.teamId === 'trio') },
       async ({ authenticatedPage: page }) => {
-        const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
-        expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
-        const sessionId = rawSessionId as SessionId;
-        const client = new ConvexHttpClient(getConvexUrl());
-        const chatroomId = await client.mutation(api.chatrooms.create, {
-          sessionId,
-          teamStructureId: team.teamStructureId,
+        const { client, sessionId, chatroomId } = await createChatroom(page, team.teamStructureId, {
+          dismissTrioMigrationPrompt: team.teamStructureId === 'trio@1',
         });
-        if (team.teamStructureId === 'trio@1') {
-          // Trio rooms open the migration prompt on first load; answer it so the
-          // existing setup-dialog flow is unchanged.
-          await client.mutation(api.chatrooms.dismissTrioMigrationPrompt, {
-            sessionId,
-            chatroomId,
-          });
-        }
 
         expect(
           await client.query(api.agents.listLastSentLaunchRequests, { sessionId, chatroomId })
         ).toEqual([]);
         await verifyBackendStructure(client, sessionId, chatroomId, team);
 
-        await page.goto(`/app/chatroom?id=${chatroomId}`);
-        await dismissSetupWorkspace(page);
+        await openChatroom(page, chatroomId);
         await assertSidebarRoles(page, team);
 
         // Ephemeral agents are collapsed on a fresh load; one disclosure reveals all of them,
@@ -444,7 +413,7 @@ test.describe('Builtin agent sidebar', { tag: [TAG_DOWNSTREAM] }, () => {
 
         // Expansion never survives a reload: the disclosure comes back collapsed.
         await page.reload();
-        await dismissSetupWorkspace(page);
+        await dismissSetupChecklistIfShown(page);
         await assertSidebarRoles(page, team);
 
         // The disclosure still expands and collapses in-session after the reload.
@@ -468,17 +437,8 @@ test.describe('Builtin agent sidebar at 390px', { tag: [TAG_DOWNSTREAM] }, () =>
     authenticatedPage: page,
   }) => {
     const team = CANONICAL_TEAMS[0];
-    const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
-    expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
-    const sessionId = rawSessionId as SessionId;
-    const client = new ConvexHttpClient(getConvexUrl());
-    const chatroomId = await client.mutation(api.chatrooms.create, {
-      sessionId,
-      teamStructureId: team.teamStructureId,
-    });
-
-    await page.goto(`/app/chatroom?id=${chatroomId}`);
-    await dismissSetupWorkspace(page);
+    const { chatroomId } = await createChatroom(page, team.teamStructureId);
+    await openChatroom(page, chatroomId);
     await showAgentSidebarOnMobile(page);
 
     const sidebar = page.getByTestId('agent-sidebar');

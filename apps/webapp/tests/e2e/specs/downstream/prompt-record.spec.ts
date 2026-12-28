@@ -1,11 +1,9 @@
 import type { Locator, Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { ConvexHttpClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/downstream.fixture';
-import { getConvexUrl } from '../../support/env';
+import { createChatroom, openChatroom, type SeededChatroom } from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 
 const SYSTEM_TEXT =
@@ -14,26 +12,16 @@ const DELIVERY_TEXT = '---MESSAGE---\n## Handoff Options\nAvailable targets: coo
 
 type Box = NonNullable<Awaited<ReturnType<Locator['boundingBox']>>>;
 
-type Seeded = {
-  client: ConvexHttpClient;
-  sessionId: SessionId;
-  chatroomId: Id<'chatroom_rooms'>;
+type Seeded = SeededChatroom & {
   userMessageId: Id<'chatroom_messages'>;
   handoffMessageId: Id<'chatroom_messages'>;
 };
 
 /** A trio room with one user message (it creates a task) and one agent-to-agent handoff row. */
 async function seed(page: Page): Promise<Seeded> {
-  const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
-  expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
-  const sessionId = rawSessionId as SessionId;
-  const client = new ConvexHttpClient(getConvexUrl());
-  const chatroomId = await client.mutation(api.chatrooms.create, {
-    sessionId,
-    teamStructureId: 'trio@1',
+  const { client, sessionId, chatroomId } = await createChatroom(page, 'trio@1', {
+    dismissTrioMigrationPrompt: true,
   });
-  // Answer the Trio migration prompt so the existing setup-dialog flow is unchanged.
-  await client.mutation(api.chatrooms.dismissTrioMigrationPrompt, { sessionId, chatroomId });
   const userMessageId = (await client.mutation(api.messages.sendMessage, {
     sessionId,
     chatroomId,
@@ -81,21 +69,6 @@ async function readBox(locator: Locator, assert: (box: Box) => void = () => {}):
   return read.box;
 }
 
-async function openRoom(page: Page, chatroomId: Id<'chatroom_rooms'>) {
-  await page.goto(`/app/chatroom?id=${chatroomId}`);
-  const setupWorkspaceDialog = page
-    .getByRole('dialog')
-    .filter({ has: page.getByRole('heading', { name: 'Setup Workspace' }) });
-  const setupShown = await setupWorkspaceDialog
-    .waitFor({ state: 'visible', timeout: 3_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (setupShown) {
-    await setupWorkspaceDialog.getByRole('button', { name: 'Close' }).click();
-    await expect(setupWorkspaceDialog).toHaveCount(0);
-  }
-}
-
 /** Test ids of the three artifact sections, in the order the DOM presents them. */
 async function sectionOrder(page: Page): Promise<string[]> {
   return page.getByTestId('prompt-record-dialog').evaluate((dialog) => {
@@ -117,7 +90,7 @@ test.describe('Prompt record', { tag: [TAG_DOWNSTREAM] }, () => {
         test.setTimeout(120_000);
         const seeded = await seed(page);
         await seedRecord(seeded, seeded.userMessageId);
-        await openRoom(page, seeded.chatroomId);
+        await openChatroom(page, seeded.chatroomId);
 
         const row = page.locator(`[data-message-id="${seeded.userMessageId}"]`);
         await expect(row.getByTestId('view-system-prompt')).toBeVisible();
@@ -157,7 +130,7 @@ test.describe('Prompt record', { tag: [TAG_DOWNSTREAM] }, () => {
     test.setTimeout(120_000);
     const seeded = await seed(page);
     await seedRecord(seeded, seeded.handoffMessageId);
-    await openRoom(page, seeded.chatroomId);
+    await openChatroom(page, seeded.chatroomId);
 
     const row = page.locator(`[data-message-id="${seeded.handoffMessageId}"]`);
     await row.getByTestId('timeline-handoff-trigger').click();
@@ -196,7 +169,7 @@ test.describe('Prompt record', { tag: [TAG_DOWNSTREAM] }, () => {
     test.setTimeout(120_000);
     const seeded = await seed(page);
     await seedRecord(seeded, seeded.userMessageId, 'delivery_only');
-    await openRoom(page, seeded.chatroomId);
+    await openChatroom(page, seeded.chatroomId);
 
     const row = page.locator(`[data-message-id="${seeded.userMessageId}"]`);
     await row.getByTestId('view-system-prompt').click();
@@ -213,43 +186,34 @@ test.describe('Prompt record', { tag: [TAG_DOWNSTREAM] }, () => {
   }) => {
     test.setTimeout(120_000);
     const undelivered = await seed(page);
-    await openRoom(page, undelivered.chatroomId);
+    await openChatroom(page, undelivered.chatroomId);
 
     await expect(page.locator(`[data-message-id="${undelivered.userMessageId}"]`)).toBeVisible();
     await expect(page.getByTestId('view-system-prompt')).toHaveCount(0);
     await page.waitForTimeout(1_000);
     await expect(page.getByTestId('view-system-prompt')).toHaveCount(0);
 
-    const client = undelivered.client;
-    const chatroomId = await client.mutation(api.chatrooms.create, {
-      sessionId: undelivered.sessionId,
-      teamStructureId: 'trio@1',
-    });
-    // Answer the Trio migration prompt so the existing setup-dialog flow is unchanged.
-    await client.mutation(api.chatrooms.dismissTrioMigrationPrompt, {
-      sessionId: undelivered.sessionId,
-      chatroomId,
-    });
-    const userMessageId = (await client.mutation(api.messages.sendMessage, {
-      sessionId: undelivered.sessionId,
-      chatroomId,
+    const second = await createChatroom(page, 'trio@1', { dismissTrioMigrationPrompt: true });
+    const userMessageId = (await second.client.mutation(api.messages.sendMessage, {
+      sessionId: second.sessionId,
+      chatroomId: second.chatroomId,
       senderRole: 'user',
       content: 'Second room prompt.',
       type: 'message',
     })) as Id<'chatroom_messages'>;
-    const handoff = await client.mutation(api.messages.handoff, {
-      sessionId: undelivered.sessionId,
-      chatroomId,
+    const handoff = await second.client.mutation(api.messages.handoff, {
+      sessionId: second.sessionId,
+      chatroomId: second.chatroomId,
       senderRole: 'coordinator',
       targetRole: 'product-manager',
       content: '## Summary\nSecond room handoff.',
     });
     expect(handoff.success, JSON.stringify(handoff.error)).toBe(true);
     await seedRecord(
-      { ...undelivered, chatroomId, userMessageId, handoffMessageId: handoff.messageId! },
+      { ...second, userMessageId, handoffMessageId: handoff.messageId! },
       userMessageId
     );
-    await openRoom(page, chatroomId);
+    await openChatroom(page, second.chatroomId);
 
     await expect(page.getByTestId('view-system-prompt')).toHaveCount(1);
     await page.getByTestId('timeline-handoff-trigger').first().click();
@@ -283,7 +247,7 @@ test.describe('Prompt record', { tag: [TAG_DOWNSTREAM] }, () => {
         systemText: longText,
         deliveryText: DELIVERY_TEXT,
       });
-      await openRoom(page, seeded.chatroomId);
+      await openChatroom(page, seeded.chatroomId);
 
       const row = page.locator(`[data-message-id="${seeded.userMessageId}"]`);
       await row.getByTestId('view-system-prompt').click();
@@ -346,7 +310,7 @@ test.describe('Prompt record', { tag: [TAG_DOWNSTREAM] }, () => {
       test.setTimeout(120_000);
       const seeded = await seed(page);
       await seedRecord(seeded, seeded.handoffMessageId);
-      await openRoom(page, seeded.chatroomId);
+      await openChatroom(page, seeded.chatroomId);
 
       const row = page.locator(`[data-message-id="${seeded.handoffMessageId}"]`);
       await row.getByTestId('timeline-handoff-trigger').click();

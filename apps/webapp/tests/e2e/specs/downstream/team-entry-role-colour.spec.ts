@@ -1,10 +1,8 @@
 import type { Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
-import { ConvexHttpClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/downstream.fixture';
-import { getConvexUrl } from '../../support/env';
+import { createChatroom, openChatroom } from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM } from '../../support/tags';
 
 /**
@@ -41,20 +39,6 @@ const TEAM_COLOUR_CASES: TeamColourCase[] = [
   { teamStructureId: 'solo@1', entryRole: 'solo', peerRole: 'reviewer' },
 ];
 
-/** A seeded room may already be past setup; dismiss the dialog only when it appears. */
-async function dismissSetupDialogIfShown(page: Page): Promise<void> {
-  const setupWorkspaceDialog = page
-    .getByRole('dialog')
-    .filter({ has: page.getByRole('heading', { name: 'Setup Workspace' }) });
-  const setupShown = await setupWorkspaceDialog
-    .waitFor({ state: 'visible', timeout: 3_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (!setupShown) return;
-  await setupWorkspaceDialog.getByRole('button', { name: 'Close' }).click();
-  await expect(setupWorkspaceDialog).toHaveCount(0);
-}
-
 /** `.dark` is exactly what the theme provider sets; this page has no harness toggle. */
 async function applyDarkMode(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -73,19 +57,9 @@ test.describe('Team entry-point role colour', { tag: [TAG_DOWNSTREAM] }, () => {
     test(`${teamStructureId} paints ${entryRole} cyan and ${peerRole} blue at 375px`, async ({
       authenticatedPage: page,
     }) => {
-      const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
-      expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
-      const sessionId = rawSessionId as SessionId;
-      const client = new ConvexHttpClient(getConvexUrl());
-      const chatroomId = await client.mutation(api.chatrooms.create, {
-        sessionId,
-        teamStructureId,
+      const { client, sessionId, chatroomId } = await createChatroom(page, teamStructureId, {
+        dismissTrioMigrationPrompt: teamStructureId === 'trio@1',
       });
-      if (teamStructureId === 'trio@1') {
-        // Trio rooms open the migration prompt on first load; answer it so the
-        // existing setup-dialog flow is unchanged.
-        await client.mutation(api.chatrooms.dismissTrioMigrationPrompt, { sessionId, chatroomId });
-      }
 
       // The conversation slice anchors at the latest user message, so write it before the handoff.
       await client.mutation(api.messages.sendMessage, {
@@ -111,8 +85,7 @@ test.describe('Team entry-point role colour', { tag: [TAG_DOWNSTREAM] }, () => {
       expect(handoff.success, JSON.stringify(handoff.error)).toBe(true);
 
       await page.setViewportSize({ width: 375, height: 667 });
-      await page.goto(`/app/chatroom?id=${chatroomId}`);
-      await dismissSetupDialogIfShown(page);
+      await openChatroom(page, chatroomId);
 
       const row = page.getByTestId('timeline-team-message').filter({ hasText: marker });
       const route = row.getByTestId('timeline-message-header-route');

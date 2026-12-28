@@ -1,11 +1,8 @@
 import { devices, type Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
-import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { ConvexHttpClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/downstream.fixture';
-import { getConvexUrl } from '../../support/env';
+import { createChatroom, openChatroom, type SeededChatroom } from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM } from '../../support/tags';
 
 type QueueEntry = { _id: string; content: string };
@@ -14,23 +11,11 @@ function contents(queue: QueueEntry[]): string[] {
   return queue.map((entry) => entry.content);
 }
 
-type Seeded = {
-  client: ConvexHttpClient;
-  sessionId: SessionId;
-  chatroomId: Id<'chatroom_rooms'>;
-  byContent: Map<string, string>;
-};
+type Seeded = SeededChatroom & { byContent: Map<string, string> };
 
 /** Isolated chatroom with one active task and Message A, B, C queued in that order. */
 async function seedQueue(page: Page): Promise<Seeded> {
-  const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
-  expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
-  const sessionId = rawSessionId as SessionId;
-  const client = new ConvexHttpClient(getConvexUrl());
-  const chatroomId = await client.mutation(api.chatrooms.create, {
-    sessionId,
-    teamStructureId: 'duo@1',
-  });
+  const { client, sessionId, chatroomId } = await createChatroom(page);
   await client.mutation(api.tasks.createTask, {
     sessionId,
     chatroomId,
@@ -54,17 +39,6 @@ async function seedQueue(page: Page): Promise<Seeded> {
     chatroomId,
     byContent: new Map(queue.map((e) => [e.content, e._id])),
   };
-}
-
-/** Opens the chatroom page and dismisses the first-run workspace dialog. */
-async function openChatroom(page: Page, chatroomId: Id<'chatroom_rooms'>) {
-  await page.goto(`/app/chatroom?id=${chatroomId}`);
-  const setupWorkspaceDialog = page.getByRole('dialog');
-  await expect(
-    setupWorkspaceDialog.getByRole('heading', { name: 'Setup Workspace' })
-  ).toBeVisible();
-  await setupWorkspaceDialog.getByRole('button', { name: 'Close' }).click();
-  await expect(setupWorkspaceDialog).toHaveCount(0);
 }
 
 const listDialog = (page: Page) => page.getByRole('dialog').filter({ hasText: 'Queued Messages' });

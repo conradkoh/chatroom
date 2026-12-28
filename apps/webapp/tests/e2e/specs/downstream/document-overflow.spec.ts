@@ -1,11 +1,8 @@
 import type { Locator, Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
-import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { ConvexHttpClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { expect, test } from '../../fixtures/downstream.fixture';
-import { getConvexUrl } from '../../support/env';
+import { createChatroom, documentRowByLabel, openChatroom } from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM } from '../../support/tags';
 
 /**
@@ -71,16 +68,9 @@ function probeContent(title: string, inlineCodeToken: string) {
 }
 
 async function seed(page: Page, content: string, feedMessage = 'Render the probe document.') {
-  const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
-  expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
-  const sessionId = rawSessionId as SessionId;
-  const client = new ConvexHttpClient(getConvexUrl());
-  const chatroomId = await client.mutation(api.chatrooms.create, {
-    sessionId,
-    teamStructureId: 'trio@1',
+  const { client, sessionId, chatroomId } = await createChatroom(page, 'trio@1', {
+    dismissTrioMigrationPrompt: true,
   });
-  // Answer the Trio migration prompt so the existing setup-dialog flow is unchanged.
-  await client.mutation(api.chatrooms.dismissTrioMigrationPrompt, { sessionId, chatroomId });
   // Anchor the conversation page first: with no active task the user message is written
   // directly (a later user message would queue behind the handoff's task).
   await client.mutation(api.messages.sendMessage, {
@@ -110,26 +100,8 @@ async function seed(page: Page, content: string, feedMessage = 'Render the probe
   return { chatroomId };
 }
 
-async function openRoom(page: Page, chatroomId: Id<'chatroom_rooms'>) {
-  await page.goto(`/app/chatroom?id=${chatroomId}`);
-  const setupWorkspaceDialog = page
-    .getByRole('dialog')
-    .filter({ has: page.getByRole('heading', { name: 'Setup Workspace' }) });
-  const setupShown = await setupWorkspaceDialog
-    .waitFor({ state: 'visible', timeout: 3_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (setupShown) {
-    await setupWorkspaceDialog.getByRole('button', { name: 'Close' }).click();
-    await expect(setupWorkspaceDialog).toHaveCount(0);
-  }
-}
-
 async function openDocument(page: Page, title: string) {
-  const row = page
-    .locator('[data-testid="timeline-team-message"][data-message-type="document"]')
-    .filter({ has: page.getByTestId('timeline-document-label').filter({ hasText: title }) });
-  await expect(row).toHaveCount(1);
+  const row = documentRowByLabel(page, title);
   await row.getByTestId('timeline-document-trigger').click();
   await expect(page.getByTestId('document-markdown')).toBeVisible();
 }
@@ -180,7 +152,7 @@ test.describe('Document viewer horizontal overflow', { tag: [TAG_DOWNSTREAM] }, 
   }) => {
     const title = `${TITLE_BASE}: prd-length path`;
     const { chatroomId } = await seed(page, probeContent(title, PRD_LENGTH_PATH));
-    await openRoom(page, chatroomId);
+    await openChatroom(page, chatroomId);
 
     for (const width of NARROW_WIDTHS) {
       await page.setViewportSize({ width, height: 800 });
@@ -212,7 +184,7 @@ test.describe('Document viewer horizontal overflow', { tag: [TAG_DOWNSTREAM] }, 
     await page.setViewportSize({ width: 1280, height: 800 });
     const title = `${TITLE_BASE}: very long path`;
     const { chatroomId } = await seed(page, probeContent(title, VERY_LONG_PATH));
-    await openRoom(page, chatroomId);
+    await openChatroom(page, chatroomId);
     await openDocument(page, title);
 
     const measured = await measureViewerBody(page);
@@ -241,7 +213,7 @@ test.describe('Document viewer horizontal overflow', { tag: [TAG_DOWNSTREAM] }, 
     const title = `${TITLE_BASE}: urls only`;
     // 'no-path-here' is not a workspace path, so case E renders no button and no overflow.
     const { chatroomId } = await seed(page, probeContent(title, 'no-path-here'));
-    await openRoom(page, chatroomId);
+    await openChatroom(page, chatroomId);
     await openDocument(page, title);
 
     const measured = await measureViewerBody(page);
@@ -256,7 +228,7 @@ test.describe('Document viewer horizontal overflow', { tag: [TAG_DOWNSTREAM] }, 
     await page.setViewportSize({ width: 390, height: 844 });
     const title = `${TITLE_BASE}: table and code`;
     const { chatroomId } = await seed(page, probeContent(title, 'no-path-here'));
-    await openRoom(page, chatroomId);
+    await openChatroom(page, chatroomId);
     await openDocument(page, title);
 
     const scrollers = await page.evaluate(() => {
@@ -294,7 +266,7 @@ test.describe('Document viewer horizontal overflow', { tag: [TAG_DOWNSTREAM] }, 
       probeContent(title, PRD_LENGTH_PATH),
       `Opening note: \`${VERY_LONG_PATH}\` — please keep it on one line if it fits.`
     );
-    await openRoom(page, chatroomId);
+    await openChatroom(page, chatroomId);
 
     // The feed prose root carries `overflow-x-hidden`, so it clips instead of scrolling: the
     // overflow shows up as `scrollWidth > clientWidth` with no scrollbar to hint at it.
