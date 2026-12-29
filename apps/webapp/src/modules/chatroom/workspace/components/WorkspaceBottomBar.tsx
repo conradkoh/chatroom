@@ -34,6 +34,7 @@ import { SiGithub, SiGitlab, SiBitbucket } from 'react-icons/si';
 
 import { CommitStatusIndicator } from './CommitStatusIndicator';
 import { GitDiffStatClickable, InlineDiffStat } from './shared';
+import { formatBranchLabel } from '../../components/ephemeral/ephemeralRowState';
 import { getChatroomMobileFooterSafeAreaStyle } from '../../components/shared/chatroomMobileSafeArea';
 import { useChatroomWorkspace } from '../../context/ChatroomWorkspaceContext';
 import { SwitchWorkspaceDialog } from '../../features/switch-workspace/SwitchWorkspaceDialog';
@@ -77,6 +78,8 @@ import { cn } from '@/lib/utils';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface WorkspaceBottomBarProps {
+  /** True masks the active chatroom's own branch in every variant. Owned by ChatroomDashboard. */
+  privacyModeActive: boolean;
   /** Switches the activity bar to the Source Control view. */
   onSwitchToSourceControl?: () => void;
   /** @deprecated No longer used; removal planned. */
@@ -166,7 +169,11 @@ interface DerivedGitInfo {
   commitsBehind: number;
 }
 
-function useDerivedGitInfo(workspace: WorkspaceWithMachine, isLocal: boolean): DerivedGitInfo {
+function useDerivedGitInfo(
+  workspace: WorkspaceWithMachine,
+  isLocal: boolean,
+  privacyModeActive: boolean
+): DerivedGitInfo {
   const gitState = useWorkspaceGit(workspace.machineId, workspace.workingDir);
   const isAvailable = gitState.status === 'available';
   const isLoading = gitState.status === 'loading';
@@ -183,9 +190,7 @@ function useDerivedGitInfo(workspace: WorkspaceWithMachine, isLocal: boolean): D
 
   const hasPR = openPullRequests.length > 0;
   const branchDisplay = isAvailable
-    ? gitState.branch === 'HEAD'
-      ? 'detached HEAD'
-      : gitState.branch
+    ? (formatBranchLabel(gitState.branch, privacyModeActive) ?? '')
     : '';
 
   const primaryRemote = remotes.find((r) => r.name === 'origin') ?? remotes[0];
@@ -306,9 +311,11 @@ const RemotePopover = memo(function RemotePopover({ remotes }: { remotes: GitRem
  */
 const WorkspaceStatusContent = memo(function WorkspaceStatusContent({
   workspace,
+  privacyModeActive,
   onOpenGitPanel,
 }: {
   workspace: WorkspaceWithMachine;
+  privacyModeActive: boolean;
   onOpenGitPanel: () => void;
 }) {
   const { isConnected: isLocal } = useDaemonConnected(workspace.machineId);
@@ -327,7 +334,7 @@ const WorkspaceStatusContent = memo(function WorkspaceStatusContent({
     headCommitStatus,
     commitsAhead,
     commitsBehind,
-  } = useDerivedGitInfo(workspace, isLocal);
+  } = useDerivedGitInfo(workspace, isLocal, privacyModeActive);
 
   const platformLabel = primaryRemote ? getPlatformLabel(primaryRemote.url) : 'Repository';
 
@@ -479,8 +486,10 @@ const WorkspaceStatusContent = memo(function WorkspaceStatusContent({
  */
 const MobileStatusContent = memo(function MobileStatusContent({
   workspace,
+  privacyModeActive,
 }: {
   workspace: WorkspaceWithMachine;
+  privacyModeActive: boolean;
 }) {
   const {
     isAvailable,
@@ -492,7 +501,7 @@ const MobileStatusContent = memo(function MobileStatusContent({
     headCommitStatus,
     commitsAhead,
     commitsBehind,
-  } = useDerivedGitInfo(workspace, false);
+  } = useDerivedGitInfo(workspace, false, privacyModeActive);
 
   return (
     <div className="flex items-center gap-2 min-w-0 flex-1 px-2 overflow-hidden">
@@ -550,6 +559,7 @@ const MobileStatusContent = memo(function MobileStatusContent({
  */
 const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
   workspace,
+  privacyModeActive,
   allWorkspaces,
   onClose,
   onOpenGitPanel,
@@ -561,6 +571,7 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
   onCopyError,
 }: {
   workspace: WorkspaceWithMachine;
+  privacyModeActive: boolean;
   allWorkspaces: WorkspaceWithMachine[];
   onClose: () => void;
   onOpenGitPanel: () => void;
@@ -591,7 +602,7 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
     headCommitStatus,
     commitsAhead,
     commitsBehind,
-  } = useDerivedGitInfo(workspace, isLocal);
+  } = useDerivedGitInfo(workspace, isLocal, privacyModeActive);
   const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
   const [remoteExpanded, setRemoteExpanded] = useState(false);
   const [branchExpanded, setBranchExpanded] = useState(false);
@@ -1085,6 +1096,7 @@ export function WorkspaceBottomBarShell({ children }: { children: ReactNode }) {
 }
 
 export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
+  privacyModeActive,
   onSwitchToSourceControl,
   onRegisterOpenGitPanel: _onRegisterOpenGitPanel, // deprecated, no-op
   onCopied,
@@ -1280,6 +1292,7 @@ export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
             {activeWorkspace && (
               <WorkspaceStatusContent
                 workspace={activeWorkspace}
+                privacyModeActive={privacyModeActive}
                 onOpenGitPanel={handleOpenGitPanel}
               />
             )}
@@ -1293,7 +1306,12 @@ export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
             className="flex items-center flex-1 min-w-0 h-full hover:bg-chatroom-bg-hover/50 transition-colors"
             title="View workspace details"
           >
-            {activeWorkspace && <MobileStatusContent workspace={activeWorkspace} />}
+            {activeWorkspace && (
+              <MobileStatusContent
+                workspace={activeWorkspace}
+                privacyModeActive={privacyModeActive}
+              />
+            )}
           </button>
         )}
       </WorkspaceBottomBarShell>
@@ -1303,6 +1321,7 @@ export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
       {!isDesktop && activeWorkspace && mobileModalOpen && (
         <MobileWorkspaceModal
           workspace={activeWorkspace}
+          privacyModeActive={privacyModeActive}
           allWorkspaces={validWorkspaces}
           onClose={handleCloseMobileModal}
           onOpenGitPanel={handleOpenGitPanel}
