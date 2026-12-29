@@ -30,7 +30,6 @@ import { LifecycleConfirmDialog } from '../LifecycleConfirmDialog';
 
 import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
-import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { cn } from '@/lib/utils';
 
 /** Stops clicks inside a row cell from also selecting the row. */
@@ -168,7 +167,6 @@ export const ChatroomTable = memo(function ChatroomTable({
   const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
   const [pendingArchiveChatroomId, setPendingArchiveChatroomId] = useState<string | null>(null);
   const toggleFavorite = useSessionMutation(api.chatrooms.toggleFavorite);
-  const showEphemeralChildren = !useIsDesktop();
   const rowRefs = useRef(new Map<string, RefObject<HTMLDivElement | null>>());
 
   const handleToggleFavorite = useCallback(
@@ -236,14 +234,12 @@ export const ChatroomTable = memo(function ChatroomTable({
                 onNewEphemeralChatroom={onNewEphemeralChatroom}
                 rowRef={rowFocusRef}
               />
-              {showEphemeralChildren && (
-                <ListingEphemeralChildren
-                  surface="table"
-                  parentChatroomId={chatroom._id}
-                  onOpen={onSelect}
-                  finalFocus={rowFocusRef}
-                />
-              )}
+              <ListingEphemeralChildren
+                surface="table"
+                parentChatroomId={chatroom._id}
+                onOpen={onSelect}
+                finalFocus={rowFocusRef}
+              />
             </Fragment>
           );
         })}
