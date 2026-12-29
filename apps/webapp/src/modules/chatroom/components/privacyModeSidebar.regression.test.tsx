@@ -80,7 +80,7 @@ function HeaderPrivacyToggle() {
 /** Mirrors the app: `ChatroomRouteBody` owns the provider around the sidebar and the header toggle. */
 function ChatroomView({ chatroomId }: { chatroomId: string }) {
   return (
-    <PrivacyModeProvider chatroomId={chatroomId}>
+    <PrivacyModeProvider>
       <ChatroomListingProvider>
         <HeaderPrivacyToggle />
         <ChatroomSidebar activeChatroomId={chatroomId} />
@@ -95,6 +95,7 @@ function sidebarBranch() {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   resetListingState();
 });
 
@@ -103,7 +104,7 @@ describe('privacy-mode toggle and the sidebar branch label', () => {
     seedParentWithBranchChild();
     render(<ChatroomView chatroomId={PARENT_ID} />);
 
-    // Privacy mode starts on for each chatroom view.
+    // Privacy mode starts on when nothing is stored.
     await waitFor(() => expect(sidebarBranch().branch).toHaveTextContent(MASKED_BRANCH));
     expect(sidebarBranch().row.innerHTML).not.toContain(BRANCH);
     expect(sidebarBranch().row.querySelector('svg.lucide-git-branch')).not.toBeNull();
@@ -116,17 +117,18 @@ describe('privacy-mode toggle and the sidebar branch label', () => {
     expect(sidebarBranch().row.innerHTML).not.toContain(BRANCH);
   });
 
-  it('turns privacy mode back on when the open chatroom changes', async () => {
+  it('keeps the stored preference when the open chatroom changes', async () => {
     seedParentWithBranchChild();
     const { rerender } = render(<ChatroomView chatroomId={PARENT_ID} />);
     await waitFor(() => expect(sidebarBranch().branch).toHaveTextContent(MASKED_BRANCH));
 
     fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
     await waitFor(() => expect(sidebarBranch().branch).toHaveTextContent(BRANCH));
+    expect(localStorage.getItem('chatroom:privacy-mode')).toBe('false');
 
     rerender(<ChatroomView chatroomId="chr_other" />);
 
-    await waitFor(() => expect(sidebarBranch().branch).toHaveTextContent(MASKED_BRANCH));
-    expect(sidebarBranch().row.innerHTML).not.toContain(BRANCH);
+    await waitFor(() => expect(sidebarBranch().branch).toHaveTextContent(BRANCH));
+    expect(sidebarBranch().row.innerHTML).toContain(BRANCH);
   });
 });

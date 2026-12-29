@@ -151,7 +151,7 @@ function HeaderPrivacyToggle() {
 
 function renderSheetInChatroom() {
   return render(
-    <PrivacyModeProvider chatroomId={PARENT_ID}>
+    <PrivacyModeProvider>
       <HeaderPrivacyToggle />
       <EphemeralChatroomsSheet
         open
@@ -167,6 +167,7 @@ function renderSheetInChatroom() {
 
 describe('EphemeralChatroomsSheet', () => {
   beforeEach(() => {
+    localStorage.clear();
     mockQueryState.value = undefined;
     mockQueryState.error = null;
     mockPush.mockClear();

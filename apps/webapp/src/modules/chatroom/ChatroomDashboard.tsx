@@ -839,7 +839,7 @@ function ChatroomDashboardContent({
   );
   const [ephemeralSheetOpen, setEphemeralSheetOpen] = useState(false);
   const handleViewEphemeralChatrooms = useCallback(() => setEphemeralSheetOpen(true), []);
-  // Transient and per chatroom view: `PrivacyModeProvider` in `ChatroomRouteBody` resets it.
+  // Shared with the sidebar: `PrivacyModeProvider` in `ChatroomRouteBody` owns the persisted value.
   const { privacyModeActive, togglePrivacyMode } = usePrivacyMode();
   // The keyboard lift belongs to the layout, not the bar: reserving the inset here keeps the
   // composer and the bottom bar in flow, so the bar can never be painted over the composer.

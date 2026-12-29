@@ -382,6 +382,7 @@ Object.defineProperty(window, 'matchMedia', {
 describe('Chatroom page agents settings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     mockListing();
     mockSearchParams = new URLSearchParams(`id=${CHATROOM_ID}`);
     mockResolveResult = { status: 'valid', chatroomId: CHATROOM_ID };
@@ -420,6 +421,7 @@ describe('Chatroom page agents settings', () => {
 describe('Chatroom page route gate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     mockListing();
     mockSearchParams = new URLSearchParams(`id=${CHATROOM_ID}`);
     mockResolveResult = { status: 'valid', chatroomId: CHATROOM_ID };
@@ -554,7 +556,7 @@ describe('Chatroom page route gate', () => {
     expect(screen.getByTestId('chatroom-dashboard')).toBe(nextDashboard);
   });
 
-  it('starts privacy mode on and resets it to on when the open chatroom changes', async () => {
+  it('keeps the stored privacy mode preference when the open chatroom changes', async () => {
     mockListing({ chatroomIds: [CHATROOM_ID, NEXT_CHATROOM_ID] });
     const { rerender } = render(<ChatroomPageClient />);
 
@@ -563,12 +565,13 @@ describe('Chatroom page route gate', () => {
 
     fireEvent.click(screen.getByTestId('privacy-mode-probe'));
     expect(screen.getByTestId('privacy-mode-probe')).toHaveAttribute('data-active', 'false');
+    expect(localStorage.getItem('chatroom:privacy-mode')).toBe('false');
 
     mockSearchParams = new URLSearchParams(`id=${NEXT_CHATROOM_ID}`);
     mockResolveResult = undefined;
     rerender(<ChatroomPageClient />);
 
-    expect(screen.getByTestId('privacy-mode-probe')).toHaveAttribute('data-active', 'true');
+    expect(screen.getByTestId('privacy-mode-probe')).toHaveAttribute('data-active', 'false');
   });
 
   it('keeps the chatroom layout mounted while an unlisted chatroom id resolves', async () => {
