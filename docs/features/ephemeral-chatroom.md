@@ -52,11 +52,22 @@ An ephemeral row carries `parentChatroomId` and names exactly one owned `main`
 chatroom. A main row never carries the field. Nesting is one level: an
 ephemeral chatroom cannot be a parent, and a chatroom's type never changes.
 
+`chatroom_rooms.sensitive` is an optional owner-set boolean. An absent value
+reads false, so existing rows need no backfill. The field has no index, and no
+migration writes it. It stays on the row when the chatroom completes.
+`chatrooms.setSensitive({ chatroomId, sensitive })` is the one writer. It stores
+the exact boolean on a main or ephemeral row, and a repeat with the same value
+keeps the stored value. An invalid session fails with `AUTH_FAILED`. A
+non-owner or a missing room fails with `ACCESS_DENIED`. A failed call writes
+nothing.
+
 ## Listing and the parent query
 
 `chatrooms.listByUser` and `chatrooms.listByUserWithStatus` return main
-chatrooms only. Each item carries its normalized `type`, so a consumer can tell
-the two kinds apart without a second query.
+chatrooms only. Each item carries its normalized `type` and the optional
+`sensitive` mark, so a consumer can tell the two kinds apart without a second
+query. The webapp listing normalizes the mark to the boolean
+`ChatroomListingItem.sensitive`; an absent value reads false.
 
 `chatrooms.listEphemeralChildren({ parentChatroomId })` returns one parent's
 children newest first. Each child carries its name, optional `branch`, the
@@ -113,7 +124,8 @@ ephemeral chatroom does. If the owned-child read fails, main-room notifications
 continue.
 
 For an ephemeral child target, the notification title is `<parent name> · <branch>`
-when a branch is known and the parent exists. The parent name falls back to
+when a branch is known and the parent exists. An effectively sensitive child
+shows the mask in place of the branch name. The parent name falls back to
 `Chatroom` when the parent has no name. A missing parent or an unknown branch
 keeps the child name as the title. The body stays `Tasks complete`, and neither
 the title nor the body contains a chatroom id. The main chatroom notification
@@ -130,9 +142,10 @@ and wider the listing shows no group; the desktop sidebar carries the same rows
 and recovery block.
 
 Each active child row shows the live `branch` of its own primary workspace when
-it is known. A detached head shows `detached HEAD`, never the literal `HEAD`. A
-row with an unknown branch, and a `preparing`, `starting`, or `archived` row,
-shows no branch line and no placeholder. The label is passive text: it adds no
+it is known. A detached head shows `detached HEAD`, never the literal `HEAD`. An
+effectively sensitive child shows `MASKED_BRANCH` in place of the branch name,
+including a detached head. A row with an unknown branch, and a `preparing`,
+`starting`, or `archived` row, shows no branch line and no placeholder. The label is passive text: it adds no
 action, no focus stop, and no change to the row accessible name.
 
 The Cmd K `Chatrooms` dialog shows one child row under its parent at every width.
