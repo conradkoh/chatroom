@@ -324,30 +324,3 @@ export function useChatroomListing() {
   }
   return context;
 }
-
-/**
- * The open chatroom's sensitivity: a main room reads its own `sensitive` mark;
- * an ephemeral child reads `effectiveSensitive`, which includes its parent main
- * room's mark. While a listing is still loading, an unlisted id reads sensitive
- * so the bottom bar mask fails closed.
- */
-function isListedChatroomSensitive(
-  chatrooms: readonly ChatroomListingItem[] | undefined,
-  ephemeralChildren: readonly ListedEphemeralChild[] | undefined,
-  chatroomId: string
-): boolean {
-  const main = chatrooms?.find((chatroom) => chatroom._id === chatroomId);
-  if (main !== undefined) return main.sensitive;
-  const child = ephemeralChildren?.find((row) => row.chatroomId === chatroomId);
-  if (child !== undefined) return child.effectiveSensitive;
-  return chatrooms === undefined || ephemeralChildren === undefined;
-}
-
-/**
- * The sensitivity read for the open chatroom bottom bar. Must be used within
- * `ChatroomListingProvider`.
- */
-export function useOpenChatroomSensitive(chatroomId: string): boolean {
-  const { chatrooms, ephemeralChildren } = useChatroomListing();
-  return isListedChatroomSensitive(chatrooms, ephemeralChildren, chatroomId);
-}

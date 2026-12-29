@@ -9,13 +9,14 @@ import {
   shouldSuppressWorkspaceBottomBarSafeArea,
 } from './WorkspaceBottomBar';
 import { MASKED_BRANCH } from '../../components/ephemeral/ephemeralRowState';
+import type { WorkspaceGitState } from '../types/git';
 
 const mockUseIsDesktop = vi.fn();
 const mockUseKeyboardInset = vi.fn(); // raw visualViewport inset (Android)
 const mockUseViewportOffsetTop = vi.fn(); // raw visualViewport offsetTop (iOS)
 const mockUseViewportScale = vi.fn(); // visualViewport.scale (pinch-zoom factor)
 const mockUseChatroomWorkspace = vi.fn();
-const mockUseWorkspaceGit = vi.fn();
+const mockUseWorkspaceGit = vi.fn<() => WorkspaceGitState>();
 
 vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => mockUseIsDesktop() }));
 vi.mock('../../features/switch-workspace/SwitchWorkspaceDialog', () => ({
@@ -342,14 +343,7 @@ describe('WorkspaceBottomBar workspace-path copy', () => {
     const onCopied = vi.fn();
     const onCopyError = vi.fn();
 
-    render(
-      <WorkspaceBottomBar
-        privacyModeActive={false}
-        chatroomSensitive={false}
-        onCopied={onCopied}
-        onCopyError={onCopyError}
-      />
-    );
+    render(<WorkspaceBottomBar onCopied={onCopied} onCopyError={onCopyError} />);
 
     fireEvent.click(screen.getByTitle('View workspace details'));
     fireEvent.click(await screen.findByRole('button', { name: /host-a/i }));
@@ -392,7 +386,7 @@ describe('WorkspaceBottomBar switch-workspace entry points', () => {
   it('opens the switch dialog from the desktop picker', async () => {
     const user = userEvent.setup();
     mockUseIsDesktop.mockReturnValue(true);
-    render(<WorkspaceBottomBar privacyModeActive={false} chatroomSensitive={false} />);
+    render(<WorkspaceBottomBar />);
 
     await user.click(screen.getByTitle('/code/app'));
     await user.click(await screen.findByTestId('switch-workspace-action'));
@@ -403,7 +397,7 @@ describe('WorkspaceBottomBar switch-workspace entry points', () => {
   it('restores focus to the desktop picker trigger on close', async () => {
     const user = userEvent.setup();
     mockUseIsDesktop.mockReturnValue(true);
-    render(<WorkspaceBottomBar privacyModeActive={false} chatroomSensitive={false} />);
+    render(<WorkspaceBottomBar />);
 
     const trigger = screen.getByTitle('/code/app');
     await user.click(trigger);
@@ -415,7 +409,7 @@ describe('WorkspaceBottomBar switch-workspace entry points', () => {
 
   it('opens the switch dialog from the mobile modal row', async () => {
     mockUseIsDesktop.mockReturnValue(false);
-    render(<WorkspaceBottomBar privacyModeActive={false} chatroomSensitive={false} />);
+    render(<WorkspaceBottomBar />);
 
     fireEvent.click(screen.getByTitle('View workspace details'));
     expect(await screen.findByText('Workspace')).toBeInTheDocument();
@@ -438,9 +432,7 @@ describe('WorkspaceBottomBar switch-workspace entry points', () => {
       removeWorkspace: vi.fn().mockResolvedValue(undefined),
       switchWorkspace: vi.fn(),
     });
-    const { unmount } = render(
-      <WorkspaceBottomBar privacyModeActive={false} chatroomSensitive={false} />
-    );
+    const { unmount } = render(<WorkspaceBottomBar />);
 
     await user.click(screen.getByTitle('/code/app'));
     expect(await screen.findByTestId('switch-workspace-action')).toHaveAttribute(
@@ -451,7 +443,7 @@ describe('WorkspaceBottomBar switch-workspace entry points', () => {
     unmount();
 
     mockUseIsDesktop.mockReturnValue(false);
-    render(<WorkspaceBottomBar privacyModeActive={false} chatroomSensitive={false} />);
+    render(<WorkspaceBottomBar />);
     fireEvent.click(screen.getByTitle('View workspace details'));
 
     expect(await screen.findByTestId('switch-workspace-action-mobile')).toBeDisabled();
@@ -459,7 +451,7 @@ describe('WorkspaceBottomBar switch-workspace entry points', () => {
 
   it('mobile: switch entry is enabled when a workspace is active and idle', () => {
     mockUseIsDesktop.mockReturnValue(false);
-    render(<WorkspaceBottomBar privacyModeActive={false} chatroomSensitive={false} />);
+    render(<WorkspaceBottomBar />);
 
     fireEvent.click(screen.getByTitle('View workspace details'));
 
@@ -485,7 +477,7 @@ describe('WorkspaceBottomBar switch-workspace entry points', () => {
       removeWorkspace: vi.fn().mockResolvedValue(undefined),
       switchWorkspace: vi.fn(),
     });
-    render(<WorkspaceBottomBar privacyModeActive={false} chatroomSensitive={false} />);
+    render(<WorkspaceBottomBar />);
 
     // One workspace is listed, so the mobile bar renders its trigger. Asserting it first proves the bar is not returning null.
     fireEvent.click(screen.getByTitle('View workspace details'));
@@ -495,7 +487,7 @@ describe('WorkspaceBottomBar switch-workspace entry points', () => {
   });
 });
 
-describe('WorkspaceBottomBar branch masking', () => {
+describe('WorkspaceBottomBar branch display', () => {
   const workspace = {
     id: 'm1::/code/app',
     machineId: 'm1',
@@ -513,7 +505,9 @@ describe('WorkspaceBottomBar branch masking', () => {
     state: 'OPEN',
   };
 
-  function gitAvailable(overrides: Record<string, unknown> = {}) {
+  type AvailableGitState = Extract<WorkspaceGitState, { status: 'available' }>;
+
+  function gitAvailable(overrides: Partial<AvailableGitState> = {}): AvailableGitState {
     return {
       status: 'available',
       branch: 'feat/invoices',
@@ -543,56 +537,52 @@ describe('WorkspaceBottomBar branch masking', () => {
     mockUseWorkspaceGit.mockReturnValue(gitAvailable());
   });
 
-  it('desktop: masks the branch trigger and its title when privacy mode is on for a sensitive chatroom', () => {
+  it('desktop: shows the real branch and its title and never masks', () => {
     mockUseIsDesktop.mockReturnValue(true);
-    render(<WorkspaceBottomBar privacyModeActive chatroomSensitive />);
-
-    const trigger = screen.getByTitle(MASKED_BRANCH);
-    expect(trigger).toHaveTextContent(MASKED_BRANCH);
-    expect(document.body.innerHTML).not.toContain('feat/invoices');
-  });
-
-  it('desktop: shows the real branch and its title when privacy mode is off for a sensitive chatroom', () => {
-    mockUseIsDesktop.mockReturnValue(true);
-    render(<WorkspaceBottomBar privacyModeActive={false} chatroomSensitive />);
+    render(<WorkspaceBottomBar />);
 
     const trigger = screen.getByTitle('feat/invoices');
     expect(trigger).toHaveTextContent('feat/invoices');
     expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
   });
 
-  it('desktop: shows the real branch and its title when privacy mode is on for a non-sensitive chatroom', () => {
+  it('desktop: shows a detached head as detached HEAD and never the literal HEAD', () => {
+    mockUseWorkspaceGit.mockReturnValue(gitAvailable({ branch: 'HEAD' }));
     mockUseIsDesktop.mockReturnValue(true);
-    render(<WorkspaceBottomBar privacyModeActive chatroomSensitive={false} />);
+    render(<WorkspaceBottomBar />);
 
-    const trigger = screen.getByTitle('feat/invoices');
-    expect(trigger).toHaveTextContent('feat/invoices');
+    const trigger = screen.getByTitle('detached HEAD');
+    expect(trigger).toHaveTextContent('detached HEAD');
+    expect(screen.queryByText('HEAD')).toBeNull();
     expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
   });
 
-  it('desktop: shows the real branch and its title when privacy mode is off for a non-sensitive chatroom', () => {
+  it('desktop: leaves an unknown branch empty', () => {
+    mockUseWorkspaceGit.mockReturnValue(gitAvailable({ branch: '' }));
     mockUseIsDesktop.mockReturnValue(true);
-    render(<WorkspaceBottomBar privacyModeActive={false} chatroomSensitive={false} />);
+    const { container } = render(<WorkspaceBottomBar />);
 
-    const trigger = screen.getByTitle('feat/invoices');
-    expect(trigger).toHaveTextContent('feat/invoices');
+    const trigger = container.querySelector('button[title=""]');
+    expect(trigger).not.toBeNull();
+    expect(trigger?.querySelector('span')?.textContent).toBe('');
+    expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
   });
 
-  it('desktop: keeps the PR title as the trigger title while the branch is masked', () => {
+  it('desktop: keeps the PR title as the trigger title and shows the real branch', () => {
     mockUseWorkspaceGit.mockReturnValue(gitAvailable({ openPullRequests: [pr] }));
     mockUseIsDesktop.mockReturnValue(true);
-    render(<WorkspaceBottomBar privacyModeActive chatroomSensitive />);
+    render(<WorkspaceBottomBar />);
 
     const trigger = screen.getByTitle('Ship invoices');
-    expect(trigger).toHaveTextContent(MASKED_BRANCH);
+    expect(trigger).toHaveTextContent('feat/invoices');
     expect(trigger).toHaveTextContent('(#42)');
-    expect(document.body.innerHTML).not.toContain('feat/invoices');
+    expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
   });
 
-  it('desktop: keeps the popover actions while masked and no item names the branch', async () => {
+  it('desktop: keeps the popover actions and shows the real branch', async () => {
     mockUseWorkspaceGit.mockReturnValue(gitAvailable({ openPullRequests: [pr] }));
     mockUseIsDesktop.mockReturnValue(true);
-    render(<WorkspaceBottomBar privacyModeActive chatroomSensitive />);
+    render(<WorkspaceBottomBar />);
 
     fireEvent.click(screen.getByTitle('Ship invoices'));
 
@@ -602,35 +592,13 @@ describe('WorkspaceBottomBar branch masking', () => {
     expect(screen.getByRole('link', { name: 'View PR #42 on GitHub' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Github: View Repository' })).toBeInTheDocument();
     expect(screen.queryByText(/copy.*branch/i)).toBeNull();
-    expect(screen.queryByText('feat/invoices')).toBeNull();
-    expect(document.body.innerHTML).not.toContain('feat/invoices');
+    expect(screen.getByTitle('Ship invoices')).toHaveTextContent('feat/invoices');
+    expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
   });
 
-  it('mobile: masks the compact bar and the modal branch row when privacy mode is on for a sensitive chatroom', () => {
+  it('mobile: shows the real branch in the compact bar and the modal branch row and never masks', () => {
     mockUseIsDesktop.mockReturnValue(false);
-    render(<WorkspaceBottomBar privacyModeActive chatroomSensitive />);
-
-    expect(screen.getAllByText(MASKED_BRANCH).length).toBeGreaterThan(0);
-    expect(document.body.innerHTML).not.toContain('feat/invoices');
-
-    fireEvent.click(screen.getByTitle('View workspace details'));
-    expect(screen.getAllByText(MASKED_BRANCH)).toHaveLength(2);
-    expect(document.body.innerHTML).not.toContain('feat/invoices');
-  });
-
-  it('mobile: shows the real branch in the compact bar and the modal branch row when privacy mode is off for a sensitive chatroom', () => {
-    mockUseIsDesktop.mockReturnValue(false);
-    render(<WorkspaceBottomBar privacyModeActive={false} chatroomSensitive />);
-
-    expect(screen.getAllByText('feat/invoices')).toHaveLength(1);
-
-    fireEvent.click(screen.getByTitle('View workspace details'));
-    expect(screen.getAllByText('feat/invoices')).toHaveLength(2);
-  });
-
-  it('mobile: shows the real branch in the compact bar and the modal branch row when privacy mode is on for a non-sensitive chatroom', () => {
-    mockUseIsDesktop.mockReturnValue(false);
-    render(<WorkspaceBottomBar privacyModeActive chatroomSensitive={false} />);
+    render(<WorkspaceBottomBar />);
 
     expect(screen.getAllByText('feat/invoices')).toHaveLength(1);
     expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
@@ -638,15 +606,5 @@ describe('WorkspaceBottomBar branch masking', () => {
     fireEvent.click(screen.getByTitle('View workspace details'));
     expect(screen.getAllByText('feat/invoices')).toHaveLength(2);
     expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
-  });
-
-  it('mobile: shows the real branch in the compact bar and the modal branch row when privacy mode is off for a non-sensitive chatroom', () => {
-    mockUseIsDesktop.mockReturnValue(false);
-    render(<WorkspaceBottomBar privacyModeActive={false} chatroomSensitive={false} />);
-
-    expect(screen.getAllByText('feat/invoices')).toHaveLength(1);
-
-    fireEvent.click(screen.getByTitle('View workspace details'));
-    expect(screen.getAllByText('feat/invoices')).toHaveLength(2);
   });
 });
