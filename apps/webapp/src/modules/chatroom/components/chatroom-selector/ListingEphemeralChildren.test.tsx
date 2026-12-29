@@ -234,8 +234,8 @@ describe('ListingEphemeralChildren', () => {
   it.each([
     {
       surface: 'card' as const,
-      classes: ['border-t', 'border-chatroom-border', 'lg:hidden', 'ml-4', 'border-l'],
-      absent: ['border-b', 'pl-2'],
+      classes: ['border-t', 'border-chatroom-border', 'ml-4', 'border-l'],
+      absent: ['border-b', 'pl-2', 'lg:hidden', 'lg:ml-[37px]'],
     },
     {
       surface: 'table' as const,
@@ -243,11 +243,11 @@ describe('ListingEphemeralChildren', () => {
         'border-b',
         'border-chatroom-border',
         'last:border-b-0',
-        'lg:hidden',
         'ml-4',
         'border-l',
+        'lg:ml-[37px]',
       ],
-      absent: ['border-t', 'pl-2'],
+      absent: ['border-t', 'pl-2', 'lg:hidden'],
     },
   ])(
     'indents the $surface group under its parent with the sidebar left guide',
