@@ -28,8 +28,6 @@ export interface ChatroomCardProps {
   chatroom: ChatroomWithStatus;
   onSelect: (chatroomId: string) => void;
   activeTab: TabType;
-  /** Below 1024px the `/app` listing nests this card's ephemeral children under it. */
-  showEphemeralChildren?: boolean;
   onNewEphemeralChatroom: NewEphemeralChatroomHandler;
 }
 
@@ -45,7 +43,6 @@ export const ChatroomCard = memo(function ChatroomCard({
   chatroom,
   onSelect,
   activeTab,
-  showEphemeralChildren = false,
   onNewEphemeralChatroom,
 }: ChatroomCardProps) {
   const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
@@ -130,14 +127,14 @@ export const ChatroomCard = memo(function ChatroomCard({
           </div>
         </div>
 
-        {showEphemeralChildren && (
-          <ListingEphemeralChildren
-            surface="card"
-            parentChatroomId={chatroom._id}
-            onOpen={onSelect}
-            finalFocus={selectRef}
-          />
-        )}
+        {/* One parent's active ephemeral children, at every width. The group
+            returns null for a parent with no visible children. */}
+        <ListingEphemeralChildren
+          surface="card"
+          parentChatroomId={chatroom._id}
+          onOpen={onSelect}
+          finalFocus={selectRef}
+        />
       </div>
 
       <LifecycleConfirmDialog

@@ -147,13 +147,17 @@ body stay unchanged.
 
 ## Where children appear
 
-Below 1024px the `/app` listing nests each parent's active children under its
+At every width the `/app` listing nests each parent's active children under its
 card, and under its row in the table view. The group uses a compact listing
 density that matches the card and table typography and shares the parent
 surface. It indents under the parent with the same left border guide as the
-sidebar group. It keeps the same phases, actions, recovery and menus. At 1024px
-and wider the listing shows no group; the desktop sidebar carries the same rows
-and recovery block.
+sidebar group. It keeps the same phases, actions, recovery and menus. The card
+grid uses 1 column below 768px, 2 columns from 768px to 1279px, 3 columns from
+1280px to 1535px, and 4 columns from 1536px, so a desktop card is never narrower
+than 360px. In the table view at 1024px and wider the group is inset 37px so the
+child name aligns with the parent name column; below 1024px it stays inset 16px.
+The desktop sidebar and the `/app` listing carry the same rows and recovery
+block.
 
 Each active child row shows the live `branch` of its own primary workspace when
 it is known. A detached head shows `detached HEAD`, never the literal `HEAD`. An
@@ -218,7 +222,7 @@ retries on the next navigation.
 
 ## Child row status and controls
 
-Both the sidebar and mobile sheet use one child list and one row model.
+The sidebar, mobile sheet, and `/app` listing use one child list and one row model.
 Active children keep query order. Archived children never render as listing rows.
 
 A ready child uses the normal chatroom activity dot:
@@ -255,7 +259,7 @@ A navigable row has no `aria-haspopup`.
 The nested sidebar row menu opens from right-click, Shift+F10, or the context-menu key.
 The listing and sheet rows use the `Chatroom actions` control.
 The mobile sheet has a visible Chatroom actions control with 44-pixel targets.
-The `/app` listing rows below 1024px use 28px triggers with a 44px minimum row height.
+The `/app` listing rows at every width use 28px triggers with a 44px minimum row height.
 `deleting` and `delete-failed` children are non-openable. They have no role, no tab stop,
 and no menu.
 
@@ -279,9 +283,9 @@ button.
 
 A pending or finished archived cleanup shows no row and no recovery item. A
 parent with only archived pending or finished children shows the existing empty
-drawings. A failed archived cleanup shows one parent-level `WORKSPACE CLEANUP
-FAILED` recovery block on the sidebar, mobile sheet, and `/app` card and table
-groups below 1024px. Each item names the archived chatroom, shows the mapped
+drawings. A failed archived cleanup shows one parent-level `WORKSPACE CLEANUP FAILED`
+recovery block on the sidebar, mobile sheet, and `/app` card and table groups at
+every width. Each item names the archived chatroom, shows the mapped
 host failure, and offers Retry workspace cleanup. A failed retry shows the inline
 error under that item only. An accepted retry returns cleanup to pending and
 removes the item.

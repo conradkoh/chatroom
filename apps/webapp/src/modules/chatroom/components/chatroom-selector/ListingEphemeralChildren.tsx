@@ -22,10 +22,14 @@ const NESTED_GUIDE_CLASS = 'ml-4 border-l border-chatroom-border';
 /**
  * The divider the group draws against its parent surface. The guide supplies
  * the border color, so a surface entry sets the width only.
+ *
+ * The table entry adds a desktop inset so the child name starts at the parent
+ * Name column: 37px inset + 1px guide + 12px row px-3 + 6px dot + 8px gap-2 =
+ * 64px, which equals the parent row's 16px px-4 + 32px star column + 16px gap-4.
  */
 const SURFACE_CLASS: Record<ListingEphemeralSurface, string> = {
   card: 'border-t',
-  table: 'border-b last:border-b-0',
+  table: 'border-b last:border-b-0 lg:ml-[37px]',
 };
 
 export interface ListingEphemeralChildrenProps {
@@ -61,9 +65,7 @@ export function ListingEphemeralChildren({
       data-testid="listing-ephemeral-children"
       data-parent-chatroom-id={parentChatroomId}
       data-surface={surface}
-      // `lg:hidden` is the first-paint guard: the desktop gate unmounts this
-      // subtree one effect later, and the class keeps the first frame stable.
-      className={cn('lg:hidden', NESTED_GUIDE_CLASS, SURFACE_CLASS[surface])}
+      className={cn(NESTED_GUIDE_CLASS, SURFACE_CLASS[surface])}
     >
       <div className="flex flex-col divide-y divide-chatroom-border">
         <EphemeralChildList

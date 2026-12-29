@@ -13,17 +13,14 @@ import type {
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 
-const { state, childrenByParentId, eligibilityRef, mockRetryCleanup, mockArchive, mockMutation } =
+const { childrenByParentId, eligibilityRef, mockRetryCleanup, mockArchive, mockMutation } =
   vi.hoisted(() => ({
-    state: { isDesktop: true },
     childrenByParentId: new Map<string, ListedEphemeralChild[]>(),
     eligibilityRef: { current: undefined as EphemeralEligibility | undefined },
     mockRetryCleanup: vi.fn(async () => undefined),
     mockArchive: vi.fn(async () => ({ success: true, disabledPromptCount: 0 })),
     mockMutation: vi.fn(async () => undefined),
   }));
-
-vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => state.isDesktop }));
 
 vi.mock('../../context/ChatroomListingContext', () => ({
   useChatroomListing: () => ({ ephemeralChildrenByParentId: childrenByParentId }),
@@ -155,7 +152,6 @@ async function openMenu() {
 }
 
 beforeEach(() => {
-  state.isDesktop = true;
   childrenByParentId.clear();
   eligibilityRef.current = undefined;
   mockRetryCleanup.mockReset();
@@ -248,8 +244,7 @@ describe('ChatroomTable tap feedback', () => {
 });
 
 describe('ChatroomTable ephemeral children', () => {
-  it('renders the child group under its row inside the bordered container below 1024px', () => {
-    state.isDesktop = false;
+  it('renders the child group under its row inside the bordered container', () => {
     childrenByParentId.set('chr-1', [listedChild('chr_child_a', 'chr-1')]);
     const { onSelect } = renderTable(makeChatroom());
 
@@ -265,7 +260,6 @@ describe('ChatroomTable ephemeral children', () => {
   });
 
   it('indents the table child group under its row with the sidebar left guide and a bottom divider', () => {
-    state.isDesktop = false;
     childrenByParentId.set('chr-1', [listedChild('chr_child_a', 'chr-1')]);
     renderTable(makeChatroom());
 
@@ -277,8 +271,9 @@ describe('ChatroomTable ephemeral children', () => {
       'last:border-b-0',
       'ml-4',
       'border-l',
-      'lg:hidden'
+      'lg:ml-[37px]'
     );
+    expect(group).not.toHaveClass('lg:hidden');
     expect(group).not.toHaveClass('pl-2');
     expect(group).not.toHaveClass('border-t');
     const row = screen.getByTestId('ephemeral-child-row');
@@ -286,7 +281,6 @@ describe('ChatroomTable ephemeral children', () => {
   });
 
   it('keeps the table header and column template unchanged with a child group', () => {
-    state.isDesktop = false;
     childrenByParentId.set('chr-1', [listedChild('chr_child_a', 'chr-1')]);
     renderTable(makeChatroom());
 
@@ -294,16 +288,7 @@ describe('ChatroomTable ephemeral children', () => {
     expect(header.className).toContain('grid-cols-[32px_1fr_auto_40px]');
   });
 
-  it('renders no child group at 1024px and wider', () => {
-    state.isDesktop = true;
-    childrenByParentId.set('chr-1', [listedChild('chr_child_a', 'chr-1')]);
-    renderTable(makeChatroom());
-
-    expect(screen.queryByTestId('listing-ephemeral-children')).not.toBeInTheDocument();
-  });
-
   it('renders failed archived cleanup as a band under its parent row with no archived row', () => {
-    state.isDesktop = false;
     childrenByParentId.set('chr-1', [
       listedChild('chr_child_failed', 'chr-1', {
         archived: true,
@@ -321,7 +306,6 @@ describe('ChatroomTable ephemeral children', () => {
   });
 
   it('hides archived pending cleanup children and renders no group for archived-only rows', () => {
-    state.isDesktop = false;
     childrenByParentId.set('chr-1', [
       listedChild('chr_child_pending', 'chr-1', {
         archived: true,
@@ -335,7 +319,6 @@ describe('ChatroomTable ephemeral children', () => {
   });
 
   it('moves focus to the parent table row after an accepted cleanup retry', async () => {
-    state.isDesktop = false;
     childrenByParentId.set('chr-1', [
       listedChild('chr_child_failed', 'chr-1', {
         archived: true,
@@ -356,7 +339,6 @@ describe('ChatroomTable ephemeral children', () => {
   });
 
   it('returns focus to the parent table row when the archive dialog closes in a table re-render', async () => {
-    state.isDesktop = false;
     childrenByParentId.set('chr-1', [listedChild('chr_child_a', 'chr-1')]);
     const chatroom = makeChatroom();
     let bumpTable = () => {};

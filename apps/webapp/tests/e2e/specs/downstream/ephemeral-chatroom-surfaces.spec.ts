@@ -398,7 +398,21 @@ const APP_LISTING_VIEWPORTS = [
   { name: 'small', width: 320, height: 568 },
   { name: 'phone', width: 390, height: 844 },
   { name: 'tablet', width: 768, height: 1000 },
+  { name: 'laptop', width: 1024, height: 768 },
+  { name: 'xl', width: 1280, height: 1000 },
+  { name: 'desktop', width: 1440, height: 1000 },
+  { name: '2xl', width: 1536, height: 1000 },
+  { name: 'wide', width: 1920, height: 1080 },
 ] as const;
+
+/** Card cell width at each desktop viewport, from the design drawings. */
+const DESKTOP_CARD_CELL_WIDTH: Record<number, number> = {
+  1024: 480,
+  1280: 400,
+  1440: 453,
+  1536: 360,
+  1920: 456,
+};
 
 type ListingSurface = 'card' | 'table';
 type ListingTheme = 'light' | 'dark';
@@ -465,6 +479,33 @@ async function expectListingRowsAttached(
     .locator('[data-testid="ephemeral-child-row"][data-phase="failed"]')
     .getByRole('button', { name: 'Retry setup' });
   expectSquareBox(await retry.boundingBox(), 28);
+}
+
+/**
+ * The group's computed inset and guide widths. The card group sits 16px in with
+ * a 1px top divider. The table group sits 16px in below 1024px and 37px in at
+ * 1024px and wider; the guide adds the 1px left border.
+ */
+async function expectListingGroupGeometry(
+  group: Locator,
+  surface: ListingSurface,
+  viewportWidth: number
+): Promise<void> {
+  const style = await group.evaluate((el) => {
+    const computed = getComputedStyle(el);
+    return {
+      marginLeft: computed.marginLeft,
+      borderLeftWidth: computed.borderLeftWidth,
+      borderTopWidth: computed.borderTopWidth,
+    };
+  });
+  expect(style.borderLeftWidth).toBe('1px');
+  if (surface === 'card') {
+    expect(style.marginLeft).toBe('16px');
+    expect(style.borderTopWidth).toBe('1px');
+    return;
+  }
+  expect(style.marginLeft).toBe(viewportWidth >= 1024 ? '37px' : '16px');
 }
 
 async function listingThemeColors(
@@ -1036,18 +1077,37 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await expect(page.getByTestId('ephemeral-sheet')).toHaveCount(0);
   });
 
-  test('keeps ephemeral children out of the desktop /app listing and lists the openable children in the switcher', async ({
+  test('shows the openable ephemeral children in the desktop /app listing and the switcher', async ({
     authenticatedPage: page,
   }) => {
     const room = await createChatroom(page);
     await seedAllPhases(room);
 
-    // At 1440px the /app listing shows no child group.
     await page.goto('/app');
     await waitForAppListingReady(page);
-    for (const name of Object.values(CHILD_NAMES)) {
-      await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+    const listing = page.locator(
+      `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.chatroomId}"]`
+    );
+    await expect(listing).toBeVisible({ timeout: 15_000 });
+    for (const phase of ['preparing', 'starting', 'failed', 'ready'] as const) {
+      const row = listing.locator(`[data-testid="ephemeral-child-row"][data-phase="${phase}"]`);
+      await expect(row).toHaveCount(1);
+      await expect(row.getByText(CHILD_NAMES[phase], { exact: true })).toBeVisible();
+      await expect(row.locator('[role="button"]').first()).toBeVisible();
     }
+    // The deleting and delete-failed rows render, but they are not openable.
+    for (const phase of ['deleting', 'delete-failed'] as const) {
+      const row = listing.locator(`[data-testid="ephemeral-child-row"][data-phase="${phase}"]`);
+      await expect(row).toHaveCount(1);
+      await expect(row.locator('[role="button"]')).toHaveCount(0);
+    }
+
+    const readyRow = listing.locator('[data-testid="ephemeral-child-row"][data-phase="ready"]');
+    const readyId = (await readyRow.getAttribute('data-chatroom-id'))!;
+    await readyRow.getByRole('button', { name: CHILD_NAMES.ready, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyId}`));
+    await page.goto('/app');
+    await waitForAppListingReady(page);
 
     await page.keyboard.press(`${paletteModifier()}+K`);
     // /app also renders a page-level search input with the same placeholder; the
@@ -1869,11 +1929,19 @@ test.describe('ephemeral chatroom /app listing', { tag: [TAG_DOWNSTREAM] }, () =
               await expect(group).toHaveAttribute('data-surface', surface);
               await expect(group).toHaveClass(surface === 'card' ? /border-t/ : /border-b/);
               await expectNoHorizontalScroll(page);
+              await expectListingGroupGeometry(group, surface, viewport.width);
 
               if (surface === 'card') {
-                const cardSurface = page.locator(
-                  `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.chatroomId}"] [data-testid="chatroom-card-surface"]`
+                const cardCell = page.locator(
+                  `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.chatroomId}"]`
                 );
+                const expectedCellWidth = DESKTOP_CARD_CELL_WIDTH[viewport.width];
+                if (expectedCellWidth !== undefined) {
+                  const cellBox = await cardCell.boundingBox();
+                  expect(cellBox).not.toBeNull();
+                  expect(Math.abs(cellBox!.width - expectedCellWidth)).toBeLessThanOrEqual(1);
+                }
+                const cardSurface = cardCell.locator('[data-testid="chatroom-card-surface"]');
                 const parentName = cardSurface.locator('[role="button"] span.text-xs').first();
                 await expectListingRowsAttached(group, cardSurface, parentName, viewport.width);
               } else {
@@ -2006,6 +2074,38 @@ test.describe('ephemeral chatroom /app listing', { tag: [TAG_DOWNSTREAM] }, () =
           expect(sizes['dark-table']).toEqual(sizes['light-table']);
         });
       }
+    }
+  );
+
+  test(
+    'keeps the child name aligned with the parent name column in the table view at 1024px',
+    { tag: [TAG_MAIN] },
+    async ({ authenticatedPage: page }) => {
+      await page.setViewportSize({ width: 1024, height: 1000 });
+      const room = await createChatroom(page);
+      await seedSingleReadyChild(room, 'Aligned child');
+      await page.goto('/app');
+      await waitForAppListingReady(page);
+      await page.getByTitle('Table view').click();
+
+      const group = page.locator(
+        `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.chatroomId}"]`
+      );
+      await expect(group).toBeVisible({ timeout: 15_000 });
+      await expect(group).toHaveAttribute('data-surface', 'table');
+      const childName = group
+        .locator('[data-testid="ephemeral-child-row"][data-phase="ready"] [role="button"] > span')
+        .first();
+      const parentName = group
+        .locator('xpath=preceding-sibling::*[1]')
+        .locator('span.text-xs')
+        .first();
+      const childBox = await childName.boundingBox();
+      const parentBox = await parentName.boundingBox();
+      expect(childBox).not.toBeNull();
+      expect(parentBox).not.toBeNull();
+      expect(Math.abs(childBox!.x - parentBox!.x)).toBeLessThanOrEqual(1);
+      await expectNoHorizontalScroll(page);
     }
   );
 });
@@ -2267,28 +2367,59 @@ test.describe(
     test.use({ viewport: { width: 1024, height: 1000 } });
     test.describe.configure({ timeout: 120_000 });
 
-    test('renders no listing child group at 1024px and wider in either view', async ({
+    test('renders the listing child group at 1024px and wider in either view', async ({
       authenticatedPage: page,
     }) => {
       const room = await createChatroom(page);
       await seedAllPhases(room);
       await page.goto('/app');
 
-      await expect(page.locator('[data-testid="chatroom-card-cell"]').first()).toBeVisible({
-        timeout: 15_000,
-      });
-      await expect(page.getByTestId('listing-ephemeral-children')).toHaveCount(0);
-      await expect(page.getByTestId('ephemeral-child-row')).toHaveCount(0);
+      const cell = page.locator(
+        `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.chatroomId}"]`
+      );
+      await expect(cell).toBeVisible({ timeout: 15_000 });
+      const cardSurface = cell.locator('[data-testid="chatroom-card-surface"]');
+      const group = page.locator(
+        `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.chatroomId}"]`
+      );
+      await expect(group).toBeVisible({ timeout: 15_000 });
+      await expect(group).toHaveAttribute('data-surface', 'card');
+      const parentName = cardSurface.locator('[role="button"] span.text-xs').first();
+      await expectListingRowsAttached(group, cardSurface, parentName, 1024);
+      const rowBox = await group
+        .locator('[data-testid="ephemeral-child-row"][data-phase="ready"]')
+        .boundingBox();
+      const cardBox = await cardSurface.boundingBox();
+      expect(rowBox).not.toBeNull();
+      expect(cardBox).not.toBeNull();
+      expect(rowBox!.x + rowBox!.width).toBeLessThanOrEqual(cardBox!.x + cardBox!.width + 0.5);
+      const cellBox = await cell.boundingBox();
+      expect(cellBox).not.toBeNull();
+      expect(Math.abs(cellBox!.width - 480)).toBeLessThanOrEqual(1);
       await expectNoHorizontalScroll(page);
 
       await page.getByTitle('Table view').click();
       await expect(page.getByText('Name', { exact: true })).toBeVisible();
-      await expect(page.getByTestId('listing-ephemeral-children')).toHaveCount(0);
-      await expect(page.getByTestId('ephemeral-child-row')).toHaveCount(0);
+      await expect(group).toBeVisible({ timeout: 15_000 });
+      await expect(group).toHaveAttribute('data-surface', 'table');
+      const table = group.locator('xpath=..');
+      const tableParentName = group
+        .locator('xpath=preceding-sibling::*[1]')
+        .locator('span.text-xs')
+        .first();
+      await expectListingRowsAttached(group, table, tableParentName, 1024);
+      const childName = group
+        .locator('[data-testid="ephemeral-child-row"][data-phase="ready"] [role="button"] > span')
+        .first();
+      const childNameBox = await childName.boundingBox();
+      const tableParentNameBox = await tableParentName.boundingBox();
+      expect(childNameBox).not.toBeNull();
+      expect(tableParentNameBox).not.toBeNull();
+      expect(Math.abs(childNameBox!.x - tableParentNameBox!.x)).toBeLessThanOrEqual(1);
       await expectNoHorizontalScroll(page);
     });
 
-    test('renders no cleanup recovery group at 1024px in either view', async ({
+    test('renders the cleanup recovery group at 1024px in either view', async ({
       authenticatedPage: page,
     }) => {
       const room = await createChatroom(page);
@@ -2298,13 +2429,28 @@ test.describe(
       await expect(page.locator('[data-testid="chatroom-card-cell"]').first()).toBeVisible({
         timeout: 15_000,
       });
-      await expect(page.getByTestId('listing-ephemeral-children')).toHaveCount(0);
-      await expect(page.getByRole('group', { name: 'Failed workspace cleanup' })).toHaveCount(0);
+      const group = page.locator(
+        `[data-testid="listing-ephemeral-children"][data-parent-chatroom-id="${room.chatroomId}"]`
+      );
+      await expect(group).toBeVisible({ timeout: 15_000 });
+      await expect(group.getByTestId('ephemeral-child-row')).toHaveCount(1);
+      const recovery = group.getByRole('group', { name: 'Failed workspace cleanup' });
+      await expect(recovery).toBeVisible();
+      await expect(recovery.getByTestId('ephemeral-cleanup-recovery-item')).toHaveCount(2);
+      const retry = recovery.getByRole('button', {
+        name: `Retry workspace cleanup for ${RECOVERY_NAMES.failedNew}`,
+      });
+      await expect(retry).toBeVisible();
+      await expectNoHorizontalScroll(page);
 
       await page.getByTitle('Table view').click();
       await expect(page.getByText('Name', { exact: true })).toBeVisible();
-      await expect(page.getByTestId('listing-ephemeral-children')).toHaveCount(0);
-      await expect(page.getByRole('group', { name: 'Failed workspace cleanup' })).toHaveCount(0);
+      await expect(group).toBeVisible({ timeout: 15_000 });
+      await expect(group).toHaveAttribute('data-surface', 'table');
+      await expect(group.getByTestId('ephemeral-child-row')).toHaveCount(1);
+      await expect(recovery).toBeVisible();
+      await expect(recovery.getByTestId('ephemeral-cleanup-recovery-item')).toHaveCount(2);
+      await expect(retry).toBeVisible();
       await expectNoHorizontalScroll(page);
     });
   }
