@@ -1179,7 +1179,10 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
       const long = option(ids.long);
       const longBranch = long.getByTestId('chatroom-switcher-child-branch');
       await expect(longBranch).toHaveText(LONG_BRANCH);
-      expect(await longBranch.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+      // The 600px dialog shows the whole branch text at 1440px; only 360px truncates.
+      expect(await longBranch.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
+        width === 360
+      );
       await expectOptionHeight(long, 46);
       if (width === 360) {
         const identityWidth = await longBranch.evaluate(
