@@ -16,6 +16,7 @@ import { MASKED_BRANCH } from '../../components/ephemeral/ephemeralRowState';
 import { PrivacyModeToggle } from '../../components/PrivacyModeToggle';
 import { ChatroomListingProvider } from '../../context/ChatroomListingContext';
 import { PrivacyModeProvider, usePrivacyMode } from '../../context/PrivacyModeContext';
+import type { WorkspaceGitState } from '../types/git';
 
 import {
   CHILD_ID,
@@ -30,7 +31,7 @@ const BRANCH = 'feat/invoices';
 
 const mockUseIsDesktop = vi.fn();
 const mockUseChatroomWorkspace = vi.fn();
-const mockUseWorkspaceGit = vi.fn();
+const mockUseWorkspaceGit = vi.fn<() => WorkspaceGitState>();
 
 vi.mock('convex/react', async (importOriginal) => ({
   ...(await importOriginal<typeof ConvexReact>()),
@@ -118,12 +119,16 @@ function renderOpenChatroom() {
   );
 }
 
-/** Marks the parent main room sensitive. */
-function seedSensitiveParent() {
-  seedOfflineParentAndIdleRoom();
+function markParentSensitive() {
   listingState.mainChatrooms = listingState.mainChatrooms.map((room) =>
     room._id === PARENT_ID ? { ...room, sensitive: true } : room
   );
+}
+
+/** Marks the parent main room sensitive. */
+function seedSensitiveParent() {
+  seedOfflineParentAndIdleRoom();
+  markParentSensitive();
 }
 
 /**
@@ -138,11 +143,7 @@ function seedBranchChild({
   childSensitive?: boolean;
 } = {}) {
   seedOfflineParentAndIdleRoom();
-  if (parentSensitive) {
-    listingState.mainChatrooms = listingState.mainChatrooms.map((room) =>
-      room._id === PARENT_ID ? { ...room, sensitive: true } : room
-    );
-  }
+  if (parentSensitive) markParentSensitive();
   const child = {
     ...childRow(CHILD_ID, PARENT_ID, 'Child room'),
     branch: BRANCH,

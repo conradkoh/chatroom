@@ -9,13 +9,14 @@ import {
   shouldSuppressWorkspaceBottomBarSafeArea,
 } from './WorkspaceBottomBar';
 import { MASKED_BRANCH } from '../../components/ephemeral/ephemeralRowState';
+import type { WorkspaceGitState } from '../types/git';
 
 const mockUseIsDesktop = vi.fn();
 const mockUseKeyboardInset = vi.fn(); // raw visualViewport inset (Android)
 const mockUseViewportOffsetTop = vi.fn(); // raw visualViewport offsetTop (iOS)
 const mockUseViewportScale = vi.fn(); // visualViewport.scale (pinch-zoom factor)
 const mockUseChatroomWorkspace = vi.fn();
-const mockUseWorkspaceGit = vi.fn();
+const mockUseWorkspaceGit = vi.fn<() => WorkspaceGitState>();
 
 vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => mockUseIsDesktop() }));
 vi.mock('../../features/switch-workspace/SwitchWorkspaceDialog', () => ({
@@ -504,7 +505,9 @@ describe('WorkspaceBottomBar branch display', () => {
     state: 'OPEN',
   };
 
-  function gitAvailable(overrides: Record<string, unknown> = {}) {
+  type AvailableGitState = Extract<WorkspaceGitState, { status: 'available' }>;
+
+  function gitAvailable(overrides: Partial<AvailableGitState> = {}): AvailableGitState {
     return {
       status: 'available',
       branch: 'feat/invoices',
