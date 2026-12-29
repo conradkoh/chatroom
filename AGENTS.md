@@ -179,15 +179,15 @@ pnpm migrate
 
 ### Local gates
 
-| Gate                                                                                    | Runs                                                                                                                                            |
-| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Commit — `.husky/pre-commit`                                                            | Upstream modification guard; Convex codegen and staging generated bindings; `lint-staged`; local `fallow audit` when Fallow is installed.       |
-| Push — `.husky/pre-push`                                                                | `pnpm run typecheck` on every push.                                                                                                             |
-| Pull request to `master` — `.github/workflows/ci.yml`                                   | Lint, typecheck, all workspace test suites (`pnpm test`), and script tests (`pnpm test:scripts`).                                               |
-| Pull request to `master` — `.github/workflows/e2e.yml`                                  | Repository-owned E2E suite: `@upstream` in the template repository, `@downstream` in forks; skips execution if the selected suite has no specs. |
-| Matching-path push to `master` or manual dispatch — `.github/workflows/deploy-prod.yml` | Workspace and script tests when present, before backend deployment. Push paths include `scripts/**` and exclude docs-only changes.              |
+| Gate                                                                                    | Runs                                                                                                                                                                        |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Commit — `.husky/pre-commit`                                                            | Upstream modification guard; Convex codegen when staged codegen inputs change and staging generated bindings; `lint-staged`; local `fallow audit` when Fallow is installed. |
+| Push — `.husky/pre-push`                                                                | `pnpm run typecheck` on every push.                                                                                                                                         |
+| Pull request to `master` — `.github/workflows/ci.yml`                                   | Lint, typecheck, Convex codegen staleness check, all workspace test suites (`pnpm test`), and script tests (`pnpm test:scripts`).                                           |
+| Pull request to `master` — `.github/workflows/e2e.yml`                                  | Repository-owned E2E suite: `@upstream` in the template repository, `@downstream` in forks; skips execution if the selected suite has no specs.                             |
+| Matching-path push to `master` or manual dispatch — `.github/workflows/deploy-prod.yml` | Workspace and script tests when present, before backend deployment. Push paths include `scripts/**` and exclude docs-only changes.                                          |
 
-At commit time, Convex codegen runs in the Docker container first. It falls back to host codegen when Docker is unreachable and a deployment selection exists. Without either, it prints one warning and skips. See [docs/developer/convex-codegen-container.md](docs/developer/convex-codegen-container.md).
+Convex codegen runs at commit time only when staged files change codegen inputs. The container path isolates each run in its own Compose project and keeps the codegen image between runs. Every step has a timeout; a hook timeout prints one warning and does not block the commit. Set `CONVEX_CODEGEN_SKIP=1` to skip the run. CI runs codegen with `--strict`, without the hook timeout, and fails the pull request when codegen cannot run or when `services/backend/convex/_generated` is stale. See [docs/developer/convex-codegen-container.md](docs/developer/convex-codegen-container.md).
 
 Tests and E2E run in CI; neither local hook runs them. See [E2E testing conventions](docs/developer/e2e-testing.md) for suite ownership and manual commands.
 

@@ -4,7 +4,17 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'bun:test';
 import ts from 'typescript';
 
-type TurboConfig = { tasks: Record<string, { passThroughEnv?: string[] }> };
+import { CODEGEN_INPUT_PATHSPECS } from './convex-codegen';
+
+type TurboTask = {
+  passThroughEnv?: string[];
+  inputs?: string[];
+};
+
+type TurboConfig = {
+  globalDependencies?: string[];
+  tasks: Record<string, TurboTask>;
+};
 
 /** turbo.json is JSONC. The TypeScript config parser accepts comments and trailing commas. */
 function readTurboConfig(): TurboConfig {
@@ -50,11 +60,41 @@ const CODEGEN_SELECTION_ENV_NAMES = [
   'CONVEX_SELF_HOSTED_ADMIN_KEY',
 ];
 
+/** Map the backend codegen task inputs to repository-relative staged pathspecs. */
+function codegenInputPathspecs(): string[] {
+  const inputs = turboConfig.tasks.codegen?.inputs ?? [];
+  return inputs.map((input) => {
+    if (input.startsWith('!')) {
+      return `:(exclude)services/backend/${input.slice(1).replace(/\/\*\*$/, '')}`;
+    }
+    return `services/backend/${input.replace(/\/\*\*$/, '')}`;
+  });
+}
+
 describe('turbo.json codegen task', () => {
   it('passes every Convex deployment selection env name through turbo', () => {
     const passThrough = turboConfig.tasks.codegen?.passThroughEnv ?? [];
     for (const name of CODEGEN_SELECTION_ENV_NAMES) {
       expect(passThrough).toContain(name);
     }
+  });
+
+  it('passes the in-container codegen flag through turbo', () => {
+    const passThrough = turboConfig.tasks.codegen?.passThroughEnv ?? [];
+    expect(passThrough).toContain('CONVEX_CODEGEN_IN_CONTAINER');
+  });
+
+  it('maps the codegen inputs and global dependency to the staged hook pathspecs', () => {
+    expect(turboConfig.tasks.codegen?.inputs).toEqual([
+      'convex/**',
+      '!convex/_generated/**',
+      'package.json',
+    ]);
+    expect(turboConfig.globalDependencies).toContain('pnpm-lock.yaml');
+
+    const globalPathspecs = (turboConfig.globalDependencies ?? []).filter(
+      (dependency) => dependency === 'pnpm-lock.yaml'
+    );
+    expect([...CODEGEN_INPUT_PATHSPECS]).toEqual([...codegenInputPathspecs(), ...globalPathspecs]);
   });
 });
