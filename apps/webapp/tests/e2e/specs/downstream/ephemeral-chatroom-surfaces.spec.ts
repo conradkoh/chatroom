@@ -401,8 +401,18 @@ const APP_LISTING_VIEWPORTS = [
   { name: 'laptop', width: 1024, height: 768 },
   { name: 'xl', width: 1280, height: 1000 },
   { name: 'desktop', width: 1440, height: 1000 },
+  { name: '2xl', width: 1536, height: 1000 },
   { name: 'wide', width: 1920, height: 1080 },
 ] as const;
+
+/** Card cell width at each desktop viewport, from the design drawings. */
+const DESKTOP_CARD_CELL_WIDTH: Record<number, number> = {
+  1024: 480,
+  1280: 400,
+  1440: 453,
+  1536: 360,
+  1920: 456,
+};
 
 type ListingSurface = 'card' | 'table';
 type ListingTheme = 'light' | 'dark';
@@ -469,6 +479,33 @@ async function expectListingRowsAttached(
     .locator('[data-testid="ephemeral-child-row"][data-phase="failed"]')
     .getByRole('button', { name: 'Retry setup' });
   expectSquareBox(await retry.boundingBox(), 28);
+}
+
+/**
+ * The group's computed inset and guide widths. The card group sits 16px in with
+ * a 1px top divider. The table group sits 16px in below 1024px and 37px in at
+ * 1024px and wider; the guide adds the 1px left border.
+ */
+async function expectListingGroupGeometry(
+  group: Locator,
+  surface: ListingSurface,
+  viewportWidth: number
+): Promise<void> {
+  const style = await group.evaluate((el) => {
+    const computed = getComputedStyle(el);
+    return {
+      marginLeft: computed.marginLeft,
+      borderLeftWidth: computed.borderLeftWidth,
+      borderTopWidth: computed.borderTopWidth,
+    };
+  });
+  expect(style.borderLeftWidth).toBe('1px');
+  if (surface === 'card') {
+    expect(style.marginLeft).toBe('16px');
+    expect(style.borderTopWidth).toBe('1px');
+    return;
+  }
+  expect(style.marginLeft).toBe(viewportWidth >= 1024 ? '37px' : '16px');
 }
 
 async function listingThemeColors(
@@ -1892,11 +1929,19 @@ test.describe('ephemeral chatroom /app listing', { tag: [TAG_DOWNSTREAM] }, () =
               await expect(group).toHaveAttribute('data-surface', surface);
               await expect(group).toHaveClass(surface === 'card' ? /border-t/ : /border-b/);
               await expectNoHorizontalScroll(page);
+              await expectListingGroupGeometry(group, surface, viewport.width);
 
               if (surface === 'card') {
-                const cardSurface = page.locator(
-                  `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.chatroomId}"] [data-testid="chatroom-card-surface"]`
+                const cardCell = page.locator(
+                  `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.chatroomId}"]`
                 );
+                const expectedCellWidth = DESKTOP_CARD_CELL_WIDTH[viewport.width];
+                if (expectedCellWidth !== undefined) {
+                  const cellBox = await cardCell.boundingBox();
+                  expect(cellBox).not.toBeNull();
+                  expect(Math.abs(cellBox!.width - expectedCellWidth)).toBeLessThanOrEqual(1);
+                }
+                const cardSurface = cardCell.locator('[data-testid="chatroom-card-surface"]');
                 const parentName = cardSurface.locator('[role="button"] span.text-xs').first();
                 await expectListingRowsAttached(group, cardSurface, parentName, viewport.width);
               } else {
