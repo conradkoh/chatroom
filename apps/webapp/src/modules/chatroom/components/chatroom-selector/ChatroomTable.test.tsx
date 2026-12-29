@@ -210,6 +210,17 @@ describe('ChatroomTable actions', () => {
   });
 });
 
+describe('ChatroomTable row accessibility', () => {
+  it('exposes only the favorite and actions buttons inside the row', () => {
+    renderTable(makeChatroom());
+    const row = screen.getByTestId('chatroom-table-row');
+
+    // The favorite toggle and the Chatroom actions trigger. The wrappers that
+    // stop cell clicks from selecting the row are not controls.
+    expect(within(row).getAllByRole('button')).toHaveLength(2);
+  });
+});
+
 describe('ChatroomTable tap feedback', () => {
   it('marks the tapped row as opening before the chatroom screen arrives', () => {
     const { onSelect } = renderTable(makeChatroom());
