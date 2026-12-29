@@ -62,8 +62,15 @@ the two kinds apart without a second query.
 children newest first. Each child carries its name, optional `branch`, the
 derived phase, the failure category and step when there is one, the delete
 reason when there is one, the credential warning code when there is one,
-`missingParent`, `archived`, `hasUnread`, and optional `cleanupState`. A legacy
-`machineId` on an old setup row may still be present until Phase 2.
+`missingParent`, `archived`, `hasUnread`, `sensitive`, `effectiveSensitive`, and
+optional `cleanupState`. A legacy `machineId` on an old setup row may still be
+present until Phase 2.
+
+Each child carries its own `sensitive` mark and the derived
+`effectiveSensitive` value. The effective value is the child's own mark OR its
+parent main chatroom's mark, computed at read time; nothing stores it. The
+create path does not copy `sensitive` from the parent. Clearing the parent mark
+leaves the child's own mark unchanged.
 
 `chatrooms.listOwnedEphemeralChildren()` returns every ephemeral child the
 caller owns, newest first. Each row is the `listEphemeralChildren` child view
