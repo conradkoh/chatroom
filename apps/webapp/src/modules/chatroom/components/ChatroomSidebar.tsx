@@ -3,12 +3,21 @@
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
-import { Archive, ChevronDown, Mail, MailOpen, MessageSquare, Star } from 'lucide-react';
+import {
+  Archive,
+  ChevronDown,
+  Eye,
+  EyeOff,
+  Mail,
+  MailOpen,
+  MessageSquare,
+  Star,
+} from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import React, { memo, useCallback, useMemo, useRef, useState } from 'react';
 
 import { createChatroomSelectKeyDown } from './chatroom-select-keydown';
-import { CHATROOM_MENU } from './chatroomMenuCopy';
+import { CHATROOM_MENU, CHATROOM_SENSITIVE_FEEDBACK } from './chatroomMenuCopy';
 import { ChatroomSidebarAgentActions } from './ChatroomSidebarAgentActions';
 import { ChatroomSidebarSkeleton } from './ChatroomSidebarSkeleton';
 import { EphemeralChildren } from './ephemeral/EphemeralChildren';
@@ -34,6 +43,7 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
+import { describeError } from '@/lib/errors';
 
 interface ChatroomSidebarItemProps {
   chatroom: ChatroomWithStatus;
@@ -129,12 +139,16 @@ function ChatroomSidebarItemTrigger({
 function ChatroomSidebarItemMenu({
   isCompleted,
   hasUnread,
+  sensitive,
   onToggleReadStatus,
+  onToggleSensitive,
   onArchive,
 }: {
   isCompleted: boolean;
   hasUnread: boolean;
+  sensitive: boolean;
   onToggleReadStatus: () => void;
+  onToggleSensitive: () => void;
   onArchive: () => void;
 }) {
   return (
@@ -154,6 +168,19 @@ function ChatroomSidebarItemMenu({
           )}
         </ContextMenuItem>
       )}
+      <ContextMenuItem onSelect={onToggleSensitive} className="rounded-none">
+        {sensitive ? (
+          <>
+            <Eye size={14} />
+            {CHATROOM_MENU.clearSensitive}
+          </>
+        ) : (
+          <>
+            <EyeOff size={14} />
+            {CHATROOM_MENU.markSensitive}
+          </>
+        )}
+      </ContextMenuItem>
       {!isCompleted && (
         <ContextMenuItem onSelect={onArchive} className="rounded-none">
           <Archive size={14} />
@@ -175,8 +202,9 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
   const triggerRef = useRef<HTMLDivElement>(null);
   const markAsRead = useSessionMutation(api.chatrooms.markAsRead);
   const markAsUnread = useSessionMutation(api.chatrooms.markAsUnread);
+  const setSensitive = useSessionMutation(api.chatrooms.setSensitive);
   const { status: chatroomStatus } = useChatroomStatus(chatroom._id);
-  const { feedback, report, clear } = useReportFeedback();
+  const { feedback, report, clear, show } = useReportFeedback();
 
   const handleArchive = useCallback(() => {
     setArchiveDialogOpen(true);
@@ -197,6 +225,18 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
       console.error('Failed to update read status:', error);
     }
   }, [chatroom.hasUnread, chatroom._id, markAsRead, markAsUnread]);
+
+  const handleToggleSensitive = useCallback(async () => {
+    clear();
+    try {
+      await setSensitive({
+        chatroomId: chatroom._id as Id<'chatroom_rooms'>,
+        sensitive: !chatroom.sensitive,
+      });
+    } catch (error) {
+      show('error', describeError(error, { fallback: CHATROOM_SENSITIVE_FEEDBACK.failed }).message);
+    }
+  }, [chatroom._id, chatroom.sensitive, clear, setSensitive, show]);
 
   const isCompleted = isChatroomCompleted(chatroom, chatroomStatus?.state);
 
@@ -221,7 +261,9 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
         <ChatroomSidebarItemMenu
           isCompleted={isCompleted}
           hasUnread={chatroom.hasUnread}
+          sensitive={chatroom.sensitive}
           onToggleReadStatus={handleToggleReadStatus}
+          onToggleSensitive={handleToggleSensitive}
           onArchive={handleArchive}
         />
       </ContextMenu>

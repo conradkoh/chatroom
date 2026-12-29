@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EphemeralChildRow } from './EphemeralChildRow';
+import { MASKED_BRANCH } from './ephemeralRowState';
 import type { EphemeralChild } from './types';
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
@@ -12,6 +13,7 @@ const {
   mockDeleteChild,
   mockMarkAsRead,
   mockMarkAsUnread,
+  mockSetSensitive,
   mockRetryCleanup,
   mockArchive,
 } = vi.hoisted(() => ({
@@ -20,6 +22,7 @@ const {
   mockDeleteChild: vi.fn(async () => undefined),
   mockMarkAsRead: vi.fn(async () => undefined),
   mockMarkAsUnread: vi.fn(async () => undefined),
+  mockSetSensitive: vi.fn(async () => ({ sensitive: true })),
   mockRetryCleanup: vi.fn(async () => undefined),
   mockArchive: vi.fn(async () => ({ success: true, disabledPromptCount: 0 })),
 }));
@@ -31,6 +34,7 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       deleteEphemeralChatroom: { name: 'deleteEphemeralChatroom' },
       markAsRead: { name: 'markAsRead' },
       markAsUnread: { name: 'markAsUnread' },
+      setSensitive: { name: 'setSensitive' },
       archive: { name: 'archive' },
       getLifecycleImpacts: { name: 'getLifecycleImpacts' },
       retryEphemeralArchiveCleanup: { name: 'retryEphemeralArchiveCleanup' },
@@ -50,6 +54,7 @@ const SESSION_MUTATIONS = {
   deleteEphemeralChatroom: mockDeleteChild,
   markAsRead: mockMarkAsRead,
   markAsUnread: mockMarkAsUnread,
+  setSensitive: mockSetSensitive,
   retryEphemeralArchiveCleanup: mockRetryCleanup,
   archive: mockArchive,
   stopAllCommandRunsForChatroom: vi.fn(async () => undefined),
@@ -164,6 +169,7 @@ describe('EphemeralChildRow', () => {
       >
         <div
           class="group/child pl-3 pr-3 py-1.5 flex items-center gap-2 border-b border-chatroom-border border-l-2 border-l-transparent bg-chatroom-bg-ephemeral"
+          data-slot="context-menu-trigger"
         >
           <span
             aria-hidden="true"
@@ -246,7 +252,48 @@ describe('EphemeralChildRow', () => {
           </div>
           <span
             class="flex shrink-0 items-center gap-0.5"
-          />
+          >
+            <button
+              aria-expanded="false"
+              aria-haspopup="menu"
+              aria-label="Chatroom actions"
+              class="flex h-7 w-7 shrink-0 items-center justify-center text-chatroom-text-muted transition-colors hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary"
+              data-slot="dropdown-menu-trigger"
+              id="base-ui-_r_a_"
+              tabindex="0"
+              type="button"
+            >
+              <svg
+                aria-hidden="true"
+                class="lucide lucide-ellipsis-vertical"
+                fill="none"
+                height="14"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+                width="14"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="1"
+                />
+                <circle
+                  cx="12"
+                  cy="5"
+                  r="1"
+                />
+                <circle
+                  cx="12"
+                  cy="19"
+                  r="1"
+                />
+              </svg>
+            </button>
+          </span>
         </div>
         <p
           class="px-3 pb-2 text-xs leading-4 text-chatroom-text-muted line-clamp-2"
@@ -565,17 +612,130 @@ describe('EphemeralChildRow', () => {
     expect(screen.queryByRole('menuitem', { name: 'Mark as Unread' })).toBeNull();
   });
 
-  it('opens no menu for deleting, delete-failed and pending archived', () => {
+  it('labels the nested sensitive item from the child own flag and its target state icon', () => {
+    renderRow({ phase: 'ready', sensitive: false }, { status: status() });
+    openContextMenu();
+    const mark = screen.getByRole('menuitem', { name: 'Mark as Sensitive' });
+    expect(mark.querySelector('.lucide-eye-off')).not.toBeNull();
+    expect(mark.querySelector('svg')).toHaveAttribute('width', '14');
+    cleanup();
+
+    renderRow({ phase: 'ready', sensitive: true }, { status: status() });
+    openContextMenu();
+    const clear = screen.getByRole('menuitem', { name: 'Clear Sensitive Mark' });
+    expect(clear.querySelector('.lucide-eye')).not.toBeNull();
+    expect(clear.querySelector('svg')).toHaveAttribute('width', '14');
+  });
+
+  it('calls setSensitive with the flipped own value from the nested menu', async () => {
+    renderRow({ phase: 'ready', sensitive: false }, { status: status() });
+    openContextMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as Sensitive' }));
+    await waitFor(() =>
+      expect(mockSetSensitive).toHaveBeenCalledWith({ chatroomId: 'child-1', sensitive: true })
+    );
+    cleanup();
+
+    mockSetSensitive.mockClear();
+    renderRow({ phase: 'ready', sensitive: true }, { status: status() });
+    openContextMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear Sensitive Mark' }));
+    await waitFor(() =>
+      expect(mockSetSensitive).toHaveBeenCalledWith({ chatroomId: 'child-1', sensitive: false })
+    );
+  });
+
+  it.each(['panel', 'listing'] as const)(
+    'offers the sensitive item in the %s dropdown menu',
+    async (density) => {
+      renderRow({ phase: 'ready', sensitive: true }, { status: status(), density });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
+      expect(screen.getByRole('menuitem', { name: 'Clear Sensitive Mark' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Mark as Sensitive' })).toBeNull();
+
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Clear Sensitive Mark' }));
+      await waitFor(() =>
+        expect(mockSetSensitive).toHaveBeenCalledWith({ chatroomId: 'child-1', sensitive: false })
+      );
+    }
+  );
+
+  it.each(['nested', 'panel', 'listing'] as const)(
+    'renders the mask and no raw branch anywhere in the %s row',
+    (density) => {
+      renderRow(
+        { phase: 'ready', branch: 'feat/invoices', effectiveSensitive: true },
+        { status: status(), density }
+      );
+
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(MASKED_BRANCH);
+      expect(row().textContent).not.toContain('feat/invoices');
+      expect(row().outerHTML).not.toContain('feat/invoices');
+      for (const element of [row(), ...row().querySelectorAll('*')]) {
+        for (const attribute of element.getAttributeNames()) {
+          expect(element.getAttribute(attribute)).not.toContain('feat/invoices');
+        }
+      }
+    }
+  );
+
+  it('shows Mark as Sensitive for an inherited mask while its branch stays masked', () => {
+    renderRow(
+      {
+        phase: 'ready',
+        branch: 'feat/invoices',
+        sensitive: false,
+        effectiveSensitive: true,
+      },
+      { status: status() }
+    );
+
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(MASKED_BRANCH);
+    openContextMenu();
+    expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Clear Sensitive Mark' })).toBeNull();
+  });
+
+  it('keeps the old mark state and reports a failed sensitive write inline', async () => {
+    mockSetSensitive.mockRejectedValueOnce(new Error('offline'));
+    renderRow({ phase: 'ready', branch: 'feat/invoices', sensitive: false }, { status: status() });
+
+    openContextMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as Sensitive' }));
+
+    await waitFor(() => {
+      const feedback = screen.getByTestId('ephemeral-child-feedback');
+      expect(feedback).toHaveAttribute('role', 'alert');
+      expect(feedback).toHaveTextContent('Could not update the sensitive mark. Try again.');
+    });
+    expect(screen.queryByText(MASKED_BRANCH)).toBeNull();
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices');
+
+    openContextMenu();
+    expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
+  });
+
+  it('opens no menu for deleting and delete-failed but offers the sensitive item on archived rows', () => {
     for (const overrides of [
       { phase: 'deleting' as const },
       { phase: 'delete-failed' as const, deleteError: 'host-offline' },
-      { phase: 'deleting' as const, archived: true, cleanupState: 'pending' as const },
     ]) {
       const { unmount } = render(<EphemeralChildRow child={child(overrides)} onOpen={vi.fn()} />);
       fireEvent.contextMenu(screen.getByText('Alpha copy'));
       expect(screen.queryByRole('menuitem')).toBeNull();
       unmount();
     }
+
+    render(
+      <EphemeralChildRow
+        child={child({ phase: 'deleting', archived: true, cleanupState: 'pending' })}
+        onOpen={vi.fn()}
+      />
+    );
+    fireEvent.contextMenu(screen.getByText('Alpha copy'));
+    expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Archive Chat' })).toBeNull();
   });
 
   it('archives only after the dialog confirms', async () => {

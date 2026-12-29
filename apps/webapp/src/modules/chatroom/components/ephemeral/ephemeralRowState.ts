@@ -60,6 +60,8 @@ export interface EphemeralChildRowModel {
     canToggleRead: boolean;
     canArchive: boolean;
     canRetryCleanup: boolean;
+    /** False only for a non-archived child in deleting or delete-failed. */
+    canMarkSensitive: boolean;
   };
   /** True when at least one item exists. A row with no items attaches no menu and no `aria-haspopup`. */
   hasMenu: boolean;
@@ -71,8 +73,8 @@ function phaseWord(child: EphemeralChild): string | null {
 }
 
 /**
- * The one masked-branch text. It encodes no branch length or content. The
- * uiux-engineer review sets the final literal; tests compare to this symbol.
+ * The one masked-branch text. Six U+2022 bullets: no branch length, no branch
+ * content. Every masked surface renders this constant.
  */
 // fallow-ignore-next-line unused-export
 export const MASKED_BRANCH = '••••••';
@@ -210,6 +212,8 @@ export function getEphemeralChildRowModel(
   const note = archived ? cleanupNote(child) : phaseNote(child);
   const normalItems = !archived && child.phase !== 'deleting' && child.phase !== 'delete-failed';
   const canRetryCleanup = archived && child.cleanupState === 'failed';
+  // Archived rows keep the sensitive item. Non-archived deleting rows keep no menu at all.
+  const canMarkSensitive = archived || normalItems;
 
   return {
     archived,
@@ -227,8 +231,9 @@ export function getEphemeralChildRowModel(
       canToggleRead: normalItems,
       canArchive: normalItems,
       canRetryCleanup,
+      canMarkSensitive,
     },
-    hasMenu: normalItems || canRetryCleanup,
+    hasMenu: normalItems || canRetryCleanup || canMarkSensitive,
   };
 }
 

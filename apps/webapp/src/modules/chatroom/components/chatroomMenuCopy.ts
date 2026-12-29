@@ -3,4 +3,11 @@ export const CHATROOM_MENU = {
   markAsRead: 'Mark as Read',
   markAsUnread: 'Mark as Unread',
   archive: 'Archive Chat',
+  markSensitive: 'Mark as Sensitive',
+  clearSensitive: 'Clear Sensitive Mark',
+} as const;
+
+/** The one inline failure line for a failed sensitive-mark write. Both row surfaces read it. */
+export const CHATROOM_SENSITIVE_FEEDBACK = {
+  failed: 'Could not update the sensitive mark. Try again.',
 } as const;
