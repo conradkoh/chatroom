@@ -6,6 +6,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildChatroomSwitcherRows,
+  CHATROOM_SWITCHER_CHILD_BRANCH_ROW_HEIGHT,
+  CHATROOM_SWITCHER_ITEM_ROW_HEIGHT,
+  getChatroomSwitcherChildRowHeight,
   getChatroomSwitcherKeywords,
   getEphemeralChildSwitcherName,
   getOnlineChatroomIds,
@@ -560,5 +563,48 @@ describe('getEphemeralChildSwitcherName', () => {
     expect(getEphemeralChildSwitcherName(makeChild('child-a', 'c1', { name: undefined }))).toBe(
       'Ephemeral chatroom'
     );
+  });
+});
+
+describe('getChatroomSwitcherChildRowHeight', () => {
+  it('keeps the 32 px item height when a child shows no branch line', () => {
+    expect(getChatroomSwitcherChildRowHeight(makeChild('child-a', 'c1'))).toBe(32);
+    expect(getChatroomSwitcherChildRowHeight(makeChild('child-a', 'c1', { branch: '   ' }))).toBe(
+      32
+    );
+    expect(
+      getChatroomSwitcherChildRowHeight(
+        makeChild('child-a', 'c1', { phase: 'preparing', branch: 'feat/invoices' })
+      )
+    ).toBe(32);
+    expect(
+      getChatroomSwitcherChildRowHeight(
+        makeChild('child-a', 'c1', { phase: 'starting', branch: 'feat/invoices' })
+      )
+    ).toBe(32);
+    expect(
+      getChatroomSwitcherChildRowHeight(
+        makeChild('child-a', 'c1', { archived: true, branch: 'feat/invoices' })
+      )
+    ).toBe(32);
+  });
+
+  it('returns the 46 px branch height for a child that shows a branch line', () => {
+    expect(
+      getChatroomSwitcherChildRowHeight(makeChild('child-a', 'c1', { branch: 'feat/invoices' }))
+    ).toBe(46);
+    expect(
+      getChatroomSwitcherChildRowHeight(
+        makeChild('child-a', 'c1', { phase: 'failed', branch: 'fix/login' })
+      )
+    ).toBe(46);
+    expect(getChatroomSwitcherChildRowHeight(makeChild('child-a', 'c1', { branch: 'HEAD' }))).toBe(
+      46
+    );
+  });
+
+  it('names the two row heights', () => {
+    expect(CHATROOM_SWITCHER_CHILD_BRANCH_ROW_HEIGHT).toBe(46);
+    expect(CHATROOM_SWITCHER_ITEM_ROW_HEIGHT).toBe(32);
   });
 });
