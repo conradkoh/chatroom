@@ -644,19 +644,27 @@ describe('ChatroomSwitcher branch labels', () => {
   });
 
   it.each([
-    ['a missing branch', {}],
-    ['a blank branch', { branch: '   ' }],
-    ['a preparing row with a branch', { phase: 'preparing', branch: 'feat/invoices' }],
-    ['a starting row with a branch', { phase: 'starting', branch: 'feat/invoices' }],
-  ] as [string, Record<string, unknown>][])(
+    ['a missing branch', {}, 'chr-alpha-2 copy'],
+    ['a blank branch', { branch: '   ' }, 'chr-alpha-2 copy'],
+    [
+      'a preparing row with a branch',
+      { phase: 'preparing', branch: 'feat/invoices' },
+      'chr-alpha-2 copy Preparing',
+    ],
+    [
+      'a starting row with a branch',
+      { phase: 'starting', branch: 'feat/invoices' },
+      'chr-alpha-2 copy Starting',
+    ],
+  ] as [string, Record<string, unknown>, string][])(
     'renders no branch element and a 32 px row for %s',
-    (_label, overrides) => {
+    (_label, overrides, expectedText) => {
       const option = renderChildRow(overrides);
 
       expect(option.style.height).toBe('32px');
       expect(within(option).queryByTestId('chatroom-switcher-child-branch')).toBeNull();
-      expect(option).not.toHaveTextContent('no branch');
-      expect(option).not.toHaveTextContent('unknown');
+      expect(option.querySelector('svg.lucide-git-branch')).toBeNull();
+      expect(option.textContent?.trim()).toBe(expectedText);
     }
   );
 
