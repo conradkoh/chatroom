@@ -9,13 +9,8 @@ export interface PrivacyModeState {
   togglePrivacyMode: () => void;
 }
 
-/** Outside a chatroom view (the /app listing, the Cmd K dialog) privacy mode is off. */
-const PRIVACY_MODE_OFF: PrivacyModeState = {
-  privacyModeActive: false,
-  togglePrivacyMode: () => undefined,
-};
-
-const PrivacyModeContext = createContext<PrivacyModeState>(PRIVACY_MODE_OFF);
+/** The open chatroom view owns the toggle, so the context has no default value. */
+const PrivacyModeContext = createContext<PrivacyModeState | null>(null);
 
 /**
  * Owns the transient privacy mode for one open chatroom view: the header toggle
@@ -55,10 +50,14 @@ export function PrivacyModeProvider({
 
 /** The one privacy-mode read for the open chatroom view. */
 export function usePrivacyMode(): PrivacyModeState {
-  return useContext(PrivacyModeContext);
+  const context = useContext(PrivacyModeContext);
+  if (context === null) {
+    throw new Error('usePrivacyMode must be used within PrivacyModeProvider');
+  }
+  return context;
 }
 
 /** The mask input for branch labels. Outside a chatroom view privacy mode is off. */
 export function usePrivacyModeActive(): boolean {
-  return useContext(PrivacyModeContext).privacyModeActive;
+  return useContext(PrivacyModeContext)?.privacyModeActive ?? false;
 }
