@@ -15,10 +15,10 @@ export interface PrivacyModeState {
 const PrivacyModeContext = createContext<PrivacyModeState | null>(null);
 
 /**
- * Owns the privacy mode for the open chatroom view: the header toggle and every
- * branch row read the same state. The preference persists in localStorage, so
- * it survives reloads and chatroom switches. It starts on when nothing is
- * stored.
+ * Owns the privacy mode for the open chatroom view: the header toggle and the
+ * open chatroom bottom bar read the same state. The preference persists in
+ * localStorage, so it survives reloads and chatroom switches. It starts on when
+ * nothing is stored.
  */
 export function PrivacyModeProvider({ children }: { children: ReactNode }) {
   const [privacyModeActive, setPrivacyModeActive] = usePrivacyModePreference();
