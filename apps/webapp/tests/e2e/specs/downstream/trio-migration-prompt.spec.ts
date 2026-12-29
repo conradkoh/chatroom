@@ -166,6 +166,15 @@ test.describe('Trio migration prompt', { tag: [TAG_DOWNSTREAM] }, () => {
       });
       await expect(prompt(page)).toHaveCount(0);
 
+      // "Don't ask again" answers only the migration prompt. The room is still in setup mode,
+      // so the reload opens the setup checklist, whose modal hides the app root from role queries.
+      const setupWorkspaceDialog = page
+        .getByRole('dialog')
+        .filter({ has: page.getByRole('heading', { name: 'Setup Workspace' }) });
+      await expect(setupWorkspaceDialog).toBeVisible({ timeout: 15_000 });
+      await setupWorkspaceDialog.getByRole('button', { name: 'Close' }).click();
+      await expect(setupWorkspaceDialog).toHaveCount(0);
+
       // The room stayed on Trio.
       await expect(
         page.getByTestId('agent-sidebar').getByRole('button', { name: 'Trio' })
