@@ -82,6 +82,7 @@ import {
 } from './context/commandPaletteController';
 import { getActiveContextManagedDialog } from './context/contextManagedDialogsController';
 import { PendingFileHighlightProvider } from './context/PendingFileHighlightContext';
+import { usePrivacyMode } from './context/PrivacyModeContext';
 import { WorkspaceFileLinkProvider } from './context/WorkspaceFileLinkContext';
 import { RightSplitPanel } from './explorer-split-panels/RightSplitPanel';
 import type { ConversationNavigationActions } from './features/conversation/ConversationPanel';
@@ -838,9 +839,8 @@ function ChatroomDashboardContent({
   );
   const [ephemeralSheetOpen, setEphemeralSheetOpen] = useState(false);
   const handleViewEphemeralChatrooms = useCallback(() => setEphemeralSheetOpen(true), []);
-  // Transient and per chatroom view: `ChatroomPageClient` keys this component by chatroom id.
-  const [privacyModeActive, setPrivacyModeActive] = useState(true);
-  const handleTogglePrivacyMode = useCallback(() => setPrivacyModeActive((active) => !active), []);
+  // Transient and per chatroom view: `PrivacyModeProvider` in `ChatroomRouteBody` resets it.
+  const { privacyModeActive, togglePrivacyMode } = usePrivacyMode();
   // The keyboard lift belongs to the layout, not the bar: reserving the inset here keeps the
   // composer and the bottom bar in flow, so the bar can never be painted over the composer.
   const isMobileBottomBar = !useIsDesktop(WORKSPACE_BOTTOM_BAR_MOBILE_BREAKPOINT_PX);
@@ -1947,10 +1947,7 @@ function ChatroomDashboardContent({
                 <Settings2 size={16} />
               </button>
             )}
-            <PrivacyModeToggle
-              privacyModeActive={privacyModeActive}
-              onToggle={handleTogglePrivacyMode}
-            />
+            <PrivacyModeToggle privacyModeActive={privacyModeActive} onToggle={togglePrivacyMode} />
             <NotificationSoundToggleButton />
             <ThemeToggleButton />
           </div>
@@ -1992,7 +1989,7 @@ function ChatroomDashboardContent({
     canArchive,
     isEphemeralChatroom,
     privacyModeActive,
-    handleTogglePrivacyMode,
+    togglePrivacyMode,
   ]);
 
   // Wait for all required data and hydration before rendering to prevent flickering.

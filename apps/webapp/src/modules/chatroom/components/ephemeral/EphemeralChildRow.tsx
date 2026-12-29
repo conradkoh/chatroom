@@ -41,6 +41,7 @@ import {
   type EphemeralChildRowModel,
 } from './ephemeralRowState';
 import type { EphemeralChild } from './types';
+import { usePrivacyModeActive } from '../../context/PrivacyModeContext';
 import { useReportFeedback } from '../../hooks/useReportFeedback';
 
 import { InlineFeedback } from '@/components/inline-feedback';
@@ -552,7 +553,8 @@ export function EphemeralChildRow({
 }) {
   const styles = DENSITY[density];
   const isActive = child.chatroomId === activeChatroomId;
-  const model = getEphemeralChildRowModel(child, status?.activityStatus);
+  const privacyModeActive = usePrivacyModeActive();
+  const model = getEphemeralChildRowModel(child, status?.activityStatus, privacyModeActive);
   const actions = useChildActions(child);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
