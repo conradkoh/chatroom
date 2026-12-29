@@ -183,6 +183,10 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
         rule: 'drop',
         reason: 'Per-owner prompt answer; an imported room starts unanswered.',
       },
+      sensitive: {
+        rule: 'drop',
+        reason: 'Owner privacy mark; an imported chatroom starts unmarked.',
+      },
     },
   },
   chatroom_activeTeamStructures: {
