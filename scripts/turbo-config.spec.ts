@@ -95,6 +95,9 @@ describe('turbo.json codegen task', () => {
     const globalPathspecs = (turboConfig.globalDependencies ?? []).filter(
       (dependency) => dependency === 'pnpm-lock.yaml'
     );
-    expect([...CODEGEN_INPUT_PATHSPECS]).toEqual([...codegenInputPathspecs(), ...globalPathspecs]);
+    expect<string[]>([...CODEGEN_INPUT_PATHSPECS]).toEqual([
+      ...codegenInputPathspecs(),
+      ...globalPathspecs,
+    ]);
   });
 });
