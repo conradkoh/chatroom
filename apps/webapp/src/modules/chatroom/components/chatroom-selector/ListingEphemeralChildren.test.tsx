@@ -76,6 +76,8 @@ function listedChild(
     phase: 'ready',
     archived: false,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     missingParent: false,
     createdAt: 0,
     ...overrides,

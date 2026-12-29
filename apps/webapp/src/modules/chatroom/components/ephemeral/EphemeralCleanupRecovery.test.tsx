@@ -32,6 +32,8 @@ function child(overrides: Partial<EphemeralChild> = {}): EphemeralChild {
     cleanupState: 'failed',
     deleteError: 'host-offline',
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     createdAt: 1,
     ...overrides,
   };

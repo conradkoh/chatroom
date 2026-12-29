@@ -62,6 +62,8 @@ function child(id: string, name: string, createdAt: number): EphemeralChild {
     missingParent: false,
     archived: false,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     createdAt,
   };
 }

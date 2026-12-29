@@ -91,6 +91,7 @@ function chatroom(id: string, name: string): ChatroomWithStatus {
     isFavorite: false,
     hasUnread: false,
     hasUnreadHandoff: false,
+    sensitive: false,
   } as ChatroomWithStatus;
 }
 

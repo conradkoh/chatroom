@@ -59,6 +59,8 @@ function child(id: string, overrides: Partial<EphemeralChild> = {}): EphemeralCh
     missingParent: false,
     archived: false,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     createdAt: 1,
     ...overrides,
   };

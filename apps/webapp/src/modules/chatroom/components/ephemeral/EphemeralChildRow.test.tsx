@@ -81,6 +81,8 @@ function child(overrides: Partial<EphemeralChild> = {}): EphemeralChild {
     missingParent: false,
     archived: false,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     createdAt: 1,
     ...overrides,
   };

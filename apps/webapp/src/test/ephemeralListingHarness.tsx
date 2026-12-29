@@ -68,6 +68,7 @@ function mainRow(id: string, name: string) {
     teamName: 'Team',
     teamRoles: [],
     lastActivityAt: Date.now(),
+    sensitive: false,
   };
 }
 
@@ -80,6 +81,8 @@ export function childRow(chatroomId: string, parentChatroomId: string, name: str
     phase: 'ready' as const,
     archived: false,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     missingParent: false,
     createdAt: 1,
   };

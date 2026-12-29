@@ -108,6 +108,8 @@ function child(id: string, phase: EphemeralChild['phase'], name = `${phase} copy
     missingParent: false,
     archived: false,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     createdAt: 1,
     ...(phase === 'failed' ? { errorCategory: 'workspace-copy-failed' as const } : {}),
     ...(phase === 'delete-failed' ? { deleteError: 'host-offline' } : {}),

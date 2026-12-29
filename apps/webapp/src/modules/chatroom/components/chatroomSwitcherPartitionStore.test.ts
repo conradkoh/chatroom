@@ -20,6 +20,7 @@ const sampleChatrooms = [
     teamName: 'Team A',
     isFavorite: false,
     hasUnread: false,
+    sensitive: false,
   },
 ] as ChatroomWithStatus[];
 

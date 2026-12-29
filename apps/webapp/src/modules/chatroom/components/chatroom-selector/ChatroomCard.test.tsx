@@ -38,6 +38,7 @@ function makeChatroom(overrides: Partial<ChatroomWithStatus> = {}): ChatroomWith
     isFavorite: false,
     hasUnread: false,
     hasUnreadHandoff: false,
+    sensitive: false,
     ...overrides,
   };
 }

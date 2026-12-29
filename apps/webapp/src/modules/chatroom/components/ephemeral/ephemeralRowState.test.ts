@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  MASKED_BRANCH,
   formatBranchLabel,
   getEphemeralChildRowModel,
   orderEphemeralChildren,
@@ -17,6 +18,8 @@ function child(overrides: Partial<EphemeralChild> = {}): EphemeralChild {
     missingParent: false,
     archived: false,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     createdAt: 1,
     ...overrides,
   };
@@ -249,6 +252,58 @@ describe('getEphemeralChildRowModel', () => {
     expect(getEphemeralChildRowModel(child({ phase: 'ready' }), undefined).branch).toBeNull();
   });
 
+  it('masks the branch when effectiveSensitive is true', () => {
+    expect(
+      getEphemeralChildRowModel(
+        child({ phase: 'ready', branch: 'feat/invoices', effectiveSensitive: true }),
+        undefined
+      ).branch
+    ).toBe(MASKED_BRANCH);
+    expect(
+      getEphemeralChildRowModel(
+        child({ phase: 'ready', branch: 'feat/invoices', effectiveSensitive: false }),
+        undefined
+      ).branch
+    ).toBe('feat/invoices');
+  });
+
+  it('keeps mapping masked HEAD to the mask and masked blank input to null', () => {
+    expect(
+      getEphemeralChildRowModel(
+        child({ phase: 'ready', branch: 'HEAD', effectiveSensitive: true }),
+        undefined
+      ).branch
+    ).toBe(MASKED_BRANCH);
+    expect(
+      getEphemeralChildRowModel(
+        child({ phase: 'ready', branch: '   ', effectiveSensitive: true }),
+        undefined
+      ).branch
+    ).toBeNull();
+  });
+
+  it('keeps archived and pre-copy masked rows without a branch line', () => {
+    expect(
+      getEphemeralChildRowModel(
+        child({
+          phase: 'ready',
+          archived: true,
+          branch: 'feat/invoices',
+          effectiveSensitive: true,
+        }),
+        undefined
+      ).branch
+    ).toBeNull();
+    for (const phase of ['preparing', 'starting'] as const) {
+      expect(
+        getEphemeralChildRowModel(
+          child({ phase, branch: 'feat/invoices', effectiveSensitive: true }),
+          undefined
+        ).branch
+      ).toBeNull();
+    }
+  });
+
   it('reports hasMenu true only when at least one item exists', () => {
     for (const phase of ['preparing', 'starting', 'ready', 'failed'] as const) {
       const model = getEphemeralChildRowModel(child({ phase }), undefined);
@@ -391,5 +446,23 @@ describe('formatBranchLabel', () => {
     expect(formatBranchLabel(undefined)).toBeNull();
     expect(formatBranchLabel('')).toBeNull();
     expect(formatBranchLabel('   ')).toBeNull();
+  });
+
+  it('returns the mask for a masked non-empty branch and no part of the branch', () => {
+    expect(formatBranchLabel('feat/x', true)).toBe(MASKED_BRANCH);
+    expect(formatBranchLabel('HEAD', true)).toBe(MASKED_BRANCH);
+    expect(formatBranchLabel('feat/x', true)).not.toContain('feat');
+    expect(formatBranchLabel('feat/x', true)).not.toContain('HEAD');
+  });
+
+  it('keeps the real label when masking is false or absent', () => {
+    expect(formatBranchLabel('feat/x', false)).toBe('feat/x');
+    expect(formatBranchLabel('HEAD', false)).toBe('detached HEAD');
+  });
+
+  it('returns null for blank input even when masked', () => {
+    expect(formatBranchLabel(undefined, true)).toBeNull();
+    expect(formatBranchLabel('', true)).toBeNull();
+    expect(formatBranchLabel('   ', true)).toBeNull();
   });
 });

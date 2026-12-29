@@ -30,6 +30,7 @@ function makeChatroom(
     isFavorite: false,
     hasUnread: false,
     hasUnreadHandoff: false,
+    sensitive: false,
     ...overrides,
   };
 }
@@ -297,6 +298,8 @@ function makeChild(
     phase: 'ready',
     archived: false,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     missingParent: false,
     createdAt: 0,
     ...overrides,

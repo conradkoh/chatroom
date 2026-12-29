@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildHandoffNotificationContent } from './handoffNotificationContent';
+import { MASKED_BRANCH } from '../components/ephemeral/ephemeralRowState';
 import type { HandoffNotificationTarget } from '../context/ChatroomListingContext';
 
 const CHATROOM_ID = 'jd7abc1234567890abcdefghijklmn';
@@ -19,6 +20,35 @@ describe('buildHandoffNotificationContent', () => {
   });
 
   it('titles an ephemeral child with its parent name and branch', () => {
+    expect(
+      buildHandoffNotificationContent({
+        name: 'fix-login',
+        parentName: 'Billing',
+        branch: 'feat/invoices',
+      })
+    ).toEqual({ title: 'Billing · feat/invoices', body: 'Tasks complete' });
+  });
+
+  it('masks the branch when the child is sensitive', () => {
+    const content = buildHandoffNotificationContent({
+      parentName: 'Billing',
+      branch: 'feat/invoices',
+      sensitive: true,
+    });
+    expect(content).toEqual({ title: `Billing · ${MASKED_BRANCH}`, body: 'Tasks complete' });
+    expect(content.title).not.toContain('feat/invoices');
+    expect(content.body).not.toContain('feat/invoices');
+  });
+
+  it('keeps the real branch when sensitive is false or absent', () => {
+    expect(
+      buildHandoffNotificationContent({
+        name: 'fix-login',
+        parentName: 'Billing',
+        branch: 'feat/invoices',
+        sensitive: false,
+      })
+    ).toEqual({ title: 'Billing · feat/invoices', body: 'Tasks complete' });
     expect(
       buildHandoffNotificationContent({
         name: 'fix-login',

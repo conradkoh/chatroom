@@ -68,19 +68,28 @@ function phaseWord(child: EphemeralChild): string | null {
 }
 
 /**
- * The one branch display rule. Empty or missing input is unknown. A raw 'HEAD'
- * is a detached head. Never return the literal 'HEAD' alone.
+ * The one masked-branch text. It encodes no branch length or content. The
+ * uiux-engineer review sets the final literal; tests compare to this symbol.
  */
-export function formatBranchLabel(branch: string | undefined): string | null {
+// fallow-ignore-next-line unused-export
+export const MASKED_BRANCH = '••••••';
+
+/**
+ * The one branch display rule. Empty or missing input is unknown. A raw 'HEAD'
+ * is a detached head. Never return the literal 'HEAD' alone. Masked input shows
+ * the mask and no part of the branch.
+ */
+export function formatBranchLabel(branch: string | undefined, masked = false): string | null {
   const trimmed = branch?.trim();
   if (!trimmed) return null;
+  if (masked) return MASKED_BRANCH;
   return trimmed === 'HEAD' ? EPHEMERAL_BRANCH_LABELS.detachedHead : trimmed;
 }
 
 /** Archived rows and the two pre-copy phases show no branch line. */
 function branchLabel(child: EphemeralChild): string | null {
   if (child.archived || child.phase === 'preparing' || child.phase === 'starting') return null;
-  return formatBranchLabel(child.branch);
+  return formatBranchLabel(child.branch, child.effectiveSensitive);
 }
 
 function phaseIndicator(
