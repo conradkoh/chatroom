@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EphemeralChatroomsSheet } from './EphemeralChatroomsSheet';
 import { MASKED_BRANCH } from './ephemeralRowState';
 import type { EphemeralChild } from './types';
+import { PrivacyModeProvider, usePrivacyMode } from '../../context/PrivacyModeContext';
+import { PrivacyModeToggle } from '../PrivacyModeToggle';
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 
@@ -138,6 +140,28 @@ function renderSheet(
       newChatroomReason={overrides.newChatroomReason}
       onNewChatroom={overrides.onNewChatroom ?? mockNewChatroom}
     />
+  );
+}
+
+/** Reads the shared privacy state for the header toggle, like `ChatroomDashboard` does. */
+function HeaderPrivacyToggle() {
+  const { privacyModeActive, togglePrivacyMode } = usePrivacyMode();
+  return <PrivacyModeToggle privacyModeActive={privacyModeActive} onToggle={togglePrivacyMode} />;
+}
+
+function renderSheetInChatroom() {
+  return render(
+    <PrivacyModeProvider chatroomId={PARENT_ID}>
+      <HeaderPrivacyToggle />
+      <EphemeralChatroomsSheet
+        open
+        onOpenChange={mockOpenChange}
+        parentChatroomId={PARENT_ID}
+        parentName="Demo Room"
+        newChatroomDisabled={false}
+        onNewChatroom={mockNewChatroom}
+      />
+    </PrivacyModeProvider>
   );
 }
 
@@ -488,6 +512,34 @@ describe('EphemeralChatroomsSheet', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
     expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
+  });
+
+  it('masks the sheet branch while privacy mode is on and toggles it in place', async () => {
+    mockQueryState.value = [
+      {
+        ...child('ready-id', 'ready', 'Ready copy'),
+        branch: 'feat/invoices',
+        sensitive: false,
+        effectiveSensitive: false,
+      },
+    ];
+    renderSheetInChatroom();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(MASKED_BRANCH)
+    );
+    expect(screen.getByTestId('ephemeral-child-row').innerHTML).not.toContain('feat/invoices');
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
+    await waitFor(() =>
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices')
+    );
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
+    await waitFor(() =>
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(MASKED_BRANCH)
+    );
+    expect(screen.getByTestId('ephemeral-child-row').innerHTML).not.toContain('feat/invoices');
   });
 
   it('asks before archiving and Cancel changes nothing', () => {
