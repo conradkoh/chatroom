@@ -1,9 +1,11 @@
 'use client';
 
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
+
+import { usePrivacyModePreference } from '../hooks/persistence/usePrivacyModePreference';
 
 export interface PrivacyModeState {
-  /** True while the open chatroom view masks its branch labels. */
+  /** True while the open chatroom view masks its sensitive bottom bar branch. */
   privacyModeActive: boolean;
   /** Flips privacy mode for the open chatroom view. */
   togglePrivacyMode: () => void;
@@ -13,32 +15,17 @@ export interface PrivacyModeState {
 const PrivacyModeContext = createContext<PrivacyModeState | null>(null);
 
 /**
- * Owns the transient privacy mode for one open chatroom view: the header toggle
- * and every branch row read the same state. Privacy mode starts on for each
- * chatroom and returns on when the chatroom id changes, without remounting the
- * sidebar.
+ * Owns the privacy mode for the open chatroom view: the header toggle and the
+ * open chatroom bottom bar read the same state. The preference persists in
+ * localStorage, so it survives reloads and chatroom switches. It starts on when
+ * nothing is stored.
  */
-export function PrivacyModeProvider({
-  chatroomId,
-  children,
-}: {
-  chatroomId: string;
-  children: ReactNode;
-}) {
-  const [mode, setMode] = useState({ chatroomId, active: true });
-
-  // Reset while rendering so the new chatroom view masks on its first paint.
-  if (mode.chatroomId !== chatroomId) {
-    setMode({ chatroomId, active: true });
-  }
-  const privacyModeActive = mode.chatroomId === chatroomId ? mode.active : true;
+export function PrivacyModeProvider({ children }: { children: ReactNode }) {
+  const [privacyModeActive, setPrivacyModeActive] = usePrivacyModePreference();
 
   const togglePrivacyMode = useCallback(() => {
-    setMode((current) => ({
-      chatroomId,
-      active: current.chatroomId === chatroomId ? !current.active : false,
-    }));
-  }, [chatroomId]);
+    setPrivacyModeActive(!privacyModeActive);
+  }, [privacyModeActive, setPrivacyModeActive]);
 
   const value = useMemo(
     () => ({ privacyModeActive, togglePrivacyMode }),
@@ -55,9 +42,4 @@ export function usePrivacyMode(): PrivacyModeState {
     throw new Error('usePrivacyMode must be used within PrivacyModeProvider');
   }
   return context;
-}
-
-/** The mask input for branch labels. Outside a chatroom view privacy mode is off. */
-export function usePrivacyModeActive(): boolean {
-  return useContext(PrivacyModeContext)?.privacyModeActive ?? false;
 }

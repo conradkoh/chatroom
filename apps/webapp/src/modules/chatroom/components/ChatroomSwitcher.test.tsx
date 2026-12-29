@@ -6,6 +6,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatroomSwitcher } from './ChatroomSwitcher';
+import { MASKED_BRANCH } from './ephemeral/ephemeralRowState';
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 import { CommandDialogProvider } from '@/modules/chatroom/context/CommandDialogContext';
@@ -645,6 +646,15 @@ describe('ChatroomSwitcher branch labels', () => {
     expect(branch).toHaveTextContent('detached HEAD');
     expect(branch).not.toHaveTextContent(/^HEAD$/);
     expect(option.style.height).toBe('46px');
+  });
+
+  it('masks an effectively sensitive child on sensitivity alone and keeps the raw branch out of the DOM', () => {
+    const option = renderChildRow({ branch: 'feat/invoices', effectiveSensitive: true });
+
+    expect(within(option).getByTestId('chatroom-switcher-child-branch')).toHaveTextContent(
+      MASKED_BRANCH
+    );
+    expect(option.innerHTML).not.toContain('feat/invoices');
   });
 
   it.each([

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ChatroomListingProvider,
   useChatroomListing,
+  useOpenChatroomSensitive,
   type ListedEphemeralChild,
 } from './ChatroomListingContext';
 
@@ -535,5 +536,122 @@ describe('ChatroomListingProvider', () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+});
+
+function OpenSensitivityProbe({ chatroomId }: { chatroomId: string }) {
+  return <div data-testid="open-sensitive">{String(useOpenChatroomSensitive(chatroomId))}</div>;
+}
+
+describe('useOpenChatroomSensitive', () => {
+  beforeEach(() => {
+    sessionQueryMocks['chatrooms:listByUser'] = baseChatrooms();
+    sessionQueryMocks['chatrooms:listFavoriteIds'] = [CHATROOM_ID];
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+      { chatroomId: CHATROOM_ID, hasUnread: true, hasUnreadHandoff: false },
+    ];
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [];
+  });
+
+  it('reads a main room own sensitive mark and treats an absent mark as false', () => {
+    sessionQueryMocks['chatrooms:listByUser'] = [
+      { ...baseChatrooms()[0], sensitive: true },
+      { ...baseChatrooms()[0], _id: OTHER_PARENT_ID, name: 'Plain Chat' },
+      { ...baseChatrooms()[0], _id: UNMARKED_ID, name: 'False Chat', sensitive: false },
+    ];
+
+    const { rerender } = render(
+      <ChatroomListingProvider>
+        <OpenSensitivityProbe chatroomId={CHATROOM_ID} />
+      </ChatroomListingProvider>
+    );
+    expect(screen.getByTestId('open-sensitive').textContent).toBe('true');
+
+    rerender(
+      <ChatroomListingProvider>
+        <OpenSensitivityProbe chatroomId={OTHER_PARENT_ID} />
+      </ChatroomListingProvider>
+    );
+    expect(screen.getByTestId('open-sensitive').textContent).toBe('false');
+
+    rerender(
+      <ChatroomListingProvider>
+        <OpenSensitivityProbe chatroomId={UNMARKED_ID} />
+      </ChatroomListingProvider>
+    );
+    expect(screen.getByTestId('open-sensitive').textContent).toBe('false');
+  });
+
+  it('reads an ephemeral child effectiveSensitive, including the parent mark', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      listedChild('child-from-parent', CHATROOM_ID, {
+        sensitive: false,
+        effectiveSensitive: true,
+      }),
+      listedChild('child-plain', CHATROOM_ID, {
+        sensitive: false,
+        effectiveSensitive: false,
+      }),
+    ];
+
+    const { rerender } = render(
+      <ChatroomListingProvider>
+        <OpenSensitivityProbe chatroomId="child-from-parent" />
+      </ChatroomListingProvider>
+    );
+    expect(screen.getByTestId('open-sensitive').textContent).toBe('true');
+
+    rerender(
+      <ChatroomListingProvider>
+        <OpenSensitivityProbe chatroomId="child-plain" />
+      </ChatroomListingProvider>
+    );
+    expect(screen.getByTestId('open-sensitive').textContent).toBe('false');
+  });
+
+  it('fails closed while either listing is loading and reads false for an unlisted id after load', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = undefined;
+
+    const { rerender } = render(
+      <ChatroomListingProvider>
+        <OpenSensitivityProbe chatroomId={CHATROOM_ID} />
+      </ChatroomListingProvider>
+    );
+    // A main room is listed before the owned-child read finishes.
+    expect(screen.getByTestId('open-sensitive').textContent).toBe('false');
+
+    rerender(
+      <ChatroomListingProvider>
+        <OpenSensitivityProbe chatroomId="child-unloaded" />
+      </ChatroomListingProvider>
+    );
+    // The owned-child listing is loading, so the unlisted child reads sensitive.
+    expect(screen.getByTestId('open-sensitive').textContent).toBe('true');
+
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [];
+    rerender(
+      <ChatroomListingProvider>
+        <OpenSensitivityProbe chatroomId="child-unloaded" />
+      </ChatroomListingProvider>
+    );
+    // Both listings are loaded and hold no matching id.
+    expect(screen.getByTestId('open-sensitive').textContent).toBe('false');
+
+    sessionQueryMocks['chatrooms:listByUser'] = undefined;
+    rerender(
+      <ChatroomListingProvider>
+        <OpenSensitivityProbe chatroomId={CHATROOM_ID} />
+      </ChatroomListingProvider>
+    );
+    // The main listing is loading, so the unlisted main room reads sensitive.
+    expect(screen.getByTestId('open-sensitive').textContent).toBe('true');
+
+    sessionQueryMocks['chatrooms:listByUser'] = baseChatrooms();
+    rerender(
+      <ChatroomListingProvider>
+        <OpenSensitivityProbe chatroomId={CHATROOM_ID} />
+      </ChatroomListingProvider>
+    );
+    expect(screen.getByTestId('open-sensitive').textContent).toBe('false');
   });
 });

@@ -44,8 +44,8 @@ export interface EphemeralChildRowModel {
   navigable: boolean;
   /**
    * The branch label of this child's primary workspace: the live branch, the
-   * mask when the child is effectively sensitive or privacy mode is on, or null
-   * when the row shows none.
+   * mask when the child is effectively sensitive, or null when the row shows
+   * none. Privacy mode does not change a child row.
    */
   branch: string | null;
   /** Full indicator classes, including the 6x6 base. */
@@ -113,17 +113,12 @@ function showsBranchLine(child: EphemeralBranchLineChild): boolean {
 }
 
 /**
- * The row masks when the child is effectively sensitive or the open chatroom's
- * privacy mode is on; `privacyModeActive` defaults to off for surfaces without a
- * toggle. A row without a branch line returns null.
+ * The row masks on effective sensitivity alone. Privacy mode does not change a
+ * child row. A row without a branch line returns null.
  */
-export function getEphemeralChildBranch(
-  child: EphemeralBranchLineChild,
-  privacyModeActive = false
-): string | null {
+export function getEphemeralChildBranch(child: EphemeralBranchLineChild): string | null {
   if (!showsBranchLine(child)) return null;
-  const masked = child.effectiveSensitive || privacyModeActive;
-  return formatBranchLabel(child.branch, masked);
+  return formatBranchLabel(child.branch, child.effectiveSensitive);
 }
 
 function phaseIndicator(
@@ -234,8 +229,7 @@ function wordClassName(child: EphemeralChild, archived: boolean): string {
 // fallow-ignore-next-line complexity
 export function getEphemeralChildRowModel(
   child: EphemeralChild,
-  activityStatus: ChatroomActivityStatus | undefined,
-  privacyModeActive = false
+  activityStatus: ChatroomActivityStatus | undefined
 ): EphemeralChildRowModel {
   const archived = child.archived;
   const word = archived ? EPHEMERAL_ARCHIVED_LABEL : phaseWord(child);
@@ -253,7 +247,7 @@ export function getEphemeralChildRowModel(
 
   return {
     archived,
-    branch: getEphemeralChildBranch(child, privacyModeActive),
+    branch: getEphemeralChildBranch(child),
     // An archived child keeps its history readable, so it stays openable.
     navigable: archived || isOpenablePhase(child),
     indicatorClassName: archived ? MUTED : phaseIndicator(child, activityStatus),

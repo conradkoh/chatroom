@@ -72,6 +72,7 @@ import { TrioMigrationPromptDialog } from './components/team/TrioMigrationPrompt
 import { TerminalOutputPanel } from './components/TerminalOutputPanel';
 import { ChatroomMessagesPanel } from './components/timeline/ChatroomMessagesPanel';
 import { WorkQueue } from './components/WorkQueue';
+import { useOpenChatroomSensitive } from './context/ChatroomListingContext';
 import { ChatroomWorkspaceProvider } from './context/ChatroomWorkspaceContext';
 import { useCommandDialogActions } from './context/CommandDialogContext';
 import {
@@ -839,8 +840,10 @@ function ChatroomDashboardContent({
   );
   const [ephemeralSheetOpen, setEphemeralSheetOpen] = useState(false);
   const handleViewEphemeralChatrooms = useCallback(() => setEphemeralSheetOpen(true), []);
-  // Transient and per chatroom view: `PrivacyModeProvider` in `ChatroomRouteBody` resets it.
+  // `PrivacyModeProvider` in `ChatroomRouteBody` owns the persisted value for the bottom bar.
   const { privacyModeActive, togglePrivacyMode } = usePrivacyMode();
+  // The bottom bar masks only a sensitive open chatroom while privacy mode is on.
+  const chatroomSensitive = useOpenChatroomSensitive(chatroomId);
   // The keyboard lift belongs to the layout, not the bar: reserving the inset here keeps the
   // composer and the bottom bar in flow, so the bar can never be painted over the composer.
   const isMobileBottomBar = !useIsDesktop(WORKSPACE_BOTTOM_BAR_MOBILE_BREAKPOINT_PX);
@@ -2284,6 +2287,7 @@ function ChatroomDashboardContent({
                   </div>
                   <WorkspaceBottomBar
                     privacyModeActive={privacyModeActive}
+                    chatroomSensitive={chatroomSensitive}
                     onSwitchToSourceControl={handleSwitchToSourceControl}
                     onCopied={dashboardCopySucceeded}
                     onCopyError={showDashboardCopyError}

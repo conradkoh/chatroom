@@ -272,52 +272,6 @@ describe('getEphemeralChildRowModel', () => {
     ).toBe('feat/invoices');
   });
 
-  it('masks the branch when privacy mode is on and the child is not sensitive', () => {
-    expect(
-      getEphemeralChildRowModel(
-        child({ phase: 'ready', branch: 'feat/invoices', effectiveSensitive: false }),
-        undefined,
-        true
-      ).branch
-    ).toBe(MASKED_BRANCH);
-    expect(
-      getEphemeralChildRowModel(
-        child({ phase: 'ready', branch: 'feat/invoices', effectiveSensitive: false }),
-        undefined,
-        false
-      ).branch
-    ).toBe('feat/invoices');
-    expect(
-      getEphemeralChildRowModel(child({ phase: 'ready', branch: 'feat/invoices' }), undefined)
-        .branch
-    ).toBe('feat/invoices');
-  });
-
-  it('masks a detached head in privacy mode and keeps unknown branches null', () => {
-    expect(
-      getEphemeralChildRowModel(child({ phase: 'ready', branch: 'HEAD' }), undefined, true).branch
-    ).toBe(MASKED_BRANCH);
-    expect(
-      getEphemeralChildRowModel(child({ phase: 'ready', branch: '   ' }), undefined, true).branch
-    ).toBeNull();
-    expect(getEphemeralChildRowModel(child({ phase: 'ready' }), undefined, true).branch).toBeNull();
-  });
-
-  it('keeps archived and pre-copy rows without a branch line in privacy mode', () => {
-    expect(
-      getEphemeralChildRowModel(
-        child({ phase: 'ready', archived: true, branch: 'feat/invoices' }),
-        undefined,
-        true
-      ).branch
-    ).toBeNull();
-    for (const phase of ['preparing', 'starting'] as const) {
-      expect(
-        getEphemeralChildRowModel(child({ phase, branch: 'feat/invoices' }), undefined, true).branch
-      ).toBeNull();
-    }
-  });
-
   it('keeps mapping masked HEAD to the mask and masked blank input to null', () => {
     expect(
       getEphemeralChildRowModel(

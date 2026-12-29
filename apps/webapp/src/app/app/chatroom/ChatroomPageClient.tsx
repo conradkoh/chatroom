@@ -102,7 +102,7 @@ function ChatroomRouteBody({ chatroomId, onBack }: { chatroomId: string; onBack:
   const listingSidebarVisible = isListingSidebarVisible(focusModeEnabled);
 
   return (
-    <PrivacyModeProvider chatroomId={chatroomId}>
+    <PrivacyModeProvider>
       <div className="flex h-full overflow-hidden">
         <div
           className={cn(

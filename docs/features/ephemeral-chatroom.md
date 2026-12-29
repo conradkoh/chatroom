@@ -156,17 +156,25 @@ and recovery block.
 
 Each active child row shows the live `branch` of its own primary workspace when
 it is known. A detached head shows `detached HEAD`, never the literal `HEAD`. An
-effectively sensitive child shows `MASKED_BRANCH` in place of the branch name,
-including a detached head. While privacy mode is on, the sidebar nested child
-row and the mobile ephemeral sheet child row also show `MASKED_BRANCH` in place
-of the branch name, including a detached head. The top-right privacy-mode toggle
-changes the mask in place. Privacy mode starts on for each chatroom view and
-returns on when the open chatroom changes. The Cmd K child row and the `/app`
-listing child row stay unmasked. The mask replaces only the branch
-text: the branch line and the `GitBranch` icon stay. A row with an unknown
-branch, and a `preparing`, `starting`, or `archived` row, shows no branch line
-and no placeholder. The label is passive text: it adds no action, no focus stop,
-and no change to the row accessible name.
+effectively sensitive child shows `MASKED_BRANCH` in place of the branch name on
+every surface, including a detached head: the sidebar nested child row, the
+mobile ephemeral sheet child row, the `/app` listing child row, the Cmd K child
+row, and the handoff notification title. A non-sensitive child shows its real
+branch on every surface. Privacy mode does not change a child row. It masks only
+the open chatroom bottom bar branch, and only when the open chatroom is
+sensitive. A main chatroom is sensitive on its own `sensitive` mark. An
+ephemeral child is sensitive on `effectiveSensitive`, the child's own mark or
+its parent main chatroom's mark. The `/app` listing, the Cmd K child row, and
+the handoff notification title never read privacy mode. Privacy mode is stored
+in browser `localStorage` under the `chatroom:privacy-mode` key, so the
+preference survives reloads and chatroom switches. It starts on when nothing is
+stored, and an invalid stored value falls back to on. A storage failure does
+not break the view. The top-right privacy-mode toggle changes the bottom bar
+mask in place. The mask replaces only the branch text: the branch line and the
+`GitBranch` icon stay. A row with an unknown branch, and a `preparing`,
+`starting`, or `archived` row, shows no branch line and no placeholder. The
+label is passive text: it adds no action, no focus stop, and no change to the
+row accessible name.
 
 The Cmd K `Chatrooms` dialog shows one child row under its parent at every width.
 A `preparing`, `starting`, `failed`, or `ready` child has a row. `deleting`,
