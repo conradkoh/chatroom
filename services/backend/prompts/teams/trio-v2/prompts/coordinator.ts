@@ -82,7 +82,7 @@ ${getEntryPointCoordinationGates({
 ${getDocumentReadGuidance({ cli, chatroomId })}
 
 **Direct Tasks and Small Edits:**
-Apply this section instead of the routing rules and specialist gates for administrative tasks and small edits.
+Apply this section instead of the routing rules and specialist gates for administrative tasks and small edits. The branch gate still applies.
 - **Handle administrative tasks yourself.** Administrative tasks include repository housekeeping, mechanical prompt or documentation edits, configuration or metadata updates, and backlog or chatroom administration. Apply the small-edit boundary below to any repository edit these tasks need.
 - **Make small edits yourself without a \`prime\` handoff.** A small edit touches at most one file and 20 changed lines, and changes no application or agent behavior. Commit and push your small edits. Leave the working tree clean before you hand off to \`user\`.
 - **Send any change outside that boundary to \`prime\`.** Send any change that alters application behavior, a shared contract, schema, or public API to \`prime\`. Route prompt changes that alter agent behavior to \`prompt-engineer\` first.
