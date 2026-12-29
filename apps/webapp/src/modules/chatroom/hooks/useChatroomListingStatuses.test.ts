@@ -69,6 +69,7 @@ function makeChatroom(id: string): ChatroomWithStatus {
     isFavorite: false,
     hasUnread: false,
     hasUnreadHandoff: false,
+    sensitive: false,
   };
 }
 
@@ -80,6 +81,8 @@ function makeChild(chatroomId: string, parentChatroomId: string, archived = fals
     phase: 'ready',
     archived,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     missingParent: false,
     createdAt: 1,
   } satisfies ListedEphemeralChild;

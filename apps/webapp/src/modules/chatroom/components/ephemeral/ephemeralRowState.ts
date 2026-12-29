@@ -42,7 +42,10 @@ export type EphemeralChildNote =
 export interface EphemeralChildRowModel {
   archived: boolean;
   navigable: boolean;
-  /** The branch of this child's primary workspace, or null when the row shows none. */
+  /**
+   * The branch label of this child's primary workspace: the live branch, the
+   * mask when the child is effectively sensitive, or null when the row shows none.
+   */
   branch: string | null;
   /** Full indicator classes, including the 6x6 base. */
   indicatorClassName: string;
@@ -57,6 +60,8 @@ export interface EphemeralChildRowModel {
     canToggleRead: boolean;
     canArchive: boolean;
     canRetryCleanup: boolean;
+    /** False only for a non-archived child in deleting or delete-failed. */
+    canMarkSensitive: boolean;
   };
   /** True when at least one item exists. A row with no items attaches no menu and no `aria-haspopup`. */
   hasMenu: boolean;
@@ -68,12 +73,21 @@ function phaseWord(child: EphemeralChild): string | null {
 }
 
 /**
- * The one branch display rule. Empty or missing input is unknown. A raw 'HEAD'
- * is a detached head. Never return the literal 'HEAD' alone.
+ * The one masked-branch text. Six U+2022 bullets: no branch length, no branch
+ * content. Every masked surface renders this constant.
  */
-export function formatBranchLabel(branch: string | undefined): string | null {
+// fallow-ignore-next-line unused-export
+export const MASKED_BRANCH = '••••••';
+
+/**
+ * The one branch display rule. Empty or missing input is unknown. A raw 'HEAD'
+ * is a detached head. Never return the literal 'HEAD' alone. Masked input shows
+ * the mask and no part of the branch.
+ */
+export function formatBranchLabel(branch: string | undefined, masked = false): string | null {
   const trimmed = branch?.trim();
   if (!trimmed) return null;
+  if (masked) return MASKED_BRANCH;
   return trimmed === 'HEAD' ? EPHEMERAL_BRANCH_LABELS.detachedHead : trimmed;
 }
 
@@ -91,7 +105,7 @@ export function getEphemeralChildBranch(
   child: Pick<EphemeralChild, 'archived' | 'phase' | 'branch'>
 ): string | null {
   if (child.archived || child.phase === 'preparing' || child.phase === 'starting') return null;
-  return formatBranchLabel(child.branch);
+  return formatBranchLabel(child.branch, child.effectiveSensitive);
 }
 
 function phaseIndicator(
@@ -209,6 +223,14 @@ export function getEphemeralChildRowModel(
   const note = archived ? cleanupNote(child) : phaseNote(child);
   const normalItems = !archived && child.phase !== 'deleting' && child.phase !== 'delete-failed';
   const canRetryCleanup = archived && child.cleanupState === 'failed';
+  // Archived rows keep the sensitive item. Non-archived deleting rows keep no menu at all.
+  const canMarkSensitive = archived || normalItems;
+  const menu = {
+    canToggleRead: normalItems,
+    canArchive: normalItems,
+    canRetryCleanup,
+    canMarkSensitive,
+  };
 
   return {
     archived,
@@ -222,12 +244,9 @@ export function getEphemeralChildRowModel(
     showAgentControls: !archived && child.phase === 'ready',
     showRetrySetup: !archived && child.phase === 'failed',
     showRetryDelete: !archived && child.phase === 'delete-failed',
-    menu: {
-      canToggleRead: normalItems,
-      canArchive: normalItems,
-      canRetryCleanup,
-    },
-    hasMenu: normalItems || canRetryCleanup,
+    menu,
+    // One rule: a row has a menu when at least one item exists.
+    hasMenu: menu.canToggleRead || menu.canArchive || menu.canRetryCleanup || menu.canMarkSensitive,
   };
 }
 

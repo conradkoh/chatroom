@@ -49,6 +49,8 @@ function child(
     phase,
     archived: false,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     missingParent: false,
     createdAt: 1,
     ...overrides,

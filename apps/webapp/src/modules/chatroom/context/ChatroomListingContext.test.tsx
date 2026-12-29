@@ -41,8 +41,13 @@ vi.mock('convex-helpers/react/sessions', () => ({
 const sessionQueryMocks: Record<string, unknown> = {};
 const CHATROOM_ID = 'chr_test_1234567890';
 const OTHER_PARENT_ID = 'chr_other_1234567890';
+const UNMARKED_ID = 'chr_unmarked_1234567890';
 
-function listedChild(chatroomId: string, parentChatroomId: string): ListedEphemeralChild {
+function listedChild(
+  chatroomId: string,
+  parentChatroomId: string,
+  overrides: Partial<ListedEphemeralChild> = {}
+): ListedEphemeralChild {
   return {
     chatroomId: chatroomId as ListedEphemeralChild['chatroomId'],
     parentChatroomId: parentChatroomId as ListedEphemeralChild['parentChatroomId'],
@@ -50,8 +55,11 @@ function listedChild(chatroomId: string, parentChatroomId: string): ListedEpheme
     phase: 'ready',
     archived: false,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     missingParent: false,
     createdAt: 0,
+    ...overrides,
   };
 }
 
@@ -87,6 +95,11 @@ function ListingProbe() {
               `${parentId}:${children.map((child) => child.chatroomId).join(',')}`
           )
           .join('|')}
+      </div>
+      <div data-testid="room-sensitivity">
+        {(chatrooms ?? [])
+          .map((chatroom) => `${chatroom._id}:${chatroom.sensitive ? 'sensitive' : 'plain'}`)
+          .join(',')}
       </div>
       {chatrooms ? (
         <ul>
@@ -139,6 +152,50 @@ describe('ChatroomListingProvider', () => {
     );
 
     expect(screen.getByTestId('room').textContent).toBe(`${CHATROOM_ID}:Test Chat:favorite`);
+  });
+
+  it('normalizes a main room sensitive mark to a boolean', () => {
+    sessionQueryMocks['chatrooms:listByUser'] = [
+      { ...baseChatrooms()[0], sensitive: true },
+      { ...baseChatrooms()[0], _id: OTHER_PARENT_ID, name: 'Plain Chat' },
+      {
+        ...baseChatrooms()[0],
+        _id: UNMARKED_ID,
+        name: 'False Chat',
+        sensitive: false,
+      },
+    ];
+
+    render(
+      <ChatroomListingProvider>
+        <ListingProbe />
+      </ChatroomListingProvider>
+    );
+
+    expect(screen.getByTestId('room-sensitivity').textContent).toBe(
+      `${CHATROOM_ID}:sensitive,${OTHER_PARENT_ID}:plain,${UNMARKED_ID}:plain`
+    );
+  });
+
+  it('keeps sensitive off a main notification target when the room is marked', () => {
+    sessionQueryMocks['chatrooms:listByUser'] = [{ ...baseChatrooms()[0], sensitive: true }];
+
+    render(
+      <ChatroomListingProvider>
+        <ListingProbe />
+      </ChatroomListingProvider>
+    );
+
+    const targets = JSON.parse(screen.getByTestId('notification-targets').textContent ?? 'null');
+    expect(targets).toEqual([
+      {
+        _id: CHATROOM_ID,
+        name: 'Test Chat',
+        teamName: 'Duo',
+        hasUnreadHandoff: false,
+      },
+    ]);
+    expect(targets[0]).not.toHaveProperty('sensitive');
   });
 
   it('groups owned ephemeral children under their parent and keeps query order', () => {
@@ -236,6 +293,48 @@ describe('ChatroomListingProvider', () => {
       hasUnreadHandoff: false,
     });
     expect(targets[3]).not.toHaveProperty('branch');
+  });
+
+  it('carries sensitive on a child target only when effectiveSensitive is true', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      listedChild('child-sensitive', CHATROOM_ID, {
+        name: 'Sensitive child',
+        branch: 'feat/invoices',
+        sensitive: false,
+        effectiveSensitive: true,
+      }),
+      listedChild('child-plain', CHATROOM_ID, {
+        name: 'Plain child',
+        branch: 'feat/login',
+        sensitive: false,
+        effectiveSensitive: false,
+      }),
+    ];
+
+    render(
+      <ChatroomListingProvider>
+        <ListingProbe />
+      </ChatroomListingProvider>
+    );
+
+    const targets = JSON.parse(screen.getByTestId('notification-targets').textContent ?? 'null');
+    expect(targets[0]).not.toHaveProperty('sensitive');
+    expect(targets[1]).toEqual({
+      _id: 'child-sensitive',
+      name: 'Sensitive child',
+      parentName: 'Test Chat',
+      branch: 'feat/invoices',
+      hasUnreadHandoff: false,
+      sensitive: true,
+    });
+    expect(targets[2]).toEqual({
+      _id: 'child-plain',
+      name: 'Plain child',
+      parentName: 'Test Chat',
+      branch: 'feat/login',
+      hasUnreadHandoff: false,
+    });
+    expect(targets[2]).not.toHaveProperty('sensitive');
   });
 
   it('omits parentName when the parent is unnamed and keeps missingParent from the backend', () => {

@@ -40,6 +40,8 @@ function makeChild(
     phase: 'ready',
     archived,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     missingParent: false,
     createdAt: 1,
   };

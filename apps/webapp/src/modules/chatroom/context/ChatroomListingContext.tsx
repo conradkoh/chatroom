@@ -33,6 +33,8 @@ export interface ChatroomListingItem {
   isFavorite: boolean;
   hasUnread: boolean;
   hasUnreadHandoff: boolean;
+  /** True when the owner marked this main room sensitive. Absent stored values normalize to false. */
+  sensitive: boolean;
 }
 
 /** @deprecated Use ChatroomListingItem. */
@@ -50,6 +52,11 @@ export interface HandoffNotificationTarget {
   branch?: string;
   /** Ephemeral child targets only. True when the parent row is missing. */
   missingParent?: boolean;
+  /**
+   * Ephemeral child targets only. True when the branch must show the mask:
+   * the child's own mark or its parent main chatroom's mark.
+   */
+  sensitive?: boolean;
 }
 
 /** The main-room listing. The owned-child read never adds to these fields. */
@@ -113,6 +120,7 @@ function toChildTarget(
     hasUnreadHandoff: unreadHandoffByChatroomId.get(child.chatroomId) ?? false,
     ...(child.name === undefined ? {} : { name: child.name }),
     ...(child.branch === undefined ? {} : { branch: child.branch }),
+    ...(child.effectiveSensitive ? { sensitive: true } : {}),
     ...(child.missingParent
       ? { missingParent: true }
       : parentName === undefined
@@ -189,6 +197,7 @@ function useMainListingValue(): MainListingValue {
         isFavorite: favoriteSet.has(chatroom._id),
         hasUnread: unreadMap.get(chatroom._id) ?? false,
         hasUnreadHandoff: unreadHandoffByChatroomId.get(chatroom._id) ?? false,
+        sensitive: chatroom.sensitive === true,
       };
     });
   }, [baseChatrooms, favoriteIds, unreadStatus, unreadHandoffByChatroomId]);

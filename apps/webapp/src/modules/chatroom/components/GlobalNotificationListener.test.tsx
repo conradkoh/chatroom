@@ -55,6 +55,7 @@ function mainRoom(_id: string, name: string) {
     teamRoles: ['planner', 'builder'],
     teamEntryPoint: 'planner',
     lastActivityAt: 0,
+    sensitive: false,
   };
 }
 
@@ -66,6 +67,8 @@ function listedChild(chatroomId: string, name: string): ListedEphemeralChild {
     phase: 'ready',
     archived: false,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     missingParent: false,
     createdAt: 0,
     name,

@@ -39,6 +39,7 @@ function makeChatroom(
     isFavorite: false,
     hasUnread: false,
     hasUnreadHandoff: false,
+    sensitive: false,
     ...rest,
   };
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  MASKED_BRANCH,
   formatBranchLabel,
   getEphemeralChildRowModel,
   orderEphemeralChildren,
@@ -17,6 +18,8 @@ function child(overrides: Partial<EphemeralChild> = {}): EphemeralChild {
     missingParent: false,
     archived: false,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     createdAt: 1,
     ...overrides,
   };
@@ -130,6 +133,7 @@ describe('getEphemeralChildRowModel', () => {
       canToggleRead: false,
       canArchive: false,
       canRetryCleanup: false,
+      canMarkSensitive: false,
     });
     expect(model.note).toBeNull();
     expect(model.navigable).toBe(false);
@@ -150,6 +154,8 @@ describe('getEphemeralChildRowModel', () => {
     expect(model.showAgentControls).toBe(false);
     expect(model.menu.canToggleRead).toBe(false);
     expect(model.menu.canArchive).toBe(false);
+    expect(model.menu.canMarkSensitive).toBe(true);
+    expect(model.hasMenu).toBe(true);
   });
 
   it('shows the pending and failed cleanup notes for an archived child', () => {
@@ -198,7 +204,9 @@ describe('getEphemeralChildRowModel', () => {
       undefined
     );
     expect(pending.menu.canRetryCleanup).toBe(false);
-    expect(pending.hasMenu).toBe(false);
+    // The archived row still offers the sensitive item.
+    expect(pending.menu.canMarkSensitive).toBe(true);
+    expect(pending.hasMenu).toBe(true);
   });
 
   it('offers no agent controls outside a ready, non-archived child', () => {
@@ -249,22 +257,81 @@ describe('getEphemeralChildRowModel', () => {
     expect(getEphemeralChildRowModel(child({ phase: 'ready' }), undefined).branch).toBeNull();
   });
 
-  it('reports hasMenu true only when at least one item exists', () => {
+  it('masks the branch when effectiveSensitive is true', () => {
+    expect(
+      getEphemeralChildRowModel(
+        child({ phase: 'ready', branch: 'feat/invoices', effectiveSensitive: true }),
+        undefined
+      ).branch
+    ).toBe(MASKED_BRANCH);
+    expect(
+      getEphemeralChildRowModel(
+        child({ phase: 'ready', branch: 'feat/invoices', effectiveSensitive: false }),
+        undefined
+      ).branch
+    ).toBe('feat/invoices');
+  });
+
+  it('keeps mapping masked HEAD to the mask and masked blank input to null', () => {
+    expect(
+      getEphemeralChildRowModel(
+        child({ phase: 'ready', branch: 'HEAD', effectiveSensitive: true }),
+        undefined
+      ).branch
+    ).toBe(MASKED_BRANCH);
+    expect(
+      getEphemeralChildRowModel(
+        child({ phase: 'ready', branch: '   ', effectiveSensitive: true }),
+        undefined
+      ).branch
+    ).toBeNull();
+  });
+
+  it('keeps archived and pre-copy masked rows without a branch line', () => {
+    expect(
+      getEphemeralChildRowModel(
+        child({
+          phase: 'ready',
+          archived: true,
+          branch: 'feat/invoices',
+          effectiveSensitive: true,
+        }),
+        undefined
+      ).branch
+    ).toBeNull();
+    for (const phase of ['preparing', 'starting'] as const) {
+      expect(
+        getEphemeralChildRowModel(
+          child({ phase, branch: 'feat/invoices', effectiveSensitive: true }),
+          undefined
+        ).branch
+      ).toBeNull();
+    }
+  });
+
+  it('offers the sensitive item on every non-archived row except deleting and delete-failed', () => {
     for (const phase of ['preparing', 'starting', 'ready', 'failed'] as const) {
       const model = getEphemeralChildRowModel(child({ phase }), undefined);
-      expect(model.menu.canToggleRead).toBe(true);
-      expect(model.menu.canArchive).toBe(true);
+      expect(model.menu.canMarkSensitive).toBe(true);
       expect(model.hasMenu).toBe(true);
     }
 
     for (const phase of ['deleting', 'delete-failed'] as const) {
-      expect(getEphemeralChildRowModel(child({ phase }), undefined).hasMenu).toBe(false);
+      const model = getEphemeralChildRowModel(child({ phase }), undefined);
+      expect(model.menu.canMarkSensitive).toBe(false);
+      expect(model.hasMenu).toBe(false);
     }
-    expect(
-      getEphemeralChildRowModel(child({ archived: true, cleanupState: 'pending' }), undefined)
-        .hasMenu
-    ).toBe(false);
-    expect(getEphemeralChildRowModel(child({ archived: true }), undefined).hasMenu).toBe(false);
+  });
+
+  it('offers the sensitive item on archived rows for every cleanup state', () => {
+    for (const archived of [
+      child({ archived: true, cleanupState: 'pending' }),
+      child({ archived: true }),
+    ]) {
+      const model = getEphemeralChildRowModel(archived, undefined);
+      expect(model.menu.canMarkSensitive).toBe(true);
+      expect(model.hasMenu).toBe(true);
+    }
   });
 });
 
@@ -378,6 +445,12 @@ describe('splitEphemeralListing', () => {
 });
 
 describe('formatBranchLabel', () => {
+  it('pins the one mask literal to six U+2022 bullets', () => {
+    expect([...MASKED_BRANCH].map((char) => char.codePointAt(0))).toEqual([
+      0x2022, 0x2022, 0x2022, 0x2022, 0x2022, 0x2022,
+    ]);
+  });
+
   it('returns a known branch unchanged after trimming', () => {
     expect(formatBranchLabel('feat/invoices')).toBe('feat/invoices');
     expect(formatBranchLabel('  feat/invoices  ')).toBe('feat/invoices');
@@ -391,5 +464,23 @@ describe('formatBranchLabel', () => {
     expect(formatBranchLabel(undefined)).toBeNull();
     expect(formatBranchLabel('')).toBeNull();
     expect(formatBranchLabel('   ')).toBeNull();
+  });
+
+  it('returns the mask for a masked non-empty branch and no part of the branch', () => {
+    expect(formatBranchLabel('feat/x', true)).toBe(MASKED_BRANCH);
+    expect(formatBranchLabel('HEAD', true)).toBe(MASKED_BRANCH);
+    expect(formatBranchLabel('feat/x', true)).not.toContain('feat');
+    expect(formatBranchLabel('feat/x', true)).not.toContain('HEAD');
+  });
+
+  it('keeps the real label when masking is false or absent', () => {
+    expect(formatBranchLabel('feat/x', false)).toBe('feat/x');
+    expect(formatBranchLabel('HEAD', false)).toBe('detached HEAD');
+  });
+
+  it('returns null for blank input even when masked', () => {
+    expect(formatBranchLabel(undefined, true)).toBeNull();
+    expect(formatBranchLabel('', true)).toBeNull();
+    expect(formatBranchLabel('   ', true)).toBeNull();
   });
 });

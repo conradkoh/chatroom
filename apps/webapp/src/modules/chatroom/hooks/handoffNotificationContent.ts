@@ -3,7 +3,7 @@ import type { HandoffNotificationTarget } from '../context/ChatroomListingContex
 
 export type HandoffNotificationContentInput = Pick<
   HandoffNotificationTarget,
-  'name' | 'teamName' | 'parentName' | 'branch' | 'missingParent'
+  'name' | 'teamName' | 'parentName' | 'branch' | 'missingParent' | 'sensitive'
 >;
 
 const BODY = 'Tasks complete';
@@ -15,7 +15,7 @@ export function buildHandoffNotificationContent(chatroom: HandoffNotificationCon
   title: string;
   body: string;
 } {
-  const branch = formatBranchLabel(chatroom.branch);
+  const branch = formatBranchLabel(chatroom.branch, chatroom.sensitive === true);
   if (branch !== null && chatroom.missingParent !== true) {
     const parent = chatroom.parentName?.trim() || FALLBACK_PARENT_NAME;
     return { title: `${parent}${TITLE_SEPARATOR}${branch}`, body: BODY };

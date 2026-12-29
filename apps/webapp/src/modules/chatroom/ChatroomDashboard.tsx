@@ -63,6 +63,7 @@ import type { FileEntry } from './components/FileSelector/useFileSelector';
 import { MessageInput } from './components/MessageInput';
 import { NotificationSoundToggleButton } from './components/NotificationSoundToggleButton';
 import { PanelLoadingSpinner } from './components/PanelLoadingSpinner';
+import { PrivacyModeToggle } from './components/PrivacyModeToggle';
 import { PromptModal } from './components/PromptModal';
 import { SavedCommandModal } from './components/SavedCommandModal';
 import { Z_LAYOUT_CHROME, Z_PANEL } from './components/shared/overlayLayers';
@@ -837,6 +838,9 @@ function ChatroomDashboardContent({
   );
   const [ephemeralSheetOpen, setEphemeralSheetOpen] = useState(false);
   const handleViewEphemeralChatrooms = useCallback(() => setEphemeralSheetOpen(true), []);
+  // Transient and per chatroom view: `ChatroomPageClient` keys this component by chatroom id.
+  const [privacyModeActive, setPrivacyModeActive] = useState(true);
+  const handleTogglePrivacyMode = useCallback(() => setPrivacyModeActive((active) => !active), []);
   // The keyboard lift belongs to the layout, not the bar: reserving the inset here keeps the
   // composer and the bottom bar in flow, so the bar can never be painted over the composer.
   const isMobileBottomBar = !useIsDesktop(WORKSPACE_BOTTOM_BAR_MOBILE_BREAKPOINT_PX);
@@ -1943,6 +1947,10 @@ function ChatroomDashboardContent({
                 <Settings2 size={16} />
               </button>
             )}
+            <PrivacyModeToggle
+              privacyModeActive={privacyModeActive}
+              onToggle={handleTogglePrivacyMode}
+            />
             <NotificationSoundToggleButton />
             <ThemeToggleButton />
           </div>
@@ -1983,6 +1991,8 @@ function ChatroomDashboardContent({
     activeWorkspace,
     canArchive,
     isEphemeralChatroom,
+    privacyModeActive,
+    handleTogglePrivacyMode,
   ]);
 
   // Wait for all required data and hydration before rendering to prevent flickering.
@@ -2276,6 +2286,7 @@ function ChatroomDashboardContent({
                     </div>
                   </div>
                   <WorkspaceBottomBar
+                    privacyModeActive={privacyModeActive}
                     onSwitchToSourceControl={handleSwitchToSourceControl}
                     onCopied={dashboardCopySucceeded}
                     onCopyError={showDashboardCopyError}

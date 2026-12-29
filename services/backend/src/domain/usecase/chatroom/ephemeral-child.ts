@@ -51,6 +51,13 @@ export const ephemeralChildValidator = v.object({
   cleanupState: v.optional(ephemeralCleanupStateValidator),
   archived: v.boolean(),
   hasUnread: v.boolean(),
+  /** The child's own mark, normalized: an absent stored value reads false. */
+  sensitive: v.boolean(),
+  /**
+   * The child's own mark or its parent main chatroom's mark. The one read-time
+   * inheritance rule. Never stored.
+   */
+  effectiveSensitive: v.boolean(),
   missingParent: v.boolean(),
   createdAt: v.number(),
 });
@@ -127,18 +134,21 @@ function buildEphemeralChild(input: {
   chatroom: Doc<'chatroom_rooms'>;
   setup: Doc<'chatroom_ephemeralSetups'> | null;
   request: Doc<'chatroom_ephemeralStartRequests'> | null;
-  missingParent: boolean;
+  parent: Doc<'chatroom_rooms'> | null;
   hasUnread: boolean;
   branch: string | undefined;
 }): EphemeralChild {
-  const { chatroom, setup, request } = input;
+  const { chatroom, setup, request, parent } = input;
   const cleanupState = deriveEphemeralCleanupState(setup?.deleteState);
+  const ownSensitive = chatroom.sensitive === true;
   return {
     chatroomId: chatroom._id,
     type: 'ephemeral' as const,
     ...deriveEphemeralChildStatus({ chatroom, setup, request }),
-    missingParent: input.missingParent,
+    missingParent: parent === null,
     hasUnread: input.hasUnread,
+    sensitive: ownSensitive,
+    effectiveSensitive: ownSensitive || parent?.sensitive === true,
     createdAt: chatroom._creationTime,
     ...(chatroom.name === undefined ? {} : { name: chatroom.name }),
     ...(input.branch === undefined ? {} : { branch: input.branch }),
@@ -185,7 +195,8 @@ export async function readEphemeralChild(
   input: {
     userId: Id<'users'>;
     child: Doc<'chatroom_rooms'>;
-    missingParent: boolean;
+    /** The parent main chatroom row, or null when the parent row is gone. */
+    parent: Doc<'chatroom_rooms'> | null;
   }
 ): Promise<EphemeralChild> {
   const setup = await getEphemeralSetup(ctx, input.child._id);
@@ -203,7 +214,7 @@ export async function readEphemeralChild(
     chatroom: input.child,
     setup,
     request,
-    missingParent: input.missingParent,
+    parent: input.parent,
     hasUnread: unread?.hasUnread ?? false,
     branch,
   });

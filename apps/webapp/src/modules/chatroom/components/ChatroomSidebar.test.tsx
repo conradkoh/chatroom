@@ -1,6 +1,6 @@
 import { webcrypto } from 'node:crypto';
 
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import type { ChatroomActivityStatus } from '@workspace/shared/domain/chatroom-activity-status';
 import {
   deriveChatroomState,
@@ -30,6 +30,7 @@ const mockRequestChatroomRestart = vi
 const mockStopAllCommandRuns = vi.fn().mockResolvedValue({ stoppedCount: 0 });
 const mockMarkAsUnread = vi.fn().mockResolvedValue(undefined);
 const mockMarkAsRead = vi.fn().mockResolvedValue(undefined);
+const mockSetSensitive = vi.fn().mockResolvedValue({ sensitive: true });
 const mockPush = vi.fn();
 const mockApplyFavorites = vi.fn();
 // Convex boundary for the favourites check. The one-shot plan is answered by query name.
@@ -99,6 +100,9 @@ vi.mock('convex-helpers/react/sessions', () => ({
       if (name === 'markAsRead') {
         return mockMarkAsRead;
       }
+      if (name === 'setSensitive') {
+        return mockSetSensitive;
+      }
       if (name === 'archive') {
         return mockArchiveChatroom;
       }
@@ -120,6 +124,7 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       getLifecycleImpacts: { name: 'getLifecycleImpacts' },
       markAsUnread: { name: 'markAsUnread' },
       markAsRead: { name: 'markAsRead' },
+      setSensitive: { name: 'setSensitive' },
       listEphemeralChildren: { name: 'listEphemeralChildren' },
       getTeamStructureForChatroom: { name: 'getTeamStructureForChatroom' },
       retryEphemeralChatroom: { name: 'retryEphemeralChatroom' },
@@ -187,6 +192,7 @@ const makeChatroom = (overrides: TestChatroomOverrides = {}): ChatroomWithStatus
     isFavorite: false,
     hasUnread: false,
     hasUnreadHandoff: false,
+    sensitive: false,
     lastActivityAt: 1_000_000,
     ...chatroomOverrides,
   };
@@ -268,6 +274,8 @@ describe('ChatroomSidebar', () => {
     mockStopAllCommandRuns.mockResolvedValue({ stoppedCount: 0 });
     mockMarkAsUnread.mockReset();
     mockMarkAsRead.mockReset();
+    mockSetSensitive.mockReset();
+    mockSetSensitive.mockResolvedValue({ sensitive: true });
     mockPush.mockReset();
     mockApplyFavorites.mockReset();
     mockApplyFavorites.mockResolvedValue({
@@ -311,6 +319,8 @@ describe('ChatroomSidebar', () => {
         phase: 'ready',
         archived: false,
         hasUnread: true,
+        sensitive: false,
+        effectiveSensitive: false,
         missingParent: false,
         createdAt: 1,
       },
@@ -344,6 +354,8 @@ describe('ChatroomSidebar', () => {
         missingParent: false,
         archived: false,
         hasUnread: false,
+        sensitive: false,
+        effectiveSensitive: false,
         createdAt: 2,
         name: 'Child of one',
       },
@@ -371,6 +383,8 @@ describe('ChatroomSidebar', () => {
         phase: 'ready',
         archived: false,
         hasUnread: false,
+        sensitive: false,
+        effectiveSensitive: false,
         missingParent: false,
         createdAt: 1,
       },
@@ -395,6 +409,8 @@ describe('ChatroomSidebar', () => {
         phase: 'ready',
         archived: false,
         hasUnread: false,
+        sensitive: false,
+        effectiveSensitive: false,
         missingParent: false,
         createdAt: 1,
       },
@@ -424,6 +440,8 @@ describe('ChatroomSidebar', () => {
         phase: 'ready',
         archived: false,
         hasUnread: false,
+        sensitive: false,
+        effectiveSensitive: false,
         missingParent: false,
         createdAt: 1,
       },
@@ -746,7 +764,7 @@ describe('ChatroomSidebar', () => {
     expect(screen.queryByText('Recent')).not.toBeInTheDocument();
   });
 
-  it('context menu does not appear for completed chatrooms in completed section', async () => {
+  it('completed chatroom context menu offers only the sensitive item', async () => {
     const activeChatroom = makeChatroom();
     const completedChatroom = makeCompletedChatroom();
     renderSidebar([activeChatroom, completedChatroom]);
@@ -765,8 +783,137 @@ describe('ChatroomSidebar', () => {
     }
 
     await waitFor(() => {
-      expect(screen.queryByText('Archive Chat')).not.toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Mark as Unread' })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: 'Archive Chat' })).toBeNull();
     });
+  });
+
+  it('flips the completed row sensitive label when the chatroom is sensitive', async () => {
+    renderSidebar([
+      makeChatroom({
+        _id: 'chr-2',
+        activityStatus: 'completed',
+        status: 'completed',
+        name: 'Completed Chat',
+        sensitive: true,
+      }),
+    ]);
+
+    fireEvent.click(screen.getByText(/Completed/));
+    await waitFor(() => expect(screen.getByText('Completed Chat')).toBeInTheDocument());
+
+    const item = screen.getByText('Completed Chat').closest('[role="button"]');
+    fireEvent.contextMenu(item!, { button: 2 });
+
+    const clear = await screen.findByRole('menuitem', { name: 'Clear Sensitive Mark' });
+    expect(clear.querySelector('.lucide-eye')).not.toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Mark as Sensitive' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Archive Chat' })).toBeNull();
+  });
+
+  it('shows the sensitive item on active, recent and completed rows', async () => {
+    const now = Date.now();
+    const rows = [
+      makeChatroom({ _id: 'active-row', name: 'Active Row' }),
+      makeChatroom({
+        _id: 'recent-row',
+        name: 'Recent Row',
+        activityStatus: 'idle',
+        lastActivityAt: now,
+      }),
+      makeChatroom({
+        _id: 'completed-row',
+        name: 'Completed Row',
+        activityStatus: 'completed',
+        status: 'completed',
+      }),
+    ];
+    renderSidebar(rows);
+
+    fireEvent.click(screen.getByText(/Completed/));
+    await waitFor(() => expect(screen.getByText('Completed Row')).toBeInTheDocument());
+
+    for (const name of ['Active Row', 'Recent Row', 'Completed Row']) {
+      const item = screen.getByText(name).closest('[role="button"]');
+      fireEvent.contextMenu(item!, { button: 2 });
+      expect(
+        await screen.findByRole('menuitem', { name: 'Mark as Sensitive' })
+      ).toBeInTheDocument();
+      fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Mark as Sensitive' }), {
+        key: 'Escape',
+      });
+      await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
+    }
+  });
+
+  it('labels the sensitive item from chatroom.sensitive with the target state icon', async () => {
+    renderSidebar([makeChatroom({ sensitive: false })]);
+    fireEvent.contextMenu(screen.getByText('Test Chat').closest('[role="button"]')!, { button: 2 });
+    const mark = await screen.findByRole('menuitem', { name: 'Mark as Sensitive' });
+    expect(mark.querySelector('.lucide-eye-off')).not.toBeNull();
+    expect(mark.querySelector('svg')).toHaveAttribute('width', '14');
+    expect(screen.queryByRole('menuitem', { name: 'Clear Sensitive Mark' })).toBeNull();
+
+    cleanup();
+    renderSidebar([makeChatroom({ sensitive: true })]);
+    fireEvent.contextMenu(screen.getByText('Test Chat').closest('[role="button"]')!, { button: 2 });
+    const clear = await screen.findByRole('menuitem', { name: 'Clear Sensitive Mark' });
+    expect(clear.querySelector('.lucide-eye')).not.toBeNull();
+    expect(clear.querySelector('svg')).toHaveAttribute('width', '14');
+    expect(screen.queryByRole('menuitem', { name: 'Mark as Sensitive' })).toBeNull();
+  });
+
+  it('calls setSensitive with the flipped value and does not change the stored value itself', async () => {
+    const chatroom = makeChatroom({ sensitive: false });
+    renderSidebar([chatroom]);
+
+    fireEvent.contextMenu(screen.getByText('Test Chat').closest('[role="button"]')!, { button: 2 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark as Sensitive' }));
+
+    await waitFor(() =>
+      expect(mockSetSensitive).toHaveBeenCalledWith({
+        chatroomId: chatroom._id,
+        sensitive: true,
+      })
+    );
+    // The label flips only after the query pushes the new row.
+    expect(chatroom.sensitive).toBe(false);
+    fireEvent.contextMenu(screen.getByText('Test Chat').closest('[role="button"]')!, { button: 2 });
+    expect(await screen.findByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
+  });
+
+  it('clears a sensitive chatroom with the flipped value', async () => {
+    const chatroom = makeChatroom({ sensitive: true });
+    renderSidebar([chatroom]);
+
+    fireEvent.contextMenu(screen.getByText('Test Chat').closest('[role="button"]')!, { button: 2 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Clear Sensitive Mark' }));
+
+    await waitFor(() =>
+      expect(mockSetSensitive).toHaveBeenCalledWith({
+        chatroomId: chatroom._id,
+        sensitive: false,
+      })
+    );
+  });
+
+  it('keeps the old value and reports a failed sensitive write inline', async () => {
+    mockSetSensitive.mockRejectedValueOnce(new Error('offline'));
+    const chatroom = makeChatroom({ sensitive: false });
+    renderSidebar([chatroom]);
+
+    fireEvent.contextMenu(screen.getByText('Test Chat').closest('[role="button"]')!, { button: 2 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark as Sensitive' }));
+
+    await waitFor(() => {
+      const feedback = screen.getByTestId('sidebar-feedback');
+      expect(feedback).toHaveAttribute('role', 'alert');
+      expect(feedback).toHaveTextContent('Could not update the sensitive mark. Try again.');
+    });
+    expect(chatroom.sensitive).toBe(false);
+    fireEvent.contextMenu(screen.getByText('Test Chat').closest('[role="button"]')!, { button: 2 });
+    expect(await screen.findByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
   });
 
   it('play button starts agents from their saved configuration', async () => {

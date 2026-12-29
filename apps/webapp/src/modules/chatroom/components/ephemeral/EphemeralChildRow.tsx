@@ -4,6 +4,8 @@ import { api } from '@workspace/backend/convex/_generated/api';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
 import {
   Archive,
+  Eye,
+  EyeOff,
   GitBranch,
   Mail,
   MailOpen,
@@ -22,7 +24,7 @@ import {
 } from 'react';
 
 import { createChatroomMenuKeyDown, createChatroomSelectKeyDown } from '../chatroom-select-keydown';
-import { CHATROOM_MENU } from '../chatroomMenuCopy';
+import { CHATROOM_MENU, CHATROOM_SENSITIVE_FEEDBACK } from '../chatroomMenuCopy';
 import { ChatroomSidebarAgentActions, type AgentControlSize } from '../ChatroomSidebarAgentActions';
 import { LifecycleConfirmDialog } from '../LifecycleConfirmDialog';
 import {
@@ -55,6 +57,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
+import { describeError } from '@/lib/errors';
 
 /**
  * Class-only density map. Behaviour is identical in all densities, so no phase
@@ -132,8 +135,9 @@ function useChildActions(child: EphemeralChild) {
   const deleteChild = useSessionMutation(api.chatrooms.deleteEphemeralChatroom);
   const markAsRead = useSessionMutation(api.chatrooms.markAsRead);
   const markAsUnread = useSessionMutation(api.chatrooms.markAsUnread);
+  const setSensitive = useSessionMutation(api.chatrooms.setSensitive);
   const retryCleanup = useSessionMutation(api.chatrooms.retryEphemeralArchiveCleanup);
-  const { show } = feedback;
+  const { show, clear } = feedback;
 
   const toggleRead = useCallback(() => {
     const call = child.hasUnread ? markAsRead : markAsUnread;
@@ -141,6 +145,19 @@ function useChildActions(child: EphemeralChild) {
       show('error', EPHEMERAL_CHILD_FEEDBACK.readStatusFailed);
     });
   }, [child.chatroomId, child.hasUnread, markAsRead, markAsUnread, show]);
+
+  const toggleSensitive = useCallback(() => {
+    clear();
+    // The row's own flag sets the target value, never effectiveSensitive.
+    void setSensitive({ chatroomId: child.chatroomId, sensitive: !child.sensitive }).catch(
+      (error) => {
+        show(
+          'error',
+          describeError(error, { fallback: CHATROOM_SENSITIVE_FEEDBACK.failed }).message
+        );
+      }
+    );
+  }, [child.chatroomId, child.sensitive, clear, setSensitive, show]);
 
   const cleanup = useCallback(() => {
     void retryCleanup({ chatroomId: child.chatroomId }).catch(() => {
@@ -163,6 +180,7 @@ function useChildActions(child: EphemeralChild) {
   return {
     ...feedback,
     toggleRead,
+    toggleSensitive,
     cleanup,
     retrySetup: retryChildSetup,
     retryDelete: retryChildDelete,
@@ -171,6 +189,7 @@ function useChildActions(child: EphemeralChild) {
 
 type ChildActions = ReturnType<typeof useChildActions>;
 
+// fallow-ignore-next-line complexity
 function childMenuActions(
   child: EphemeralChild,
   model: EphemeralChildRowModel,
@@ -179,6 +198,8 @@ function childMenuActions(
 ): MenuAction[] {
   const items: MenuAction[] = [];
   if (model.menu.canToggleRead) items.push(readMenuAction(child.hasUnread, actions.toggleRead));
+  if (model.menu.canMarkSensitive)
+    items.push(sensitiveMenuAction(child.sensitive, actions.toggleSensitive));
   if (model.menu.canArchive)
     items.push({ key: 'archive', label: CHATROOM_MENU.archive, Icon: Archive, onSelect: archive });
   if (model.menu.canRetryCleanup)
@@ -196,6 +217,15 @@ function readMenuAction(hasUnread: boolean, onSelect: () => void): MenuAction {
     key: 'read',
     label: hasUnread ? CHATROOM_MENU.markAsRead : CHATROOM_MENU.markAsUnread,
     Icon: hasUnread ? MailOpen : Mail,
+    onSelect,
+  };
+}
+
+function sensitiveMenuAction(isSensitive: boolean, onSelect: () => void): MenuAction {
+  return {
+    key: 'sensitive',
+    label: isSensitive ? CHATROOM_MENU.clearSensitive : CHATROOM_MENU.markSensitive,
+    Icon: isSensitive ? Eye : EyeOff,
     onSelect,
   };
 }

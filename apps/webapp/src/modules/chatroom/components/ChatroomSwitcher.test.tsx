@@ -86,6 +86,7 @@ type ChatroomFixture = {
   isFavorite: boolean;
   hasUnread: boolean;
   hasUnreadHandoff: boolean;
+  sensitive: boolean;
 };
 
 function chatroom(id: string, name: string): ChatroomFixture {
@@ -100,6 +101,7 @@ function chatroom(id: string, name: string): ChatroomFixture {
     isFavorite: false,
     hasUnread: false,
     hasUnreadHandoff: false,
+    sensitive: false,
   };
 }
 
@@ -134,6 +136,8 @@ function child(
     phase: 'ready',
     archived: false,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     missingParent: false,
     createdAt: 0,
     ...overrides,

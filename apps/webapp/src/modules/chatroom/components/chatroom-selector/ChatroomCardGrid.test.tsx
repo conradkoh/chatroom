@@ -82,6 +82,7 @@ function mainChatroom(id: string, name: string): ChatroomWithStatus {
     isFavorite: false,
     hasUnread: false,
     hasUnreadHandoff: false,
+    sensitive: false,
   };
 }
 
@@ -94,6 +95,8 @@ function listedChild(chatroomId: string, parentChatroomId = PARENT_ID): ListedEp
     phase: 'ready',
     archived: false,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     missingParent: false,
     createdAt: 0,
   };

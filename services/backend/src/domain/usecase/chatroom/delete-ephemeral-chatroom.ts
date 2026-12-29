@@ -14,7 +14,7 @@ import { ConvexError } from 'convex/values';
 import { requireOwnedEphemeralSetup } from './create-ephemeral-chatroom';
 import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
-import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
+import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { EphemeralCleanupKind } from '../../entities/chatroom';
 import { deleteChatroomWorkspaceRows } from '../workspace/delete-chatroom-workspace-rows';
 
@@ -166,13 +166,4 @@ export async function deleteEphemeralChatroom(
     now: input.now,
   });
   return { status: 'pending' };
-}
-
-/** A child whose parent row is gone reports a missing parent but still deletes. */
-export async function isMissingParent(
-  ctx: QueryCtx | MutationCtx,
-  parentChatroomId: Id<'chatroom_rooms'> | undefined
-): Promise<boolean> {
-  if (parentChatroomId === undefined) return true;
-  return (await ctx.db.get('chatroom_rooms', parentChatroomId)) === null;
 }
