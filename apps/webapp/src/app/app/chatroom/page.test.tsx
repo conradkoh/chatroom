@@ -332,10 +332,25 @@ vi.mock('@/components/ui/fixed-modal', () => ({
 vi.mock('@/modules/chatroom', async (importOriginal) => {
   const actual = (await importOriginal()) as typeof ChatroomModule;
   const { AgentSettingsModal } = await import('@/modules/chatroom/components/AgentSettingsModal');
+  const { usePrivacyMode } = await import('@/modules/chatroom/context/PrivacyModeContext');
+  function PrivacyModeProbe() {
+    const { privacyModeActive, togglePrivacyMode } = usePrivacyMode();
+    return (
+      <button
+        type="button"
+        data-testid="privacy-mode-probe"
+        data-active={String(privacyModeActive)}
+        onClick={togglePrivacyMode}
+      >
+        Toggle privacy
+      </button>
+    );
+  }
   return {
     ...actual,
     ChatroomDashboard: ({ chatroomId }: { chatroomId: string }) => (
       <div data-testid="chatroom-dashboard">
+        <PrivacyModeProbe />
         <ChatroomWorkspaceProvider chatroomId={chatroomId as never}>
           <AgentSettingsModal
             isOpen
@@ -537,6 +552,23 @@ describe('Chatroom page route gate', () => {
     mockResolveResult = { status: 'valid', chatroomId: NEXT_CHATROOM_ID };
     rerender(<ChatroomPageClient />);
     expect(screen.getByTestId('chatroom-dashboard')).toBe(nextDashboard);
+  });
+
+  it('starts privacy mode on and resets it to on when the open chatroom changes', async () => {
+    mockListing({ chatroomIds: [CHATROOM_ID, NEXT_CHATROOM_ID] });
+    const { rerender } = render(<ChatroomPageClient />);
+
+    await screen.findByTestId('chatroom-dashboard');
+    expect(screen.getByTestId('privacy-mode-probe')).toHaveAttribute('data-active', 'true');
+
+    fireEvent.click(screen.getByTestId('privacy-mode-probe'));
+    expect(screen.getByTestId('privacy-mode-probe')).toHaveAttribute('data-active', 'false');
+
+    mockSearchParams = new URLSearchParams(`id=${NEXT_CHATROOM_ID}`);
+    mockResolveResult = undefined;
+    rerender(<ChatroomPageClient />);
+
+    expect(screen.getByTestId('privacy-mode-probe')).toHaveAttribute('data-active', 'true');
   });
 
   it('keeps the chatroom layout mounted while an unlisted chatroom id resolves', async () => {

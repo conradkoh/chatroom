@@ -157,9 +157,16 @@ and recovery block.
 Each active child row shows the live `branch` of its own primary workspace when
 it is known. A detached head shows `detached HEAD`, never the literal `HEAD`. An
 effectively sensitive child shows `MASKED_BRANCH` in place of the branch name,
-including a detached head. A row with an unknown branch, and a `preparing`,
-`starting`, or `archived` row, shows no branch line and no placeholder. The label is passive text: it adds no
-action, no focus stop, and no change to the row accessible name.
+including a detached head. While privacy mode is on, the sidebar nested child
+row and the mobile ephemeral sheet child row also show `MASKED_BRANCH` in place
+of the branch name, including a detached head. The top-right privacy-mode toggle
+changes the mask in place. Privacy mode starts on for each chatroom view and
+returns on when the open chatroom changes. The Cmd K child row and the `/app`
+listing child row stay unmasked. The mask replaces only the branch
+text: the branch line and the `GitBranch` icon stay. A row with an unknown
+branch, and a `preparing`, `starting`, or `archived` row, shows no branch line
+and no placeholder. The label is passive text: it adds no action, no focus stop,
+and no change to the row accessible name.
 
 The Cmd K `Chatrooms` dialog shows one child row under its parent at every width.
 A `preparing`, `starting`, `failed`, or `ready` child has a row. `deleting`,
