@@ -840,7 +840,7 @@ function ChatroomDashboardContent({
   );
   const [ephemeralSheetOpen, setEphemeralSheetOpen] = useState(false);
   const handleViewEphemeralChatrooms = useCallback(() => setEphemeralSheetOpen(true), []);
-  // `PrivacyModeProvider` in `ChatroomRouteBody` owns the persisted value for the bottom bar.
+  // `PrivacyModeProvider` in the `/app` layout owns one persisted value for every branch-name surface.
   const { privacyModeActive, togglePrivacyMode } = usePrivacyMode();
   // The bottom bar masks only a sensitive open chatroom while privacy mode is on.
   const chatroomSensitive = useOpenChatroomSensitive(chatroomId);

@@ -8,6 +8,7 @@ import {
   ChatroomListingProvider,
   type ListedEphemeralChild,
 } from '../../context/ChatroomListingContext';
+import { PrivacyModeProvider, usePrivacyMode } from '../../context/PrivacyModeContext';
 import { MASKED_BRANCH } from '../ephemeral/ephemeralRowState';
 
 const { sessionQueryMocks, mockUseQueries, mockRetryCleanup } = vi.hoisted(() => ({
@@ -103,6 +104,40 @@ function renderChildren(
   return { onOpen };
 }
 
+function PrivacyModeToggleProbe() {
+  const { privacyModeActive, togglePrivacyMode } = usePrivacyMode();
+  return (
+    <button
+      type="button"
+      data-testid="privacy-mode-toggle-probe"
+      aria-pressed={privacyModeActive}
+      onClick={togglePrivacyMode}
+    >
+      Toggle privacy mode
+    </button>
+  );
+}
+
+function renderChildrenWithPrivacy(
+  onOpen = vi.fn(),
+  parentChatroomId = PARENT_ID,
+  surface: ListingEphemeralSurface = 'card'
+) {
+  render(
+    <PrivacyModeProvider>
+      <ChatroomListingProvider>
+        <PrivacyModeToggleProbe />
+        <ListingEphemeralChildren
+          parentChatroomId={parentChatroomId}
+          onOpen={onOpen}
+          surface={surface}
+        />
+      </ChatroomListingProvider>
+    </PrivacyModeProvider>
+  );
+  return { onOpen };
+}
+
 function renderChildrenWithFallback(surface: ListingEphemeralSurface) {
   function Harness() {
     const ref = useRef<HTMLButtonElement>(null);
@@ -127,6 +162,7 @@ function renderChildrenWithFallback(surface: ListingEphemeralSurface) {
 
 describe('ListingEphemeralChildren', () => {
   beforeEach(() => {
+    localStorage.clear();
     sessionQueryMocks['chatrooms:listByUser'] = [];
     sessionQueryMocks['chatrooms:listFavoriteIds'] = [];
     sessionQueryMocks['chatrooms:listUnreadStatus'] = [];
@@ -245,7 +281,7 @@ describe('ListingEphemeralChildren', () => {
   );
 
   it.each(['card', 'table'] as const)(
-    'renders the mask for an effectively sensitive child in the %s surface',
+    'masks an effectively sensitive child only while privacy mode is on in the %s surface',
     (surface) => {
       sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
         listedChild('chr_child_a', {
@@ -254,8 +290,20 @@ describe('ListingEphemeralChildren', () => {
           effectiveSensitive: true,
         }),
       ];
-      renderChildren(vi.fn(), PARENT_ID, surface);
+      renderChildrenWithPrivacy(vi.fn(), PARENT_ID, surface);
 
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(MASKED_BRANCH);
+      expect(document.body.innerHTML).not.toContain('feat/invoices');
+
+      fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+      expect(screen.getByTestId('privacy-mode-toggle-probe')).toHaveAttribute(
+        'aria-pressed',
+        'false'
+      );
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices');
+      expect(document.body.innerHTML).toContain('feat/invoices');
+
+      fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
       expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(MASKED_BRANCH);
       expect(document.body.innerHTML).not.toContain('feat/invoices');
 
@@ -264,6 +312,34 @@ describe('ListingEphemeralChildren', () => {
       expect(screen.queryByRole('menuitem', { name: 'Clear Sensitive Mark' })).toBeNull();
     }
   );
+
+  it('shows the real branch of a sensitive child when no privacy provider wraps the listing', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      listedChild('chr_child_a', {
+        branch: 'feat/invoices',
+        sensitive: false,
+        effectiveSensitive: true,
+      }),
+    ];
+    renderChildren();
+
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices');
+  });
+
+  it('shows the real branch of a non-sensitive child with privacy mode on and off', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      listedChild('chr_child_a', {
+        branch: 'feat/invoices',
+        sensitive: false,
+        effectiveSensitive: false,
+      }),
+    ];
+    renderChildrenWithPrivacy();
+
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices');
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices');
+  });
 
   it('opens the child through the injected callback', async () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [listedChild('chr_child_a')];

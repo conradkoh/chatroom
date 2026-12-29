@@ -2,8 +2,8 @@ import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 import { fuzzyFilter } from '@/lib/fuzzyMatch';
 import { EPHEMERAL_CHILD_FALLBACK_NAME } from '@/modules/chatroom/components/ephemeral/ephemeralCopy';
 import {
-  getEphemeralChildBranch,
   getEphemeralChildRowModel,
+  hasEphemeralChildBranchLine,
   orderEphemeralChildren,
   splitEphemeralListing,
   type EphemeralBranchLineChild,
@@ -24,9 +24,9 @@ export const CHATROOM_SWITCHER_HEADING_ROW_HEIGHT = 28;
 export const CHATROOM_SWITCHER_CHILD_BRANCH_ROW_HEIGHT = 46;
 
 export function getChatroomSwitcherChildRowHeight(child: EphemeralBranchLineChild): number {
-  return getEphemeralChildBranch(child) === null
-    ? CHATROOM_SWITCHER_ITEM_ROW_HEIGHT
-    : CHATROOM_SWITCHER_CHILD_BRANCH_ROW_HEIGHT;
+  return hasEphemeralChildBranchLine(child)
+    ? CHATROOM_SWITCHER_CHILD_BRANCH_ROW_HEIGHT
+    : CHATROOM_SWITCHER_ITEM_ROW_HEIGHT;
 }
 
 const EMPTY_CHATROOM_IDS: ReadonlySet<string> = new Set();
@@ -187,8 +187,9 @@ function childGroup(
 ): ChildGroup {
   // `splitEphemeralListing` is the one listing visibility rule and
   // `orderEphemeralChildren` is the one ordering rule.
+  // Privacy mode changes only the branch label, so the navigable read takes a fixed input.
   const listed = splitEphemeralListing(childrenByParentId.get(parent._id) ?? []).rows.filter(
-    (child) => getEphemeralChildRowModel(child, undefined).navigable
+    (child) => getEphemeralChildRowModel(child, undefined, false).navigable
   );
   const children = orderListedEphemeralChildren(listed).map((child) => ({
     child,
