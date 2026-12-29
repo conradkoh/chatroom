@@ -8,7 +8,9 @@ import {
   ChatroomListingProvider,
   type ListedEphemeralChild,
 } from '../context/ChatroomListingContext';
-import { PrivacyModeProvider, usePrivacyMode } from '../context/PrivacyModeContext';
+import { PrivacyModeProvider } from '../context/PrivacyModeContext';
+
+import { PrivacyModeToggleProbe } from '@/test/privacyModeHarness';
 
 const { mockState, pathnameState, mockReplace } = vi.hoisted(() => ({
   mockState: { throwOwnedChildren: false },
@@ -80,20 +82,6 @@ function listedChild(
     name,
     ...overrides,
   };
-}
-
-function PrivacyModeToggleProbe() {
-  const { privacyModeActive, togglePrivacyMode } = usePrivacyMode();
-  return (
-    <button
-      type="button"
-      data-testid="privacy-mode-toggle-probe"
-      aria-pressed={privacyModeActive}
-      onClick={togglePrivacyMode}
-    >
-      Toggle privacy mode
-    </button>
-  );
 }
 
 const swPostMessage = vi.fn();

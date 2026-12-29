@@ -9,7 +9,8 @@ import { ChatroomPageClient } from './ChatroomPageClient';
 
 import type * as ChatroomModule from '@/modules/chatroom';
 import { ChatroomWorkspaceProvider } from '@/modules/chatroom/context/ChatroomWorkspaceContext';
-import { PrivacyModeProvider, usePrivacyMode } from '@/modules/chatroom/context/PrivacyModeContext';
+import { PrivacyModeProvider } from '@/modules/chatroom/context/PrivacyModeContext';
+import { PrivacyModeToggleProbe } from '@/test/privacyModeHarness';
 
 const mockUseSessionQuery = vi.fn();
 const mockUseChatroomListing = vi.fn();
@@ -370,20 +371,6 @@ Object.defineProperty(window, 'matchMedia', {
     dispatchEvent: vi.fn(),
   })),
 });
-
-function PrivacyModeToggleProbe() {
-  const { privacyModeActive, togglePrivacyMode } = usePrivacyMode();
-  return (
-    <button
-      type="button"
-      data-testid="privacy-mode-toggle-probe"
-      aria-pressed={privacyModeActive}
-      onClick={togglePrivacyMode}
-    >
-      Toggle privacy
-    </button>
-  );
-}
 
 describe('Chatroom page agents settings', () => {
   beforeEach(() => {

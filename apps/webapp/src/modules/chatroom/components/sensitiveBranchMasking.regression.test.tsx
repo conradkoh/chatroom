@@ -6,11 +6,7 @@ import { ChatroomSelector } from './ChatroomSelector';
 import { ChatroomSidebar } from './ChatroomSidebar';
 import { MASKED_BRANCH } from './ephemeral/ephemeralRowState';
 import { ChatroomListingProvider, useChatroomListing } from '../context/ChatroomListingContext';
-import {
-  PrivacyModeProvider,
-  usePrivacyMode,
-  usePrivacyModeActive,
-} from '../context/PrivacyModeContext';
+import { PrivacyModeProvider, usePrivacyModeActive } from '../context/PrivacyModeContext';
 import { buildHandoffNotificationContent } from '../hooks/handoffNotificationContent';
 
 import {
@@ -22,6 +18,7 @@ import {
   resetListingState,
   seedOfflineParentAndIdleRoom,
 } from '@/test/ephemeralListingHarness';
+import { PrivacyModeToggleProbe } from '@/test/privacyModeHarness';
 
 // ── Convex boundary ──────────────────────────────────────────────────────────
 // The tests replace only the Convex client, the external dependency. The shared
@@ -84,20 +81,6 @@ function HandoffTargetProbe() {
     <div data-testid="handoff-target">
       {target ? buildHandoffNotificationContent(target, privacyModeActive).title : 'no target'}
     </div>
-  );
-}
-
-function PrivacyModeToggleProbe() {
-  const { privacyModeActive, togglePrivacyMode } = usePrivacyMode();
-  return (
-    <button
-      type="button"
-      data-testid="privacy-mode-toggle-probe"
-      aria-pressed={privacyModeActive}
-      onClick={togglePrivacyMode}
-    >
-      Toggle privacy mode
-    </button>
   );
 }
 

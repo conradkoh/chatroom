@@ -8,8 +8,10 @@ import {
   ChatroomListingProvider,
   type ListedEphemeralChild,
 } from '../../context/ChatroomListingContext';
-import { PrivacyModeProvider, usePrivacyMode } from '../../context/PrivacyModeContext';
+import { PrivacyModeProvider } from '../../context/PrivacyModeContext';
 import { MASKED_BRANCH } from '../ephemeral/ephemeralRowState';
+
+import { PrivacyModeToggleProbe } from '@/test/privacyModeHarness';
 
 const { sessionQueryMocks, mockUseQueries, mockRetryCleanup } = vi.hoisted(() => ({
   sessionQueryMocks: {} as Record<string, unknown>,
@@ -102,20 +104,6 @@ function renderChildren(
     </ChatroomListingProvider>
   );
   return { onOpen };
-}
-
-function PrivacyModeToggleProbe() {
-  const { privacyModeActive, togglePrivacyMode } = usePrivacyMode();
-  return (
-    <button
-      type="button"
-      data-testid="privacy-mode-toggle-probe"
-      aria-pressed={privacyModeActive}
-      onClick={togglePrivacyMode}
-    >
-      Toggle privacy mode
-    </button>
-  );
 }
 
 function renderChildrenWithPrivacy(

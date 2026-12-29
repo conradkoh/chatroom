@@ -14,8 +14,9 @@ import {
   getChatroomSwitcherOpen,
   resetContextManagedDialogsForTests,
 } from '@/modules/chatroom/context/contextManagedDialogsController';
-import { PrivacyModeProvider, usePrivacyMode } from '@/modules/chatroom/context/PrivacyModeContext';
+import { PrivacyModeProvider } from '@/modules/chatroom/context/PrivacyModeContext';
 import { takePendingComposerFocus } from '@/modules/chatroom/utils/pendingComposerFocus';
+import { PrivacyModeToggleProbe } from '@/test/privacyModeHarness';
 
 const mocks = vi.hoisted(() => ({
   push: vi.fn(),
@@ -214,20 +215,6 @@ function renderSwitcher() {
     <CommandDialogProvider>
       <ChatroomSwitcher />
     </CommandDialogProvider>
-  );
-}
-
-function PrivacyModeToggleProbe() {
-  const { privacyModeActive, togglePrivacyMode } = usePrivacyMode();
-  return (
-    <button
-      type="button"
-      data-testid="privacy-mode-toggle-probe"
-      aria-pressed={privacyModeActive}
-      onClick={togglePrivacyMode}
-    >
-      Toggle privacy mode
-    </button>
   );
 }
 

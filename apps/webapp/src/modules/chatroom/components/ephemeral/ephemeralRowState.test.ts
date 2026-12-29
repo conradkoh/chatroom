@@ -6,6 +6,7 @@ import {
   formatBranchLabel,
   getEphemeralChildRowModel,
   orderEphemeralChildren,
+  shouldMaskBranch,
   splitEphemeralListing,
 } from './ephemeralRowState';
 import type { EphemeralChild } from './types';
@@ -442,6 +443,15 @@ describe('splitEphemeralListing', () => {
     });
 
     expect(splitEphemeralListing([orphan])).toEqual({ rows: [], cleanupRecovery: [orphan] });
+  });
+});
+
+describe('shouldMaskBranch', () => {
+  it('masks only a sensitive chatroom while privacy mode is on', () => {
+    expect(shouldMaskBranch(true, true)).toBe(true);
+    expect(shouldMaskBranch(true, false)).toBe(false);
+    expect(shouldMaskBranch(false, true)).toBe(false);
+    expect(shouldMaskBranch(false, false)).toBe(false);
   });
 });
 
