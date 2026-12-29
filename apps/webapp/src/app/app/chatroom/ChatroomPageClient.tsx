@@ -37,12 +37,21 @@ export function ChatroomPageClient() {
   return <ChatroomRouteGate rawId={rawId} onBack={handleBack} />;
 }
 
-function isListedChatroomId(
-  listing: ReturnType<typeof useChatroomListing>,
+/** The listing fields the route gate reads: the ids this deployment can open. */
+interface ListedChatroomIds {
+  chatrooms: readonly { _id: string }[] | undefined;
+  ephemeralChildren: readonly { chatroomId: string }[] | undefined;
+}
+
+/** The id of the listed main chatroom or owned ephemeral child, or `null` when unlisted. */
+function findListedChatroomId(
+  { chatrooms, ephemeralChildren }: ListedChatroomIds,
   rawId: string
-): boolean {
-  if (listing.chatrooms?.some((chatroom) => chatroom._id === rawId)) return true;
-  return listing.ephemeralChildren?.some((child) => child.chatroomId === rawId) ?? false;
+): string | null {
+  const room = chatrooms?.find((chatroom) => chatroom._id === rawId);
+  if (room !== undefined) return room._id;
+  const child = ephemeralChildren?.find((candidate) => candidate.chatroomId === rawId);
+  return child?.chatroomId ?? null;
 }
 
 /**
@@ -57,8 +66,9 @@ function ChatroomRouteGate({ rawId, onBack }: { rawId: string; onBack: () => voi
   const resolved = useSessionQuery(api.chatrooms.resolveId, { rawId });
   const resolvedChatroomId = resolved?.status === 'valid' ? resolved.chatroomId : null;
   // The listing holds owned chatrooms this deployment can open; accept them without
-  // waiting for `resolveId` to confirm the same row.
-  const listedChatroomId = isListedChatroomId(listing, rawId) ? rawId : null;
+  // waiting for `resolveId` to confirm the same row. The accepted id is the listed
+  // row's own id, never the raw URL string.
+  const listedChatroomId = findListedChatroomId(listing, rawId);
   const acceptedChatroomId = resolvedChatroomId ?? listedChatroomId;
   const [lastAcceptedChatroomId, setLastAcceptedChatroomId] = useState<string | null>(null);
 

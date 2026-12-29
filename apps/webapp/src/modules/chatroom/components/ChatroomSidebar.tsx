@@ -255,6 +255,13 @@ interface ChatroomSidebarProps {
   activeChatroomId?: string;
 }
 
+/** A clicked row that holds the active style until the route commits the new prop. */
+interface PendingSelection {
+  chatroomId: string;
+  /** The `activeChatroomId` at click time. The pending id expires when the prop changes. */
+  fromActiveChatroomId: string | undefined;
+}
+
 type SidebarSections = ReturnType<typeof partitionChatroomListing>;
 interface ChatroomSidebarContentProps {
   activeChatrooms: SidebarSections['active'];
@@ -394,10 +401,7 @@ export const ChatroomSidebar = memo(function ChatroomSidebar({
   // The clicked row takes the active style at once, until the route commits the
   // new `activeChatroomId` prop. The source id expires the pending highlight as
   // soon as that prop changes.
-  const [pendingSelection, setPendingSelection] = useState<{
-    chatroomId: string;
-    fromActiveChatroomId: string | undefined;
-  } | null>(null);
+  const [pendingSelection, setPendingSelection] = useState<PendingSelection | null>(null);
   const pendingChatroomId =
     pendingSelection !== null && pendingSelection.fromActiveChatroomId === activeChatroomId
       ? pendingSelection.chatroomId
