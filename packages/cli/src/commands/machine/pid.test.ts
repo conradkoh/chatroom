@@ -85,7 +85,8 @@ describe('pid lock', () => {
   });
 
   it('stops a leftover PID-file daemon then acquires the lock', async () => {
-    const leftoverPid = 61_811;
+    // Above the OS PID ceiling so the real liveness check never sees a live process.
+    const leftoverPid = 2_000_000_000;
     writeFileSync(pidPath, String(leftoverPid), 'utf-8');
 
     const live = new Set([leftoverPid]);
@@ -138,8 +139,8 @@ describe('pid lock', () => {
   });
 
   it('replaces leftover daemons for this Convex URL before taking the lock', async () => {
-    const leftoverPid = 61_902;
-    const scannedPid = 61_903;
+    const leftoverPid = 2_000_000_000;
+    const scannedPid = 2_000_000_001;
     writeFileSync(pidPath, String(leftoverPid), 'utf-8');
 
     const live = new Set([leftoverPid, scannedPid]);
