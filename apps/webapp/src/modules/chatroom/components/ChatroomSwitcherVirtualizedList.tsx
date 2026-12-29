@@ -1,11 +1,12 @@
 'use client';
 
-import { CornerDownRight, Star } from 'lucide-react';
+import { CornerDownRight, GitBranch, Star } from 'lucide-react';
 import { useCallback } from 'react';
 
 import {
   CHATROOM_SWITCHER_HEADING_ROW_HEIGHT,
   CHATROOM_SWITCHER_ITEM_ROW_HEIGHT,
+  getChatroomSwitcherChildRowHeight,
   getChatroomSwitcherKeywords,
   getEphemeralChildSwitcherName,
   type ChatroomSwitcherRow,
@@ -13,7 +14,12 @@ import {
 import { VirtualizedScrollList } from './virtual-list';
 
 import { CommandItem } from '@/components/ui/command';
-import { getEphemeralChildRowModel } from '@/modules/chatroom/components/ephemeral/ephemeralRowState';
+import {
+  EPHEMERAL_BRANCH_ICON_SIZE,
+  EPHEMERAL_BRANCH_LINE_CLASSES,
+  EPHEMERAL_BRANCH_TEXT_CLASSES,
+  getEphemeralChildRowModel,
+} from '@/modules/chatroom/components/ephemeral/ephemeralRowState';
 import type { ChatroomWithStatus } from '@/modules/chatroom/context/ChatroomListingContext';
 import { useChatroomStatus } from '@/modules/chatroom/hooks/useChatroomStatus';
 import {
@@ -37,6 +43,7 @@ export function ChatroomSwitcherVirtualizedList({
 }: ChatroomSwitcherVirtualizedListProps) {
   const estimateSize = useCallback((_index: number, row: ChatroomSwitcherRow) => {
     if (row.type === 'heading') return CHATROOM_SWITCHER_HEADING_ROW_HEIGHT;
+    if (row.type === 'child') return getChatroomSwitcherChildRowHeight(row.child);
     return CHATROOM_SWITCHER_ITEM_ROW_HEIGHT;
   }, []);
 
@@ -126,6 +133,7 @@ function ChatroomSwitcherChildItem({
   const { status } = useChatroomStatus(child.chatroomId);
   const model = getEphemeralChildRowModel(child, status?.activityStatus);
   const name = getEphemeralChildSwitcherName(child);
+  const height = getChatroomSwitcherChildRowHeight(child);
 
   return (
     <CommandItem
@@ -133,7 +141,7 @@ function ChatroomSwitcherChildItem({
       keywords={[name, row.parentName]}
       onSelect={() => onSelect(child.chatroomId)}
       className="flex flex-row items-center gap-2 rounded-none cursor-pointer text-chatroom-text-primary hover:bg-chatroom-bg-hover data-[selected=true]:bg-chatroom-bg-hover data-[selected=true]:text-chatroom-text-primary box-border overflow-hidden"
-      style={{ height: CHATROOM_SWITCHER_ITEM_ROW_HEIGHT }}
+      style={{ height }}
     >
       <span className={model.indicatorClassName} />
       <CornerDownRight
@@ -141,9 +149,12 @@ function ChatroomSwitcherChildItem({
         aria-hidden
         className="ml-4 size-3 flex-shrink-0 text-chatroom-text-muted"
       />
-      <span className="flex-1 truncate text-xs font-bold uppercase tracking-wide text-chatroom-text-primary">
-        {name}
-      </span>
+      <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
+        <span className="min-w-0 truncate text-xs font-bold uppercase leading-4 tracking-wide text-chatroom-text-primary">
+          {name}
+        </span>
+        <ChatroomSwitcherChildBranch branch={model.branch} />
+      </span>{' '}
       {model.word && (
         <span
           className={`flex-shrink-0 text-[9px] font-bold uppercase tracking-wide ${model.wordClassName}`}
@@ -153,5 +164,21 @@ function ChatroomSwitcherChildItem({
       )}
       {child.hasUnread && <span className="w-1.5 h-1.5 bg-chatroom-accent flex-shrink-0" />}
     </CommandItem>
+  );
+}
+
+function ChatroomSwitcherChildBranch({ branch }: { branch: string | null }) {
+  if (branch === null) return null;
+  return (
+    <span aria-hidden="true" className={EPHEMERAL_BRANCH_LINE_CLASSES}>
+      <GitBranch
+        size={EPHEMERAL_BRANCH_ICON_SIZE}
+        aria-hidden
+        className="shrink-0 text-chatroom-text-muted"
+      />
+      <span data-testid="chatroom-switcher-child-branch" className={EPHEMERAL_BRANCH_TEXT_CLASSES}>
+        {branch}
+      </span>
+    </span>
   );
 }
