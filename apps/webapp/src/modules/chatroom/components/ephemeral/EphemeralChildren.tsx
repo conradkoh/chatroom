@@ -16,11 +16,18 @@ interface EphemeralChildrenProps {
   parentChatroomId: Id<'chatroom_rooms'>;
   /** The open chatroom ID, used to highlight the matching child row. */
   activeChatroomId?: string | undefined;
+  /** Replaces the default route push so a parent surface can react to the click. */
+  onSelect?: ((chatroomId: string) => void) | undefined;
   /** The element that receives focus after a confirmed child archive or accepted cleanup retry. */
   finalFocus?: RefObject<HTMLElement | null> | undefined;
 }
 
-function ChildrenList({ parentChatroomId, activeChatroomId, finalFocus }: EphemeralChildrenProps) {
+function ChildrenList({
+  parentChatroomId,
+  activeChatroomId,
+  onSelect,
+  finalFocus,
+}: EphemeralChildrenProps) {
   const router = useRouter();
   const children = useSessionQuery(api.chatrooms.listEphemeralChildren, { parentChatroomId });
 
@@ -28,6 +35,8 @@ function ChildrenList({ parentChatroomId, activeChatroomId, finalFocus }: Epheme
   if (!children || children.length === 0) return null;
   const { rows, cleanupRecovery } = splitEphemeralListing(children);
   if (rows.length === 0 && cleanupRecovery.length === 0) return null;
+  const openChild =
+    onSelect ?? ((chatroomId: string) => router.push(`/app/chatroom?id=${chatroomId}`));
 
   return (
     <div
@@ -40,7 +49,7 @@ function ChildrenList({ parentChatroomId, activeChatroomId, finalFocus }: Epheme
         children={children}
         density="nested"
         activeChatroomId={activeChatroomId}
-        onOpen={(chatroomId) => router.push(`/app/chatroom?id=${chatroomId}`)}
+        onOpen={openChild}
         finalFocus={finalFocus}
       />
       <EphemeralCleanupRecovery
@@ -56,6 +65,7 @@ function ChildrenList({ parentChatroomId, activeChatroomId, finalFocus }: Epheme
 export function EphemeralChildren({
   parentChatroomId,
   activeChatroomId,
+  onSelect,
   finalFocus,
 }: EphemeralChildrenProps) {
   return (
@@ -63,6 +73,7 @@ export function EphemeralChildren({
       <ChildrenList
         parentChatroomId={parentChatroomId}
         activeChatroomId={activeChatroomId}
+        onSelect={onSelect}
         finalFocus={finalFocus}
       />
     </ErrorBoundary>

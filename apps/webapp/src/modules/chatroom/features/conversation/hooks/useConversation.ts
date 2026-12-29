@@ -140,17 +140,17 @@ export function useConversation(chatroomId: string) {
     if (isStaleSelection(selectedPageId, sessionWindow)) setSelectedPageId(null);
   }, [sessionWindow, selectedPageId]);
 
-  // The open latest page has no derived end. Only it takes the snapshot bound;
-  // a closed page is already bounded by its derived `endExclusive`.
-  const isOpenPage = sessionWindow !== undefined && pageKind !== 'none' && endExclusive === null;
-
-  // The chatroom's newest timeline row time. The open page freezes it as the
-  // pagination snapshot bound so newer rows stay outside the batch range and
-  // arrive through `subscribePageTail`.
+  // The chatroom's newest timeline row time. Start it with `listSessions`, so
+  // the open page does not wait an extra round trip for its snapshot bound.
+  // The open latest page freezes it below; a closed page ignores it because
+  // its derived `endExclusive` already bounds the page.
   const latestTimelineCreationTime = useSessionQuery(
     api.conversation.getLatestTimelineCreationTime,
-    sessionId && isOpenPage ? { chatroomId: typedChatroomId } : 'skip'
+    sessionId ? { chatroomId: typedChatroomId } : 'skip'
   );
+
+  // The open latest page has no derived end. Only it takes the snapshot bound.
+  const isOpenPage = sessionWindow !== undefined && pageKind !== 'none' && endExclusive === null;
 
   // Freeze the bound once per page selection. A later head value is ignored until
   // the selection changes. The write during render is idempotent per selection and

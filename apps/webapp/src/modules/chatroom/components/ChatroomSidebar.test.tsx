@@ -442,6 +442,89 @@ describe('ChatroomSidebar', () => {
     expect(mainRow).not.toHaveClass('bg-chatroom-bg-ephemeral');
   });
 
+  it('highlights a clicked row at once until the active chatroom prop changes', () => {
+    const chatrooms = [
+      makeChatroom({ _id: 'chr-1', name: 'First Chat' }),
+      makeChatroom({ _id: 'chr-2', name: 'Second Chat' }),
+    ];
+    const { rerender } = renderSidebar(chatrooms, 'chr-1');
+
+    const firstRow = screen.getByText('First Chat').closest('[role="button"]');
+    const secondRow = screen.getByText('Second Chat').closest('[role="button"]');
+    expect(firstRow).toHaveClass('bg-chatroom-bg-hover', 'border-l-chatroom-accent');
+    expect(secondRow).toHaveClass('border-l-transparent');
+
+    // A repeat click on the pending row does not push the same route twice.
+    fireEvent.click(secondRow!);
+    fireEvent.click(secondRow!);
+
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledWith('/app/chatroom?id=chr-2');
+    expect(secondRow).toHaveClass('bg-chatroom-bg-hover', 'border-l-chatroom-accent');
+    expect(firstRow).toHaveClass('border-l-transparent');
+    expect(firstRow).not.toHaveClass('bg-chatroom-bg-hover');
+
+    // The route commits the new active id: the clicked row stays active.
+    rerender(<ChatroomSidebar activeChatroomId="chr-2" />);
+
+    expect(screen.getByText('Second Chat').closest('[role="button"]')).toHaveClass(
+      'bg-chatroom-bg-hover',
+      'border-l-chatroom-accent'
+    );
+    expect(screen.getByText('First Chat').closest('[role="button"]')).toHaveClass(
+      'border-l-transparent'
+    );
+  });
+
+  it('drops the pending highlight when the route commits a different active chatroom', () => {
+    const chatrooms = [
+      makeChatroom({ _id: 'chr-1', name: 'First Chat' }),
+      makeChatroom({ _id: 'chr-2', name: 'Second Chat' }),
+      makeChatroom({ _id: 'chr-3', name: 'Third Chat' }),
+    ];
+    const { rerender } = renderSidebar(chatrooms, 'chr-1');
+
+    fireEvent.click(screen.getByText('Second Chat').closest('[role="button"]')!);
+
+    rerender(<ChatroomSidebar activeChatroomId="chr-3" />);
+
+    expect(screen.getByText('Third Chat').closest('[role="button"]')).toHaveClass(
+      'bg-chatroom-bg-hover',
+      'border-l-chatroom-accent'
+    );
+    expect(screen.getByText('Second Chat').closest('[role="button"]')).toHaveClass(
+      'border-l-transparent'
+    );
+  });
+
+  it('highlights a clicked ephemeral child row at once', () => {
+    mockEphemeralChildren.set('chr-1', [
+      {
+        chatroomId: 'child-1',
+        name: 'Child room',
+        type: 'ephemeral',
+        phase: 'ready',
+        archived: false,
+        hasUnread: false,
+        missingParent: false,
+        createdAt: 1,
+      },
+    ]);
+    renderSidebar([makeChatroom({ _id: 'chr-1', name: 'Parent Chat' })], 'chr-1');
+
+    const childRow = screen.getByTestId('ephemeral-child-row');
+    const childBody = childRow.querySelector('[class~="group/child"]');
+    expect(childBody).toHaveClass('border-l-transparent');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Child room' }));
+
+    expect(mockPush).toHaveBeenCalledWith('/app/chatroom?id=child-1');
+    expect(childBody).toHaveClass('bg-chatroom-bg-hover', 'border-l-chatroom-accent');
+    expect(screen.getByText('Parent Chat').closest('[role="button"]')).toHaveClass(
+      'border-l-transparent'
+    );
+  });
+
   it('renders working status with the shared blue indicator', () => {
     const chatroom = makeChatroom({ activityStatus: 'working' });
     renderSidebar([chatroom]);
