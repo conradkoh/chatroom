@@ -515,7 +515,7 @@ describe('EphemeralChatroomsSheet', () => {
     expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
   });
 
-  it('masks the sheet branch while privacy mode is on and toggles it in place', async () => {
+  it('shows the real branch of a non-sensitive sheet child with privacy mode on and off', async () => {
     mockQueryState.value = [
       {
         ...child('ready-id', 'ready', 'Ready copy'),
@@ -527,14 +527,46 @@ describe('EphemeralChatroomsSheet', () => {
     renderSheetInChatroom();
 
     await waitFor(() =>
-      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(MASKED_BRANCH)
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices')
     );
-    expect(screen.getByTestId('ephemeral-child-row').innerHTML).not.toContain('feat/invoices');
+    expect(screen.getByTestId('ephemeral-child-row').innerHTML).toContain('feat/invoices');
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
+    expect(screen.getByTestId('privacy-mode-toggle')).toHaveAttribute('aria-pressed', 'false');
+    await waitFor(() =>
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices')
+    );
+    expect(screen.getByTestId('ephemeral-child-row').innerHTML).toContain('feat/invoices');
 
     fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
     await waitFor(() =>
       expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices')
     );
+    expect(screen.getByTestId('ephemeral-child-row').innerHTML).toContain('feat/invoices');
+  });
+
+  it('masks a sensitive sheet child with privacy mode on and off', async () => {
+    mockQueryState.value = [
+      {
+        ...child('masked-id', 'ready', 'Masked copy'),
+        branch: 'feat/invoices',
+        sensitive: false,
+        effectiveSensitive: true,
+      },
+    ];
+    renderSheetInChatroom();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(MASKED_BRANCH)
+    );
+    expect(screen.getByTestId('ephemeral-child-row').innerHTML).not.toContain('feat/invoices');
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
+    expect(screen.getByTestId('privacy-mode-toggle')).toHaveAttribute('aria-pressed', 'false');
+    await waitFor(() =>
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(MASKED_BRANCH)
+    );
+    expect(screen.getByTestId('ephemeral-child-row').innerHTML).not.toContain('feat/invoices');
 
     fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
     await waitFor(() =>

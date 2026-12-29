@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useMemo, type ReactNode } from 
 import { usePrivacyModePreference } from '../hooks/persistence/usePrivacyModePreference';
 
 export interface PrivacyModeState {
-  /** True while the open chatroom view masks its branch labels. */
+  /** True while the open chatroom view masks its sensitive bottom bar branch. */
   privacyModeActive: boolean;
   /** Flips privacy mode for the open chatroom view. */
   togglePrivacyMode: () => void;
@@ -42,9 +42,4 @@ export function usePrivacyMode(): PrivacyModeState {
     throw new Error('usePrivacyMode must be used within PrivacyModeProvider');
   }
   return context;
-}
-
-/** The mask input for branch labels. Outside a chatroom view privacy mode is off. */
-export function usePrivacyModeActive(): boolean {
-  return useContext(PrivacyModeContext)?.privacyModeActive ?? false;
 }
