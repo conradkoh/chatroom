@@ -21,6 +21,10 @@ vi.mock('../../infrastructure/convex/client.js', () => ({
   getConvexUrl: vi.fn().mockReturnValue('https://chatroom-cloud.duskfare.com'),
 }));
 
+/** Synthetic PIDs. The injected probe answers liveness, so no real process is read. */
+const LEFTOVER_PID = 4_001;
+const SCANNED_PID = 4_002;
+
 describe('pid lock', () => {
   let home: string;
   let chatroomDir: string;
@@ -85,8 +89,7 @@ describe('pid lock', () => {
   });
 
   it('stops a leftover PID-file daemon then acquires the lock', async () => {
-    // Above the OS PID ceiling so the real liveness check never sees a live process.
-    const leftoverPid = 2_000_000_000;
+    const leftoverPid = LEFTOVER_PID;
     writeFileSync(pidPath, String(leftoverPid), 'utf-8');
 
     const live = new Set([leftoverPid]);
@@ -139,8 +142,8 @@ describe('pid lock', () => {
   });
 
   it('replaces leftover daemons for this Convex URL before taking the lock', async () => {
-    const leftoverPid = 2_000_000_000;
-    const scannedPid = 2_000_000_001;
+    const leftoverPid = LEFTOVER_PID;
+    const scannedPid = SCANNED_PID;
     writeFileSync(pidPath, String(leftoverPid), 'utf-8');
 
     const live = new Set([leftoverPid, scannedPid]);

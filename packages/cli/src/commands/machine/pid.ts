@@ -125,17 +125,22 @@ export function removePid(): void {
 /**
  * Check if daemon is currently running
  *
+ * @param isRunning Process probe. Defaults to the operating system process table;
+ *   tests inject a probe so they never read a live PID.
  * @returns Object with running status and PID if running
  */
 // fallow-ignore-next-line complexity
-export function isDaemonRunning(): { running: boolean; pid: number | null } {
+export function isDaemonRunning(isRunning: (pid: number) => boolean = isProcessRunning): {
+  running: boolean;
+  pid: number | null;
+} {
   const record = readPidRecord();
 
   if (record === null) {
     return { running: false, pid: null };
   }
 
-  if (!isProcessRunning(record.pid)) {
+  if (!isRunning(record.pid)) {
     // Stale PID file - process is not running
     removePid();
     return { running: false, pid: null };
@@ -236,8 +241,8 @@ export async function stopExistingDaemons(options?: StopExistingDaemonsOptions):
 /**
  * Attempt to acquire the daemon lock without logging.
  */
-function tryAcquireLock(): boolean {
-  const { running } = isDaemonRunning();
+function tryAcquireLock(isRunning?: (pid: number) => boolean): boolean {
+  const { running } = isDaemonRunning(isRunning);
 
   if (running) {
     return false;
@@ -261,16 +266,17 @@ function logDaemonAlreadyRunning(pid: number | null): void {
 async function waitForLockOrTimeout(
   deadline: number,
   intervalMs: number,
-  sleep: (ms: number) => Promise<void>
+  sleep: (ms: number) => Promise<void>,
+  isRunning?: (pid: number) => boolean
 ): Promise<boolean> {
   let loggedWait = false;
 
   while (Date.now() < deadline) {
-    if (tryAcquireLock()) {
+    if (tryAcquireLock(isRunning)) {
       return true;
     }
 
-    const { pid } = isDaemonRunning();
+    const { pid } = isDaemonRunning(isRunning);
     if (pid !== null && !loggedWait) {
       logWaitingForShutdown(pid);
       loggedWait = true;
@@ -314,11 +320,11 @@ export async function acquireLockWithRetry(options?: {
   });
 
   const deadline = Date.now() + maxWaitMs;
-  if (await waitForLockOrTimeout(deadline, intervalMs, sleep)) {
+  if (await waitForLockOrTimeout(deadline, intervalMs, sleep, options?.isRunning)) {
     return true;
   }
 
-  const { pid } = isDaemonRunning();
+  const { pid } = isDaemonRunning(options?.isRunning);
   logDaemonAlreadyRunning(pid);
   return false;
 }
