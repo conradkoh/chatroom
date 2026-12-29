@@ -100,10 +100,14 @@ export const EPHEMERAL_BRANCH_LINE_CLASSES =
 export const EPHEMERAL_BRANCH_TEXT_CLASSES = 'min-w-0 flex-1 truncate';
 export const EPHEMERAL_BRANCH_ICON_SIZE = 10;
 
+/** The child fields the branch-line rule reads: row guards, live branch, and mask flag. */
+export type EphemeralBranchLineChild = Pick<
+  EphemeralChild,
+  'archived' | 'phase' | 'branch' | 'effectiveSensitive'
+>;
+
 /** Archived rows and the two pre-copy phases show no branch line. */
-export function getEphemeralChildBranch(
-  child: Pick<EphemeralChild, 'archived' | 'phase' | 'branch' | 'effectiveSensitive'>
-): string | null {
+export function getEphemeralChildBranch(child: EphemeralBranchLineChild): string | null {
   if (child.archived || child.phase === 'preparing' || child.phase === 'starting') return null;
   return formatBranchLabel(child.branch, child.effectiveSensitive);
 }

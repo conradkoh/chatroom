@@ -6,8 +6,8 @@ import {
   getEphemeralChildRowModel,
   orderEphemeralChildren,
   splitEphemeralListing,
+  type EphemeralBranchLineChild,
 } from '@/modules/chatroom/components/ephemeral/ephemeralRowState';
-import type { EphemeralChild } from '@/modules/chatroom/components/ephemeral/types';
 import type {
   ChatroomWithStatus,
   ListedEphemeralChild,
@@ -23,9 +23,7 @@ export const CHATROOM_SWITCHER_HEADING_ROW_HEIGHT = 28;
 // fallow-ignore-next-line unused-export
 export const CHATROOM_SWITCHER_CHILD_BRANCH_ROW_HEIGHT = 46;
 
-export function getChatroomSwitcherChildRowHeight(
-  child: Pick<EphemeralChild, 'archived' | 'phase' | 'branch' | 'effectiveSensitive'>
-): number {
+export function getChatroomSwitcherChildRowHeight(child: EphemeralBranchLineChild): number {
   return getEphemeralChildBranch(child) === null
     ? CHATROOM_SWITCHER_ITEM_ROW_HEIGHT
     : CHATROOM_SWITCHER_CHILD_BRANCH_ROW_HEIGHT;

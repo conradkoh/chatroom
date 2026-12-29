@@ -590,6 +590,11 @@ describe('getChatroomSwitcherChildRowHeight', () => {
         makeChild('child-a', 'c1', { archived: true, branch: 'feat/invoices' })
       )
     ).toBe(32);
+    expect(
+      getChatroomSwitcherChildRowHeight(
+        makeChild('child-a', 'c1', { branch: '   ', effectiveSensitive: true })
+      )
+    ).toBe(32);
   });
 
   it('returns the 46 px branch height for a child that shows a branch line', () => {
@@ -604,6 +609,11 @@ describe('getChatroomSwitcherChildRowHeight', () => {
     expect(getChatroomSwitcherChildRowHeight(makeChild('child-a', 'c1', { branch: 'HEAD' }))).toBe(
       46
     );
+    expect(
+      getChatroomSwitcherChildRowHeight(
+        makeChild('child-a', 'c1', { branch: 'feat/invoices', effectiveSensitive: true })
+      )
+    ).toBe(46);
   });
 
   it('names the two row heights', () => {
