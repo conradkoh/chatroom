@@ -24,7 +24,7 @@ export const CHATROOM_SWITCHER_HEADING_ROW_HEIGHT = 28;
 export const CHATROOM_SWITCHER_CHILD_BRANCH_ROW_HEIGHT = 46;
 
 export function getChatroomSwitcherChildRowHeight(
-  child: Pick<EphemeralChild, 'archived' | 'phase' | 'branch'>
+  child: Pick<EphemeralChild, 'archived' | 'phase' | 'branch' | 'effectiveSensitive'>
 ): number {
   return getEphemeralChildBranch(child) === null
     ? CHATROOM_SWITCHER_ITEM_ROW_HEIGHT

@@ -102,7 +102,7 @@ export const EPHEMERAL_BRANCH_ICON_SIZE = 10;
 
 /** Archived rows and the two pre-copy phases show no branch line. */
 export function getEphemeralChildBranch(
-  child: Pick<EphemeralChild, 'archived' | 'phase' | 'branch'>
+  child: Pick<EphemeralChild, 'archived' | 'phase' | 'branch' | 'effectiveSensitive'>
 ): string | null {
   if (child.archived || child.phase === 'preparing' || child.phase === 'starting') return null;
   return formatBranchLabel(child.branch, child.effectiveSensitive);
