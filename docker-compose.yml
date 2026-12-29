@@ -19,14 +19,18 @@ services:
       test: ['CMD', 'curl', '--fail', '--silent', 'http://127.0.0.1:3210/version']
       interval: 2s
       timeout: 2s
-      retries: 30
+      retries: 15
+      start_period: 5s
 
   codegen:
+    # The script sets CONVEX_CODEGEN_IMAGE to a per-checkout tag; manual runs use the default.
+    image: ${CONVEX_CODEGEN_IMAGE:-next-convex-codegen:local}
     build:
       context: .
       dockerfile: docker/codegen.Dockerfile
     environment:
       CONVEX_SELF_HOSTED_URL: http://convex-backend:3210
+      CONVEX_CODEGEN_IN_CONTAINER: '1'
     volumes:
       # Read the backend instance name and secret to mint a valid admin key.
       - convex-data:/convex/data

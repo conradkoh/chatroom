@@ -281,13 +281,13 @@ pnpm format:fix
 
 Hooks are destination-aware — a branch is cheap, `master` is fully checked:
 
-| Where                            | When                | What runs                                                                                                                        |
-| -------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `.husky/pre-commit`              | every commit        | upstream-template guard, Convex codegen, `lint-staged` (eslint `--fix` + prettier `--write`), `fallow audit` (new findings only) |
-| `.husky/pre-push`, branch push   | pushing a branch    | **nothing** — lint/autofix/fallow already ran at commit time, and the pull request runs CI                                       |
-| `.husky/pre-push`, `master` push | pushing to `master` | `bun run test:scripts`, then `scripts/pre-push-checks.sh`: `typecheck` + `test` in **every** workspace                           |
+| Where                            | When                | What runs                                                                                                                                                                                         |
+| -------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.husky/pre-commit`              | every commit        | upstream-template guard, Convex codegen when staged codegen inputs change and staging generated bindings, `lint-staged` (eslint `--fix` + prettier `--write`), `fallow audit` (new findings only) |
+| `.husky/pre-push`, branch push   | pushing a branch    | **nothing** — lint/autofix/fallow already ran at commit time, and the pull request runs CI                                                                                                        |
+| `.husky/pre-push`, `master` push | pushing to `master` | `bun run test:scripts`, then `scripts/pre-push-checks.sh`: `typecheck` + `test` in **every** workspace                                                                                            |
 
-At commit time, Convex codegen runs in the Docker container first. It falls back to host codegen when Docker is unreachable and a deployment selection exists. Without either, it prints one warning and skips. See [docs/developer/convex-codegen-container.md](docs/developer/convex-codegen-container.md).
+At commit time, Convex codegen runs only when staged files change codegen inputs. It runs in the Docker container first and falls back to host codegen when Docker is unreachable and a deployment selection exists. Without either, it prints one warning and skips. The container path isolates each run in its own Compose project and keeps the codegen image between runs. Every step has a timeout; a hook timeout prints one warning and does not block the commit. Set `CONVEX_CODEGEN_SKIP=1` to skip the run. CI runs codegen with `--strict`, without the hook timeout, and fails the pull request when codegen cannot run or when `services/backend/convex/_generated` is stale. See [docs/developer/convex-codegen-container.md](docs/developer/convex-codegen-container.md).
 
 `.husky/pre-push` decides by reading git's ref-update lines (`scripts/push-target.ts`), so a push that updates `master` runs the gate and a branch push does not. E2E never runs locally — it needs a live backend. `.github/workflows/e2e.yml` owns it: a pull request runs the `@main` suite, and a nightly run, a manual run and a push to `master` run the full `@downstream` suite.
 
