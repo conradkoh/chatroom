@@ -61,6 +61,7 @@ vi.mock('../hooks/useChatroomStatus', () => ({
 }));
 
 vi.mock('convex-helpers/react/sessions', () => ({
+  useSessionQuery: () => undefined,
   useSessionMutation: () => vi.fn().mockResolvedValue(undefined),
   useSessionId: () => ['session-1', () => {}],
 }));
@@ -74,6 +75,7 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
     </button>
   ),
   DropdownMenuContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  DropdownMenuSeparator: () => null,
   DropdownMenuItem: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 

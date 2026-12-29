@@ -24,6 +24,19 @@ loads, and when the read returns `not-main`. Both controls disable with the
 reason line when the parent has no workspace, the host is offline, or the host
 is unbound.
 
+On `/app`, the primary **New Ephemeral Chatroom** entry is each active main
+chatroom's "Chatroom actions" menu in card view and table view, at every
+viewport, including 1024px and wider. The menu item is absent while the
+eligibility read loads and when the read returns `not-main`. It disables with
+the reason line when the parent has no workspace, the host is offline, or the
+host is unbound. Completed chatrooms have no actions menu and no item. Nested
+ephemeral child rows have no item. The item opens the same dialog on `/app` for
+the chosen chatroom and does not open the chatroom. On success the dialog closes
+and the browser opens the new child at `/app/chatroom?id=<chatroomId>`. Cancel,
+Escape, a backdrop click and the header `Close` button discard the text, do not
+create a chatroom, and return focus to the source card's or row's "Chatroom
+actions" trigger (or to the listing search input when that trigger is gone).
+
 The "New Ephemeral Chatroom" palette row appears in a main chatroom and in an
 owned ephemeral chatroom whose main parent exists. From an ephemeral chatroom,
 the dialog targets that chatroom's main parent. Its three refusal lines

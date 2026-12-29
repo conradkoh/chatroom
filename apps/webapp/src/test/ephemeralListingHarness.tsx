@@ -245,6 +245,11 @@ export const apiMock = {
     getAgentFavoritePlan: { name: 'agents:getAgentFavoritePlan' },
   },
   workspaces: { listWorkspacesForChatroom: { name: 'workspaces:listWorkspacesForChatroom' } },
+  workspaceFiles: {
+    generateWorkspaceFileUploadUrl: { name: 'workspaceFiles:generateWorkspaceFileUploadUrl' },
+    requestFileWrite: { name: 'workspaceFiles:requestFileWrite' },
+    discardUnattachedWorkspaceUpload: { name: 'workspaceFiles:discardUnattachedWorkspaceUpload' },
+  },
   machines: {
     sendCommand: { name: 'machines:sendCommand' },
     getMachineCapabilities: { name: 'machines:getMachineCapabilities' },

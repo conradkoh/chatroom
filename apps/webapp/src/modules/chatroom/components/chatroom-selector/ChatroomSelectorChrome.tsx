@@ -5,7 +5,7 @@ import type { ReactNode, RefObject } from 'react';
 
 import { AppSectionTabs } from '../AppSectionTabs';
 import { ChatroomCardGrid } from './ChatroomCardGrid';
-import type { TabType, ViewMode } from './chatroomSelectorModel';
+import type { NewEphemeralChatroomHandler, TabType, ViewMode } from './chatroomSelectorModel';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
 
 /** Page header with the section strip, the title and the "+ New" action. */
@@ -169,11 +169,13 @@ export function FavoritesSection({
   activeTab,
   searchQuery,
   onSelect,
+  onNewEphemeralChatroom,
 }: {
   favorites: ChatroomWithStatus[];
   activeTab: TabType;
   searchQuery: string;
   onSelect: (chatroomId: string) => void;
+  onNewEphemeralChatroom: NewEphemeralChatroomHandler;
 }) {
   const show = favorites.length > 0 && activeTab === 'current' && !searchQuery;
   if (!show) return null;
@@ -183,7 +185,12 @@ export function FavoritesSection({
         <Star size={12} className="text-chatroom-status-warning" fill="currentColor" />
         Favorites
       </h2>
-      <ChatroomCardGrid chatrooms={favorites} onSelect={onSelect} activeTab={activeTab} />
+      <ChatroomCardGrid
+        chatrooms={favorites}
+        onSelect={onSelect}
+        activeTab={activeTab}
+        onNewEphemeralChatroom={onNewEphemeralChatroom}
+      />
     </div>
   );
 }

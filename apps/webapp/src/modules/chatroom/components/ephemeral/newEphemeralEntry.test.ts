@@ -1,7 +1,7 @@
 import type { EphemeralEligibility } from '@workspace/backend/src/domain/usecase/chatroom/ephemeral-eligibility';
 import { describe, expect, it } from 'vitest';
 
-import { newEphemeralEntryState } from './newEphemeralEntry';
+import { listingNewEphemeralEntryState, newEphemeralEntryState } from './newEphemeralEntry';
 
 const PARENT_ID = 'parent-1' as EphemeralEligibility['parentChatroomId'];
 
@@ -83,6 +83,54 @@ describe('newEphemeralEntryState', () => {
       menuItemVisible: true,
       disabled: true,
       reason: 'The workspace host does not report its machine id.',
+    });
+  });
+});
+
+describe('listingNewEphemeralEntryState', () => {
+  it('hides the listing item while eligibility loads', () => {
+    expect(listingNewEphemeralEntryState(undefined)).toEqual({
+      menuItemVisible: false,
+      disabled: false,
+    });
+  });
+
+  it('hides the listing item for not-main', () => {
+    expect(listingNewEphemeralEntryState(ineligible('not-main'))).toEqual({
+      menuItemVisible: false,
+      disabled: false,
+    });
+  });
+
+  it('shows the listing item enabled with no reason when eligible', () => {
+    expect(listingNewEphemeralEntryState(ELIGIBLE)).toEqual({
+      menuItemVisible: true,
+      disabled: false,
+    });
+  });
+
+  for (const [reason, copy] of [
+    ['workspace-missing', 'This chatroom has no workspace to copy.'],
+    ['host-offline', 'The workspace host is offline.'],
+    ['host-unbound', 'The workspace host does not report its machine id.'],
+  ] as const) {
+    it(`shows the listing item disabled with the ${reason} reason`, () => {
+      expect(listingNewEphemeralEntryState(ineligible(reason))).toEqual({
+        menuItemVisible: true,
+        disabled: true,
+        reason: copy,
+      });
+    });
+  }
+
+  it('has no viewport gate: the desktop title-menu rule still hides while the listing shows', () => {
+    expect(newEphemeralEntryState({ isDesktopViewport: true, eligibility: ELIGIBLE })).toEqual({
+      menuItemVisible: false,
+      disabled: false,
+    });
+    expect(listingNewEphemeralEntryState(ELIGIBLE)).toEqual({
+      menuItemVisible: true,
+      disabled: false,
     });
   });
 });

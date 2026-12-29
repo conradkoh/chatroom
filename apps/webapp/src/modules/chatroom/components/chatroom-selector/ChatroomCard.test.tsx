@@ -1,18 +1,28 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { EphemeralEligibility } from '@workspace/backend/src/domain/usecase/chatroom/ephemeral-eligibility';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatroomCard } from './ChatroomCard';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
 
+const mocks = vi.hoisted(() => ({
+  eligibility: undefined as EphemeralEligibility | undefined,
+}));
+
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionId: () => ['session-1'],
   useSessionMutation: () => vi.fn(),
+  useSessionQuery: (_ref: unknown, args: unknown) =>
+    args === 'skip' ? undefined : mocks.eligibility,
 }));
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
-    chatrooms: { toggleFavorite: { name: 'toggleFavorite' } },
+    chatrooms: {
+      toggleFavorite: { name: 'toggleFavorite' },
+      getEphemeralEligibility: { name: 'chatrooms:getEphemeralEligibility' },
+    },
   },
 }));
 
@@ -44,15 +54,25 @@ function makeChatroom(overrides: Partial<ChatroomWithStatus> = {}): ChatroomWith
 
 function renderCard(chatroom: ChatroomWithStatus) {
   const onSelect = vi.fn();
+  const onNewEphemeralChatroom = vi.fn();
   render(
     <ChatroomCard
       chatroom={chatroom}
       onSelect={onSelect}
       activeTab={chatroom.status === 'completed' ? 'complete' : 'current'}
+      onNewEphemeralChatroom={onNewEphemeralChatroom}
     />
   );
-  return { onSelect };
+  return { onSelect, onNewEphemeralChatroom };
 }
+
+const ELIGIBLE: EphemeralEligibility = {
+  eligible: true,
+  parentChatroomId: 'chr-1' as EphemeralEligibility['parentChatroomId'],
+  targetHostId: 'host-1',
+  sourceMachineId: 'machine-1',
+  sourceWorkingDir: '/repo',
+};
 
 async function openMenu() {
   const user = userEvent.setup();
@@ -65,6 +85,7 @@ async function openMenu() {
 describe('ChatroomCard actions', () => {
   beforeEach(() => {
     mockStatuses.clear();
+    mocks.eligibility = undefined;
   });
 
   it('shows Archive Chat in the actions menu for an active chatroom and no export item', async () => {
@@ -91,6 +112,27 @@ describe('ChatroomCard actions', () => {
     await user.click(screen.getByText('Archive Chat'));
 
     expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('offers New Ephemeral Chatroom for an eligible card and does not select it', async () => {
+    mockStatuses.set('chr-1', { state: 'active' });
+    mocks.eligibility = ELIGIBLE;
+    const { onSelect, onNewEphemeralChatroom } = renderCard(makeChatroom());
+    const user = await openMenu();
+    const trigger = screen.getByRole('button', { name: 'Chatroom actions' });
+
+    await user.click(screen.getByTestId('listing-new-ephemeral-chatroom'));
+
+    expect(onNewEphemeralChatroom).toHaveBeenCalledWith('chr-1', trigger);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('renders no actions trigger for a completed card even when eligibility reads eligible', () => {
+    mockStatuses.set('chr-1', { state: 'completed' });
+    mocks.eligibility = ELIGIBLE;
+    renderCard(makeChatroom({ status: 'completed', name: 'Done room' }));
+
+    expect(screen.queryByRole('button', { name: 'Chatroom actions' })).not.toBeInTheDocument();
   });
 });
 

@@ -7,13 +7,17 @@ import React, { memo, useCallback, useRef, useState } from 'react';
 
 import { ChatroomActionsMenu } from './ChatroomActionsMenu';
 import { ChatroomFavoriteButton } from './ChatroomFavoriteButton';
-import { isChatroomShownInTab, type TabType } from './chatroomSelectorModel';
+import {
+  isChatroomShownInTab,
+  type NewEphemeralChatroomHandler,
+  type TabType,
+} from './chatroomSelectorModel';
 import { ChatroomStatusIndicator } from './ChatroomStatusIndicator';
 import { ListingEphemeralChildren } from './ListingEphemeralChildren';
 import { useChatroomOpening } from './useChatroomOpening';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
 import { useChatroomStatus } from '../../hooks/useChatroomStatus';
-import { getChatroomDisplayName } from '../../viewModels/chatroomViewModel';
+import { getChatroomDisplayName, isChatroomCompleted } from '../../viewModels/chatroomViewModel';
 import { createChatroomSelectKeyDown } from '../chatroom-select-keydown';
 import { LifecycleConfirmDialog } from '../LifecycleConfirmDialog';
 
@@ -26,6 +30,7 @@ export interface ChatroomCardProps {
   activeTab: TabType;
   /** Below 1024px the `/app` listing nests this card's ephemeral children under it. */
   showEphemeralChildren?: boolean;
+  onNewEphemeralChatroom: NewEphemeralChatroomHandler;
 }
 
 /** Live activity and state for one chatroom. Both are undefined until the status arrives. */
@@ -41,11 +46,13 @@ export const ChatroomCard = memo(function ChatroomCard({
   onSelect,
   activeTab,
   showEphemeralChildren = false,
+  onNewEphemeralChatroom,
 }: ChatroomCardProps) {
   const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
   const { opening, handleSelect } = useChatroomOpening(onSelect, chatroom._id);
   const toggleFavorite = useSessionMutation(api.chatrooms.toggleFavorite);
   const { activityStatus, state } = useCardStatus(chatroom._id);
+  const completed = isChatroomCompleted(chatroom, state);
   const selectRef = useRef<HTMLDivElement>(null);
 
   const handleToggleFavorite = useCallback(
@@ -112,9 +119,12 @@ export const ChatroomCard = memo(function ChatroomCard({
                 onClick={handleToggleFavorite}
               />
               <ChatroomActionsMenu
-                canArchive={state !== 'completed'}
+                chatroomId={chatroom._id}
+                canArchive={!completed}
+                allowNewEphemeral={!completed}
                 triggerHoverClassName="hover:bg-chatroom-bg-hover"
                 onArchive={handleArchive}
+                onNewEphemeralChatroom={onNewEphemeralChatroom}
               />
             </div>
           </div>

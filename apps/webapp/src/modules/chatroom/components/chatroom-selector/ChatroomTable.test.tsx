@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { EphemeralEligibility } from '@workspace/backend/src/domain/usecase/chatroom/ephemeral-eligibility';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,15 +13,15 @@ import type {
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 
-const { state, childrenByParentId, mockRetryCleanup, mockArchive, mockMutation } = vi.hoisted(
-  () => ({
+const { state, childrenByParentId, eligibilityRef, mockRetryCleanup, mockArchive, mockMutation } =
+  vi.hoisted(() => ({
     state: { isDesktop: true },
     childrenByParentId: new Map<string, ListedEphemeralChild[]>(),
+    eligibilityRef: { current: undefined as EphemeralEligibility | undefined },
     mockRetryCleanup: vi.fn(async () => undefined),
     mockArchive: vi.fn(async () => ({ success: true, disabledPromptCount: 0 })),
     mockMutation: vi.fn(async () => undefined),
-  })
-);
+  }));
 
 vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => state.isDesktop }));
 
@@ -30,7 +31,8 @@ vi.mock('../../context/ChatroomListingContext', () => ({
 
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionId: () => ['session-1'],
-  useSessionQuery: () => undefined,
+  useSessionQuery: (_ref: unknown, args: unknown) =>
+    args === 'skip' ? undefined : eligibilityRef.current,
   useSessionMutation: (ref: { name?: string }) => {
     if (ref?.name === 'archive') return mockArchive;
     if (ref?.name === 'retryEphemeralArchiveCleanup') return mockRetryCleanup;
@@ -48,6 +50,7 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
     chatrooms: {
       archive: { name: 'archive' },
       deleteEphemeralChatroom: { name: 'deleteEphemeralChatroom' },
+      getEphemeralEligibility: { name: 'chatrooms:getEphemeralEligibility' },
       getLifecycleImpacts: { name: 'getLifecycleImpacts' },
       markAsRead: { name: 'markAsRead' },
       markAsUnread: { name: 'markAsUnread' },
@@ -113,8 +116,12 @@ function listedChild(
 function renderTable(
   chatroom: ChatroomWithStatus,
   activeTab: TabType = 'current'
-): { onSelect: ReturnType<typeof vi.fn> } {
+): {
+  onSelect: ReturnType<typeof vi.fn>;
+  onNewEphemeralChatroom: ReturnType<typeof vi.fn>;
+} {
   const onSelect = vi.fn();
+  const onNewEphemeralChatroom = vi.fn();
   const state = chatroom.status === 'completed' ? 'completed' : 'active';
   render(
     <ChatroomTable
@@ -122,10 +129,19 @@ function renderTable(
       statuses={new Map([[chatroom._id, makeStatus(chatroom._id, state)]])}
       onSelect={onSelect}
       activeTab={activeTab}
+      onNewEphemeralChatroom={onNewEphemeralChatroom}
     />
   );
-  return { onSelect };
+  return { onSelect, onNewEphemeralChatroom };
 }
+
+const ELIGIBLE: EphemeralEligibility = {
+  eligible: true,
+  parentChatroomId: 'chr-1' as EphemeralEligibility['parentChatroomId'],
+  targetHostId: 'host-1',
+  sourceMachineId: 'machine-1',
+  sourceWorkingDir: '/repo',
+};
 
 async function openMenu() {
   const user = userEvent.setup();
@@ -138,6 +154,7 @@ async function openMenu() {
 beforeEach(() => {
   state.isDesktop = true;
   childrenByParentId.clear();
+  eligibilityRef.current = undefined;
   mockRetryCleanup.mockReset();
   mockRetryCleanup.mockResolvedValue(undefined);
   mockArchive.mockReset();
@@ -157,6 +174,27 @@ describe('ChatroomTable actions', () => {
     renderTable(makeChatroom({ status: 'completed', name: 'Done room' }), 'complete');
 
     expect(screen.queryByRole('button', { name: 'Chatroom actions' })).not.toBeInTheDocument();
+  });
+
+  it('renders no actions trigger for a completed row even when eligibility reads eligible', () => {
+    eligibilityRef.current = ELIGIBLE;
+    renderTable(makeChatroom({ status: 'completed', name: 'Done room' }), 'complete');
+
+    expect(screen.queryByRole('button', { name: 'Chatroom actions' })).not.toBeInTheDocument();
+  });
+
+  it('offers New Ephemeral Chatroom in the row menu without selecting the row', async () => {
+    eligibilityRef.current = ELIGIBLE;
+    const { onSelect, onNewEphemeralChatroom } = renderTable(makeChatroom());
+    const user = await openMenu();
+    const trigger = screen.getByRole('button', { name: 'Chatroom actions' });
+    const row = screen.getByTestId('chatroom-table-row');
+
+    expect(row).toHaveAttribute('data-chatroom-id', 'chr-1');
+    await user.click(screen.getByTestId('listing-new-ephemeral-chatroom'));
+
+    expect(onNewEphemeralChatroom).toHaveBeenCalledWith('chr-1', trigger);
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it('the row menu does not select the row', async () => {
@@ -318,6 +356,7 @@ describe('ChatroomTable ephemeral children', () => {
           statuses={new Map([[chatroom._id, makeStatus(chatroom._id, 'active')]])}
           onSelect={vi.fn()}
           activeTab="current"
+          onNewEphemeralChatroom={vi.fn()}
         />
       );
     }
