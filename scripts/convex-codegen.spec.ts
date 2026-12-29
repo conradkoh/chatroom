@@ -13,6 +13,7 @@ import {
   type CommandOutcome,
   type CommandRunner,
   codegenImageTag,
+  convexHostCodegenSpawnOptions,
   containerBuildCommand,
   containerRunCommand,
   EXPLICIT_TIMEOUTS,
@@ -243,6 +244,24 @@ describe('codegenImageTag', () => {
 
   it('formats the checkout key as 12 hex characters', () => {
     expect(codegenImageTag('/checkouts/alpha')).toMatch(/^next-convex-codegen:[0-9a-f]{12}$/);
+  });
+});
+
+describe('convexHostCodegenSpawnOptions', () => {
+  const base = { TZ: 'Asia/Singapore', PATH: '/bin' };
+
+  it('runs convex codegen in services/backend without TZ', () => {
+    const options = convexHostCodegenSpawnOptions(base);
+
+    expect(options.args).toEqual([...HOST_CODEGEN_COMMAND]);
+    expect(options.cwd.endsWith('services/backend')).toBe(true);
+    expect(options.env).toEqual({ PATH: '/bin' });
+  });
+
+  it('does not mutate the base env', () => {
+    convexHostCodegenSpawnOptions(base);
+
+    expect(base.TZ).toBe('Asia/Singapore');
   });
 });
 

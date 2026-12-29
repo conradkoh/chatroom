@@ -87,6 +87,22 @@ export const TURBO_HOST_CODEGEN_COMMAND = [
   '--output-logs=errors-only',
 ] as const;
 
+/**
+ * Spawn options for the direct `convex codegen` host entry.
+ *
+ * `convex codegen` may start an ephemeral local backend, which panics on a non-UTC TZ.
+ * This entry does not classify the deployment, so TZ is always removed here.
+ */
+export function convexHostCodegenSpawnOptions(
+  baseEnv: Readonly<Record<string, string | undefined>>
+) {
+  return {
+    args: HOST_CODEGEN_COMMAND,
+    cwd: backendDir,
+    env: buildConvexDevEnv(baseEnv, true),
+  } as const;
+}
+
 /** True when the Convex CLI has a deployment selection from the process environment. */
 function hasDeploymentSelection(env: CodegenEnv): boolean {
   if (env.CONVEX_DEPLOYMENT) return true;
@@ -538,11 +554,7 @@ function defaultDeps(): CodegenDeps {
     spawnConvexHost: ({ timeoutMs, killGraceMs }) => {
       applyConvexDevEnvDefaults();
       return runReportedCommand({
-        args: HOST_CODEGEN_COMMAND,
-        cwd: backendDir,
-        // `convex codegen` may start an ephemeral local backend, which panics on a non-UTC TZ.
-        // This entry does not classify the deployment, so TZ is always removed here.
-        env: buildConvexDevEnv(process.env, true),
+        ...convexHostCodegenSpawnOptions(process.env),
         timeoutMs,
         killGraceMs,
       });
