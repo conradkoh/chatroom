@@ -1,7 +1,8 @@
 /**
  * The one pure rule module for the ephemeral child row: dot, word, note,
  * actions, menu and ordering. The sidebar group and the mobile sheet both read
- * it, so the two surfaces cannot diverge.
+ * it, so the two surfaces cannot diverge. It also owns the branch label and
+ * mask rule that every branch-name surface reads.
  */
 
 import type { ChatroomActivityStatus } from '@workspace/shared/domain/chatroom-activity-status';
@@ -226,8 +227,15 @@ function cleanupNote(child: EphemeralChild): EphemeralChildNote | null {
 }
 
 /** Openable phases: preparing, starting, failed and ready. */
-function isOpenablePhase(child: EphemeralChild): boolean {
+function isOpenablePhase(child: Pick<EphemeralChild, 'phase'>): boolean {
   return child.phase !== 'deleting' && child.phase !== 'delete-failed';
+}
+
+/** A child is navigable when it is archived or in an openable phase. */
+export function isEphemeralChildNavigable(
+  child: Pick<EphemeralChild, 'archived' | 'phase'>
+): boolean {
+  return child.archived || isOpenablePhase(child);
 }
 
 function wordClassName(child: EphemeralChild, archived: boolean): string {
@@ -271,7 +279,7 @@ export function getEphemeralChildRowModel(
     archived,
     branch: getEphemeralChildBranch(child, privacyModeActive),
     // An archived child keeps its history readable, so it stays openable.
-    navigable: archived || isOpenablePhase(child),
+    navigable: isEphemeralChildNavigable(child),
     indicatorClassName: archived ? MUTED : phaseIndicator(child, activityStatus),
     word,
     wordClassName: wordClassName(child, archived),

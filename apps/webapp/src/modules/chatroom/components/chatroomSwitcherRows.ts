@@ -2,8 +2,8 @@ import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 import { fuzzyFilter } from '@/lib/fuzzyMatch';
 import { EPHEMERAL_CHILD_FALLBACK_NAME } from '@/modules/chatroom/components/ephemeral/ephemeralCopy';
 import {
-  getEphemeralChildRowModel,
   hasEphemeralChildBranchLine,
+  isEphemeralChildNavigable,
   orderEphemeralChildren,
   splitEphemeralListing,
   type EphemeralBranchLineChild,
@@ -187,9 +187,8 @@ function childGroup(
 ): ChildGroup {
   // `splitEphemeralListing` is the one listing visibility rule and
   // `orderEphemeralChildren` is the one ordering rule.
-  // Privacy mode changes only the branch label, so the navigable read takes a fixed input.
   const listed = splitEphemeralListing(childrenByParentId.get(parent._id) ?? []).rows.filter(
-    (child) => getEphemeralChildRowModel(child, undefined, false).navigable
+    isEphemeralChildNavigable
   );
   const children = orderListedEphemeralChildren(listed).map((child) => ({
     child,
