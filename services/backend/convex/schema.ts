@@ -425,6 +425,12 @@ export default defineSchema({
     // Custom chatroom name (user-defined for easier identification)
     name: v.optional(v.string()),
     /**
+     * Owner-set persistent mark. True masks the branch on listing surfaces for
+     * this room and its ephemeral children. Optional: an absent value reads
+     * false, so existing rows need no backfill. No index: no query filters on it.
+     */
+    sensitive: v.optional(v.boolean()),
+    /**
      * @deprecated Structural team data moved to chatroom_activeTeamStructures; read only as a
      * fallback for old documents. Retained so existing deployments can still validate.
      */

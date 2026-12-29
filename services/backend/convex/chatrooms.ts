@@ -24,10 +24,7 @@ import {
   createEphemeralChatroom as createEphemeralChatroomUseCase,
   retryEphemeralChatroom as retryEphemeralChatroomUseCase,
 } from '../src/domain/usecase/chatroom/create-ephemeral-chatroom';
-import {
-  deleteEphemeralChatroom as deleteEphemeralChatroomUseCase,
-  isMissingParent,
-} from '../src/domain/usecase/chatroom/delete-ephemeral-chatroom';
+import { deleteEphemeralChatroom as deleteEphemeralChatroomUseCase } from '../src/domain/usecase/chatroom/delete-ephemeral-chatroom';
 import {
   ephemeralChildValidator,
   listedEphemeralChildValidator,
@@ -400,10 +397,9 @@ export const listEphemeralChildren = query({
       .order('desc')
       .collect();
     const owned = children.filter((child) => child.ownerId === auth.userId);
-    const missingParent = await isMissingParent(ctx, args.parentChatroomId);
 
     return await Promise.all(
-      owned.map((child) => readEphemeralChild(ctx, { userId: auth.userId, child, missingParent }))
+      owned.map((child) => readEphemeralChild(ctx, { userId: auth.userId, child, parent }))
     );
   },
 });
@@ -762,6 +758,21 @@ export const updateTeam = mutation({
       confirmation: args.confirmation ?? 'explicit',
       ...(args.expectedTeam === undefined ? {} : { expectedTeam: args.expectedTeam }),
     });
+  },
+});
+
+/** Sets the owner's persistent sensitive mark on one main or ephemeral chatroom. */
+export const setSensitive = mutation({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+    sensitive: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    // Validate session and check chatroom access.
+    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    await ctx.db.patch('chatroom_rooms', args.chatroomId, { sensitive: args.sensitive });
+    return { sensitive: args.sensitive };
   },
 });
 
