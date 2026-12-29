@@ -34,7 +34,7 @@ import { SiGithub, SiGitlab, SiBitbucket } from 'react-icons/si';
 
 import { CommitStatusIndicator } from './CommitStatusIndicator';
 import { GitDiffStatClickable, InlineDiffStat } from './shared';
-import { formatBranchLabel } from '../../components/ephemeral/ephemeralRowState';
+import { formatBranchLabel, shouldMaskBranch } from '../../components/ephemeral/ephemeralRowState';
 import { getChatroomMobileFooterSafeAreaStyle } from '../../components/shared/chatroomMobileSafeArea';
 import { useChatroomWorkspace } from '../../context/ChatroomWorkspaceContext';
 import { SwitchWorkspaceDialog } from '../../features/switch-workspace/SwitchWorkspaceDialog';
@@ -78,7 +78,7 @@ import { cn } from '@/lib/utils';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface WorkspaceBottomBarProps {
-  /** True while the open chatroom view runs privacy mode. Owned by ChatroomDashboard. */
+  /** True while privacy mode is on for the `/app` tree. Owned by ChatroomDashboard. */
   privacyModeActive: boolean;
   /**
    * True when the open chatroom is sensitive: a main room's own `sensitive` mark
@@ -1161,7 +1161,7 @@ export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
   const sendAction = useSendLocalAction();
 
   // Privacy mode masks the branch only when the open chatroom is sensitive.
-  const maskBranch = privacyModeActive && chatroomSensitive;
+  const maskBranch = shouldMaskBranch(chatroomSensitive, privacyModeActive);
 
   if (validWorkspaces.length === 0) return null;
 

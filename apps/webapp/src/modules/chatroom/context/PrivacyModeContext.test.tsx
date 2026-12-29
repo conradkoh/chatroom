@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { PrivacyModeProvider, usePrivacyMode } from './PrivacyModeContext';
+import { PrivacyModeProvider, usePrivacyMode, usePrivacyModeActive } from './PrivacyModeContext';
 
 const STORAGE_KEY = 'chatroom:privacy-mode';
 
@@ -27,6 +27,10 @@ function renderView() {
   );
 }
 
+function ActiveProbe() {
+  return <span data-testid="privacy-mode-active-probe">{String(usePrivacyModeActive())}</span>;
+}
+
 function probeActive() {
   return screen.getByTestId('privacy-mode-probe').getAttribute('data-active');
 }
@@ -37,6 +41,26 @@ function toggle() {
 
 beforeEach(() => {
   localStorage.clear();
+});
+
+describe('usePrivacyModeActive', () => {
+  it('reads privacy mode off when no provider wraps the reader', () => {
+    render(<ActiveProbe />);
+    expect(screen.getByTestId('privacy-mode-active-probe')).toHaveTextContent('false');
+  });
+
+  it('reads the provider preference', () => {
+    render(
+      <PrivacyModeProvider>
+        <PrivacyModeProbe />
+        <ActiveProbe />
+      </PrivacyModeProvider>
+    );
+    expect(screen.getByTestId('privacy-mode-active-probe')).toHaveTextContent('true');
+
+    toggle();
+    expect(screen.getByTestId('privacy-mode-active-probe')).toHaveTextContent('false');
+  });
 });
 
 describe('PrivacyModeProvider persistence', () => {

@@ -6,6 +6,7 @@ import { ChatroomSelector } from './ChatroomSelector';
 import { ChatroomSidebar } from './ChatroomSidebar';
 import { MASKED_BRANCH } from './ephemeral/ephemeralRowState';
 import { ChatroomListingProvider, useChatroomListing } from '../context/ChatroomListingContext';
+import { PrivacyModeProvider, usePrivacyModeActive } from '../context/PrivacyModeContext';
 import { buildHandoffNotificationContent } from '../hooks/handoffNotificationContent';
 
 import {
@@ -17,6 +18,7 @@ import {
   resetListingState,
   seedOfflineParentAndIdleRoom,
 } from '@/test/ephemeralListingHarness';
+import { PrivacyModeToggleProbe } from '@/test/privacyModeHarness';
 
 // ── Convex boundary ──────────────────────────────────────────────────────────
 // The tests replace only the Convex client, the external dependency. The shared
@@ -72,11 +74,12 @@ function seedParentWithBranchChild() {
 }
 
 function HandoffTargetProbe() {
+  const privacyModeActive = usePrivacyModeActive();
   const { handoffNotificationTargets } = useChatroomListing();
   const target = handoffNotificationTargets?.find((entry) => entry._id === CHILD_ID);
   return (
     <div data-testid="handoff-target">
-      {target ? buildHandoffNotificationContent(target).title : 'no target'}
+      {target ? buildHandoffNotificationContent(target, privacyModeActive).title : 'no target'}
     </div>
   );
 }
@@ -86,6 +89,7 @@ function childRowElement() {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   resetListingState();
 });
 
@@ -93,10 +97,12 @@ describe('sensitive branch masking across listing surfaces', () => {
   it('masks the sidebar nested row and handoff target after Mark as Sensitive, then restores the branch', async () => {
     seedParentWithBranchChild();
     render(
-      <ChatroomListingProvider>
-        <ChatroomSidebar activeChatroomId={PARENT_ID} />
-        <HandoffTargetProbe />
-      </ChatroomListingProvider>
+      <PrivacyModeProvider>
+        <ChatroomListingProvider>
+          <ChatroomSidebar activeChatroomId={PARENT_ID} />
+          <HandoffTargetProbe />
+        </ChatroomListingProvider>
+      </PrivacyModeProvider>
     );
 
     expect(within(childRowElement()).getByTestId('ephemeral-child-branch')).toHaveTextContent(
@@ -127,12 +133,52 @@ describe('sensitive branch masking across listing surfaces', () => {
     expect(screen.getByTestId('handoff-target')).toHaveTextContent(BRANCH);
   });
 
+  it('masks an inherited sensitive child row and handoff title only while privacy mode is on', () => {
+    seedParentWithBranchChild();
+    listingState.mainChatrooms = listingState.mainChatrooms.map((room) =>
+      room._id === PARENT_ID ? { ...room, sensitive: true } : room
+    );
+    const sensitiveChild = {
+      ...listingState.ownedChildren[0]!,
+      sensitive: false,
+      effectiveSensitive: true,
+    };
+    listingState.ownedChildren = [sensitiveChild];
+    listingState.childrenByParent.set(PARENT_ID, [sensitiveChild]);
+
+    render(
+      <PrivacyModeProvider>
+        <ChatroomListingProvider>
+          <PrivacyModeToggleProbe />
+          <ChatroomSidebar activeChatroomId={PARENT_ID} />
+          <HandoffTargetProbe />
+        </ChatroomListingProvider>
+      </PrivacyModeProvider>
+    );
+
+    const branch = () => within(childRowElement()).getByTestId('ephemeral-child-branch');
+    const title = () => screen.getByTestId('handoff-target');
+
+    expect(branch()).toHaveTextContent(MASKED_BRANCH);
+    expect(title()).toHaveTextContent(MASKED_BRANCH);
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    expect(branch()).toHaveTextContent(BRANCH);
+    expect(title()).toHaveTextContent(BRANCH);
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    expect(branch()).toHaveTextContent(MASKED_BRANCH);
+    expect(title()).toHaveTextContent(MASKED_BRANCH);
+  });
+
   it('masks the /app listing child row after Mark as Sensitive, then restores the branch', async () => {
     seedParentWithBranchChild();
     render(
-      <ChatroomListingProvider>
-        <ChatroomSelector onSelect={vi.fn()} />
-      </ChatroomListingProvider>
+      <PrivacyModeProvider>
+        <ChatroomListingProvider>
+          <ChatroomSelector onSelect={vi.fn()} />
+        </ChatroomListingProvider>
+      </PrivacyModeProvider>
     );
 
     expect(within(childRowElement()).getByTestId('ephemeral-child-branch')).toHaveTextContent(
@@ -162,9 +208,11 @@ describe('sensitive branch masking across listing surfaces', () => {
   it('masks child rows from the parent mark while the child menu still reads Mark as Sensitive', async () => {
     seedParentWithBranchChild();
     render(
-      <ChatroomListingProvider>
-        <ChatroomSidebar activeChatroomId={PARENT_ID} />
-      </ChatroomListingProvider>
+      <PrivacyModeProvider>
+        <ChatroomListingProvider>
+          <ChatroomSidebar activeChatroomId={PARENT_ID} />
+        </ChatroomListingProvider>
+      </PrivacyModeProvider>
     );
 
     const parentRow = screen.getByText('Parent room').closest('[role="button"]') as HTMLElement;
@@ -186,9 +234,11 @@ describe('sensitive branch masking across listing surfaces', () => {
     seedParentWithBranchChild();
     listingState.failSensitive = true;
     render(
-      <ChatroomListingProvider>
-        <ChatroomSidebar activeChatroomId={PARENT_ID} />
-      </ChatroomListingProvider>
+      <PrivacyModeProvider>
+        <ChatroomListingProvider>
+          <ChatroomSidebar activeChatroomId={PARENT_ID} />
+        </ChatroomListingProvider>
+      </PrivacyModeProvider>
     );
 
     fireEvent.contextMenu(within(childRowElement()).getByText('Child room'));

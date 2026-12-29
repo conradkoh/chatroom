@@ -3,7 +3,7 @@
  * privacy mode masks the branch only when the open chatroom is sensitive.
  *
  * The bar, the header toggle and the listing provider are wired like the app:
- * `ChatroomRouteBody` wraps `ChatroomDashboard` in `PrivacyModeProvider`, and
+ * the `/app` layout wraps `ChatroomDashboard` in `PrivacyModeProvider`, and
  * the dashboard reads the open chatroom sensitivity from the listing.
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
