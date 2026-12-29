@@ -51,7 +51,7 @@ describe('PrivacyModeProvider persistence', () => {
     expect(probeActive()).toBe('false');
   });
 
-  it('writes the preference to storage on toggle', () => {
+  it('writes the preference to one storage key on toggle', () => {
     renderView();
 
     toggle();
@@ -61,6 +61,7 @@ describe('PrivacyModeProvider persistence', () => {
     toggle();
     expect(probeActive()).toBe('true');
     expect(localStorage.getItem(STORAGE_KEY)).toBe('true');
+    expect(localStorage.length).toBe(1);
   });
 
   it('keeps an off preference after a reload', () => {
