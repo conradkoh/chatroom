@@ -48,8 +48,6 @@ function StopClickPropagation({
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
       }}
-      role="button"
-      tabIndex={-1}
     >
       {children}
     </div>
