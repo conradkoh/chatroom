@@ -4,13 +4,13 @@ import { cliCommand, getCliInvocation } from '../cli/command-surface';
  * Entry-point coordination gates shared by team presets.
  *
  * The single source of truth for the rules a preset team's entry point renders.
- * Those rules are the answer-first rule, the routing rules, the decision-routing
- * rule, and the product-manager activation gate. They also include the
- * architecture gate, the reviewer-pass gate, and the gates only a
- * delegating entry point needs. A team's entry-point module passes its own role
- * names as parameters: `entryPointRole`, and the `implementationRole` it delegates
- * to. It omits `implementationRole` for a team that implements its own work. The
- * module renders no gate prose of its own.
+ * Those rules are the answer-first rule, the routing rules, the branch gate, the
+ * decision-routing rule, and the product-manager activation gate. They also include
+ * the architecture gate, the reviewer-pass gate, and the gates only a delegating
+ * entry point needs. A team's entry-point module passes its own role names as
+ * parameters: `entryPointRole`, and the `implementationRole` it delegates to. It
+ * omits `implementationRole` for a team that implements its own work. The module
+ * renders no gate prose of its own.
  */
 
 /** A self-implementing entry point attaches the product-manager gate to its own planning. */
@@ -26,6 +26,13 @@ export const ARCHITECTURE_GATE =
 /** Reviewer-pass rule every entry point reads before it delivers to `user`. */
 const REVIEWER_PASS_GATE =
   '- **Reviewer pass on demand:** when task delivery includes a `<reviewer-gate>` block, follow it before handing off to `user`. The `reviewer` handoff template defines the review and verification requests.';
+
+/**
+ * Branch gate: a request that changes file state or system state starts on a new
+ * branch. Rendered for every team's entry point, including a self-implementing one.
+ */
+const BRANCH_GATE =
+  '- **Branch before a state change:** a request that changes a file in this repository or system state needs a new branch. Create and check out the new branch before any delegation or edit. A branch operation changes no repository file. System state is a deployment, a database, or a remote service. Chatroom records such as a backlog item or a document are not file or system state. A request that changes no file and no system state starts no new branch.';
 
 /** Wording that varies between an entry point that delegates implementation and one that implements itself. */
 interface RoutingWording {
@@ -156,6 +163,7 @@ export function getEntryPointCoordinationGates(options: {
   return [
     getAnswerFirstRule(),
     getRoutingRules({ entryPointRole, implementationRole }),
+    BRANCH_GATE,
     getDecisionRoutingRule({ entryPointRole }),
     getProductManagerGate({
       entryPointRole,

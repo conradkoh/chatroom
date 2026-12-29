@@ -100,7 +100,7 @@ ${getFileReferenceGuidanceComment()}
 - <verifiable outcome; include at least one end-to-end check>
 
 ## Delivery expectations
-<commit, branch, push, and PR expectations from the user; or \`None stated.\`>
+<the new branch you created; commit, push, and PR expectations from the user; or \`None stated.\`>
 
 ## History pointers
 <message ids or a session id Prime must download (session ids come from \`${cliCommand(exampleCli, 'messages', 'sessions')}\`); or \`None.\`>
