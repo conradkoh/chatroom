@@ -2029,7 +2029,7 @@ for (const viewport of VIEWPORTS) {
         const card = page.locator(
           `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.chatroomId}"]`
         );
-        const cardTrigger = card.getByRole('button', { name: 'Chatroom actions' });
+        const cardTrigger = card.getByRole('button', { name: 'Chatroom actions', exact: true });
         const dialog = page.getByRole('dialog');
 
         const openFromCard = async () => {
