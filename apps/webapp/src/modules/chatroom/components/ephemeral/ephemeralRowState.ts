@@ -77,8 +77,19 @@ export function formatBranchLabel(branch: string | undefined): string | null {
   return trimmed === 'HEAD' ? EPHEMERAL_BRANCH_LABELS.detachedHead : trimmed;
 }
 
+/**
+ * The one nested branch-line style pair. The sidebar nested row and the Cmd K
+ * child row read these strings, so the two surfaces cannot drift.
+ */
+export const EPHEMERAL_BRANCH_LINE_CLASSES =
+  'flex min-w-0 items-center gap-1 leading-3 text-[9px] font-mono uppercase tracking-wider text-chatroom-text-secondary';
+export const EPHEMERAL_BRANCH_TEXT_CLASSES = 'min-w-0 flex-1 truncate';
+export const EPHEMERAL_BRANCH_ICON_SIZE = 10;
+
 /** Archived rows and the two pre-copy phases show no branch line. */
-function branchLabel(child: EphemeralChild): string | null {
+export function getEphemeralChildBranch(
+  child: Pick<EphemeralChild, 'archived' | 'phase' | 'branch'>
+): string | null {
   if (child.archived || child.phase === 'preparing' || child.phase === 'starting') return null;
   return formatBranchLabel(child.branch);
 }
@@ -201,7 +212,7 @@ export function getEphemeralChildRowModel(
 
   return {
     archived,
-    branch: branchLabel(child),
+    branch: getEphemeralChildBranch(child),
     // An archived child keeps its history readable, so it stays openable.
     navigable: archived || isOpenablePhase(child),
     indicatorClassName: archived ? MUTED : phaseIndicator(child, activityStatus),

@@ -31,7 +31,13 @@ import {
   EPHEMERAL_CHILD_FEEDBACK,
   EPHEMERAL_CLEANUP_RETRY_LABEL,
 } from './ephemeralCopy';
-import { getEphemeralChildRowModel, type EphemeralChildRowModel } from './ephemeralRowState';
+import {
+  EPHEMERAL_BRANCH_ICON_SIZE,
+  EPHEMERAL_BRANCH_LINE_CLASSES,
+  EPHEMERAL_BRANCH_TEXT_CLASSES,
+  getEphemeralChildRowModel,
+  type EphemeralChildRowModel,
+} from './ephemeralRowState';
 import type { EphemeralChild } from './types';
 import { useReportFeedback } from '../../hooks/useReportFeedback';
 
@@ -60,10 +66,9 @@ const DENSITY = {
     name: 'min-w-0 flex-1 truncate text-[11px] font-bold uppercase tracking-wide text-chatroom-text-primary',
     nameStacked:
       'min-w-0 truncate text-[11px] font-bold uppercase tracking-wide text-chatroom-text-primary',
-    branch:
-      'flex min-w-0 items-center gap-1 leading-3 text-[9px] font-mono uppercase tracking-wider text-chatroom-text-secondary',
-    branchText: 'min-w-0 flex-1 truncate',
-    branchIcon: 10,
+    branch: EPHEMERAL_BRANCH_LINE_CLASSES,
+    branchText: EPHEMERAL_BRANCH_TEXT_CLASSES,
+    branchIcon: EPHEMERAL_BRANCH_ICON_SIZE,
     state: 'flex-shrink-0 text-[9px] font-bold uppercase tracking-wide',
     actions: 'flex flex-shrink-0 items-center gap-0.5',
     action:
