@@ -7,7 +7,7 @@ const STORAGE_KEY = 'chatroom:privacy-mode';
 const isValidBoolean = (v: unknown): v is boolean => typeof v === 'boolean';
 
 /**
- * Persisted privacy mode preference for the chatroom view.
+ * Persisted privacy mode preference for the `/app` tree.
  *
  * One key holds the value for every chatroom, so the preference survives
  * reloads and chatroom switches. Defaults to `true` when nothing is stored,
