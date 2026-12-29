@@ -98,6 +98,8 @@ interface ListingState {
   statuses: Map<string, ChatroomStatus>;
   favoriteIds: string[];
   unreadStatus: { chatroomId: string; hasUnread: boolean; hasUnreadHandoff: boolean }[];
+  /** When true, the next sensitive-mark write rejects like a Convex failure. */
+  failSensitive: boolean;
 }
 
 export const listingState: ListingState = {
@@ -107,6 +109,7 @@ export const listingState: ListingState = {
   statuses: new Map(),
   favoriteIds: [],
   unreadStatus: [],
+  failSensitive: false,
 };
 
 export function resetListingState() {
@@ -116,6 +119,7 @@ export function resetListingState() {
   listingState.statuses.clear();
   listingState.favoriteIds = [];
   listingState.unreadStatus = [];
+  listingState.failSensitive = false;
 }
 
 /** Two main rooms: the offline parent and an idle room that fills the Last Day section. */
@@ -164,6 +168,58 @@ function archiveChild(chatroomId: string) {
   store.emit();
 }
 
+function mapChild(chatroomId: string, update: (child: ChildRow) => ChildRow) {
+  const apply = (child: ChildRow) => (child.chatroomId === chatroomId ? update(child) : child);
+  listingState.ownedChildren = listingState.ownedChildren.map(apply);
+  for (const [parentId, children] of listingState.childrenByParent) {
+    listingState.childrenByParent.set(parentId, children.map(apply));
+  }
+}
+
+function updateMainSensitivity(chatroomId: string, sensitive: boolean) {
+  listingState.mainChatrooms = listingState.mainChatrooms.map((room) =>
+    room._id === chatroomId ? { ...room, sensitive } : room
+  );
+  const update = (child: ChildRow) =>
+    child.parentChatroomId === chatroomId
+      ? { ...child, effectiveSensitive: child.sensitive || sensitive }
+      : child;
+  listingState.ownedChildren = listingState.ownedChildren.map(update);
+  for (const [parentId, children] of listingState.childrenByParent) {
+    listingState.childrenByParent.set(parentId, children.map(update));
+  }
+  store.emit();
+}
+
+function updateChildSensitivity(chatroomId: string, sensitive: boolean) {
+  const child = listingState.ownedChildren.find((row) => row.chatroomId === chatroomId);
+  if (!child) return;
+  const parentSensitive =
+    listingState.mainChatrooms.find((room) => room._id === child.parentChatroomId)?.sensitive ===
+    true;
+  mapChild(chatroomId, (row) => ({
+    ...row,
+    sensitive,
+    effectiveSensitive: sensitive || parentSensitive,
+  }));
+  store.emit();
+}
+
+/**
+ * Mirrors the server rules for `chatrooms.setSensitive`: a main mark sets
+ * effectiveSensitive on its children; a child mark sets its own value while
+ * keeping the parent inheritance.
+ */
+function setSensitive(chatroomId: string, sensitive: boolean) {
+  if (listingState.failSensitive) {
+    return Promise.reject(new Error('sensitive write failed'));
+  }
+  const isMainRoom = listingState.mainChatrooms.some((room) => room._id === chatroomId);
+  if (isMainRoom) updateMainSensitivity(chatroomId, sensitive);
+  else updateChildSensitivity(chatroomId, sensitive);
+  return Promise.resolve({ sensitive });
+}
+
 // ── Convex boundary mocks ────────────────────────────────────────────────────
 
 function useListingQueries(queries: Record<string, { args?: { chatroomId?: string } }>) {
@@ -199,14 +255,21 @@ function useListingSessionQuery(
   }
 }
 
+const LISTING_MUTATIONS: Record<string, (args: never) => Promise<unknown>> = {
+  'chatrooms:archive': (args: { chatroomId: string }) => {
+    archiveChild(args.chatroomId);
+    return Promise.resolve({ success: true, disabledPromptCount: 0 });
+  },
+  'chatrooms:setSensitive': (args: { chatroomId: string; sensitive: boolean }) =>
+    setSensitive(args.chatroomId, args.sensitive),
+};
+
+function noopMutation(): Promise<undefined> {
+  return Promise.resolve(undefined);
+}
+
 function useListingSessionMutation(mutationRef: { name?: string }) {
-  if (mutationRef?.name === 'chatrooms:archive') {
-    return (args: { chatroomId: string }) => {
-      archiveChild(args.chatroomId);
-      return Promise.resolve({ success: true, disabledPromptCount: 0 });
-    };
-  }
-  return () => Promise.resolve(undefined);
+  return LISTING_MUTATIONS[mutationRef?.name ?? ''] ?? noopMutation;
 }
 
 export const convexReactMock = {
@@ -230,6 +293,7 @@ export const apiMock = {
     toggleFavorite: { name: 'chatrooms:toggleFavorite' },
     markAsRead: { name: 'chatrooms:markAsRead' },
     markAsUnread: { name: 'chatrooms:markAsUnread' },
+    setSensitive: { name: 'chatrooms:setSensitive' },
     archive: { name: 'chatrooms:archive' },
     getLifecycleImpacts: { name: 'chatrooms:getLifecycleImpacts' },
     retryEphemeralChatroom: { name: 'chatrooms:retryEphemeralChatroom' },

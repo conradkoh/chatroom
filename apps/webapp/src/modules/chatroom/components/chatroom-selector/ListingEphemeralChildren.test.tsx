@@ -8,6 +8,7 @@ import {
   ChatroomListingProvider,
   type ListedEphemeralChild,
 } from '../../context/ChatroomListingContext';
+import { MASKED_BRANCH } from '../ephemeral/ephemeralRowState';
 
 const { sessionQueryMocks, mockUseQueries, mockRetryCleanup } = vi.hoisted(() => ({
   sessionQueryMocks: {} as Record<string, unknown>,
@@ -31,6 +32,7 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       deleteEphemeralChatroom: { name: 'chatrooms:deleteEphemeralChatroom' },
       markAsRead: { name: 'chatrooms:markAsRead' },
       markAsUnread: { name: 'chatrooms:markAsUnread' },
+      setSensitive: { name: 'chatrooms:setSensitive' },
       retryEphemeralArchiveCleanup: { name: 'chatrooms:retryEphemeralArchiveCleanup' },
       getLifecycleImpacts: { name: 'chatrooms:getLifecycleImpacts' },
       archive: { name: 'chatrooms:archive' },
@@ -239,6 +241,27 @@ describe('ListingEphemeralChildren', () => {
         'divide-y',
         'divide-chatroom-border'
       );
+    }
+  );
+
+  it.each(['card', 'table'] as const)(
+    'renders the mask for an effectively sensitive child in the %s surface',
+    (surface) => {
+      sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+        listedChild('chr_child_a', {
+          branch: 'feat/invoices',
+          sensitive: false,
+          effectiveSensitive: true,
+        }),
+      ];
+      renderChildren(vi.fn(), PARENT_ID, surface);
+
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(MASKED_BRANCH);
+      expect(document.body.innerHTML).not.toContain('feat/invoices');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
+      expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Clear Sensitive Mark' })).toBeNull();
     }
   );
 

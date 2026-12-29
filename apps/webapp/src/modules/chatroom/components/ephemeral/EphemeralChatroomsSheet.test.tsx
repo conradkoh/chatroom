@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EphemeralChatroomsSheet } from './EphemeralChatroomsSheet';
+import { MASKED_BRANCH } from './ephemeralRowState';
 import type { EphemeralChild } from './types';
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
@@ -12,6 +13,7 @@ const {
   mockDeleteChild,
   mockRetrySetup,
   mockRetryCleanup,
+  mockSetSensitive,
   mockOpenChange,
   mockNewChatroom,
   mockArchive,
@@ -26,6 +28,7 @@ const {
   mockDeleteChild: vi.fn(async () => undefined),
   mockRetrySetup: vi.fn(async () => undefined),
   mockRetryCleanup: vi.fn(async () => undefined),
+  mockSetSensitive: vi.fn(async () => ({ sensitive: true })),
   mockOpenChange: vi.fn(),
   mockNewChatroom: vi.fn(),
   mockArchive: vi.fn(async () => ({ success: true, disabledPromptCount: 0 })),
@@ -40,6 +43,7 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       deleteEphemeralChatroom: { name: 'deleteEphemeralChatroom' },
       markAsRead: { name: 'markAsRead' },
       markAsUnread: { name: 'markAsUnread' },
+      setSensitive: { name: 'setSensitive' },
       archive: { name: 'archive' },
       getLifecycleImpacts: { name: 'getLifecycleImpacts' },
       retryEphemeralArchiveCleanup: { name: 'retryEphemeralArchiveCleanup' },
@@ -59,6 +63,7 @@ const SESSION_MUTATIONS = {
   deleteEphemeralChatroom: mockDeleteChild,
   markAsRead: vi.fn(async () => undefined),
   markAsUnread: vi.fn(async () => undefined),
+  setSensitive: mockSetSensitive,
   retryEphemeralArchiveCleanup: mockRetryCleanup,
   archive: mockArchive,
   stopAllCommandRunsForChatroom: vi.fn(async () => undefined),
@@ -459,11 +464,30 @@ describe('EphemeralChatroomsSheet', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
     expect(screen.getByRole('menuitem', { name: 'Mark as Unread' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Archive Chat' })).toBeInTheDocument();
 
     mockQueryState.value = [child('deleting-id', 'deleting')];
     renderSheet();
     expect(screen.queryByRole('button', { name: 'Chatroom actions' })).toBeNull();
+  });
+
+  it('renders the mask for an effectively sensitive child and keeps the raw branch out of the DOM', () => {
+    mockQueryState.value = [
+      {
+        ...child('masked-id', 'ready', 'Masked copy'),
+        branch: 'feat/invoices',
+        sensitive: false,
+        effectiveSensitive: true,
+      },
+    ];
+    renderSheet();
+
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(MASKED_BRANCH);
+    expect(document.body.innerHTML).not.toContain('feat/invoices');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
   });
 
   it('asks before archiving and Cancel changes nothing', () => {
