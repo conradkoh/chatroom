@@ -78,8 +78,13 @@ import { cn } from '@/lib/utils';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface WorkspaceBottomBarProps {
-  /** True masks the active chatroom's own branch in every variant. Owned by ChatroomDashboard. */
+  /** True while the open chatroom view runs privacy mode. Owned by ChatroomDashboard. */
   privacyModeActive: boolean;
+  /**
+   * True when the open chatroom is sensitive: a main room's own `sensitive` mark
+   * or an ephemeral child's `effectiveSensitive`. Owned by ChatroomDashboard.
+   */
+  chatroomSensitive: boolean;
   /** Switches the activity bar to the Source Control view. */
   onSwitchToSourceControl?: () => void;
   /** @deprecated No longer used; removal planned. */
@@ -172,7 +177,7 @@ interface DerivedGitInfo {
 function useDerivedGitInfo(
   workspace: WorkspaceWithMachine,
   isLocal: boolean,
-  privacyModeActive: boolean
+  maskBranch: boolean
 ): DerivedGitInfo {
   const gitState = useWorkspaceGit(workspace.machineId, workspace.workingDir);
   const isAvailable = gitState.status === 'available';
@@ -189,9 +194,7 @@ function useDerivedGitInfo(
   const commitsBehind = isAvailable ? gitState.commitsBehind : 0;
 
   const hasPR = openPullRequests.length > 0;
-  const branchDisplay = isAvailable
-    ? (formatBranchLabel(gitState.branch, privacyModeActive) ?? '')
-    : '';
+  const branchDisplay = isAvailable ? (formatBranchLabel(gitState.branch, maskBranch) ?? '') : '';
 
   const primaryRemote = remotes.find((r) => r.name === 'origin') ?? remotes[0];
   const repoHttpsUrl = primaryRemote ? toRepoHttpsUrl(primaryRemote.url) : null;
@@ -311,11 +314,11 @@ const RemotePopover = memo(function RemotePopover({ remotes }: { remotes: GitRem
  */
 const WorkspaceStatusContent = memo(function WorkspaceStatusContent({
   workspace,
-  privacyModeActive,
+  maskBranch,
   onOpenGitPanel,
 }: {
   workspace: WorkspaceWithMachine;
-  privacyModeActive: boolean;
+  maskBranch: boolean;
   onOpenGitPanel: () => void;
 }) {
   const { isConnected: isLocal } = useDaemonConnected(workspace.machineId);
@@ -334,7 +337,7 @@ const WorkspaceStatusContent = memo(function WorkspaceStatusContent({
     headCommitStatus,
     commitsAhead,
     commitsBehind,
-  } = useDerivedGitInfo(workspace, isLocal, privacyModeActive);
+  } = useDerivedGitInfo(workspace, isLocal, maskBranch);
 
   const platformLabel = primaryRemote ? getPlatformLabel(primaryRemote.url) : 'Repository';
 
@@ -486,10 +489,10 @@ const WorkspaceStatusContent = memo(function WorkspaceStatusContent({
  */
 const MobileStatusContent = memo(function MobileStatusContent({
   workspace,
-  privacyModeActive,
+  maskBranch,
 }: {
   workspace: WorkspaceWithMachine;
-  privacyModeActive: boolean;
+  maskBranch: boolean;
 }) {
   const {
     isAvailable,
@@ -501,7 +504,7 @@ const MobileStatusContent = memo(function MobileStatusContent({
     headCommitStatus,
     commitsAhead,
     commitsBehind,
-  } = useDerivedGitInfo(workspace, false, privacyModeActive);
+  } = useDerivedGitInfo(workspace, false, maskBranch);
 
   return (
     <div className="flex items-center gap-2 min-w-0 flex-1 px-2 overflow-hidden">
@@ -559,7 +562,7 @@ const MobileStatusContent = memo(function MobileStatusContent({
  */
 const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
   workspace,
-  privacyModeActive,
+  maskBranch,
   allWorkspaces,
   onClose,
   onOpenGitPanel,
@@ -571,7 +574,7 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
   onCopyError,
 }: {
   workspace: WorkspaceWithMachine;
-  privacyModeActive: boolean;
+  maskBranch: boolean;
   allWorkspaces: WorkspaceWithMachine[];
   onClose: () => void;
   onOpenGitPanel: () => void;
@@ -602,7 +605,7 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
     headCommitStatus,
     commitsAhead,
     commitsBehind,
-  } = useDerivedGitInfo(workspace, isLocal, privacyModeActive);
+  } = useDerivedGitInfo(workspace, isLocal, maskBranch);
   const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
   const [remoteExpanded, setRemoteExpanded] = useState(false);
   const [branchExpanded, setBranchExpanded] = useState(false);
@@ -1097,6 +1100,7 @@ export function WorkspaceBottomBarShell({ children }: { children: ReactNode }) {
 
 export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
   privacyModeActive,
+  chatroomSensitive,
   onSwitchToSourceControl,
   onRegisterOpenGitPanel: _onRegisterOpenGitPanel, // deprecated, no-op
   onCopied,
@@ -1155,6 +1159,9 @@ export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
   }, []);
 
   const sendAction = useSendLocalAction();
+
+  // Privacy mode masks the branch only when the open chatroom is sensitive.
+  const maskBranch = privacyModeActive && chatroomSensitive;
 
   if (validWorkspaces.length === 0) return null;
 
@@ -1292,7 +1299,7 @@ export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
             {activeWorkspace && (
               <WorkspaceStatusContent
                 workspace={activeWorkspace}
-                privacyModeActive={privacyModeActive}
+                maskBranch={maskBranch}
                 onOpenGitPanel={handleOpenGitPanel}
               />
             )}
@@ -1307,10 +1314,7 @@ export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
             title="View workspace details"
           >
             {activeWorkspace && (
-              <MobileStatusContent
-                workspace={activeWorkspace}
-                privacyModeActive={privacyModeActive}
-              />
+              <MobileStatusContent workspace={activeWorkspace} maskBranch={maskBranch} />
             )}
           </button>
         )}
@@ -1321,7 +1325,7 @@ export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
       {!isDesktop && activeWorkspace && mobileModalOpen && (
         <MobileWorkspaceModal
           workspace={activeWorkspace}
-          privacyModeActive={privacyModeActive}
+          maskBranch={maskBranch}
           allWorkspaces={validWorkspaces}
           onClose={handleCloseMobileModal}
           onOpenGitPanel={handleOpenGitPanel}
