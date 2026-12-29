@@ -163,21 +163,25 @@ sidebar nested child row, the mobile ephemeral sheet child row, the `/app`
 listing child row, the Cmd K child row, and the handoff notification title. A
 non-sensitive child shows its real branch with privacy mode on and off. With
 privacy mode off, every surface shows the real branch of a sensitive child too.
-The same rule applies to the open chatroom bottom bar branch. A main chatroom is
+The open chatroom bottom bar never masks its branch. It shows the real branch of
+a main chatroom and of an ephemeral child on the desktop branch trigger and its
+title, the mobile compact bar, and the mobile workspace-details branch row, with
+privacy mode on and off. It keeps the `formatBranchLabel` handling: a detached
+head shows `detached HEAD`, and an unknown branch stays empty. A main chatroom is
 sensitive on its own `sensitive` mark. An ephemeral child is sensitive on
 `effectiveSensitive`, the child's own mark or its parent main chatroom's mark.
 Privacy mode is stored in browser `localStorage` under the `chatroom:privacy-mode`
 key, so the preference survives reloads and chatroom switches. It starts on when
 nothing is stored, and an invalid stored value falls back to on. A storage
 failure does not break the view. One `PrivacyModeProvider` in the `/app` layout
-owns the preference for the `/app` listing, Cmd K, the sidebar, the sheet, the
-bottom bar, and the handoff notification listener. A missing provider reads
-privacy mode as off, so the branch labels fail open. The top-right privacy-mode
-toggle changes every branch-name surface in place without a reload. The mask
-replaces only the branch text: the branch line and the `GitBranch` icon stay. A
-row with an unknown branch, and a `preparing`, `starting`, or `archived` row,
-shows no branch line and no placeholder. The label is passive text: it adds no
-action, no focus stop, and no change to the row accessible name.
+owns the preference for the `/app` listing, Cmd K, the sidebar, the sheet, and
+the handoff notification listener. A missing provider reads privacy mode as off,
+so the branch labels fail open. The top-right privacy-mode toggle changes every
+masked surface in place without a reload. The mask replaces only the branch
+text: the branch line and the `GitBranch` icon stay. A row with an unknown
+branch, and a `preparing`, `starting`, or `archived` row, shows no branch line
+and no placeholder. The label is passive text: it adds no action, no focus stop,
+and no change to the row accessible name.
 
 The Cmd K `Chatrooms` dialog shows one child row under its parent at every width.
 A `preparing`, `starting`, `failed`, or `ready` child has a row. `deleting`,
