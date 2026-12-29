@@ -214,6 +214,12 @@ export function getEphemeralChildRowModel(
   const canRetryCleanup = archived && child.cleanupState === 'failed';
   // Archived rows keep the sensitive item. Non-archived deleting rows keep no menu at all.
   const canMarkSensitive = archived || normalItems;
+  const menu = {
+    canToggleRead: normalItems,
+    canArchive: normalItems,
+    canRetryCleanup,
+    canMarkSensitive,
+  };
 
   return {
     archived,
@@ -227,13 +233,9 @@ export function getEphemeralChildRowModel(
     showAgentControls: !archived && child.phase === 'ready',
     showRetrySetup: !archived && child.phase === 'failed',
     showRetryDelete: !archived && child.phase === 'delete-failed',
-    menu: {
-      canToggleRead: normalItems,
-      canArchive: normalItems,
-      canRetryCleanup,
-      canMarkSensitive,
-    },
-    hasMenu: normalItems || canRetryCleanup || canMarkSensitive,
+    menu,
+    // One rule: a row has a menu when at least one item exists.
+    hasMenu: menu.canToggleRead || menu.canArchive || menu.canRetryCleanup || menu.canMarkSensitive,
   };
 }
 
