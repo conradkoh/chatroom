@@ -162,7 +162,7 @@ row and the mobile ephemeral sheet child row also show `MASKED_BRANCH` in place
 of the branch name, including a detached head. The top-right privacy-mode toggle
 changes the mask in place. Privacy mode starts on for each chatroom view and
 returns on when the open chatroom changes. The Cmd K child row and the `/app`
-listing child row do not read privacy mode. The mask replaces only the branch
+listing child row stay unmasked. The mask replaces only the branch
 text: the branch line and the `GitBranch` icon stay. A row with an unknown
 branch, and a `preparing`, `starting`, or `archived` row, shows no branch line
 and no placeholder. The label is passive text: it adds no action, no focus stop,
