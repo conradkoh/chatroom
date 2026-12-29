@@ -288,22 +288,6 @@ describe('ChatroomTable ephemeral children', () => {
     expect(header.className).toContain('grid-cols-[32px_1fr_auto_40px]');
   });
 
-  it('renders the child group under its row inside the bordered container at 1024px and wider', () => {
-    childrenByParentId.set('chr-1', [listedChild('chr_child_a', 'chr-1')]);
-    renderTable(makeChatroom());
-
-    const group = screen.getByTestId('listing-ephemeral-children');
-    const row = screen.getByText('Alpha').closest('[role="button"]') as HTMLElement;
-    const container = row.parentElement as HTMLElement;
-    const header = screen.getByText('Name').parentElement as HTMLElement;
-
-    expect(group).toHaveAttribute('data-parent-chatroom-id', 'chr-1');
-    expect(group).toHaveAttribute('data-surface', 'table');
-    expect(row.nextElementSibling).toBe(group);
-    expect(container.className).toContain('border-2');
-    expect(header.className).toContain('grid-cols-[32px_1fr_auto_40px]');
-  });
-
   it('renders failed archived cleanup as a band under its parent row with no archived row', () => {
     childrenByParentId.set('chr-1', [
       listedChild('chr_child_failed', 'chr-1', {

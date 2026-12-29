@@ -160,24 +160,12 @@ describe('ChatroomCardGrid', () => {
     expect(surface).toContainElement(group);
     expect(surface.className).toContain('border-2');
     expect(parentButton.parentElement).toBe(surface);
+    expect(parentButton.nextElementSibling).toBe(group);
     expect(group.parentElement).toBe(surface);
     expect(cell.children).toHaveLength(1);
+    expect(group).toHaveAttribute('data-surface', 'card');
     expect(group).toHaveClass('border-t', 'border-chatroom-border', 'ml-4', 'border-l');
     expect(group).not.toHaveClass('lg:hidden');
-  });
-
-  it('renders the child group inside the bordered card surface at 1024px and wider', () => {
-    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [listedChild('chr_child_a')];
-    renderGrid();
-
-    const surface = screen.getByTestId('chatroom-card-surface');
-    const group = screen.getByTestId('listing-ephemeral-children');
-    const parentButton = screen.getByText('Alpha').closest('[role="button"]') as HTMLElement;
-
-    expect(group).toBeInTheDocument();
-    expect(group).toHaveAttribute('data-surface', 'card');
-    expect(surface).toContainElement(group);
-    expect(parentButton.nextElementSibling).toBe(group);
     expect(screen.getAllByTestId('ephemeral-child-row')).toHaveLength(1);
   });
 
