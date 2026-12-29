@@ -53,8 +53,9 @@ export interface HandoffNotificationTarget {
   /** Ephemeral child targets only. True when the parent row is missing. */
   missingParent?: boolean;
   /**
-   * Ephemeral child targets only. True when the branch must show the mask:
-   * the child's own mark or its parent main chatroom's mark.
+   * Ephemeral child targets only. True when the child is effectively sensitive:
+   * the child's own mark or its parent main chatroom's mark. The notification
+   * title masks it only while privacy mode is on.
    */
   sensitive?: boolean;
 }

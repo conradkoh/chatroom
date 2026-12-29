@@ -6,6 +6,7 @@ import {
   buildHandoffNotificationContent,
   type HandoffNotificationContentInput,
 } from './handoffNotificationContent';
+import { usePrivacyModeActive } from '../context/PrivacyModeContext';
 import { showNotification } from '../utils/showNotification';
 
 /**
@@ -59,6 +60,7 @@ export function useHandoffNotification(
   chatroomId: string,
   chatroom?: HandoffNotificationContentInput
 ) {
+  const privacyModeActive = usePrivacyModeActive();
   const notifiedIdsRef = useRef(new Set<string>());
   const isInitialLoadRef = useRef(true);
   const isDocumentHiddenRef = useRef(typeof document !== 'undefined' ? document.hidden : false);
@@ -95,12 +97,12 @@ export function useHandoffNotification(
   }, []);
 
   const fireNotification = useCallback(() => {
-    const { title, body } = buildHandoffNotificationContent(chatroom ?? {});
+    const { title, body } = buildHandoffNotificationContent(chatroom ?? {}, privacyModeActive);
     console.log('[Notification] Firing notification:', title);
     // Per-chatroom tag so a handoff in one chatroom does not replace another chatroom's notification.
     // Same format as useGlobalHandoffNotification so both paths agree.
     showNotification(title, body, `chatroom-handoff-${chatroomId}`, chatroomId);
-  }, [chatroom, chatroomId]);
+  }, [chatroom, chatroomId, privacyModeActive]);
 
   // Detect new handoff messages and fire notifications
   useEffect(() => {

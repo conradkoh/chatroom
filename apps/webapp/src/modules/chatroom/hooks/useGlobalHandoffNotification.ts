@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 
 import { buildHandoffNotificationContent } from './handoffNotificationContent';
 import type { HandoffNotificationTarget } from '../context/ChatroomListingContext';
+import { usePrivacyModeActive } from '../context/PrivacyModeContext';
 import { showNotification } from '../utils/showNotification';
 
 /** Minimum interval between notifications (ms). */
@@ -53,6 +54,7 @@ const NOTIFICATION_THROTTLE_MS = 3000;
  * Mount this once at the app layout level (not per-chatroom).
  */
 export function useGlobalHandoffNotification(targets: HandoffNotificationTarget[] | undefined) {
+  const privacyModeActive = usePrivacyModeActive();
   const prevHandoffMapRef = useRef<Map<string, boolean> | null>(null);
   const isInitialLoadRef = useRef(true);
   const lastNotificationByTagRef = useRef<Map<string, number> | null>(null);
@@ -97,7 +99,7 @@ export function useGlobalHandoffNotification(targets: HandoffNotificationTarget[
         if (now - lastTagTime < NOTIFICATION_THROTTLE_MS) continue;
 
         (lastNotificationByTagRef.current ??= new Map()).set(tag, now);
-        const { title, body } = buildHandoffNotificationContent(target);
+        const { title, body } = buildHandoffNotificationContent(target, privacyModeActive);
         showNotification(title, body, tag, target._id);
       }
     }
@@ -121,7 +123,7 @@ export function useGlobalHandoffNotification(targets: HandoffNotificationTarget[
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [targets]);
+  }, [targets, privacyModeActive]);
 
   // Watch targets for handoff transitions (primary path)
   useEffect(() => {
@@ -139,5 +141,5 @@ export function useGlobalHandoffNotification(targets: HandoffNotificationTarget[
     }
 
     processHandoffTransitions(targets);
-  }, [targets]);
+  }, [targets, privacyModeActive]);
 }
