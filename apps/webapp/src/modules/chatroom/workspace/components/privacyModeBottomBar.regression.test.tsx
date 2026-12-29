@@ -1,10 +1,11 @@
 /**
- * Regression test for privacy mode on the open chatroom bottom bar:
- * privacy mode masks the branch only when the open chatroom is sensitive.
+ * Regression test for the open chatroom bottom bar:
+ * the bottom bar never masks its branch, including a sensitive chatroom while
+ * privacy mode is on. Privacy mode still toggles the persisted preference.
  *
  * The bar, the header toggle and the listing provider are wired like the app:
  * the `/app` layout wraps `ChatroomDashboard` in `PrivacyModeProvider`, and
- * the dashboard reads the open chatroom sensitivity from the listing.
+ * the listing seeds mark the open chatroom sensitive.
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type * as ConvexReact from 'convex/react';
@@ -13,10 +14,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceBottomBar } from './WorkspaceBottomBar';
 import { MASKED_BRANCH } from '../../components/ephemeral/ephemeralRowState';
 import { PrivacyModeToggle } from '../../components/PrivacyModeToggle';
-import {
-  ChatroomListingProvider,
-  useOpenChatroomSensitive,
-} from '../../context/ChatroomListingContext';
+import { ChatroomListingProvider } from '../../context/ChatroomListingContext';
 import { PrivacyModeProvider, usePrivacyMode } from '../../context/PrivacyModeContext';
 
 import {
@@ -100,34 +98,47 @@ const workspace = {
   fileTreeSyncEnabled: true,
 };
 
-function BottomBarInPrivacyMode({ chatroomId }: { chatroomId: string }) {
+function BottomBarInPrivacyMode() {
   const { privacyModeActive, togglePrivacyMode } = usePrivacyMode();
-  const chatroomSensitive = useOpenChatroomSensitive(chatroomId);
   return (
     <>
       <PrivacyModeToggle privacyModeActive={privacyModeActive} onToggle={togglePrivacyMode} />
-      <WorkspaceBottomBar
-        privacyModeActive={privacyModeActive}
-        chatroomSensitive={chatroomSensitive}
-      />
+      <WorkspaceBottomBar />
     </>
   );
 }
 
-function renderOpenChatroom(chatroomId: string) {
+function renderOpenChatroom() {
   return render(
     <PrivacyModeProvider>
       <ChatroomListingProvider>
-        <BottomBarInPrivacyMode chatroomId={chatroomId} />
+        <BottomBarInPrivacyMode />
       </ChatroomListingProvider>
     </PrivacyModeProvider>
   );
 }
 
-/** Seeds the parent main room and its child; a parent mark makes the child effectiveSensitive. */
-function seedBranchChild(effectiveSensitive: boolean) {
+/** Marks the parent main room sensitive. */
+function seedSensitiveParent() {
   seedOfflineParentAndIdleRoom();
-  if (effectiveSensitive) {
+  listingState.mainChatrooms = listingState.mainChatrooms.map((room) =>
+    room._id === PARENT_ID ? { ...room, sensitive: true } : room
+  );
+}
+
+/**
+ * Seeds the parent main room and its child. `parentSensitive` marks the parent
+ * (effectiveSensitive via inheritance); `childSensitive` marks the child only.
+ */
+function seedBranchChild({
+  parentSensitive = false,
+  childSensitive = false,
+}: {
+  parentSensitive?: boolean;
+  childSensitive?: boolean;
+} = {}) {
+  seedOfflineParentAndIdleRoom();
+  if (parentSensitive) {
     listingState.mainChatrooms = listingState.mainChatrooms.map((room) =>
       room._id === PARENT_ID ? { ...room, sensitive: true } : room
     );
@@ -135,8 +146,8 @@ function seedBranchChild(effectiveSensitive: boolean) {
   const child = {
     ...childRow(CHILD_ID, PARENT_ID, 'Child room'),
     branch: BRANCH,
-    sensitive: false,
-    effectiveSensitive,
+    sensitive: childSensitive,
+    effectiveSensitive: parentSensitive || childSensitive,
   };
   listingState.ownedChildren = [child];
   listingState.childrenByParent.set(PARENT_ID, [child]);
@@ -168,29 +179,31 @@ beforeEach(() => {
 });
 
 describe('privacy mode and the open chatroom bottom bar', () => {
-  it('masks a sensitive main chatroom and restores the branch when privacy mode turns off', async () => {
-    seedOfflineParentAndIdleRoom();
-    listingState.mainChatrooms = listingState.mainChatrooms.map((room) =>
-      room._id === PARENT_ID ? { ...room, sensitive: true } : room
-    );
+  it('shows the real branch of a sensitive main chatroom in both privacy states', async () => {
+    seedSensitiveParent();
 
-    renderOpenChatroom(PARENT_ID);
+    renderOpenChatroom();
 
-    await waitFor(() => expect(screen.getByTitle(MASKED_BRANCH)).toBeInTheDocument());
-    expect(document.body.innerHTML).not.toContain(BRANCH);
-
-    fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
     await waitFor(() => expect(screen.getByTitle(BRANCH)).toBeInTheDocument());
-    expect(localStorage.getItem('chatroom:privacy-mode')).toBe('false');
+    expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
 
     fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
-    await waitFor(() => expect(screen.getByTitle(MASKED_BRANCH)).toBeInTheDocument());
+    await waitFor(() => expect(localStorage.getItem('chatroom:privacy-mode')).toBe('false'));
+    expect(screen.getByTitle(BRANCH)).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
+    await waitFor(() =>
+      expect(screen.getByTestId('privacy-mode-toggle')).toHaveAttribute('aria-pressed', 'true')
+    );
+    expect(screen.getByTitle(BRANCH)).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
   });
 
   it('shows the real branch of a non-sensitive chatroom and toggling privacy mode changes nothing', async () => {
     seedOfflineParentAndIdleRoom();
 
-    renderOpenChatroom(PARENT_ID);
+    renderOpenChatroom();
 
     await waitFor(() => expect(screen.getByTitle(BRANCH)).toBeInTheDocument());
     expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
@@ -210,24 +223,49 @@ describe('privacy mode and the open chatroom bottom bar', () => {
     expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
   });
 
-  it('masks a child whose parent main chatroom is sensitive and restores it when privacy mode turns off', async () => {
-    seedBranchChild(true);
+  it('shows the real branch of a child whose parent main chatroom is sensitive in both privacy states', async () => {
+    seedBranchChild({ parentSensitive: true });
 
-    renderOpenChatroom(CHILD_ID);
+    renderOpenChatroom();
 
-    await waitFor(() => expect(screen.getByTitle(MASKED_BRANCH)).toBeInTheDocument());
-    expect(document.body.innerHTML).not.toContain(BRANCH);
+    await waitFor(() => expect(screen.getByTitle(BRANCH)).toBeInTheDocument());
+    expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
 
     fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
+    await waitFor(() => expect(localStorage.getItem('chatroom:privacy-mode')).toBe('false'));
+    expect(screen.getByTitle(BRANCH)).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
+  });
+
+  it('shows the real branch of a child with its own sensitive mark while privacy mode is on', async () => {
+    seedBranchChild({ childSensitive: true });
+
+    renderOpenChatroom();
+
     await waitFor(() => expect(screen.getByTitle(BRANCH)).toBeInTheDocument());
+    expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
   });
 
   it('shows the real branch of a non-sensitive child while privacy mode is on', async () => {
-    seedBranchChild(false);
+    seedBranchChild();
 
-    renderOpenChatroom(CHILD_ID);
+    renderOpenChatroom();
 
     await waitFor(() => expect(screen.getByTitle(BRANCH)).toBeInTheDocument());
+    expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
+  });
+
+  it('mobile: shows the real branch in the compact bar and the details row for a sensitive chatroom while privacy mode is on', async () => {
+    mockUseIsDesktop.mockReturnValue(false);
+    seedSensitiveParent();
+
+    renderOpenChatroom();
+
+    await waitFor(() => expect(screen.getAllByText(BRANCH)).toHaveLength(1));
+    expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
+
+    fireEvent.click(screen.getByTitle('View workspace details'));
+    expect(screen.getAllByText(BRANCH)).toHaveLength(2);
     expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
   });
 });

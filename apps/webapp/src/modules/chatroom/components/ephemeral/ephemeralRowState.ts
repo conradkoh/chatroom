@@ -94,9 +94,10 @@ export function formatBranchLabel(branch: string | undefined, masked = false): s
 }
 
 /**
- * The one branch-mask rule: mask a branch only when the chatroom is sensitive
- * and privacy mode is on. A non-sensitive chatroom never masks, and privacy
- * mode off unmasks every branch.
+ * The one branch-mask rule for the listing surfaces and the handoff
+ * notification title: mask a branch only when the chatroom is sensitive and
+ * privacy mode is on. A non-sensitive chatroom never masks, and privacy mode
+ * off unmasks every branch. The open chatroom bottom bar never masks.
  */
 export function shouldMaskBranch(sensitive: boolean, privacyModeActive: boolean): boolean {
   return sensitive && privacyModeActive;
