@@ -418,15 +418,15 @@ type ListingSurface = 'card' | 'table';
 type ListingTheme = 'light' | 'dark';
 
 async function setTheme(page: Page, theme: ListingTheme): Promise<void> {
-  await page.evaluate((value) => {
-    localStorage.setItem('theme', value);
-    document.documentElement.classList.toggle('dark', value === 'dark');
-  }, theme);
-  if (theme === 'dark') {
-    await expect
-      .poll(() => page.evaluate(() => document.documentElement.classList.contains('dark')))
-      .toBe(true);
-  }
+  // next-themes applies the stored theme in a mount effect. Wait for the hydrated
+  // listing before the switch so the mount effect cannot overwrite the class.
+  await expect(page.getByTestId('listing-ephemeral-children').first()).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.evaluate((value) => window.__theme.setTheme(value), theme);
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.classList.contains('dark')))
+    .toBe(theme === 'dark');
 }
 
 function expectSquareBox(box: { width: number; height: number } | null, side: number): void {
