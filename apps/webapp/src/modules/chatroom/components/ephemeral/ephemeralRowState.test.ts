@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MASKED_BRANCH,
   formatBranchLabel,
+  getEphemeralChildBranch,
   getEphemeralChildRowModel,
   orderEphemeralChildren,
   splitEphemeralListing,
@@ -441,6 +442,42 @@ describe('splitEphemeralListing', () => {
     });
 
     expect(splitEphemeralListing([orphan])).toEqual({ rows: [], cleanupRecovery: [orphan] });
+  });
+});
+
+describe('getEphemeralChildBranch', () => {
+  function branchSource(
+    overrides: Partial<
+      Pick<EphemeralChild, 'archived' | 'phase' | 'branch' | 'effectiveSensitive'>
+    > = {}
+  ): Pick<EphemeralChild, 'archived' | 'phase' | 'branch' | 'effectiveSensitive'> {
+    return {
+      archived: false,
+      phase: 'ready',
+      branch: 'feat/invoices',
+      effectiveSensitive: false,
+      ...overrides,
+    };
+  }
+
+  it('shows the branch and masks it when effectiveSensitive is true', () => {
+    expect(getEphemeralChildBranch(branchSource())).toBe('feat/invoices');
+    expect(getEphemeralChildBranch(branchSource({ effectiveSensitive: true }))).toBe(MASKED_BRANCH);
+  });
+
+  it('returns null for archived and pre-copy rows even when sensitive', () => {
+    expect(
+      getEphemeralChildBranch(branchSource({ archived: true, effectiveSensitive: true }))
+    ).toBeNull();
+    for (const phase of ['preparing', 'starting'] as const) {
+      expect(getEphemeralChildBranch(branchSource({ phase, effectiveSensitive: true }))).toBeNull();
+    }
+  });
+
+  it('returns null for a blank branch even when sensitive', () => {
+    expect(
+      getEphemeralChildBranch(branchSource({ branch: '   ', effectiveSensitive: true }))
+    ).toBeNull();
   });
 });
 

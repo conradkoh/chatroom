@@ -604,6 +604,11 @@ describe('getChatroomSwitcherChildRowHeight', () => {
     expect(getChatroomSwitcherChildRowHeight(makeChild('child-a', 'c1', { branch: 'HEAD' }))).toBe(
       46
     );
+    expect(
+      getChatroomSwitcherChildRowHeight(
+        makeChild('child-a', 'c1', { branch: 'feat/invoices', effectiveSensitive: true })
+      )
+    ).toBe(46);
   });
 
   it('names the two row heights', () => {
