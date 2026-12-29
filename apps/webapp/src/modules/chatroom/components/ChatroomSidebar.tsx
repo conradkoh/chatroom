@@ -229,6 +229,7 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
       <EphemeralChildren
         parentChatroomId={chatroom._id as Id<'chatroom_rooms'>}
         activeChatroomId={activeChatroomId}
+        onSelect={onSelect}
         finalFocus={triggerRef}
       />
 
@@ -390,6 +391,22 @@ export const ChatroomSidebar = memo(function ChatroomSidebar({
   const router = useRouter();
   const { chatrooms, isLoading, statuses, activeEphemeralParentIds } = useChatroomListingStatuses();
   const [completedExpanded, setCompletedExpanded] = useState(false);
+  // The clicked row takes the active style at once, until the route commits the
+  // new `activeChatroomId` prop. The source id expires the pending highlight as
+  // soon as that prop changes.
+  const [pendingSelection, setPendingSelection] = useState<{
+    chatroomId: string;
+    fromActiveChatroomId: string | undefined;
+  } | null>(null);
+  const pendingChatroomId =
+    pendingSelection !== null && pendingSelection.fromActiveChatroomId === activeChatroomId
+      ? pendingSelection.chatroomId
+      : null;
+  const highlightedChatroomId = pendingChatroomId ?? activeChatroomId;
+  // Keep the click callback stable so a pending highlight re-renders only the
+  // rows whose active state changes, not every row in the sidebar.
+  const selectionRef = useRef({ activeChatroomId, highlightedChatroomId });
+  selectionRef.current = { activeChatroomId, highlightedChatroomId };
 
   // Compute sections
   const { activeChatrooms, recentByRecency, completed } = useMemo(() => {
@@ -410,10 +427,15 @@ export const ChatroomSidebar = memo(function ChatroomSidebar({
 
   const handleSelect = useCallback(
     (chatroomId: string) => {
-      if (chatroomId === activeChatroomId) return;
+      const selection = selectionRef.current;
+      if (chatroomId === selection.highlightedChatroomId) return;
+      setPendingSelection({
+        chatroomId,
+        fromActiveChatroomId: selection.activeChatroomId,
+      });
       router.push(`/app/chatroom?id=${chatroomId}`);
     },
-    [activeChatroomId, router]
+    [router]
   );
 
   if (isLoading) {
@@ -435,7 +457,7 @@ export const ChatroomSidebar = memo(function ChatroomSidebar({
       recentByRecency={recentByRecency}
       completed={completed}
       completedExpanded={completedExpanded}
-      activeChatroomId={activeChatroomId}
+      activeChatroomId={highlightedChatroomId}
       onSelect={handleSelect}
       onToggleCompleted={() => setCompletedExpanded(!completedExpanded)}
     />

@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { ChatroomDashboard } from '@/modules/chatroom';
 import { ChatroomSidebar } from '@/modules/chatroom/components/ChatroomSidebar';
 import { AgentPanelDataProvider } from '@/modules/chatroom/context/AgentPanelDataContext';
+import { useChatroomListing } from '@/modules/chatroom/context/ChatroomListingContext';
 import { useCommandDialogActions } from '@/modules/chatroom/context/CommandDialogContext';
 import { useObserveChatroom } from '@/modules/chatroom/hooks/useObserveChatroom';
 import { isListingSidebarVisible } from '@/modules/chatroom/utils/focusMode';
@@ -36,21 +37,30 @@ export function ChatroomPageClient() {
   return <ChatroomRouteGate rawId={rawId} onBack={handleBack} />;
 }
 
+function isListedChatroomId(
+  listing: ReturnType<typeof useChatroomListing>,
+  rawId: string
+): boolean {
+  if (listing.chatrooms?.some((chatroom) => chatroom._id === rawId)) return true;
+  return listing.ephemeralChildren?.some((child) => child.chatroomId === rawId) ?? false;
+}
+
 /**
- * Resolves the raw URL id before any typed chatroom query mounts.
+ * Accepts a listed chatroom id at once, and resolves every other raw id first.
  *
  * The raw string can come from another deployment. Only the string-typed gate
- * may receive it; every component below receives the resolved chatroom id.
+ * may receive it; every component below receives the accepted chatroom id.
+ * `resolveId` still validates each id, so a rejected id shows not-found.
  */
 function ChatroomRouteGate({ rawId, onBack }: { rawId: string; onBack: () => void }) {
+  const listing = useChatroomListing();
   const resolved = useSessionQuery(api.chatrooms.resolveId, { rawId });
   const resolvedChatroomId = resolved?.status === 'valid' ? resolved.chatroomId : null;
+  // The listing holds owned chatrooms this deployment can open; accept them without
+  // waiting for `resolveId` to confirm the same row.
+  const listedChatroomId = isListedChatroomId(listing, rawId) ? rawId : null;
+  const acceptedChatroomId = resolvedChatroomId ?? listedChatroomId;
   const [lastAcceptedChatroomId, setLastAcceptedChatroomId] = useState<string | null>(null);
-
-  // Remember each accepted id so the layout can stay mounted while the next id resolves.
-  if (resolvedChatroomId !== null && resolvedChatroomId !== lastAcceptedChatroomId) {
-    setLastAcceptedChatroomId(resolvedChatroomId);
-  }
 
   if (resolved?.status === 'not-found') {
     // Drop the retained id so a later pending id starts from the spinner.
@@ -60,7 +70,12 @@ function ChatroomRouteGate({ rawId, onBack }: { rawId: string; onBack: () => voi
     return <ChatroomNotFound onGoToChatrooms={onBack} />;
   }
 
-  const activeChatroomId = resolvedChatroomId ?? lastAcceptedChatroomId;
+  // Remember each accepted id so the layout can stay mounted while the next id resolves.
+  if (acceptedChatroomId !== null && acceptedChatroomId !== lastAcceptedChatroomId) {
+    setLastAcceptedChatroomId(acceptedChatroomId);
+  }
+
+  const activeChatroomId = acceptedChatroomId ?? lastAcceptedChatroomId;
 
   if (activeChatroomId === null) {
     return <PageSpinner />;
