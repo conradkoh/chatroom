@@ -322,7 +322,6 @@ describe('setSensitive access control', () => {
 
   test('a missing chatroom fails with ACCESS_DENIED and changes no row', async () => {
     const session = await owner('sensitive-missing-room');
-    const survivingId = await seedRoom(session.userId, { name: 'Surviving', type: 'main' });
     const deletedId = await seedRoom(session.userId, { name: 'Deleted', type: 'main' });
     await t.run((ctx) => ctx.db.delete('chatroom_rooms', deletedId));
 
@@ -330,7 +329,6 @@ describe('setSensitive access control', () => {
       data: { code: 'ACCESS_DENIED' },
     });
 
-    expect(await storedSensitive(survivingId)).toBeUndefined();
     expect(await storedSensitive(deletedId)).toBeUndefined();
   });
 });

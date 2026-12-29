@@ -42,7 +42,10 @@ export type EphemeralChildNote =
 export interface EphemeralChildRowModel {
   archived: boolean;
   navigable: boolean;
-  /** The branch of this child's primary workspace, or null when the row shows none. */
+  /**
+   * The branch label of this child's primary workspace: the live branch, the
+   * mask when the child is effectively sensitive, or null when the row shows none.
+   */
   branch: string | null;
   /** Full indicator classes, including the 6x6 base. */
   indicatorClassName: string;

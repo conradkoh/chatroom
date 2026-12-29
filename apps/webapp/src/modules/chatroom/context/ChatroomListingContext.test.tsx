@@ -41,6 +41,7 @@ vi.mock('convex-helpers/react/sessions', () => ({
 const sessionQueryMocks: Record<string, unknown> = {};
 const CHATROOM_ID = 'chr_test_1234567890';
 const OTHER_PARENT_ID = 'chr_other_1234567890';
+const UNMARKED_ID = 'chr_unmarked_1234567890';
 
 function listedChild(
   chatroomId: string,
@@ -157,6 +158,12 @@ describe('ChatroomListingProvider', () => {
     sessionQueryMocks['chatrooms:listByUser'] = [
       { ...baseChatrooms()[0], sensitive: true },
       { ...baseChatrooms()[0], _id: OTHER_PARENT_ID, name: 'Plain Chat' },
+      {
+        ...baseChatrooms()[0],
+        _id: UNMARKED_ID,
+        name: 'False Chat',
+        sensitive: false,
+      },
     ];
 
     render(
@@ -166,8 +173,29 @@ describe('ChatroomListingProvider', () => {
     );
 
     expect(screen.getByTestId('room-sensitivity').textContent).toBe(
-      `${CHATROOM_ID}:sensitive,${OTHER_PARENT_ID}:plain`
+      `${CHATROOM_ID}:sensitive,${OTHER_PARENT_ID}:plain,${UNMARKED_ID}:plain`
     );
+  });
+
+  it('keeps sensitive off a main notification target when the room is marked', () => {
+    sessionQueryMocks['chatrooms:listByUser'] = [{ ...baseChatrooms()[0], sensitive: true }];
+
+    render(
+      <ChatroomListingProvider>
+        <ListingProbe />
+      </ChatroomListingProvider>
+    );
+
+    const targets = JSON.parse(screen.getByTestId('notification-targets').textContent ?? 'null');
+    expect(targets).toEqual([
+      {
+        _id: CHATROOM_ID,
+        name: 'Test Chat',
+        teamName: 'Duo',
+        hasUnreadHandoff: false,
+      },
+    ]);
+    expect(targets[0]).not.toHaveProperty('sensitive');
   });
 
   it('groups owned ephemeral children under their parent and keeps query order', () => {
