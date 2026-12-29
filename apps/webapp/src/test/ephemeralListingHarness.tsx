@@ -98,7 +98,7 @@ interface ListingState {
   statuses: Map<string, ChatroomStatus>;
   favoriteIds: string[];
   unreadStatus: { chatroomId: string; hasUnread: boolean; hasUnreadHandoff: boolean }[];
-  /** When true, the next sensitive-mark write rejects like a Convex failure. */
+  /** While true, every sensitive-mark write rejects like a Convex failure. */
   failSensitive: boolean;
 }
 

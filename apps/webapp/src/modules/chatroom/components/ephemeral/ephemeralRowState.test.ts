@@ -445,6 +445,12 @@ describe('splitEphemeralListing', () => {
 });
 
 describe('formatBranchLabel', () => {
+  it('pins the one mask literal to six U+2022 bullets', () => {
+    expect([...MASKED_BRANCH].map((char) => char.codePointAt(0))).toEqual([
+      0x2022, 0x2022, 0x2022, 0x2022, 0x2022, 0x2022,
+    ]);
+  });
+
   it('returns a known branch unchanged after trimming', () => {
     expect(formatBranchLabel('feat/invoices')).toBe('feat/invoices');
     expect(formatBranchLabel('  feat/invoices  ')).toBe('feat/invoices');

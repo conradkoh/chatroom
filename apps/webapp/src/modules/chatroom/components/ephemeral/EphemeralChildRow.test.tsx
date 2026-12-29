@@ -712,6 +712,9 @@ describe('EphemeralChildRow', () => {
     expect(screen.queryByText(MASKED_BRANCH)).toBeNull();
     expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices');
 
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByTestId('ephemeral-child-feedback')).toBeNull();
+
     openContextMenu();
     expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
   });
