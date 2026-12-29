@@ -47,7 +47,7 @@ vi.mock('next/link', async () => ({
   default: (await import('@/test/ephemeralListingHarness')).LinkMock,
 }));
 
-// The listing nests ephemeral children below 1024px.
+// The listing no longer gates ephemeral children on the viewport.
 vi.mock(
   '@/hooks/useIsDesktop',
   async () => (await import('@/test/ephemeralListingHarness')).useIsDesktopMock
