@@ -143,7 +143,7 @@ function child(
 const COMMAND_INPUT_SELECTOR = '[data-slot="command-input"]';
 
 function optionValues(): (string | null)[] {
-  return screen.getAllByRole('option').map((option) => option.getAttribute('data-value'));
+  return screen.queryAllByRole('option').map((option) => option.getAttribute('data-value'));
 }
 
 function selectedValues(): (string | null)[] {
@@ -501,6 +501,216 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
     expect(screen.queryByText('Deleting child')).toBeNull();
     expect(screen.queryByText('Delete failed child')).toBeNull();
     expect(screen.queryByText('Archived child')).toBeNull();
+  });
+});
+
+describe('ChatroomSwitcher branch labels', () => {
+  let unmount: () => void;
+
+  beforeEach(() => {
+    resetContextManagedDialogsForTests();
+    mocks.push.mockClear();
+    mocks.currentChatroomId = null;
+    takePendingComposerFocus();
+    Element.prototype.scrollIntoView = vi.fn();
+    mocks.listing.statuses = new Map();
+    mocks.listing.activeEphemeralParentIds = new Set();
+    mocks.listing.chatrooms = [chatroom('chr-parent', 'Alpha')];
+  });
+
+  afterEach(() => {
+    unmount?.();
+    resetContextManagedDialogsForTests();
+  });
+
+  function renderChildren(children: unknown[]) {
+    mocks.listing.childrenByParentId = new Map([['chr-parent', children]]);
+    ({ unmount } = renderSwitcher());
+    cmdK();
+  }
+
+  function renderChildRow(overrides: Record<string, unknown> = {}) {
+    renderChildren([child('chr-alpha-2', 'chr-parent', overrides)]);
+    return screen.getAllByRole('option')[1]!;
+  }
+
+  function optionFor(value: string): HTMLElement {
+    const option = screen
+      .getAllByRole('option')
+      .find((candidate) => candidate.getAttribute('data-value') === value);
+    if (!option) throw new Error(`no option for ${value}`);
+    return option;
+  }
+
+  it('matches the branch child row identity target markup', () => {
+    const option = renderChildRow({ branch: 'feat/invoices' });
+
+    const branch = within(option).getByTestId('chatroom-switcher-child-branch');
+    expect(branch.parentElement?.parentElement).toMatchInlineSnapshot(`
+      <span
+        class="flex min-w-0 flex-1 flex-col justify-center gap-0.5"
+      >
+        <span
+          class="min-w-0 truncate text-xs font-bold uppercase leading-4 tracking-wide text-chatroom-text-primary"
+        >
+          chr-alpha-2 copy
+        </span>
+        <span
+          aria-hidden="true"
+          class="flex min-w-0 items-center gap-1 leading-3 text-[9px] font-mono uppercase tracking-wider text-chatroom-text-secondary"
+        >
+          <svg
+            aria-hidden="true"
+            class="lucide lucide-git-branch shrink-0 text-chatroom-text-muted"
+            fill="none"
+            height="10"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            viewBox="0 0 24 24"
+            width="10"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <line
+              x1="6"
+              x2="6"
+              y1="3"
+              y2="15"
+            />
+            <circle
+              cx="18"
+              cy="6"
+              r="3"
+            />
+            <circle
+              cx="6"
+              cy="18"
+              r="3"
+            />
+            <path
+              d="M18 9a9 9 0 0 1-9 9"
+            />
+          </svg>
+          <span
+            class="min-w-0 flex-1 truncate"
+            data-testid="chatroom-switcher-child-branch"
+          >
+            feat/invoices
+          </span>
+        </span>
+      </span>
+    `);
+  });
+
+  it('renders the branch under the child name and makes the row 46 px', () => {
+    const option = renderChildRow({ branch: 'feat/invoices' });
+
+    expect(option.style.height).toBe('46px');
+    const branch = within(option).getByTestId('chatroom-switcher-child-branch');
+    expect(branch).toHaveTextContent('feat/invoices');
+    expect(branch).toHaveClass('min-w-0', 'flex-1', 'truncate');
+    const branchLine = branch.parentElement!;
+    expect(branchLine).toHaveClass(
+      'flex',
+      'min-w-0',
+      'items-center',
+      'gap-1',
+      'leading-3',
+      'text-[9px]',
+      'font-mono',
+      'uppercase',
+      'tracking-wider',
+      'text-chatroom-text-secondary'
+    );
+    expect(branchLine).toHaveAttribute('aria-hidden', 'true');
+    const identity = branchLine.parentElement!;
+    expect(identity.firstElementChild).toHaveTextContent('chr-alpha-2 copy');
+    expect(identity.lastElementChild).toBe(branchLine);
+    const icon = option.querySelector('svg.lucide-git-branch');
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveClass('shrink-0', 'text-chatroom-text-muted');
+    expect(icon).toHaveAttribute('width', '10');
+    expect(icon).toHaveAttribute('height', '10');
+  });
+
+  it('renders detached HEAD for a raw HEAD branch and never HEAD', () => {
+    const option = renderChildRow({ branch: 'HEAD' });
+
+    const branch = within(option).getByTestId('chatroom-switcher-child-branch');
+    expect(branch).toHaveTextContent('detached HEAD');
+    expect(branch).not.toHaveTextContent(/^HEAD$/);
+    expect(option.style.height).toBe('46px');
+  });
+
+  it.each([
+    ['a missing branch', {}, 'chr-alpha-2 copy'],
+    ['a blank branch', { branch: '   ' }, 'chr-alpha-2 copy'],
+    [
+      'a preparing row with a branch',
+      { phase: 'preparing', branch: 'feat/invoices' },
+      'chr-alpha-2 copy Preparing',
+    ],
+    [
+      'a starting row with a branch',
+      { phase: 'starting', branch: 'feat/invoices' },
+      'chr-alpha-2 copy Starting',
+    ],
+  ] as [string, Record<string, unknown>, string][])(
+    'renders no branch element and a 32 px row for %s',
+    (_label, overrides, expectedText) => {
+      const option = renderChildRow(overrides);
+
+      expect(option.style.height).toBe('32px');
+      expect(within(option).queryByTestId('chatroom-switcher-child-branch')).toBeNull();
+      expect(option.querySelector('svg.lucide-git-branch')).toBeNull();
+      expect(option.textContent?.trim()).toBe(expectedText);
+    }
+  );
+
+  it('renders the branch on a failed child and keeps the Failed word', () => {
+    const option = renderChildRow({ phase: 'failed', branch: 'fix/login' });
+
+    expect(option.style.height).toBe('46px');
+    expect(within(option).getByTestId('chatroom-switcher-child-branch')).toHaveTextContent(
+      'fix/login'
+    );
+    expect(within(option).getByText('Failed')).toHaveClass('text-chatroom-status-error');
+  });
+
+  it('truncates a long branch on one line and keeps the 46 px row', () => {
+    const long = `feat/${'a'.repeat(195)}`;
+    const option = renderChildRow({ branch: long });
+
+    const branch = within(option).getByTestId('chatroom-switcher-child-branch');
+    expect(branch).toHaveTextContent(long);
+    expect(branch).toHaveClass('truncate');
+    expect(option.style.height).toBe('46px');
+  });
+
+  it('keeps the option accessible name free of the branch', () => {
+    renderChildren([
+      child('chr-alpha-2', 'chr-parent', { branch: 'feat/invoices' }),
+      child('chr-failed', 'chr-parent', { phase: 'failed', branch: 'fix/login' }),
+    ]);
+
+    expect(screen.getByRole('option', { name: 'chr-alpha-2 copy' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'chr-failed copy Failed' })).toBeInTheDocument();
+  });
+
+  it('shows the branch in search mode and does not match on branch text', () => {
+    renderChildRow({ branch: 'feat/invoices' });
+
+    fireEvent.change(commandInput(), { target: { value: 'invoices' } });
+    expect(optionValues()).toEqual([]);
+
+    fireEvent.change(commandInput(), { target: { value: 'alpha-2' } });
+    expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-2']);
+    const option = optionFor('chr-alpha-2');
+    expect(within(option).getByTestId('chatroom-switcher-child-branch')).toHaveTextContent(
+      'feat/invoices'
+    );
+    expect(option.style.height).toBe('46px');
   });
 });
 

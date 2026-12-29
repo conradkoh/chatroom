@@ -242,6 +242,12 @@ function branchRow(surface: Locator, name: string): Locator {
   return surface.locator(`[data-testid="ephemeral-child-row"]:has-text("${name}")`);
 }
 
+async function expectOptionHeight(option: Locator, height: number): Promise<void> {
+  const box = await option.boundingBox();
+  expect(box).not.toBeNull();
+  expect(Math.round(box!.height)).toBe(height);
+}
+
 async function expectRowActionsInside(row: Locator): Promise<void> {
   const rowBox = await row.boundingBox();
   expect(rowBox).not.toBeNull();
@@ -1140,6 +1146,57 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
       branchRow(group, BRANCH_NAMES.starting).getByTestId('ephemeral-child-state')
     ).toHaveText('Starting');
     await expectNoHorizontalScroll(page);
+  });
+
+  test('shows the live branch on switcher child rows at 1440px and 360px', async ({
+    authenticatedPage: page,
+  }) => {
+    const room = await createChatroom(page);
+    const ids = await seedBranchChildren(room);
+
+    for (const width of [1440, 360]) {
+      await page.setViewportSize({ width, height: 640 });
+      await page.goto('/app');
+      await waitForAppListingReady(page);
+      await page.keyboard.press(`${paletteModifier()}+K`);
+      const dialog = page.getByRole('dialog');
+      await expect(dialog.getByPlaceholder('Search chatrooms...')).toBeVisible({
+        timeout: 15_000,
+      });
+      const option = (childId: Id<'chatroom_rooms'>) =>
+        dialog.locator(`[role="option"][data-value="${childId}"]`);
+
+      const known = option(ids.known);
+      await expect(known.getByTestId('chatroom-switcher-child-branch')).toHaveText('feat/invoices');
+      await expectOptionHeight(known, 46);
+
+      const detached = option(ids.detached);
+      await expect(detached.getByTestId('chatroom-switcher-child-branch')).toHaveText(
+        'detached HEAD'
+      );
+      await expectOptionHeight(detached, 46);
+
+      const long = option(ids.long);
+      const longBranch = long.getByTestId('chatroom-switcher-child-branch');
+      await expect(longBranch).toHaveText(LONG_BRANCH);
+      expect(await longBranch.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+      await expectOptionHeight(long, 46);
+      if (width === 360) {
+        const identityWidth = await longBranch.evaluate(
+          (el) => el.parentElement!.parentElement!.getBoundingClientRect().width
+        );
+        expect(identityWidth).toBeGreaterThanOrEqual(190);
+      }
+
+      for (const key of ['none', 'starting'] as const) {
+        const branchless = option(ids[key]);
+        await expect(branchless.getByTestId('chatroom-switcher-child-branch')).toHaveCount(0);
+        await expectOptionHeight(branchless, 32);
+      }
+
+      await page.keyboard.press('Escape');
+      await expectNoHorizontalScroll(page);
+    }
   });
 
   test('shows the branch labels on /app card and table at 320px and 768px', async ({
