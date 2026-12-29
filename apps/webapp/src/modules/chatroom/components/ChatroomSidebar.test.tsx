@@ -454,8 +454,11 @@ describe('ChatroomSidebar', () => {
     expect(firstRow).toHaveClass('bg-chatroom-bg-hover', 'border-l-chatroom-accent');
     expect(secondRow).toHaveClass('border-l-transparent');
 
+    // A repeat click on the pending row does not push the same route twice.
+    fireEvent.click(secondRow!);
     fireEvent.click(secondRow!);
 
+    expect(mockPush).toHaveBeenCalledTimes(1);
     expect(mockPush).toHaveBeenCalledWith('/app/chatroom?id=chr-2');
     expect(secondRow).toHaveClass('bg-chatroom-bg-hover', 'border-l-chatroom-accent');
     expect(firstRow).toHaveClass('border-l-transparent');
@@ -469,6 +472,27 @@ describe('ChatroomSidebar', () => {
       'border-l-chatroom-accent'
     );
     expect(screen.getByText('First Chat').closest('[role="button"]')).toHaveClass(
+      'border-l-transparent'
+    );
+  });
+
+  it('drops the pending highlight when the route commits a different active chatroom', () => {
+    const chatrooms = [
+      makeChatroom({ _id: 'chr-1', name: 'First Chat' }),
+      makeChatroom({ _id: 'chr-2', name: 'Second Chat' }),
+      makeChatroom({ _id: 'chr-3', name: 'Third Chat' }),
+    ];
+    const { rerender } = renderSidebar(chatrooms, 'chr-1');
+
+    fireEvent.click(screen.getByText('Second Chat').closest('[role="button"]')!);
+
+    rerender(<ChatroomSidebar activeChatroomId="chr-3" />);
+
+    expect(screen.getByText('Third Chat').closest('[role="button"]')).toHaveClass(
+      'bg-chatroom-bg-hover',
+      'border-l-chatroom-accent'
+    );
+    expect(screen.getByText('Second Chat').closest('[role="button"]')).toHaveClass(
       'border-l-transparent'
     );
   });

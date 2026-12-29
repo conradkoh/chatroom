@@ -191,6 +191,17 @@ describe('EphemeralChildren', () => {
     }
   });
 
+  it('hands the open click to the parent surface when it supplies onSelect', () => {
+    mockQueryState.value = [child('child-1', 'Child copy', 1)];
+    const onSelect = vi.fn();
+
+    render(<EphemeralChildren parentChatroomId={PARENT_ID} onSelect={onSelect} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Child copy' }));
+
+    expect(onSelect).toHaveBeenCalledWith('child-1');
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
   it.each(['deleting', 'delete-failed'] as const)('keeps a %s child non-openable', (phase) => {
     mockQueryState.value = [
       {
