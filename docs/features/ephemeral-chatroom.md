@@ -164,11 +164,11 @@ changes the mask in place. Privacy mode is stored in browser `localStorage`
 under the `chatroom:privacy-mode` key, so the preference survives reloads and
 chatroom switches. It starts on when nothing is stored, and an invalid stored
 value falls back to on. A storage failure does not break the view. The Cmd K
-child row and the `/app` listing child row stay unmasked. The mask replaces only the branch
-text: the branch line and the `GitBranch` icon stay. A row with an unknown
-branch, and a `preparing`, `starting`, or `archived` row, shows no branch line
-and no placeholder. The label is passive text: it adds no action, no focus stop,
-and no change to the row accessible name.
+child row and the `/app` listing child row stay unmasked. The mask replaces
+only the branch text: the branch line and the `GitBranch` icon stay. A row with
+an unknown branch, and a `preparing`, `starting`, or `archived` row, shows no
+branch line and no placeholder. The label is passive text: it adds no action,
+no focus stop, and no change to the row accessible name.
 
 The Cmd K `Chatrooms` dialog shows one child row under its parent at every width.
 A `preparing`, `starting`, `failed`, or `ready` child has a row. `deleting`,
