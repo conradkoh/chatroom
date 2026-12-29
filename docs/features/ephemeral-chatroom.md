@@ -147,6 +147,11 @@ A `preparing`, `starting`, `failed`, or `ready` child has a row. `deleting`,
 matches the dialog search, including a search that matches only that child. A
 child row opens the same `/app/chatroom?id=` route as its parent.
 
+A child row with a branch shows the branch under its name in the sidebar's nested
+branch style with a `GitBranch` icon. That row is 46 px tall; every other row is
+32 px. A long branch truncates on one line. The branch is passive text and keeps
+the row's accessible name unchanged.
+
 The list shows only active children, in query order. An archived child never
 renders as a listing row, regardless of cleanup state. A parent with only
 archived children renders no group in the sidebar or `/app` listing, the
