@@ -51,6 +51,8 @@ export interface PresetEditorSeedRow {
   agentType: 'remote' | 'custom';
   agentHarness: string;
   model: string;
+  /** True for an optional (ephemeral) team role that may be omitted from a preset. */
+  optional: boolean;
 }
 
 type WriteAgentModelPresetArgs = FunctionArgs<typeof api.agentModelPresets.writeAgentModelPreset>;

@@ -64,6 +64,7 @@ test.describe('Model presets', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(page.getByTestId('preset-editor-dialog')).toBeVisible();
     await expect(page.getByTestId('preset-editor-row-planner')).toBeVisible();
     await page.getByTestId('preset-name-input').fill(PRESET_NAME);
+    await expect(page.getByTestId('preset-save-submit')).toBeEnabled();
     await page.getByTestId('preset-save-submit').click();
 
     await expect(presetTrigger(page)).toHaveText(PRESET_NAME);

@@ -30,13 +30,17 @@ interface Seeded {
   machineId: string;
 }
 
-async function seedTrio(id: string, workingDir = '/repo/trio'): Promise<Seeded> {
+async function seedTeam(
+  id: string,
+  teamStructureId: string,
+  workingDir = '/repo/trio'
+): Promise<Seeded> {
   const { sessionId, userId } = await createTestSession(id);
   const machineId = `machine-${id}`;
   await registerMachineWithDaemon(sessionId as never, machineId);
   const chatroomId = await t.mutation(api.chatrooms.create, {
     sessionId: sessionId as never,
-    teamStructureId: 'trio@1',
+    teamStructureId,
   });
   const workspaceId = await t.mutation(api.workspaces.registerWorkspace, {
     sessionId: sessionId as never,
@@ -47,6 +51,14 @@ async function seedTrio(id: string, workingDir = '/repo/trio'): Promise<Seeded> 
     registeredBy: 'coordinator',
   });
   return { sessionId, userId, chatroomId, workspaceId, machineId };
+}
+
+async function seedTrio(id: string, workingDir = '/repo/trio'): Promise<Seeded> {
+  return seedTeam(id, 'trio@1', workingDir);
+}
+
+async function seedDuo(id: string, workingDir = '/repo/trio'): Promise<Seeded> {
+  return seedTeam(id, 'duo@1', workingDir);
 }
 
 async function saveSnapshot(
@@ -748,22 +760,41 @@ describe('agent model presets: editor seeds', () => {
       agentType: 'remote',
       agentHarness: 'opencode-sdk',
       model: TEST_MODEL_OPENCODE,
+      optional: false,
     });
     expect(byRole.get('specifier')).toEqual({
       role: 'specifier',
       agentType: 'remote',
       agentHarness: '',
       model: '',
+      optional: false,
     });
     expect(byRole.get('builder')).toEqual({
       role: 'builder',
       agentType: 'remote',
       agentHarness: 'opencode-sdk',
       model: 'opencode/other-model',
+      optional: false,
     });
     const roles = result.seeds.map((seed) => seed.role);
     expect(roles.indexOf('coordinator')).toBeLessThan(roles.indexOf('specifier'));
     expect(roles.indexOf('specifier')).toBeLessThan(roles.indexOf('builder'));
+  });
+
+  test('seed rows carry the optional flag for permanent and optional duo roles', async () => {
+    const seeded = await seedDuo('preset-editor-seeds-optional-flag');
+
+    const result = await editorSeeds(seeded);
+    const byRole = new Map(result.seeds.map((seed) => [seed.role, seed] as const));
+
+    expect(byRole.get('planner')).toMatchObject({ agentType: 'remote', optional: false });
+    expect(byRole.get('builder')).toMatchObject({ agentType: 'remote', optional: false });
+    expect(byRole.get('architect')).toMatchObject({
+      agentType: 'remote',
+      agentHarness: '',
+      model: '',
+      optional: true,
+    });
   });
 
   test('create mode marks a custom snapshot with an empty pair', async () => {
@@ -782,6 +813,7 @@ describe('agent model presets: editor seeds', () => {
       agentType: 'custom',
       agentHarness: '',
       model: '',
+      optional: false,
     });
     expect(result.seeds.find((seed) => seed.role === 'coordinator')).toMatchObject({
       agentType: 'remote',
@@ -831,18 +863,21 @@ describe('agent model presets: editor seeds', () => {
       agentType: 'remote',
       agentHarness: 'opencode-sdk',
       model: 'opencode/stored',
+      optional: false,
     });
     expect(byRole.get('specifier')).toEqual({
       role: 'specifier',
       agentType: 'remote',
       agentHarness: '',
       model: '',
+      optional: false,
     });
     expect(byRole.get('builder')).toEqual({
       role: 'builder',
       agentType: 'custom',
       agentHarness: '',
       model: '',
+      optional: false,
     });
   });
 
