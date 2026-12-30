@@ -5,6 +5,7 @@ import {
   MASKED_BRANCH,
   formatBranchLabel,
   getEphemeralChildRowModel,
+  getMainChatroomBranch,
   orderEphemeralChildren,
   shouldMaskBranch,
   splitEphemeralListing,
@@ -493,5 +494,43 @@ describe('formatBranchLabel', () => {
     expect(formatBranchLabel(undefined, true)).toBeNull();
     expect(formatBranchLabel('', true)).toBeNull();
     expect(formatBranchLabel('   ', true)).toBeNull();
+  });
+});
+
+describe('getMainChatroomBranch', () => {
+  it('returns the trimmed branch of a non-sensitive room in both privacy modes', () => {
+    expect(getMainChatroomBranch({ branch: 'feat/invoices', sensitive: false }, true)).toBe(
+      'feat/invoices'
+    );
+    expect(getMainChatroomBranch({ branch: '  feat/invoices  ', sensitive: false }, false)).toBe(
+      'feat/invoices'
+    );
+  });
+
+  it('maps a raw HEAD branch to detached HEAD in both privacy modes', () => {
+    expect(getMainChatroomBranch({ branch: 'HEAD', sensitive: false }, true)).toBe('detached HEAD');
+    expect(getMainChatroomBranch({ branch: 'HEAD', sensitive: true }, false)).toBe('detached HEAD');
+  });
+
+  it('returns null for an absent or blank branch in both privacy modes', () => {
+    expect(getMainChatroomBranch({ sensitive: false }, true)).toBeNull();
+    expect(getMainChatroomBranch({ branch: '', sensitive: true }, false)).toBeNull();
+    expect(getMainChatroomBranch({ branch: '   ', sensitive: true }, true)).toBeNull();
+  });
+
+  it('masks a sensitive room only while privacy mode is on', () => {
+    const label = getMainChatroomBranch({ branch: 'feat/invoices', sensitive: true }, true);
+    expect(label).toBe(MASKED_BRANCH);
+    expect(label).not.toContain('feat');
+    expect(getMainChatroomBranch({ branch: 'HEAD', sensitive: true }, true)).toBe(MASKED_BRANCH);
+    expect(getMainChatroomBranch({ branch: 'feat/invoices', sensitive: true }, false)).toBe(
+      'feat/invoices'
+    );
+    expect(getMainChatroomBranch({ branch: 'HEAD', sensitive: true }, false)).toBe('detached HEAD');
+  });
+
+  it('returns null for a sensitive room with an unknown branch in both privacy modes', () => {
+    expect(getMainChatroomBranch({ sensitive: true }, true)).toBeNull();
+    expect(getMainChatroomBranch({ branch: '   ', sensitive: true }, false)).toBeNull();
   });
 });

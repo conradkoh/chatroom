@@ -2,7 +2,8 @@
  * The one pure rule module for the ephemeral child row: dot, word, note,
  * actions, menu and ordering. The sidebar group and the mobile sheet both read
  * it, so the two surfaces cannot diverge. It also owns the branch label and
- * mask rule that every branch-name surface reads.
+ * mask rule that every branch-name surface reads, for child rows and main
+ * chatroom rows.
  */
 
 import type { ChatroomActivityStatus } from '@workspace/shared/domain/chatroom-activity-status';
@@ -101,6 +102,27 @@ export function formatBranchLabel(branch: string | undefined, masked = false): s
  */
 export function shouldMaskBranch(sensitive: boolean, privacyModeActive: boolean): boolean {
   return sensitive && privacyModeActive;
+}
+
+/** The main chatroom fields the row branch rule reads: live branch and the room's own sensitive mark. */
+export interface MainChatroomBranchFields {
+  branch?: string;
+  sensitive: boolean;
+}
+
+/**
+ * The main chatroom row branch label and the branch text its search matches.
+ * It masks a sensitive room only while privacy mode is on, so the row label
+ * and the search term stay one rule. Returns null when the branch is unknown.
+ */
+export function getMainChatroomBranch(
+  chatroom: MainChatroomBranchFields,
+  privacyModeActive: boolean
+): string | null {
+  return formatBranchLabel(
+    chatroom.branch,
+    shouldMaskBranch(chatroom.sensitive, privacyModeActive)
+  );
 }
 
 /**

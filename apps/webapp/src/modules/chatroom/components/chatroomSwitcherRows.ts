@@ -3,11 +3,13 @@ import { fuzzyFilter } from '@/lib/fuzzyMatch';
 import { EPHEMERAL_CHILD_FALLBACK_NAME } from '@/modules/chatroom/components/ephemeral/ephemeralCopy';
 import {
   getEphemeralChildBranch,
+  getMainChatroomBranch,
   hasEphemeralChildBranchLine,
   isEphemeralChildNavigable,
   orderEphemeralChildren,
   splitEphemeralListing,
   type EphemeralBranchLineChild,
+  type MainChatroomBranchFields,
 } from '@/modules/chatroom/components/ephemeral/ephemeralRowState';
 import type {
   ChatroomWithStatus,
@@ -18,16 +20,28 @@ import {
   isChatroomActiveForListing,
 } from '@/modules/chatroom/viewModels/chatroomViewModel';
 
+// fallow-ignore-next-line unused-export
 export const CHATROOM_SWITCHER_ITEM_ROW_HEIGHT = 32;
 export const CHATROOM_SWITCHER_HEADING_ROW_HEIGHT = 28;
-/** A child row with a branch line is two lines tall; without one it keeps the 32 px item height. */
+/** A row with a branch line is two lines tall; without one it keeps the 32 px item height. */
 // fallow-ignore-next-line unused-export
-export const CHATROOM_SWITCHER_CHILD_BRANCH_ROW_HEIGHT = 46;
+export const CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT = 46;
 
 export function getChatroomSwitcherChildRowHeight(child: EphemeralBranchLineChild): number {
   return hasEphemeralChildBranchLine(child)
-    ? CHATROOM_SWITCHER_CHILD_BRANCH_ROW_HEIGHT
+    ? CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT
     : CHATROOM_SWITCHER_ITEM_ROW_HEIGHT;
+}
+
+/**
+ * A main item row with a branch line is two lines tall; without one it keeps
+ * the 32 px item height. Masking never removes the line, so privacy mode cannot
+ * change the height.
+ */
+export function getChatroomSwitcherItemRowHeight(chatroom: MainChatroomBranchFields): number {
+  return getMainChatroomBranch(chatroom, false) === null
+    ? CHATROOM_SWITCHER_ITEM_ROW_HEIGHT
+    : CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT;
 }
 
 const EMPTY_CHATROOM_IDS: ReadonlySet<string> = new Set();
@@ -43,18 +57,30 @@ export type ChatroomSwitcherRow =
       parentName: string;
     };
 
+/**
+ * A main room matches on its display name, its team name, and the branch label
+ * its row shows. A masked branch adds only the mask, so it never matches by the
+ * real branch text.
+ */
 export function getChatroomSwitcherKeywords(
-  chatroom: Pick<ChatroomWithStatus, 'name' | 'teamName'>
+  chatroom: Pick<ChatroomWithStatus, 'name' | 'teamName' | 'branch' | 'sensitive'>,
+  privacyModeActive: boolean
 ): string[] {
   const displayName = getChatroomDisplayName(chatroom);
-  if (chatroom.teamName && chatroom.teamName !== displayName) {
-    return [displayName, chatroom.teamName];
-  }
-  return [displayName];
+  const keywords =
+    chatroom.teamName && chatroom.teamName !== displayName
+      ? [displayName, chatroom.teamName]
+      : [displayName];
+  const branch = getMainChatroomBranch(chatroom, privacyModeActive);
+  return branch === null ? keywords : [...keywords, branch];
 }
 
-function scoreChatroomForSearch(chatroom: ChatroomWithStatus, search: string): number {
-  const keywords = getChatroomSwitcherKeywords(chatroom);
+function scoreChatroomForSearch(
+  chatroom: ChatroomWithStatus,
+  search: string,
+  privacyModeActive: boolean
+): number {
+  const keywords = getChatroomSwitcherKeywords(chatroom, privacyModeActive);
   const displayName = getChatroomDisplayName(chatroom);
   return Math.max(
     fuzzyFilter(chatroom._id, search, keywords),
@@ -207,7 +233,7 @@ function childGroup(
     child,
     score: isSearching ? scoreEphemeralChildForSearch(child, query, privacyModeActive) : 0,
   }));
-  const parentScore = isSearching ? scoreChatroomForSearch(parent, query) : 0;
+  const parentScore = isSearching ? scoreChatroomForSearch(parent, query, privacyModeActive) : 0;
   const childScore = children.reduce((best, entry) => Math.max(best, entry.score), 0);
   return { parent, children, score: Math.max(parentScore, childScore) };
 }

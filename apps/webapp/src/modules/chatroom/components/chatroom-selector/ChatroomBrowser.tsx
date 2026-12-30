@@ -18,6 +18,7 @@ import {
 } from './chatroomSelectorModel';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
 import { openContextManagedDialog } from '../../context/contextManagedDialogsController';
+import { usePrivacyModeActive } from '../../context/PrivacyModeContext';
 import { InterruptedImportNotice } from '../../features/transfer/components/InterruptedImportNotice';
 import {
   flattenPartitionedCurrent,
@@ -80,8 +81,14 @@ export function ChatroomBrowser({
     }, 0);
   }, []);
 
+  // The search reads the same privacy state as the row labels, so a masked
+  // branch never matches by its real text.
+  const privacyModeActive = usePrivacyModeActive();
   // Filter by the search query, then group into priority sections.
-  const filtered = useMemo(() => filterChatrooms(chatrooms, searchQuery), [chatrooms, searchQuery]);
+  const filtered = useMemo(
+    () => filterChatrooms(chatrooms, searchQuery, privacyModeActive),
+    [chatrooms, searchQuery, privacyModeActive]
+  );
   const partitioned = useMemo(
     () => partitionChatroomListing(filtered, statuses, activeEphemeralParentIds),
     [filtered, statuses, activeEphemeralParentIds]

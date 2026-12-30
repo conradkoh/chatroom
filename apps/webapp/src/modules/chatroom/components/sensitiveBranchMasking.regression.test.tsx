@@ -73,6 +73,14 @@ function seedParentWithBranchChild() {
   listingState.statuses.set(CHILD_ID, makeStatus(CHILD_ID, 'working', 'running'));
 }
 
+/** Seed the parent main room with the branch, like the live listing read does. */
+function seedMainWithBranch() {
+  seedOfflineParentAndIdleRoom();
+  listingState.mainChatrooms = listingState.mainChatrooms.map((room) =>
+    room._id === PARENT_ID ? { ...room, branch: BRANCH } : room
+  );
+}
+
 function HandoffTargetProbe() {
   const privacyModeActive = usePrivacyModeActive();
   const { handoffNotificationTargets } = useChatroomListing();
@@ -228,6 +236,102 @@ describe('sensitive branch masking across listing surfaces', () => {
     fireEvent.contextMenu(within(childRowElement()).getByText('Child room'));
     expect(await screen.findByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Clear Sensitive Mark' })).toBeNull();
+  });
+
+  it('shows the main room branch on the sidebar and /app card, masks it after Mark as Sensitive, then restores it', async () => {
+    seedMainWithBranch();
+    render(
+      <PrivacyModeProvider>
+        <PrivacyModeToggleProbe />
+        <ChatroomListingProvider>
+          <ChatroomSidebar activeChatroomId={PARENT_ID} />
+          <ChatroomSelector onSelect={vi.fn()} />
+        </ChatroomListingProvider>
+      </PrivacyModeProvider>
+    );
+
+    const cardSurface = () =>
+      screen
+        .getByTestId('chatroom-card-branch')
+        .closest('[data-testid="chatroom-card-surface"]') as HTMLElement;
+    expect(screen.getByTestId('chatroom-sidebar-item-branch')).toHaveTextContent(BRANCH);
+    expect(screen.getByTestId('chatroom-card-branch')).toHaveTextContent(BRANCH);
+
+    let sidebarRow = screen
+      .getByTestId('chatroom-sidebar-item-branch')
+      .closest('[role="button"]') as HTMLElement;
+    fireEvent.contextMenu(sidebarRow, { button: 2 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark as Sensitive' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('chatroom-sidebar-item-branch')).toHaveTextContent(MASKED_BRANCH);
+      expect(screen.getByTestId('chatroom-card-branch')).toHaveTextContent(MASKED_BRANCH);
+    });
+    expect(cardSurface().innerHTML).not.toContain(BRANCH);
+    expect(
+      (screen.getByTestId('chatroom-sidebar-item-branch').closest('[role="button"]') as HTMLElement)
+        .innerHTML
+    ).not.toContain(BRANCH);
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    await waitFor(() => {
+      expect(screen.getByTestId('chatroom-sidebar-item-branch')).toHaveTextContent(BRANCH);
+      expect(screen.getByTestId('chatroom-card-branch')).toHaveTextContent(BRANCH);
+    });
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    await waitFor(() => {
+      expect(screen.getByTestId('chatroom-sidebar-item-branch')).toHaveTextContent(MASKED_BRANCH);
+      expect(screen.getByTestId('chatroom-card-branch')).toHaveTextContent(MASKED_BRANCH);
+    });
+
+    sidebarRow = screen
+      .getByTestId('chatroom-sidebar-item-branch')
+      .closest('[role="button"]') as HTMLElement;
+    fireEvent.contextMenu(sidebarRow, { button: 2 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Clear Sensitive Mark' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('chatroom-sidebar-item-branch')).toHaveTextContent(BRANCH);
+      expect(screen.getByTestId('chatroom-card-branch')).toHaveTextContent(BRANCH);
+    });
+  });
+
+  it('matches a main room by branch in /app search and stops matching it while the room is sensitive', async () => {
+    seedMainWithBranch();
+    render(
+      <PrivacyModeProvider>
+        <PrivacyModeToggleProbe />
+        <ChatroomListingProvider>
+          <ChatroomSidebar activeChatroomId={PARENT_ID} />
+          <ChatroomSelector onSelect={vi.fn()} />
+        </ChatroomListingProvider>
+      </PrivacyModeProvider>
+    );
+    const search = screen.getByPlaceholderText('Search chatrooms...');
+
+    fireEvent.change(search, { target: { value: 'invoices' } });
+    expect(screen.getByTestId('chatroom-card-branch')).toHaveTextContent(BRANCH);
+
+    const sidebarRow = screen
+      .getByTestId('chatroom-sidebar-item-branch')
+      .closest('[role="button"]') as HTMLElement;
+    fireEvent.contextMenu(sidebarRow, { button: 2 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark as Sensitive' }));
+
+    await waitFor(() => expect(screen.queryByTestId('chatroom-card-surface')).toBeNull());
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    await waitFor(() =>
+      expect(screen.getByTestId('chatroom-card-branch')).toHaveTextContent(BRANCH)
+    );
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    await waitFor(() => expect(screen.queryByTestId('chatroom-card-surface')).toBeNull());
+
+    fireEvent.change(search, { target: { value: 'parent' } });
+    expect(screen.getAllByTestId('chatroom-card-surface').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Parent room').length).toBeGreaterThan(0);
   });
 
   it('keeps the old mask state and shows the inline alert when setSensitive rejects', async () => {

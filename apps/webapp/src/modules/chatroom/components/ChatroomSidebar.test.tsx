@@ -11,8 +11,10 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatroomSidebar } from './ChatroomSidebar';
+import { MASKED_BRANCH } from './ephemeral/ephemeralRowState';
 import type { ChatroomWithStatus } from '../context/ChatroomListingContext';
 import { useChatroomListing } from '../context/ChatroomListingContext';
+import { PrivacyModeProvider } from '../context/PrivacyModeContext';
 import { writeInflightImport } from '../features/transfer/lib/inflightImport';
 
 import type { ChatroomRemoteAgentStatus, ChatroomStatus } from '@/domain/entities/chatroom-status';
@@ -228,7 +230,11 @@ const renderSidebar = (chatrooms: ChatroomWithStatus[], activeChatroomId = chatr
     isLoading: false,
     ephemeralChildrenByParentId: new Map(),
   });
-  return render(<ChatroomSidebar activeChatroomId={activeChatroomId} />);
+  return render(
+    <PrivacyModeProvider>
+      <ChatroomSidebar activeChatroomId={activeChatroomId} />
+    </PrivacyModeProvider>
+  );
 };
 
 const CURRENT = { agentHarness: 'opencode-sdk', model: 'claude-opus-4-8[effort=high]' };
@@ -1269,6 +1275,124 @@ describe('ChatroomSidebar', () => {
       );
       await waitFor(() => expect(screen.getByLabelText('Start agents')).toHaveFocus());
     });
+  });
+});
+
+describe('ChatroomSidebar main row branch', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('renders the branch under the name inside the row button and hides it from assistive technology', () => {
+    renderSidebar([makeChatroom({ branch: 'feat/invoices' })]);
+    const row = screen.getByText('Test Chat').closest('[role="button"]') as HTMLElement;
+
+    const branch = within(row).getByTestId('chatroom-sidebar-item-branch');
+    expect(branch).toHaveTextContent('feat/invoices');
+    expect(branch).toHaveClass('min-w-0', 'flex-1', 'truncate');
+
+    const line = branch.parentElement!;
+    expect(line).toHaveAttribute('aria-hidden', 'true');
+    const stack = line.parentElement!;
+    expect(stack).toHaveClass('flex', 'min-w-0', 'flex-1', 'flex-col');
+    expect(stack.firstElementChild).toHaveTextContent('Test Chat');
+    expect(stack.lastElementChild).toBe(line);
+  });
+
+  it('keeps the star, unread dot and agent button on a row with a branch', () => {
+    renderSidebar([makeChatroom({ branch: 'feat/invoices', isFavorite: true, hasUnread: true })]);
+    const row = screen.getByText('Test Chat').closest('[role="button"]') as HTMLElement;
+
+    expect(within(row).queryByTestId('chatroom-sidebar-item-branch')).not.toBeNull();
+    expect(row.querySelector('svg.lucide-star')).not.toBeNull();
+    expect(within(row).getByLabelText('Start agents')).toBeInTheDocument();
+
+    const nameRow = within(row).getByTestId('chatroom-sidebar-item-branch').parentElement!
+      .parentElement!.firstElementChild!;
+    expect(nameRow.querySelector('.bg-chatroom-accent')).not.toBeNull();
+    expect(nameRow).toHaveTextContent('Test Chat');
+  });
+
+  it('renders no branch line for an absent or blank branch', () => {
+    renderSidebar([makeChatroom()]);
+    expect(screen.queryByTestId('chatroom-sidebar-item-branch')).toBeNull();
+    expect(document.querySelector('svg.lucide-git-branch')).toBeNull();
+  });
+
+  it('renders no branch line for a blank branch', () => {
+    renderSidebar([makeChatroom({ branch: '   ' })]);
+    expect(screen.queryByTestId('chatroom-sidebar-item-branch')).toBeNull();
+    expect(document.querySelector('svg.lucide-git-branch')).toBeNull();
+  });
+
+  it('masks a sensitive room and keeps the raw branch out of the row HTML', () => {
+    renderSidebar([makeChatroom({ branch: 'feat/invoices', sensitive: true })]);
+    const row = screen.getByText('Test Chat').closest('[role="button"]') as HTMLElement;
+
+    expect(within(row).getByTestId('chatroom-sidebar-item-branch')).toHaveTextContent(
+      MASKED_BRANCH
+    );
+    expect(row.innerHTML).not.toContain('feat/invoices');
+    expect(row.querySelector('svg.lucide-git-branch')).not.toBeNull();
+  });
+
+  it('renders detached HEAD for a raw HEAD branch', () => {
+    renderSidebar([makeChatroom({ branch: 'HEAD' })]);
+    const row = screen.getByText('Test Chat').closest('[role="button"]') as HTMLElement;
+
+    expect(within(row).getByTestId('chatroom-sidebar-item-branch')).toHaveTextContent(
+      'detached HEAD'
+    );
+  });
+
+  it('keeps a 90-character branch in the truncate span', () => {
+    const long = `feat/${'a'.repeat(85)}`;
+    renderSidebar([makeChatroom({ branch: long })]);
+    const row = screen.getByText('Test Chat').closest('[role="button"]') as HTMLElement;
+
+    const branch = within(row).getByTestId('chatroom-sidebar-item-branch');
+    expect(branch).toHaveTextContent(long);
+    expect(branch).toHaveClass('truncate');
+  });
+
+  it('shows the branch in the Active, recency, and Completed sections', async () => {
+    renderSidebar([
+      makeChatroom({ _id: 'active-row', name: 'Active Row', branch: 'feat/active' }),
+      makeChatroom({
+        _id: 'recent-row',
+        name: 'Recent Row',
+        activityStatus: 'idle',
+        lastActivityAt: Date.now(),
+        branch: 'feat/recent',
+      }),
+      makeChatroom({
+        _id: 'completed-row',
+        name: 'Completed Row',
+        activityStatus: 'completed',
+        status: 'completed',
+        branch: 'feat/done',
+      }),
+    ]);
+
+    expect(screen.getByText('Active')).toBeInTheDocument();
+    expect(screen.getByText('Last Day')).toBeInTheDocument();
+    const activeRow = screen.getByText('Active Row').closest('[role="button"]') as HTMLElement;
+    const recentRow = screen.getByText('Recent Row').closest('[role="button"]') as HTMLElement;
+    expect(within(activeRow).getByTestId('chatroom-sidebar-item-branch')).toHaveTextContent(
+      'feat/active'
+    );
+    expect(within(recentRow).getByTestId('chatroom-sidebar-item-branch')).toHaveTextContent(
+      'feat/recent'
+    );
+
+    fireEvent.click(screen.getByText(/Completed/));
+    await waitFor(() => expect(screen.getByText('Completed Row')).toBeInTheDocument());
+    const completedRow = screen
+      .getByText('Completed Row')
+      .closest('[role="button"]') as HTMLElement;
+    expect(within(completedRow).getByTestId('chatroom-sidebar-item-branch')).toHaveTextContent(
+      'feat/done'
+    );
   });
 });
 

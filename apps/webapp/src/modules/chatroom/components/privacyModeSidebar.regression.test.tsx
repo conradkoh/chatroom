@@ -73,6 +73,14 @@ function seedParentWithBranchChild(effectiveSensitive: boolean) {
   listingState.statuses.set(CHILD_ID, makeStatus(CHILD_ID, 'working', 'running'));
 }
 
+/** Seed a main room with a branch, like the live listing read does. */
+function seedMainWithBranch(sensitive: boolean) {
+  seedOfflineParentAndIdleRoom();
+  listingState.mainChatrooms = listingState.mainChatrooms.map((room) =>
+    room._id === PARENT_ID ? { ...room, branch: BRANCH, sensitive } : room
+  );
+}
+
 /** Reads the shared privacy state for the header toggle, like `ChatroomDashboard` does. */
 function HeaderPrivacyToggle() {
   const { privacyModeActive, togglePrivacyMode } = usePrivacyMode();
@@ -134,6 +142,43 @@ describe('privacy-mode toggle and the sidebar branch label', () => {
     fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
     await waitFor(() => expect(sidebarBranch().branch).toHaveTextContent(MASKED_BRANCH));
     expect(sidebarBranch().row.innerHTML).not.toContain(BRANCH);
+  });
+
+  it('keeps a non-sensitive main room branch while privacy mode is on and off', async () => {
+    seedMainWithBranch(false);
+    render(<ChatroomView chatroomId={PARENT_ID} />);
+
+    const branch = () => screen.getByTestId('chatroom-sidebar-item-branch');
+    const row = () => branch().closest('[role="button"]') as HTMLElement;
+
+    await waitFor(() => expect(branch()).toHaveTextContent(BRANCH));
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
+    await waitFor(() => expect(branch()).toHaveTextContent(BRANCH));
+    expect(row().innerHTML).toContain(BRANCH);
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
+    await waitFor(() => expect(branch()).toHaveTextContent(BRANCH));
+    expect(row().innerHTML).toContain(BRANCH);
+  });
+
+  it('masks a sensitive main room only while privacy mode is on', async () => {
+    seedMainWithBranch(true);
+    render(<ChatroomView chatroomId={PARENT_ID} />);
+
+    const branch = () => screen.getByTestId('chatroom-sidebar-item-branch');
+    const row = () => branch().closest('[role="button"]') as HTMLElement;
+
+    await waitFor(() => expect(branch()).toHaveTextContent(MASKED_BRANCH));
+    expect(row().innerHTML).not.toContain(BRANCH);
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
+    await waitFor(() => expect(branch()).toHaveTextContent(BRANCH));
+    expect(row().innerHTML).toContain(BRANCH);
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
+    await waitFor(() => expect(branch()).toHaveTextContent(MASKED_BRANCH));
+    expect(row().innerHTML).not.toContain(BRANCH);
   });
 
   it('keeps the stored preference when the open chatroom changes and leaves the non-sensitive child row unchanged', async () => {

@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatroomCard } from './ChatroomCard';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
+import { PrivacyModeProvider } from '../../context/PrivacyModeContext';
+import { MASKED_BRANCH } from '../ephemeral/ephemeralRowState';
 
 const mocks = vi.hoisted(() => ({
   eligibility: undefined as EphemeralEligibility | undefined,
@@ -61,12 +63,14 @@ function renderCard(chatroom: ChatroomWithStatus) {
   const onSelect = vi.fn();
   const onNewEphemeralChatroom = vi.fn();
   render(
-    <ChatroomCard
-      chatroom={chatroom}
-      onSelect={onSelect}
-      activeTab={chatroom.status === 'completed' ? 'complete' : 'current'}
-      onNewEphemeralChatroom={onNewEphemeralChatroom}
-    />
+    <PrivacyModeProvider>
+      <ChatroomCard
+        chatroom={chatroom}
+        onSelect={onSelect}
+        activeTab={chatroom.status === 'completed' ? 'complete' : 'current'}
+        onNewEphemeralChatroom={onNewEphemeralChatroom}
+      />
+    </PrivacyModeProvider>
   );
   return { onSelect, onNewEphemeralChatroom };
 }
@@ -138,6 +142,82 @@ describe('ChatroomCard actions', () => {
     renderCard(makeChatroom({ status: 'completed', name: 'Done room' }));
 
     expect(screen.queryByRole('button', { name: 'Chatroom actions' })).not.toBeInTheDocument();
+  });
+});
+
+describe('ChatroomCard branch', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    mockStatuses.clear();
+    mockStatuses.set('chr-1', { state: 'active' });
+    mocks.eligibility = undefined;
+  });
+
+  it('renders the branch line as the last child of the name column and hides it from assistive technology', () => {
+    renderCard(makeChatroom({ branch: 'feat/invoices' }));
+
+    const branch = screen.getByTestId('chatroom-card-branch');
+    expect(branch).toHaveTextContent('feat/invoices');
+    expect(branch).toHaveClass('min-w-0', 'flex-1', 'truncate');
+
+    const line = branch.parentElement!;
+    expect(line).toHaveAttribute('aria-hidden', 'true');
+    const nameColumn = line.parentElement!;
+    expect(nameColumn).toHaveClass('flex', 'min-w-0', 'flex-1', 'flex-col');
+    expect(nameColumn.firstElementChild).toHaveTextContent('Alpha');
+    expect(nameColumn.lastElementChild).toBe(line);
+  });
+
+  it('renders no branch line and no icon for an absent or blank branch', () => {
+    renderCard(makeChatroom());
+    expect(screen.queryByTestId('chatroom-card-branch')).toBeNull();
+    expect(document.querySelector('svg.lucide-git-branch')).toBeNull();
+  });
+
+  it('renders no branch line for a blank branch', () => {
+    renderCard(makeChatroom({ branch: '   ' }));
+    expect(screen.queryByTestId('chatroom-card-branch')).toBeNull();
+    expect(document.querySelector('svg.lucide-git-branch')).toBeNull();
+  });
+
+  it('masks a sensitive room and keeps the raw branch out of the DOM', () => {
+    renderCard(makeChatroom({ branch: 'feat/invoices', sensitive: true }));
+
+    expect(screen.getByTestId('chatroom-card-branch')).toHaveTextContent(MASKED_BRANCH);
+    expect(screen.getByTestId('chatroom-card-surface').innerHTML).not.toContain('feat/invoices');
+    expect(document.querySelector('svg.lucide-git-branch')).not.toBeNull();
+  });
+
+  it('shows the real branch of a sensitive room when privacy mode is off', () => {
+    localStorage.setItem('chatroom:privacy-mode', 'false');
+    renderCard(makeChatroom({ branch: 'feat/invoices', sensitive: true }));
+
+    expect(screen.getByTestId('chatroom-card-branch')).toHaveTextContent('feat/invoices');
+  });
+
+  it('renders detached HEAD for a raw HEAD branch', () => {
+    renderCard(makeChatroom({ branch: 'HEAD' }));
+
+    expect(screen.getByTestId('chatroom-card-branch')).toHaveTextContent('detached HEAD');
+  });
+
+  it('keeps a 90-character branch in one truncate span', () => {
+    const long = `feat/${'a'.repeat(85)}`;
+    renderCard(makeChatroom({ branch: long }));
+
+    const branch = screen.getByTestId('chatroom-card-branch');
+    expect(branch).toHaveTextContent(long);
+    expect(branch).toHaveClass('truncate');
+  });
+
+  it('keeps the card accessible name free of the branch and selects on branch click', () => {
+    const { onSelect } = renderCard(makeChatroom({ branch: 'feat/invoices' }));
+
+    expect(screen.queryByRole('button', { name: /invoices/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /Alpha/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('chatroom-card-branch'));
+    expect(onSelect).toHaveBeenCalledTimes(1);
   });
 });
 

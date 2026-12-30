@@ -82,6 +82,16 @@ chatrooms only. Each item carries its normalized `type` and the optional
 query. The webapp listing normalizes the mark to the boolean
 `ChatroomListingItem.sensitive`; an absent value reads false.
 
+`chatrooms.listByUser` also returns each main row with an optional `branch`: the
+live head branch of the main room's own primary workspace. The shared
+`readPrimaryWorkspaceBranch` rule in
+`services/backend/src/domain/usecase/workspace/read-primary-workspace-branch.ts`
+resolves it for a main room and a child. The field is omitted when the room has
+no active workspace, the head row is missing or not available, or the branch is
+blank. The raw value `'HEAD'` means a detached head. Nothing stores the
+main-room branch: no schema field, no stored copy, and no migration.
+`listByUserWithStatus` and both child queries keep their current shape.
+
 `chatrooms.listEphemeralChildren({ parentChatroomId })` returns one parent's
 children newest first. Each child carries its name, optional `branch`, the
 derived phase, the failure category and step when there is one, the delete
@@ -263,6 +273,43 @@ chatrooms. Fuzzy score order stays inside each group.
 
 A pending or failed owned-child read draws no group and no error text. The read
 retries on the next navigation.
+
+## Main chatroom branch label
+
+Each listed main chatroom row shows the live branch of its own primary
+workspace under its display name on `/app` (card grid and table view), in the
+left sidebar (Active, recency sections, and the expanded Completed section),
+and in the Cmd K `Chatrooms` dialog. A main room with more than one workspace
+shows its primary workspace branch only.
+
+The display rule is `getMainChatroomBranch` in
+`apps/webapp/src/modules/chatroom/components/ephemeral/ephemeralRowState.ts`.
+The shared passive component `ChatroomBranchLine` renders the label. A detached
+head shows `detached HEAD` and never the literal `HEAD`. An unknown branch
+shows no branch line and no placeholder. A main chatroom is sensitive on its
+own `sensitive` mark. A sensitive room shows `MASKED_BRANCH` in place of the
+branch and keeps the `GitBranch` icon and the line only while privacy mode is
+on, as a sensitive child does. Privacy mode off shows the real branch. A
+sensitive room with an unknown branch shows no branch line. The `/app` listing,
+the sidebar, and the Cmd K dialog read the one `PrivacyModeProvider` in the
+`/app` layout; a missing provider reads privacy mode off, so the labels fail
+open.
+
+The branch label is passive text: it is `aria-hidden`, has no click target and
+no focus stop, and does not change the row accessible name. A long branch
+truncates on one line. A row without a branch keeps its one-line height: the
+`/app` card, the table row, and the sidebar row keep their current heights. In
+the Cmd K dialog a main item row is 46 px with a branch and 32 px without one;
+`getChatroomSwitcherItemRowHeight` serves the item style and the virtualizer
+estimate.
+
+`/app` search (`filterChatrooms`) and Cmd K search (`getChatroomSwitcherKeywords`)
+match the branch label the row shows, including `detached HEAD`. The search and
+the row read one privacy state: a sensitive room with privacy mode on matches
+only `MASKED_BRANCH` and never its real branch; with privacy mode off it
+matches its real branch. A display-name match still returns the room. A branch
+change updates the line in place on the next listing read. Gaining or losing a
+branch adds or removes the line without a reload.
 
 ## Child row status and controls
 

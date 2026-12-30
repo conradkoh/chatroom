@@ -58,6 +58,7 @@ import {
 import { runBacklogItemInEphemeralChatroom as runBacklogItemUseCase } from '../src/domain/usecase/ephemeral-run/run-backlog-item-in-ephemeral-chatroom';
 import { resolveActiveTeam } from '../src/domain/usecase/team/active-team-structure';
 import { updateTeam as updateTeamUseCase } from '../src/domain/usecase/team/update-team';
+import { readPrimaryWorkspaceBranch } from '../src/domain/usecase/workspace/read-primary-workspace-branch';
 
 /** Creates a new chatroom with the given team configuration. */
 export const create = mutation({
@@ -245,7 +246,12 @@ async function mainChatroomsFor(ctx: QueryCtx, userId: Id<'users'>) {
   }));
 }
 
-/** Returns main chatrooms owned by the user, sorted by last activity. */
+/**
+ * Returns main chatrooms owned by the user, sorted by last activity, each with
+ * its live primary-workspace branch when known.
+ */
+// shares the authenticated listing prologue with listByUserWithStatus
+// fallow-ignore-next-line code-duplication
 export const listByUser = query({
   args: {
     ...SessionIdArg,
@@ -255,7 +261,13 @@ export const listByUser = query({
     const auth = await getSession(ctx, args.sessionId);
     if (!auth) return [];
 
-    return await mainChatroomsFor(ctx, auth.userId);
+    const chatrooms = await mainChatroomsFor(ctx, auth.userId);
+    return await Promise.all(
+      chatrooms.map(async (chatroom) => {
+        const branch = await readPrimaryWorkspaceBranch(ctx, chatroom._id);
+        return branch === undefined ? chatroom : { ...chatroom, branch };
+      })
+    );
   },
 });
 

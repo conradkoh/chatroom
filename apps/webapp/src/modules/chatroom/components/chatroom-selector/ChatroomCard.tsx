@@ -16,9 +16,12 @@ import { ChatroomStatusIndicator } from './ChatroomStatusIndicator';
 import { ListingEphemeralChildren } from './ListingEphemeralChildren';
 import { useChatroomOpening } from './useChatroomOpening';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
+import { usePrivacyModeActive } from '../../context/PrivacyModeContext';
 import { useChatroomStatus } from '../../hooks/useChatroomStatus';
 import { getChatroomDisplayName, isChatroomCompleted } from '../../viewModels/chatroomViewModel';
 import { createChatroomSelectKeyDown } from '../chatroom-select-keydown';
+import { ChatroomBranchLine } from '../ChatroomBranchLine';
+import { getMainChatroomBranch } from '../ephemeral/ephemeralRowState';
 import { LifecycleConfirmDialog } from '../LifecycleConfirmDialog';
 
 import { ChatroomLoader } from '@/components/ui/chatroom-loader';
@@ -50,6 +53,8 @@ export const ChatroomCard = memo(function ChatroomCard({
   const toggleFavorite = useSessionMutation(api.chatrooms.toggleFavorite);
   const { activityStatus, state } = useCardStatus(chatroom._id);
   const completed = isChatroomCompleted(chatroom, state);
+  const privacyModeActive = usePrivacyModeActive();
+  const branch = getMainChatroomBranch(chatroom, privacyModeActive);
   const selectRef = useRef<HTMLDivElement>(null);
 
   const handleToggleFavorite = useCallback(
@@ -106,9 +111,18 @@ export const ChatroomCard = memo(function ChatroomCard({
               ) : (
                 <ChatroomStatusIndicator activityStatus={activityStatus} />
               )}
-              <span className="text-xs font-bold uppercase tracking-wide text-chatroom-text-secondary truncate">
-                {getChatroomDisplayName(chatroom)}
-              </span>
+              {branch === null ? (
+                <span className="text-xs font-bold uppercase tracking-wide text-chatroom-text-secondary truncate">
+                  {getChatroomDisplayName(chatroom)}
+                </span>
+              ) : (
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="text-xs font-bold uppercase tracking-wide text-chatroom-text-secondary truncate">
+                    {getChatroomDisplayName(chatroom)}
+                  </span>
+                  <ChatroomBranchLine branch={branch} testId="chatroom-card-branch" />
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-2 flex-shrink-0">
               <ChatroomFavoriteButton

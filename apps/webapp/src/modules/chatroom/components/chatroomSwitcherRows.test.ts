@@ -6,9 +6,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildChatroomSwitcherRows,
-  CHATROOM_SWITCHER_CHILD_BRANCH_ROW_HEIGHT,
+  CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT,
   CHATROOM_SWITCHER_ITEM_ROW_HEIGHT,
   getChatroomSwitcherChildRowHeight,
+  getChatroomSwitcherItemRowHeight,
   getChatroomSwitcherKeywords,
   getEphemeralChildSwitcherName,
   getOnlineChatroomIds,
@@ -168,17 +169,78 @@ describe('sortChatroomSwitcherChatrooms', () => {
 describe('getChatroomSwitcherKeywords', () => {
   it('returns display name plus team name when distinct', () => {
     const chatroom = makeChatroom({ _id: 'c1', name: 'Project Alpha', teamName: 'Acme' });
-    expect(getChatroomSwitcherKeywords(chatroom)).toEqual(['Project Alpha', 'Acme']);
+    expect(getChatroomSwitcherKeywords(chatroom, false)).toEqual(['Project Alpha', 'Acme']);
   });
 
   it('returns only display name when team name matches', () => {
     const chatroom = makeChatroom({ _id: 'c1', name: 'Project Alpha', teamName: 'Project Alpha' });
-    expect(getChatroomSwitcherKeywords(chatroom)).toEqual(['Project Alpha']);
+    expect(getChatroomSwitcherKeywords(chatroom, false)).toEqual(['Project Alpha']);
   });
 
   it('falls back to team name when chatroom has no name', () => {
     const chatroom = makeChatroom({ _id: 'c1', name: undefined, teamName: 'Acme' });
-    expect(getChatroomSwitcherKeywords(chatroom)).toEqual(['Acme']);
+    expect(getChatroomSwitcherKeywords(chatroom, false)).toEqual(['Acme']);
+  });
+
+  it('appends the branch of a non-sensitive room', () => {
+    const chatroom = makeChatroom({
+      _id: 'c1',
+      name: 'Project Alpha',
+      teamName: 'Team',
+      branch: 'feat/invoices',
+      sensitive: false,
+    });
+    expect(getChatroomSwitcherKeywords(chatroom, true)).toEqual([
+      'Project Alpha',
+      'Team',
+      'feat/invoices',
+    ]);
+  });
+
+  it('appends detached HEAD for a raw HEAD branch', () => {
+    const chatroom = makeChatroom({
+      _id: 'c1',
+      name: 'Project Alpha',
+      teamName: 'Project Alpha',
+      branch: 'HEAD',
+    });
+    expect(getChatroomSwitcherKeywords(chatroom, true)).toEqual(['Project Alpha', 'detached HEAD']);
+  });
+
+  it('appends the mask of a sensitive room while privacy mode is on', () => {
+    const chatroom = makeChatroom({
+      _id: 'c1',
+      name: 'Project Alpha',
+      teamName: 'Project Alpha',
+      branch: 'feat/invoices',
+      sensitive: true,
+    });
+    expect(getChatroomSwitcherKeywords(chatroom, true)).toEqual(['Project Alpha', MASKED_BRANCH]);
+  });
+
+  it('appends the real branch of a sensitive room while privacy mode is off', () => {
+    const chatroom = makeChatroom({
+      _id: 'c1',
+      name: 'Project Alpha',
+      teamName: 'Project Alpha',
+      branch: 'feat/invoices',
+      sensitive: true,
+    });
+    expect(getChatroomSwitcherKeywords(chatroom, false)).toEqual([
+      'Project Alpha',
+      'feat/invoices',
+    ]);
+  });
+
+  it('omits an unknown branch', () => {
+    const chatroom = makeChatroom({
+      _id: 'c1',
+      name: 'Project Alpha',
+      teamName: 'Project Alpha',
+      branch: '   ',
+    });
+    expect(getChatroomSwitcherKeywords(chatroom, true)).toEqual(['Project Alpha']);
+    expect(getChatroomSwitcherKeywords(chatroom, false)).toEqual(['Project Alpha']);
   });
 });
 
@@ -680,6 +742,35 @@ describe('buildChatroomSwitcherRows branch search', () => {
   );
 });
 
+describe('buildChatroomSwitcherRows main room branch search', () => {
+  const rooms = [
+    makeChatroom({ _id: 'c1', name: 'Alpha', branch: 'feat/invoices', sensitive: false }),
+    makeChatroom({ _id: 'c2', name: 'Beta', branch: 'feat/invoices', sensitive: true }),
+  ];
+
+  it('matches a non-sensitive room by its branch while privacy mode is on', () => {
+    expect(rowsByParent(rooms, 'invoices', new Map(), true).map((row) => row.id)).toEqual(['c1']);
+  });
+
+  it('matches a sensitive room on the mask only while privacy mode is on', () => {
+    expect(rowsByParent(rooms, 'invoices', new Map(), true).map((row) => row.id)).toEqual(['c1']);
+    expect(rowsByParent(rooms, MASKED_BRANCH, new Map(), true).map((row) => row.id)).toEqual([
+      'c2',
+    ]);
+  });
+
+  it('matches a sensitive room by its real branch while privacy mode is off', () => {
+    expect(rowsByParent(rooms, 'invoices', new Map(), false).map((row) => row.id)).toEqual([
+      'c1',
+      'c2',
+    ]);
+  });
+
+  it('keeps the display name match for a sensitive room while privacy mode is on', () => {
+    expect(rowsByParent(rooms, 'beta', new Map(), true).map((row) => row.id)).toEqual(['c2']);
+  });
+});
+
 describe('getEphemeralChildSwitcherName', () => {
   it('uses the fallback name for an unnamed child', () => {
     expect(getEphemeralChildSwitcherName(makeChild('child-a', 'c1', { name: undefined }))).toBe(
@@ -736,7 +827,28 @@ describe('getChatroomSwitcherChildRowHeight', () => {
   });
 
   it('names the two row heights', () => {
-    expect(CHATROOM_SWITCHER_CHILD_BRANCH_ROW_HEIGHT).toBe(46);
+    expect(CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT).toBe(46);
     expect(CHATROOM_SWITCHER_ITEM_ROW_HEIGHT).toBe(32);
+  });
+});
+
+describe('getChatroomSwitcherItemRowHeight', () => {
+  it('keeps the 32 px item height without a branch', () => {
+    expect(getChatroomSwitcherItemRowHeight(makeChatroom({ _id: 'c1' }))).toBe(
+      CHATROOM_SWITCHER_ITEM_ROW_HEIGHT
+    );
+    expect(getChatroomSwitcherItemRowHeight(makeChatroom({ _id: 'c1', branch: '   ' }))).toBe(32);
+  });
+
+  it('returns the 46 px branch height for a branch, a detached HEAD and a sensitive room', () => {
+    expect(
+      getChatroomSwitcherItemRowHeight(makeChatroom({ _id: 'c1', branch: 'feat/invoices' }))
+    ).toBe(CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT);
+    expect(getChatroomSwitcherItemRowHeight(makeChatroom({ _id: 'c1', branch: 'HEAD' }))).toBe(46);
+    expect(
+      getChatroomSwitcherItemRowHeight(
+        makeChatroom({ _id: 'c1', branch: 'feat/invoices', sensitive: true })
+      )
+    ).toBe(46);
   });
 });
