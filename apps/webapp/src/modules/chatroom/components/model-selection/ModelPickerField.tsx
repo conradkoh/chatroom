@@ -1,10 +1,10 @@
 'use client';
 
 import { MODEL_PICKER_PANEL_WIDTH } from './constants';
-import { findModelLabel } from './modelGroups';
+import { findModelLabel, getModelFirstTriggerLabel } from './modelGroups';
 import { getUnresolvedHarnessModelLabel } from './modelKeys';
 import { ModelSelect } from './ModelSelect';
-import type { ModelSelectTriggerVariant } from './types';
+import type { ModelGroup, ModelSelectTriggerVariant } from './types';
 import { useHarnessModelPicker } from './useHarnessModelPicker';
 import { getGatewayModelAvailability } from '../../utils/modelProviders';
 
@@ -60,6 +60,9 @@ export function ModelPickerField({
   const selectedUnavailable =
     getGatewayModelAvailability(value, availableModels, isLoading) === 'unavailable';
 
+  const getFullSelectedLabel = (groups: ModelGroup[], val: string) =>
+    val ? (findModelLabel(groups, val) ?? getUnresolvedHarnessModelLabel(val)) : undefined;
+
   return (
     <div className={cn('flex items-center gap-2', className)}>
       <div className="flex-1 min-w-0">
@@ -74,9 +77,11 @@ export function ModelPickerField({
           isLoading={isLoading}
           selectedHidden={isSelectedModelHidden}
           selectedUnavailable={selectedUnavailable}
-          getTriggerLabel={(groups, val) =>
-            val ? (findModelLabel(groups, val) ?? getUnresolvedHarnessModelLabel(val)) : undefined
-          }
+          getTriggerLabel={(groups, val) => {
+            const fullLabel = getFullSelectedLabel(groups, val);
+            return fullLabel ? getModelFirstTriggerLabel(fullLabel) : undefined;
+          }}
+          getTriggerFullLabel={getFullSelectedLabel}
           filter={modelFilter.filter}
           allowDeselect={allowDeselect}
           placeholder={resolvedPlaceholder}

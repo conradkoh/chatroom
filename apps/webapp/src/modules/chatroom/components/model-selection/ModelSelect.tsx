@@ -39,6 +39,11 @@ export interface ModelSelectProps {
   emptyLabel?: string;
   /** Override trigger label lookup. Defaults to findModelLabel. */
   getTriggerLabel?: (groups: ModelGroup[], value: string) => string | undefined;
+  /**
+   * Full selected label for the trigger `title` and accessible name. Defaults to the trigger
+   * label. Pass this when the visible trigger label is a shortened form of the full label.
+   */
+  getTriggerFullLabel?: (groups: ModelGroup[], value: string) => string | undefined;
 }
 
 export function ModelSelect({
@@ -58,11 +63,13 @@ export function ModelSelect({
   allowDeselect = true,
   emptyLabel,
   getTriggerLabel,
+  getTriggerFullLabel,
 }: ModelSelectProps) {
   const [open, setOpen] = useState(false);
   const { searchTerm, setSearchTerm, handleOpenChange } = usePickerSearchState(setOpen);
 
   const selectedLabel = getTriggerLabel?.(groups, value) ?? findModelLabel(groups, value);
+  const fullSelectedLabel = getTriggerFullLabel?.(groups, value) ?? selectedLabel;
   const anyVisible = hasVisibleModels(groups, isHidden);
   const isDisabled = isLoading || !anyVisible || disabled;
   const loadingLabel = placeholder ?? MODELS_LOADING_LABEL;
@@ -72,7 +79,9 @@ export function ModelSelect({
   const triggerTitle = isLoading
     ? loadingLabel
     : anyVisible
-      ? 'Select model'
+      ? fullSelectedLabel
+        ? `Select model: ${fullSelectedLabel}`
+        : 'Select model'
       : 'No models available yet';
   const showUnavailable = selectedUnavailable && !isLoading;
 
