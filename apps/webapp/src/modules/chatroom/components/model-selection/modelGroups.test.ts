@@ -320,6 +320,11 @@ describe('getModelFirstTriggerLabel', () => {
   it('leaves a label without a provider separator unchanged', () => {
     expect(getModelFirstTriggerLabel('Sonnet')).toBe('Sonnet');
   });
+
+  it('leaves a label with an empty provider or model part unchanged', () => {
+    expect(getModelFirstTriggerLabel(' / Sonnet')).toBe(' / Sonnet');
+    expect(getModelFirstTriggerLabel('Anthropic / ')).toBe('Anthropic / ');
+  });
 });
 
 describe('hasVisibleModels', () => {
