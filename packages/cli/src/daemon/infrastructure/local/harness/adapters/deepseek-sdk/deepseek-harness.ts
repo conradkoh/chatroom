@@ -185,7 +185,7 @@ export class DeepseekSdkHarness implements BoundHarness {
 
   private async spawnRouteProcess(
     route: DeepseekRoute,
-    sessionId: string
+    sessionId: OpenCodeSessionId
   ): Promise<DeepseekRpcClient> {
     const routing = getActiveAIGatewayRouting();
     const models = getActiveAIGatewayDeepseekModels();
