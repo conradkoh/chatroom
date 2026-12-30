@@ -326,7 +326,9 @@ export function MessageInput({
   // chatroom never pops the mobile keyboard.
   useLayoutEffect(() => {
     takePendingComposerFocus();
-    if (!isTouchDevice) {
+    // Focus only when the device is known to have a fine pointer. An unknown
+    // device (`undefined`) must not pop a keyboard or steal focus.
+    if (isTouchDevice === false) {
       textareaRef.current?.focus();
     }
   }, [isTouchDevice]);
