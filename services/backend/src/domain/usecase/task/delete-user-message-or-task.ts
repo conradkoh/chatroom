@@ -10,7 +10,7 @@ import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { WorkspaceTaskInboxEventType } from '../../entities/chatroom-workspace-task-inbox';
 import { ACTIVE_TASK_STATUSES } from '../../entities/task';
-import { resolvePendingHandoffIfQueueEmpty } from '../chatroom/unread-status';
+import { recordDoneEventOnQueueEmpty } from '../chatroom/unread-status';
 import { writeWorkspaceTaskInboxEvent } from '../machine/write-workspace-task-inbox-event';
 import { deleteMessageReadModel } from '../message/message-read-model';
 
@@ -30,7 +30,7 @@ export async function deleteUserMessageOrTask(
       ? await deleteByTaskId(ctx, args.taskId)
       : await deleteByMessageId(ctx, args.messageId);
   if (chatroomId !== null) {
-    await resolvePendingHandoffIfQueueEmpty(ctx, chatroomId);
+    await recordDoneEventOnQueueEmpty(ctx, chatroomId, 'user');
   }
   return { success: true };
 }

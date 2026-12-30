@@ -6,17 +6,22 @@
  *
  * This eliminates the N+1 message scan pattern in listUnreadStatus.
  *
- * The owner's row records the handoff notification state:
+ * The owner's row records the done notification state:
  * - `hasPendingHandoff: true`: handoff written with work remaining; wait for an empty work queue.
- * - `hasUnread: true, hasUnreadHandoff: true`: completed handoff; notify now.
+ * - `hasUnread: true, hasUnreadHandoff: true`: completed handoff-to-user; notify now.
+ * - `handoffEventAt`: server time of the last done event, including agent work
+ *   that empties the work queue with no handoff-to-user message.
  * - `hasUnread: false` with no pending handoff: read; nothing to notify.
  *
- * A read action clears `hasUnread` and `hasUnreadHandoff` only. It keeps
- * `hasPendingHandoff`, so a read room still resolves its undelivered handoff.
+ * A done event is an agent action that leaves the chatroom with no current task
+ * and no queued message (`isWorkQueueEmpty`). An owner action that empties the
+ * work queue records no done event; it resolves a pending handoff only.
  *
- * Each completed handoff-to-user also advances `handoffEventAt`, the per-chatroom
- * event marker the client compares with page start. The marker strictly increases
- * and a read action never clears it.
+ * A read action clears `hasUnread` and `hasUnreadHandoff` only. It keeps
+ * `hasPendingHandoff` and `handoffEventAt`, so a read room still resolves its
+ * undelivered handoff.
+ *
+ * `handoffEventAt` strictly increases and a read action never clears it.
  */
 
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
@@ -35,15 +40,15 @@ async function findUnreadStatus(
     .first();
 }
 
-/**
- * Returns the next handoff event marker. Strictly increases so two completed
- * handoffs in one millisecond produce two distinct events.
- */
-function nextHandoffEventAt(existing: Doc<'chatroom_unreadStatus'> | null): number {
+/** Who caused a write that can empty the chatroom work queue. */
+export type QueueEmptyCause = 'agent' | 'user';
+
+/** Returns the next done event marker. Strictly increases so two done events in one millisecond stay distinct. */
+function nextDoneEventAt(existing: Doc<'chatroom_unreadStatus'> | null): number {
   return Math.max(Date.now(), (existing?.handoffEventAt ?? 0) + 1);
 }
 
-/** Writes one completed handoff-to-user event: sets the indicator and advances the marker. */
+/** Writes one completed handoff-to-user event: sets the indicator and advances the done marker. */
 async function writeCompletedHandoffEvent(
   ctx: MutationCtx,
   existing: Doc<'chatroom_unreadStatus'>
@@ -52,7 +57,34 @@ async function writeCompletedHandoffEvent(
     hasUnread: true,
     hasUnreadHandoff: true,
     hasPendingHandoff: false,
-    handoffEventAt: nextHandoffEventAt(existing),
+    handoffEventAt: nextDoneEventAt(existing),
+  });
+}
+
+/**
+ * Advances the done marker for agent work that leaves the chatroom done with no
+ * handoff-to-user message. Leaves `hasUnread`, `hasUnreadHandoff` and
+ * `hasPendingHandoff` unchanged, and inserts the row when the owner has none.
+ */
+async function writeAgentDoneEvent(
+  ctx: MutationCtx,
+  chatroomId: Id<'chatroom_rooms'>,
+  ownerId: string,
+  existing: Doc<'chatroom_unreadStatus'> | null
+): Promise<void> {
+  if (existing) {
+    await ctx.db.patch('chatroom_unreadStatus', existing._id, {
+      handoffEventAt: nextDoneEventAt(existing),
+    });
+    return;
+  }
+  await ctx.db.insert('chatroom_unreadStatus', {
+    chatroomId,
+    userId: ownerId,
+    hasUnread: false,
+    hasUnreadHandoff: false,
+    hasPendingHandoff: false,
+    handoffEventAt: nextDoneEventAt(null),
   });
 }
 
@@ -123,39 +155,43 @@ export async function markPendingHandoffNotification(
   });
 }
 
-/** Loads the owner's unread row with a pending handoff, or null when none is pending. */
-async function findPendingHandoffRow(
-  ctx: MutationCtx,
-  chatroomId: Id<'chatroom_rooms'>
-): Promise<Doc<'chatroom_unreadStatus'> | null> {
-  const room = await ctx.db.get('chatroom_rooms', chatroomId);
-  if (room === null) return null;
-  const existing = await findUnreadStatus(ctx, chatroomId, room.ownerId);
-  if (existing?.hasPendingHandoff !== true) return null;
-  return existing;
-}
-
 /**
- * Resolves the owner's pending handoff-to-user when the work queue is empty.
- * Call after every write that can empty the work queue. A call without a pending
- * handoff, or with remaining work, writes nothing.
+ * Records the chatroom's done event after a write that can empty the work queue.
+ *
+ * Call this after the write that removed the last current item. The call site
+ * proves the removal; this function checks `isWorkQueueEmpty` after the write.
+ *
+ * - A pending handoff-to-user resolves to one completed handoff event on any cause.
+ * - Without a pending handoff, only `'agent'` work records a done event. A `'user'`
+ *   action (a delete or a force-complete) records nothing and writes no row.
+ *
+ * Returns true when the row was written.
  */
-export async function resolvePendingHandoffIfQueueEmpty(
+// fallow-ignore-next-line complexity
+export async function recordDoneEventOnQueueEmpty(
   ctx: MutationCtx,
-  chatroomId: Id<'chatroom_rooms'>
+  chatroomId: Id<'chatroom_rooms'>,
+  cause: QueueEmptyCause
 ): Promise<boolean> {
-  const existing = await findPendingHandoffRow(ctx, chatroomId);
-  if (existing === null) return false;
+  const room = await ctx.db.get('chatroom_rooms', chatroomId);
+  if (room === null) return false;
+  const existing = await findUnreadStatus(ctx, chatroomId, room.ownerId);
+  const pending = existing?.hasPendingHandoff === true;
+  if (!pending && cause === 'user') return false;
   const { isWorkQueueEmpty } = await getChatroomQueueState(ctx, chatroomId);
   if (!isWorkQueueEmpty) return false;
-  await writeCompletedHandoffEvent(ctx, existing);
+  if (pending && existing !== null) {
+    await writeCompletedHandoffEvent(ctx, existing);
+  } else {
+    await writeAgentDoneEvent(ctx, chatroomId, room.ownerId, existing);
+  }
   return true;
 }
 
 /**
  * Clear unread status for a chatroom when the user marks it as read.
  * Keeps `hasPendingHandoff` and `handoffEventAt`: a read action never cancels
- * an undelivered handoff.
+ * an undelivered handoff or the done marker.
  */
 export async function clearChatroomUnread(
   ctx: MutationCtx,

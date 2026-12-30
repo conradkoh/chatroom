@@ -25,7 +25,7 @@ import type {
   TaskProjectionStatus,
 } from '../../entities/task-projection';
 import { resolveRolePlacement } from '../agent/get-role-placement';
-import { resolvePendingHandoffIfQueueEmpty } from '../chatroom/unread-status';
+import { recordDoneEventOnQueueEmpty } from '../chatroom/unread-status';
 import { syncMessageReadModel } from '../message/message-read-model';
 
 /** Task fields one projection fact writes; a cleared field is an explicit undefined. */
@@ -217,7 +217,11 @@ export async function applyTaskProjection(
 
   await writeProjectionEffects(ctx, task, nextTask, fact);
   if (fact.status === 'completed') {
-    await resolvePendingHandoffIfQueueEmpty(ctx, nextTask.chatroomId);
+    // The projection guard proved the task was active before this write, so the
+    // chatroom was not done. A routed owner force-complete resolves a pending
+    // handoff only and records no done event.
+    const cause = nextTask.userCompletionRequestedAt === undefined ? 'agent' : 'user';
+    await recordDoneEventOnQueueEmpty(ctx, nextTask.chatroomId, cause);
   }
   return 'applied';
 }
