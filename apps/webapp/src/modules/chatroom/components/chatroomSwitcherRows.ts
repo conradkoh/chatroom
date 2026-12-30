@@ -101,8 +101,8 @@ export function sortChatroomSwitcherChatrooms(
 }
 
 /**
- * A child matches on its chatroom id, its display name, or the exact branch
- * label its row shows. The displayed label is the one source: a masked branch
+ * A child matches on its chatroom id, its display name, or the branch label
+ * its row shows. The displayed label is the one source: a masked branch
  * matches only the mask, and a row without a branch line adds no branch term.
  */
 function scoreEphemeralChildForSearch(
@@ -112,11 +112,7 @@ function scoreEphemeralChildForSearch(
 ): number {
   const name = getEphemeralChildSwitcherName(child);
   const branch = getEphemeralChildBranch(child, privacyModeActive);
-  return Math.max(
-    fuzzyFilter(child.chatroomId, search, [name]),
-    fuzzyFilter(name, search),
-    branch === null ? 0 : fuzzyFilter(branch, search)
-  );
+  return fuzzyFilter(child.chatroomId, search, branch === null ? [name] : [name, branch]);
 }
 
 /** Apply the shared child ordering rule, then keep the listed rows by chatroom id. */
