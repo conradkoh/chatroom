@@ -593,6 +593,24 @@ describe('buildChatroomSwitcherRows branch search', () => {
     expect(rows[1]?.type).toBe('child');
   });
 
+  it('keeps only the child whose branch matches under the parent anchor', () => {
+    const rows = rowsByParent(
+      chatrooms,
+      'invoices',
+      new Map([
+        [
+          'c1',
+          [
+            makeChild('child-invoices', 'c1', { name: 'copy one', branch: 'feat/invoices' }),
+            makeChild('child-login', 'c1', { name: 'copy two', branch: 'fix/login' }),
+          ],
+        ],
+      ])
+    );
+
+    expect(rows.map((row) => row.id)).toEqual(['c1', 'child-invoices']);
+  });
+
   it('matches a partial branch query', () => {
     expect(rowsForChild({ branch: 'feat/invoices' }, 'invo').map((row) => row.id)).toEqual([
       'c1',
@@ -641,10 +659,11 @@ describe('buildChatroomSwitcherRows branch search', () => {
     ]);
   });
 
-  it('does not match a masked detached HEAD on its label while privacy mode is on', () => {
-    expect(rowsForChild({ branch: 'HEAD', effectiveSensitive: true }, 'detached', true)).toEqual(
-      []
-    );
+  it('does not match a masked detached HEAD on its raw or displayed label while privacy mode is on', () => {
+    const overrides = { branch: 'HEAD', effectiveSensitive: true };
+
+    expect(rowsForChild(overrides, 'detached', true)).toEqual([]);
+    expect(rowsForChild(overrides, 'HEAD', true)).toEqual([]);
   });
 
   it.each([
