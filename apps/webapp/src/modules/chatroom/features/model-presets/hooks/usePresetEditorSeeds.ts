@@ -35,9 +35,10 @@ export function usePresetEditorSeeds(args: {
   target: AgentModelPresetTarget | null;
   mode: 'create' | 'edit' | null;
   presetId: Id<'chatroom_agentModelPresets'> | null;
+  seedFromCurrent: boolean;
 }): UsePresetEditorSeedsResult {
   const [sessionId] = useSessionId();
-  const { target, mode, presetId } = args;
+  const { target, mode, presetId, seedFromCurrent } = args;
   // fallow-ignore-next-line complexity
   const queries = useMemo<Parameters<typeof useQueries>[0]>(() => {
     if (!target || !mode || !sessionId) return {} as Parameters<typeof useQueries>[0];
@@ -49,15 +50,17 @@ export function usePresetEditorSeeds(args: {
           chatroomId: target.chatroomId,
           workspaceId: target.workspaceId,
           ...(mode === 'edit' && presetId ? { presetId } : {}),
+          ...(mode === 'edit' && presetId && seedFromCurrent ? { seedFromCurrent: true } : {}),
         },
       },
     };
-  }, [target, mode, presetId, sessionId]);
+  }, [target, mode, presetId, seedFromCurrent, sessionId]);
   const result = useQueries(queries).seeds as AgentModelPresetEditorSeedsResult | Error | undefined;
 
+  const seedSourceKey = mode === 'edit' && seedFromCurrent ? 'current' : 'stored';
   const pinKey =
     mode && target
-      ? `${mode}|${mode === 'edit' ? (presetId ?? '') : ''}|${target.chatroomId}|${target.workspaceId}`
+      ? `${mode}|${mode === 'edit' ? (presetId ?? '') : ''}|${seedSourceKey}|${target.chatroomId}|${target.workspaceId}`
       : null;
   const [pinnedKey, setPinnedKey] = useState<string | null>(null);
   const [pinned, setPinned] = useState<AgentModelPresetEditorSeedsResult | null>(null);

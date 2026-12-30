@@ -57,6 +57,8 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
     target,
     mode: editor?.kind ?? null,
     presetId: editor?.kind === 'edit' ? editor.preset.presetId : null,
+    // The shortcut saves the current configuration; the pencil edits the stored preset.
+    seedFromCurrent: editor?.kind === 'edit' && editor.from === 'shortcut',
   });
   const applyToMachine = useApplyToMachine(target);
 
