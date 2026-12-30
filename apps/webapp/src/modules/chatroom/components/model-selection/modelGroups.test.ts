@@ -306,9 +306,9 @@ describe('findModelLabel', () => {
 
 describe('getModelFirstTriggerLabel', () => {
   it('reorders a provider-first label as model-first', () => {
-    expect(
-      getModelFirstTriggerLabel('Chatroom Local AI Gateway / Deepseek V4.1 Flash')
-    ).toBe('Deepseek V4.1 Flash / Chatroom Local AI Gateway');
+    expect(getModelFirstTriggerLabel('Chatroom Local AI Gateway / Deepseek V4.1 Flash')).toBe(
+      'Deepseek V4.1 Flash / Chatroom Local AI Gateway'
+    );
   });
 
   it('keeps variant params with the model part', () => {

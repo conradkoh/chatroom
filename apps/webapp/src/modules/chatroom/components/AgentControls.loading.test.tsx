@@ -266,9 +266,7 @@ describe('AgentControls pending field labels', () => {
     rerender(<PendingPanel harnesses={['claude-sdk']} agentConfigs={agentConfigs} />);
 
     expect(
-      await screen.findByTitle(
-        'Select model: Chatroom Local AI Gateway / Deepseek V4.1 Flash'
-      )
+      await screen.findByTitle('Select model: Chatroom Local AI Gateway / Deepseek V4.1 Flash')
     ).toHaveTextContent('Deepseek V4.1 Flash / Chatroom Local AI Gateway');
     expect(screen.queryByText(GATEWAY_WARNING)).toBeNull();
     expect(screen.queryByLabelText(UNAVAILABLE_MODEL_LABEL)).toBeNull();
