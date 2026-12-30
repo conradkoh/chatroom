@@ -12,6 +12,9 @@ import { getWorkspaceDisplayHostname } from '@/modules/chatroom/types/workspace'
 
 export type SwitchStage = 'choose' | 'review' | 'submitting' | 'done';
 
+/** `switch` moves an existing workspace. `connect` links a chatroom that has none. */
+export type SwitchFlowMode = 'switch' | 'connect';
+
 export interface SwitchTarget {
   machineId: string;
   machineLabel: string;
@@ -33,20 +36,22 @@ export interface SwitchWorkspaceFlow {
   /** stage === 'submitting' */
   busy: boolean;
   target: SwitchTarget | null;
+  /** The frozen previous workspace. Null before Review and in connect mode. */
   from: SwitchFrom | null;
+  mode: SwitchFlowMode;
   acknowledged: boolean;
   error: SwitchError | null;
   result: SwitchWorkspaceResult | null;
-  /** stage === 'review' and the live active workspace id differs from from.registryId. */
+  /** stage === 'review' and the live active workspace id differs from the frozen expectation. */
   stale: boolean;
-  /** Choose → Review. No-op without an active workspace. Freezes `from` from the live workspace. Clears error and acknowledgement. */
+  /** Choose → Review. Freezes `from` from the live workspace, or freezes the no-workspace expectation in connect mode. Clears error and acknowledgement. */
   startReview(target: SwitchTarget): void;
   /** Review → Choose. Ignored unless stage is 'review'. Keeps target so the chooser prefills. */
   back(): void;
   setAcknowledged(value: boolean): void;
   /** Clears the error only. */
   clearError(): void;
-  /** Review → submitting → done. Never throws. No-op unless stage is 'review', acknowledged, and the live id equals from.registryId. */
+  /** Review → submitting → done. Never throws. No-op unless stage is 'review', acknowledged, and the live id equals the frozen expectation. */
   submit(): Promise<void>;
   /** Conflict → Choose. Clears error, target and from, so the chooser shows the live workspace. */
   reviewCurrent(): void;
@@ -59,8 +64,10 @@ export interface SwitchWorkspaceFlow {
  *
  * It owns only local state and reads the live workspace from the context. `submit` is the sole
  * caller of the context's `switchWorkspace`, and it refuses to run when the live workspace changed
- * after Review froze `from` — otherwise the user would confirm one workspace's consequences and
- * move away from another.
+ * after Review froze its expectation — otherwise the user would confirm one workspace's consequences
+ * and move away from another. The expectation is the live workspace id in switch mode and no
+ * workspace (`fromNone`) in connect mode, where a workspace appearing mid-review is the same
+ * conflict. The context sends that expectation to the backend as `expectedWorkspaceId`.
  */
 // fallow-ignore-next-line complexity
 export function useSwitchWorkspaceFlow(): SwitchWorkspaceFlow {
@@ -73,21 +80,35 @@ export function useSwitchWorkspaceFlow(): SwitchWorkspaceFlow {
   const [stage, setStage] = useState<SwitchStage>('choose');
   const [target, setTarget] = useState<SwitchTarget | null>(null);
   const [from, setFrom] = useState<SwitchFrom | null>(null);
+  // Frozen at Review: true when Review started with no active workspace (connect mode).
+  const [fromNone, setFromNone] = useState(false);
   const [acknowledged, setAcknowledgedState] = useState(false);
   const [error, setError] = useState<SwitchError | null>(null);
   const [result, setResult] = useState<SwitchWorkspaceResult | null>(null);
 
-  const stale = stage === 'review' && from !== null && from.registryId !== liveId;
+  const stale =
+    stage === 'review' &&
+    ((from !== null && from.registryId !== liveId) || (fromNone && liveId !== null));
+  // Before Review the mode follows the live workspace; after Review it stays frozen.
+  const mode: SwitchFlowMode =
+    fromNone || (from === null && activeWorkspace === null) ? 'connect' : 'switch';
 
   const startReview = useCallback(
     (next: SwitchTarget) => {
-      if (!activeWorkspace?._registryId) return;
-      setFrom({
-        registryId: activeWorkspace._registryId,
-        machineId: activeWorkspace.machineId,
-        machineLabel: getWorkspaceDisplayHostname(activeWorkspace),
-        workingDir: activeWorkspace.workingDir,
-      });
+      if (activeWorkspace?._registryId) {
+        setFrom({
+          registryId: activeWorkspace._registryId,
+          machineId: activeWorkspace.machineId,
+          machineLabel: getWorkspaceDisplayHostname(activeWorkspace),
+          workingDir: activeWorkspace.workingDir,
+        });
+        setFromNone(false);
+      } else if (!activeWorkspace) {
+        setFrom(null);
+        setFromNone(true);
+      } else {
+        return;
+      }
       setTarget(next);
       setAcknowledgedState(false);
       setError(null);
@@ -112,8 +133,14 @@ export function useSwitchWorkspaceFlow(): SwitchWorkspaceFlow {
 
   // fallow-ignore-next-line complexity
   const submit = useCallback(async () => {
-    if (stage !== 'review' || !acknowledged || !target || !from) return;
-    if (liveIdRef.current !== from.registryId) return; // stale: the conflict panel is already showing
+    if (stage !== 'review' || !acknowledged || !target) return;
+    if (from) {
+      if (liveIdRef.current !== from.registryId) return; // stale: the conflict panel is already showing
+    } else if (fromNone) {
+      if (liveIdRef.current !== null) return; // stale: a workspace appeared; the conflict panel is already showing
+    } else {
+      return;
+    }
     setError(null);
     setStage('submitting');
     try {
@@ -125,12 +152,13 @@ export function useSwitchWorkspaceFlow(): SwitchWorkspaceFlow {
       setError(classified);
       setStage(classified.kind === 'invalid-path' ? 'choose' : 'review');
     }
-  }, [acknowledged, from, stage, switchWorkspace, target]);
+  }, [acknowledged, from, fromNone, stage, switchWorkspace, target]);
 
   const reviewCurrent = useCallback(() => {
     setError(null);
     setTarget(null);
     setFrom(null);
+    setFromNone(false);
     setAcknowledgedState(false);
     setStage('choose');
   }, []);
@@ -139,6 +167,7 @@ export function useSwitchWorkspaceFlow(): SwitchWorkspaceFlow {
     setStage('choose');
     setTarget(null);
     setFrom(null);
+    setFromNone(false);
     setAcknowledgedState(false);
     setError(null);
     setResult(null);
@@ -149,6 +178,7 @@ export function useSwitchWorkspaceFlow(): SwitchWorkspaceFlow {
     busy: stage === 'submitting',
     target,
     from,
+    mode,
     acknowledged,
     error,
     result,
