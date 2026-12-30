@@ -79,9 +79,10 @@ export function ModelPickerField({
           selectedUnavailable={selectedUnavailable}
           getTriggerLabel={(groups, val) => {
             const fullLabel = getFullSelectedLabel(groups, val);
-            return fullLabel ? getModelFirstTriggerLabel(fullLabel) : undefined;
+            return fullLabel
+              ? { label: getModelFirstTriggerLabel(fullLabel), fullLabel }
+              : undefined;
           }}
-          getTriggerFullLabel={getFullSelectedLabel}
           filter={modelFilter.filter}
           allowDeselect={allowDeselect}
           placeholder={resolvedPlaceholder}

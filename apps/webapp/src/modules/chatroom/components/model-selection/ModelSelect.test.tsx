@@ -47,6 +47,11 @@ const GROUPS: ModelGroup[] = [
   },
 ];
 
+const getUnresolvedTriggerLabel = (_groups: ModelGroup[], value: string) => {
+  const label = getUnresolvedHarnessModelLabel(value);
+  return label ? { label } : undefined;
+};
+
 function openDropdown() {
   const trigger = screen.getByTitle(/^Select model/);
   fireEvent.click(trigger);
@@ -82,6 +87,22 @@ describe('ModelSelect', () => {
     const trigger = screen.getByRole('button', { name: 'Select model: GPT-4o' });
     expect(trigger).toHaveAttribute('title', 'Select model: GPT-4o');
     expect(trigger).toHaveAttribute('aria-label', 'Select model: GPT-4o');
+  });
+
+  it('uses fullLabel for the title and accessible name when the visible label is shortened', () => {
+    render(
+      <ModelSelect
+        groups={GROUPS}
+        value="openai::gpt-4o"
+        onValueChange={vi.fn()}
+        getTriggerLabel={() => ({ label: 'GPT-4o', fullLabel: 'OpenAI / GPT-4o' })}
+      />
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Select model: OpenAI / GPT-4o' });
+    expect(trigger).toHaveTextContent('GPT-4o');
+    expect(trigger).toHaveAttribute('title', 'Select model: OpenAI / GPT-4o');
+    expect(trigger).toHaveAttribute('aria-label', 'Select model: OpenAI / GPT-4o');
   });
 
   it('uses conventional harness trigger styling by default', () => {
@@ -199,7 +220,7 @@ describe('ModelSelect gateway provider states', () => {
         groups={GROUPS}
         value="chatroom-local-ai-gateway/deepseek-v4.1-flash"
         onValueChange={vi.fn()}
-        getTriggerLabel={(_groups, value) => getUnresolvedHarnessModelLabel(value)}
+        getTriggerLabel={getUnresolvedTriggerLabel}
       />
     );
 
@@ -216,7 +237,7 @@ describe('ModelSelect gateway provider states', () => {
         groups={GROUPS}
         value="chatroom-local-ai-gateway/deepseek-v4.1-flash"
         onValueChange={vi.fn()}
-        getTriggerLabel={(_groups, value) => getUnresolvedHarnessModelLabel(value)}
+        getTriggerLabel={getUnresolvedTriggerLabel}
         isLoading
         selectedUnavailable
       />
@@ -234,7 +255,7 @@ describe('ModelSelect gateway provider states', () => {
         groups={GROUPS}
         value="chatroom-local-ai-gateway/deepseek-v4.1-flash"
         onValueChange={vi.fn()}
-        getTriggerLabel={(_groups, value) => getUnresolvedHarnessModelLabel(value)}
+        getTriggerLabel={getUnresolvedTriggerLabel}
         selectedUnavailable
       />
     );
@@ -261,7 +282,7 @@ describe('ModelSelect gateway provider states', () => {
         groups={settledGroups}
         value="chatroom-local-ai-gateway/deepseek-v4.1-flash"
         onValueChange={vi.fn()}
-        getTriggerLabel={(_groups, value) => getUnresolvedHarnessModelLabel(value)}
+        getTriggerLabel={getUnresolvedTriggerLabel}
       />
     );
 
