@@ -132,7 +132,7 @@ async function pickHarness(container: HTMLElement, label: string) {
 }
 
 async function pickModel(container: HTMLElement, labelPattern: RegExp) {
-  await userEvent.click(within(container).getByTitle('Select model'));
+  await userEvent.click(within(container).getByTitle(/^Select model/));
   const option = await screen.findByRole('option', { name: labelPattern });
   await userEvent.click(option);
 }
@@ -145,7 +145,9 @@ describe('PresetEditorDialog', () => {
     expect(nameInput()).toHaveValue('');
     expect(submitBtn()).toBeDisabled();
     expect(within(row('coordinator')).getByTitle('Select harness')).toHaveTextContent('Pi (SDK)');
-    expect(within(row('coordinator')).getByTitle('Select model')).toHaveTextContent(/Model A/);
+    expect(
+      within(row('coordinator')).getByTitle('Select model: Provider / Model A')
+    ).toHaveTextContent(/Model A/);
     expect(screen.getByTestId('preset-editor-dialog').className).toContain('sm:max-w-2xl');
   });
 
@@ -168,7 +170,7 @@ describe('PresetEditorDialog', () => {
       'Custom agent \u2014 not included in presets'
     );
     expect(within(row('billing-specialist')).queryByTitle('Select harness')).toBeNull();
-    expect(within(row('billing-specialist')).queryByTitle('Select model')).toBeNull();
+    expect(within(row('billing-specialist')).queryByTitle(/^Select model/)).toBeNull();
   });
 
   it('counts trimmed characters against the backend limit', async () => {
@@ -351,8 +353,12 @@ describe('PresetEditorDialog', () => {
     const status = screen.getByTestId('preset-editor-applied-status');
     expect(status).toHaveTextContent('Applied to 2 agents.');
     expect(status).toHaveAttribute('role', 'status');
-    expect(within(row('coordinator')).getByTitle('Select model')).toHaveTextContent(/Model B/);
-    expect(within(row('prime')).getByTitle('Select model')).toHaveTextContent(/Model B/);
+    expect(
+      within(row('coordinator')).getByTitle('Select model: Provider / Model B')
+    ).toHaveTextContent(/Model B/);
+    expect(within(row('prime')).getByTitle('Select model: Provider / Model B')).toHaveTextContent(
+      /Model B/
+    );
     expect(row('billing-specialist')).toHaveTextContent(
       'Custom agent \u2014 not included in presets'
     );

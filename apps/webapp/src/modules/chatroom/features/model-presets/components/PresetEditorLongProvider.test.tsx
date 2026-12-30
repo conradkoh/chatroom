@@ -72,7 +72,9 @@ async function renderEditor(model: string, modelsByHarness: Record<string, reado
 describe('PresetEditorDialog long provider label', () => {
   it('shows the model name first in the row trigger when the model is in the catalog', async () => {
     const row = await renderEditor(GATEWAY_MODEL, { 'pi-sdk': [GATEWAY_MODEL] });
-    const trigger = within(row).getByTitle('Select model');
+    const trigger = within(row).getByTitle(
+      'Select model: Chatroom Local AI Gateway / Deepseek V4.1 Flash'
+    );
     // The trigger truncates from the end (CSS `truncate`). A provider-first
     // label therefore hides the model name in narrow desktop columns and on
     // mobile. The visible label must lead with the model name at any width.
@@ -83,15 +85,25 @@ describe('PresetEditorDialog long provider label', () => {
     const row = await renderEditor(GATEWAY_MODEL, {
       'pi-sdk': ['opencode-go/deepseek-v4.1-flash'],
     });
-    const trigger = within(row).getByTitle('Select model');
+    const trigger = within(row).getByTitle(
+      'Select model: chatroom-local-ai-gateway / Deepseek V4.1 Flash'
+    );
     expect(trigger.textContent?.trim()).toMatch(/^Deepseek V4\.1 Flash\b/);
   });
 
   it('keeps the full provider and model label available on the trigger', async () => {
     const row = await renderEditor(GATEWAY_MODEL, { 'pi-sdk': [GATEWAY_MODEL] });
-    const trigger = within(row).getByTitle('Select model');
+    const trigger = within(row).getByTitle(
+      'Select model: Chatroom Local AI Gateway / Deepseek V4.1 Flash'
+    );
     const accessible = `${trigger.getAttribute('title') ?? ''} ${trigger.getAttribute('aria-label') ?? ''}`;
     expect(accessible).toMatch(/chatroom-local-ai-gateway|Chatroom Local AI Gateway/);
     expect(accessible).toMatch(/Deepseek V4\.1 Flash/);
+    expect(trigger.getAttribute('title')).toBe(
+      'Select model: Chatroom Local AI Gateway / Deepseek V4.1 Flash'
+    );
+    expect(trigger.getAttribute('aria-label')).toBe(
+      'Select model: Chatroom Local AI Gateway / Deepseek V4.1 Flash'
+    );
   });
 });

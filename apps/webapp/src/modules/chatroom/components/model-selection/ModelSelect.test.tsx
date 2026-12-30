@@ -48,7 +48,7 @@ const GROUPS: ModelGroup[] = [
 ];
 
 function openDropdown() {
-  const trigger = screen.getByTitle('Select model');
+  const trigger = screen.getByTitle(/^Select model/);
   fireEvent.click(trigger);
 }
 
@@ -74,6 +74,14 @@ describe('ModelSelect', () => {
       'No models yet'
     );
     expect(screen.getByRole('button', { name: 'No models available yet' })).toBeDisabled();
+  });
+
+  it('puts the full selected label in the trigger title and accessible name', () => {
+    render(<ModelSelect groups={GROUPS} value="openai::gpt-4o" onValueChange={vi.fn()} />);
+
+    const trigger = screen.getByRole('button', { name: 'Select model: GPT-4o' });
+    expect(trigger).toHaveAttribute('title', 'Select model: GPT-4o');
+    expect(trigger).toHaveAttribute('aria-label', 'Select model: GPT-4o');
   });
 
   it('uses conventional harness trigger styling by default', () => {
@@ -141,7 +149,7 @@ describe('ModelSelect', () => {
         isHidden={isHidden}
       />
     );
-    expect(screen.getByTitle('Select model')).toBeInTheDocument();
+    expect(screen.getByTitle('Select model: GPT-4o')).toBeInTheDocument();
     expect(screen.getByText('GPT-4o')).toBeInTheDocument();
     openDropdown();
     const listItems = screen.queryAllByRole('option');
@@ -195,7 +203,9 @@ describe('ModelSelect gateway provider states', () => {
       />
     );
 
-    const trigger = screen.getByTitle('Select model');
+    const trigger = screen.getByTitle(
+      'Select model: chatroom-local-ai-gateway / Deepseek V4.1 Flash'
+    );
     expect(trigger).toHaveTextContent('chatroom-local-ai-gateway / Deepseek V4.1 Flash');
     expect(trigger).not.toHaveTextContent('Model...');
   });
@@ -255,7 +265,9 @@ describe('ModelSelect gateway provider states', () => {
       />
     );
 
-    const trigger = screen.getByTitle('Select model');
+    const trigger = screen.getByTitle(
+      'Select model: chatroom-local-ai-gateway / Deepseek V4.1 Flash'
+    );
     expect(trigger).toHaveTextContent('chatroom-local-ai-gateway / Deepseek V4.1 Flash');
     expect(screen.queryByLabelText(UNAVAILABLE_LABEL)).toBeNull();
   });
