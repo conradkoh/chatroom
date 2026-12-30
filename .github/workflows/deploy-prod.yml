@@ -265,6 +265,9 @@ jobs:
               })
             )'
 
+      # No --output override: `vercel build` writes the CLI default
+      # (apps/webapp/.vercel/output), which is where `vercel deploy --prebuilt`
+      # looks because the linked project root directory is apps/webapp.
       - name: Build Vercel production artifacts
         run: >-
           pnpm exec vercel build --prod --yes --non-interactive
