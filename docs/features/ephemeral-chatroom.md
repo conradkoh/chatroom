@@ -251,11 +251,13 @@ The display rule is `getMainChatroomBranch` in
 The shared passive component `ChatroomBranchLine` renders the label. A detached
 head shows `detached HEAD` and never the literal `HEAD`. An unknown branch
 shows no branch line and no placeholder. A main chatroom is sensitive on its
-own `sensitive` mark; a sensitive room shows `MASKED_BRANCH` in place of the
-branch and keeps the `GitBranch` icon and the line. A sensitive room with an
-unknown branch shows no branch line. Privacy mode does not change a main row
-branch on `/app`, the sidebar, or the Cmd K dialog; it masks only the open
-chatroom bottom bar branch for a sensitive open chatroom.
+own `sensitive` mark. A sensitive room shows `MASKED_BRANCH` in place of the
+branch and keeps the `GitBranch` icon and the line only while privacy mode is
+on, as a sensitive child does. Privacy mode off shows the real branch. A
+sensitive room with an unknown branch shows no branch line. The `/app` listing,
+the sidebar, and the Cmd K dialog read the one `PrivacyModeProvider` in the
+`/app` layout; a missing provider reads privacy mode off, so the labels fail
+open.
 
 The branch label is passive text: it is `aria-hidden`, has no click target and
 no focus stop, and does not change the row accessible name. A long branch
@@ -266,10 +268,12 @@ the Cmd K dialog a main item row is 46 px with a branch and 32 px without one;
 estimate.
 
 `/app` search (`filterChatrooms`) and Cmd K search (`getChatroomSwitcherKeywords`)
-match a non-sensitive branch name and `detached HEAD`. They never match the
-branch of a sensitive room. A display-name match still returns the room. A
-branch change updates the line in place on the next listing read. Gaining or
-losing a branch adds or removes the line without a reload.
+match the branch label the row shows, including `detached HEAD`. The search and
+the row read one privacy state: a sensitive room with privacy mode on matches
+only `MASKED_BRANCH` and never its real branch; with privacy mode off it
+matches its real branch. A display-name match still returns the room. A branch
+change updates the line in place on the next listing read. Gaining or losing a
+branch adds or removes the line without a reload.
 
 ## Child row status and controls
 

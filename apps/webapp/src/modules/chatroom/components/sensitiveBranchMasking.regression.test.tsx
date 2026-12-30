@@ -241,10 +241,13 @@ describe('sensitive branch masking across listing surfaces', () => {
   it('shows the main room branch on the sidebar and /app card, masks it after Mark as Sensitive, then restores it', async () => {
     seedMainWithBranch();
     render(
-      <ChatroomListingProvider>
-        <ChatroomSidebar activeChatroomId={PARENT_ID} />
-        <ChatroomSelector onSelect={vi.fn()} />
-      </ChatroomListingProvider>
+      <PrivacyModeProvider>
+        <PrivacyModeToggleProbe />
+        <ChatroomListingProvider>
+          <ChatroomSidebar activeChatroomId={PARENT_ID} />
+          <ChatroomSelector onSelect={vi.fn()} />
+        </ChatroomListingProvider>
+      </PrivacyModeProvider>
     );
 
     const cardSurface = () =>
@@ -270,6 +273,18 @@ describe('sensitive branch masking across listing surfaces', () => {
         .innerHTML
     ).not.toContain(BRANCH);
 
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    await waitFor(() => {
+      expect(screen.getByTestId('chatroom-sidebar-item-branch')).toHaveTextContent(BRANCH);
+      expect(screen.getByTestId('chatroom-card-branch')).toHaveTextContent(BRANCH);
+    });
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    await waitFor(() => {
+      expect(screen.getByTestId('chatroom-sidebar-item-branch')).toHaveTextContent(MASKED_BRANCH);
+      expect(screen.getByTestId('chatroom-card-branch')).toHaveTextContent(MASKED_BRANCH);
+    });
+
     sidebarRow = screen
       .getByTestId('chatroom-sidebar-item-branch')
       .closest('[role="button"]') as HTMLElement;
@@ -285,10 +300,13 @@ describe('sensitive branch masking across listing surfaces', () => {
   it('matches a main room by branch in /app search and stops matching it while the room is sensitive', async () => {
     seedMainWithBranch();
     render(
-      <ChatroomListingProvider>
-        <ChatroomSidebar activeChatroomId={PARENT_ID} />
-        <ChatroomSelector onSelect={vi.fn()} />
-      </ChatroomListingProvider>
+      <PrivacyModeProvider>
+        <PrivacyModeToggleProbe />
+        <ChatroomListingProvider>
+          <ChatroomSidebar activeChatroomId={PARENT_ID} />
+          <ChatroomSelector onSelect={vi.fn()} />
+        </ChatroomListingProvider>
+      </PrivacyModeProvider>
     );
     const search = screen.getByPlaceholderText('Search chatrooms...');
 
@@ -301,6 +319,14 @@ describe('sensitive branch masking across listing surfaces', () => {
     fireEvent.contextMenu(sidebarRow, { button: 2 });
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark as Sensitive' }));
 
+    await waitFor(() => expect(screen.queryByTestId('chatroom-card-surface')).toBeNull());
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    await waitFor(() =>
+      expect(screen.getByTestId('chatroom-card-branch')).toHaveTextContent(BRANCH)
+    );
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
     await waitFor(() => expect(screen.queryByTestId('chatroom-card-surface')).toBeNull());
 
     fireEvent.change(search, { target: { value: 'parent' } });

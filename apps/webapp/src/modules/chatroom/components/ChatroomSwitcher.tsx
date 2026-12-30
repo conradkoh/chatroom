@@ -109,7 +109,7 @@ export function ChatroomSwitcher() {
 
     const runPreload = () => {
       for (const c of switcherChatrooms) {
-        getChatroomSwitcherKeywords(c);
+        getChatroomSwitcherKeywords(c, privacyModeActive);
       }
       commitChatroomSwitcherPreload(state$, generation, switcherChatrooms);
     };
@@ -129,7 +129,7 @@ export function ChatroomSwitcher() {
       releaseChatroomSwitcherPartition();
       setPartitionState$(null);
     };
-  }, [switcherChatrooms]);
+  }, [switcherChatrooms, privacyModeActive]);
 
   const [searchValue, setSearchValue] = useState('');
   const searchValueRef = useRef(searchValue);

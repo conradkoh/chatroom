@@ -6,7 +6,6 @@ import {
   formatBranchLabel,
   getEphemeralChildRowModel,
   getMainChatroomBranch,
-  getMainChatroomSearchBranch,
   orderEphemeralChildren,
   shouldMaskBranch,
   splitEphemeralListing,
@@ -499,53 +498,39 @@ describe('formatBranchLabel', () => {
 });
 
 describe('getMainChatroomBranch', () => {
-  it('returns the trimmed branch of a non-sensitive room', () => {
-    expect(getMainChatroomBranch({ branch: 'feat/invoices', sensitive: false })).toBe(
+  it('returns the trimmed branch of a non-sensitive room in both privacy modes', () => {
+    expect(getMainChatroomBranch({ branch: 'feat/invoices', sensitive: false }, true)).toBe(
       'feat/invoices'
     );
-    expect(getMainChatroomBranch({ branch: '  feat/invoices  ', sensitive: false })).toBe(
+    expect(getMainChatroomBranch({ branch: '  feat/invoices  ', sensitive: false }, false)).toBe(
       'feat/invoices'
     );
   });
 
-  it('maps a raw HEAD branch to detached HEAD', () => {
-    expect(getMainChatroomBranch({ branch: 'HEAD', sensitive: false })).toBe('detached HEAD');
+  it('maps a raw HEAD branch to detached HEAD in both privacy modes', () => {
+    expect(getMainChatroomBranch({ branch: 'HEAD', sensitive: false }, true)).toBe('detached HEAD');
+    expect(getMainChatroomBranch({ branch: 'HEAD', sensitive: true }, false)).toBe('detached HEAD');
   });
 
-  it('returns null for an absent or blank branch', () => {
-    expect(getMainChatroomBranch({ sensitive: false })).toBeNull();
-    expect(getMainChatroomBranch({ branch: '', sensitive: false })).toBeNull();
-    expect(getMainChatroomBranch({ branch: '   ', sensitive: false })).toBeNull();
+  it('returns null for an absent or blank branch in both privacy modes', () => {
+    expect(getMainChatroomBranch({ sensitive: false }, true)).toBeNull();
+    expect(getMainChatroomBranch({ branch: '', sensitive: true }, false)).toBeNull();
+    expect(getMainChatroomBranch({ branch: '   ', sensitive: true }, true)).toBeNull();
   });
 
-  it('returns the mask for a sensitive room and no part of the branch', () => {
-    const label = getMainChatroomBranch({ branch: 'feat/invoices', sensitive: true });
+  it('masks a sensitive room only while privacy mode is on', () => {
+    const label = getMainChatroomBranch({ branch: 'feat/invoices', sensitive: true }, true);
     expect(label).toBe(MASKED_BRANCH);
     expect(label).not.toContain('feat');
-    expect(getMainChatroomBranch({ branch: 'HEAD', sensitive: true })).toBe(MASKED_BRANCH);
-  });
-
-  it('returns null for a sensitive room with an unknown branch', () => {
-    expect(getMainChatroomBranch({ sensitive: true })).toBeNull();
-    expect(getMainChatroomBranch({ branch: '   ', sensitive: true })).toBeNull();
-  });
-});
-
-describe('getMainChatroomSearchBranch', () => {
-  it('returns the formatted branch for a non-sensitive room', () => {
-    expect(getMainChatroomSearchBranch({ branch: 'feat/invoices', sensitive: false })).toBe(
+    expect(getMainChatroomBranch({ branch: 'HEAD', sensitive: true }, true)).toBe(MASKED_BRANCH);
+    expect(getMainChatroomBranch({ branch: 'feat/invoices', sensitive: true }, false)).toBe(
       'feat/invoices'
     );
-    expect(getMainChatroomSearchBranch({ branch: 'HEAD', sensitive: false })).toBe('detached HEAD');
+    expect(getMainChatroomBranch({ branch: 'HEAD', sensitive: true }, false)).toBe('detached HEAD');
   });
 
-  it('returns null for a sensitive room', () => {
-    expect(getMainChatroomSearchBranch({ branch: 'feat/invoices', sensitive: true })).toBeNull();
-    expect(getMainChatroomSearchBranch({ branch: 'HEAD', sensitive: true })).toBeNull();
-  });
-
-  it('returns null for an unknown branch', () => {
-    expect(getMainChatroomSearchBranch({ sensitive: false })).toBeNull();
-    expect(getMainChatroomSearchBranch({ branch: '   ', sensitive: false })).toBeNull();
+  it('returns null for a sensitive room with an unknown branch in both privacy modes', () => {
+    expect(getMainChatroomBranch({ sensitive: true }, true)).toBeNull();
+    expect(getMainChatroomBranch({ branch: '   ', sensitive: true }, false)).toBeNull();
   });
 });

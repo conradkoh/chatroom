@@ -25,6 +25,7 @@ import { EphemeralChildren } from './ephemeral/EphemeralChildren';
 import { getMainChatroomBranch } from './ephemeral/ephemeralRowState';
 import { LifecycleConfirmDialog } from './LifecycleConfirmDialog';
 import type { ChatroomWithStatus } from '../context/ChatroomListingContext';
+import { usePrivacyModeActive } from '../context/PrivacyModeContext';
 import { InterruptedImportNotice } from '../features/transfer/components/InterruptedImportNotice';
 import { useChatroomListingStatuses } from '../hooks/useChatroomListingStatuses';
 import { useChatroomStatus } from '../hooks/useChatroomStatus';
@@ -85,7 +86,8 @@ function ChatroomSidebarItemIdentity({
   chatroomStatus,
   displayName,
 }: Pick<ChatroomSidebarItemTriggerProps, 'chatroom' | 'chatroomStatus' | 'displayName'>) {
-  const branch = getMainChatroomBranch(chatroom);
+  const privacyModeActive = usePrivacyModeActive();
+  const branch = getMainChatroomBranch(chatroom, privacyModeActive);
 
   const unreadDot = chatroom.hasUnread && (
     <span className="w-1.5 h-1.5 bg-chatroom-accent flex-shrink-0" />

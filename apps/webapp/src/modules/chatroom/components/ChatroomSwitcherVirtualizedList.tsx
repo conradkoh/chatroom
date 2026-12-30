@@ -114,12 +114,13 @@ function ChatroomSwitcherItem({
   onSelect: (chatroomId: string) => void;
 }) {
   const { status } = useChatroomStatus(chatroom._id);
-  const branch = getMainChatroomBranch(chatroom);
+  const privacyModeActive = usePrivacyModeActive();
+  const branch = getMainChatroomBranch(chatroom, privacyModeActive);
   return (
     <CommandItem
       key={chatroom._id}
       value={chatroom._id}
-      keywords={getChatroomSwitcherKeywords(chatroom)}
+      keywords={getChatroomSwitcherKeywords(chatroom, privacyModeActive)}
       onSelect={() => onSelect(chatroom._id)}
       className="flex flex-row items-center gap-2 rounded-none cursor-pointer text-chatroom-text-primary hover:bg-chatroom-bg-hover data-[selected=true]:bg-chatroom-bg-hover data-[selected=true]:text-chatroom-text-primary box-border overflow-hidden"
       style={{ height: getChatroomSwitcherItemRowHeight(chatroom) }}

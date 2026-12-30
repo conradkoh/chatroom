@@ -4,7 +4,6 @@ import { EPHEMERAL_CHILD_FALLBACK_NAME } from '@/modules/chatroom/components/eph
 import {
   getEphemeralChildBranch,
   getMainChatroomBranch,
-  getMainChatroomSearchBranch,
   hasEphemeralChildBranchLine,
   isEphemeralChildNavigable,
   orderEphemeralChildren,
@@ -40,7 +39,7 @@ export function getChatroomSwitcherChildRowHeight(child: EphemeralBranchLineChil
  * change the height.
  */
 export function getChatroomSwitcherItemRowHeight(chatroom: MainChatroomBranchFields): number {
-  return getMainChatroomBranch(chatroom) === null
+  return getMainChatroomBranch(chatroom, false) === null
     ? CHATROOM_SWITCHER_ITEM_ROW_HEIGHT
     : CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT;
 }
@@ -58,20 +57,30 @@ export type ChatroomSwitcherRow =
       parentName: string;
     };
 
+/**
+ * A main room matches on its display name, its team name, and the branch label
+ * its row shows. A masked branch adds only the mask, so it never matches by the
+ * real branch text.
+ */
 export function getChatroomSwitcherKeywords(
-  chatroom: Pick<ChatroomWithStatus, 'name' | 'teamName' | 'branch' | 'sensitive'>
+  chatroom: Pick<ChatroomWithStatus, 'name' | 'teamName' | 'branch' | 'sensitive'>,
+  privacyModeActive: boolean
 ): string[] {
   const displayName = getChatroomDisplayName(chatroom);
   const keywords =
     chatroom.teamName && chatroom.teamName !== displayName
       ? [displayName, chatroom.teamName]
       : [displayName];
-  const branch = getMainChatroomSearchBranch(chatroom);
+  const branch = getMainChatroomBranch(chatroom, privacyModeActive);
   return branch === null ? keywords : [...keywords, branch];
 }
 
-function scoreChatroomForSearch(chatroom: ChatroomWithStatus, search: string): number {
-  const keywords = getChatroomSwitcherKeywords(chatroom);
+function scoreChatroomForSearch(
+  chatroom: ChatroomWithStatus,
+  search: string,
+  privacyModeActive: boolean
+): number {
+  const keywords = getChatroomSwitcherKeywords(chatroom, privacyModeActive);
   const displayName = getChatroomDisplayName(chatroom);
   return Math.max(
     fuzzyFilter(chatroom._id, search, keywords),
@@ -224,7 +233,7 @@ function childGroup(
     child,
     score: isSearching ? scoreEphemeralChildForSearch(child, query, privacyModeActive) : 0,
   }));
-  const parentScore = isSearching ? scoreChatroomForSearch(parent, query) : 0;
+  const parentScore = isSearching ? scoreChatroomForSearch(parent, query, privacyModeActive) : 0;
   const childScore = children.reduce((best, entry) => Math.max(best, entry.score), 0);
   return { parent, children, score: Math.max(parentScore, childScore) };
 }

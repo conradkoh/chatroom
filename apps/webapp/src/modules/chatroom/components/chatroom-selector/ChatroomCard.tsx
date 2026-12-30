@@ -16,6 +16,7 @@ import { ChatroomStatusIndicator } from './ChatroomStatusIndicator';
 import { ListingEphemeralChildren } from './ListingEphemeralChildren';
 import { useChatroomOpening } from './useChatroomOpening';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
+import { usePrivacyModeActive } from '../../context/PrivacyModeContext';
 import { useChatroomStatus } from '../../hooks/useChatroomStatus';
 import { getChatroomDisplayName, isChatroomCompleted } from '../../viewModels/chatroomViewModel';
 import { createChatroomSelectKeyDown } from '../chatroom-select-keydown';
@@ -52,7 +53,8 @@ export const ChatroomCard = memo(function ChatroomCard({
   const toggleFavorite = useSessionMutation(api.chatrooms.toggleFavorite);
   const { activityStatus, state } = useCardStatus(chatroom._id);
   const completed = isChatroomCompleted(chatroom, state);
-  const branch = getMainChatroomBranch(chatroom);
+  const privacyModeActive = usePrivacyModeActive();
+  const branch = getMainChatroomBranch(chatroom, privacyModeActive);
   const selectRef = useRef<HTMLDivElement>(null);
 
   const handleToggleFavorite = useCallback(

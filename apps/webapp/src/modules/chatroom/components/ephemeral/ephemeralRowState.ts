@@ -94,28 +94,6 @@ export function formatBranchLabel(branch: string | undefined, masked = false): s
   return trimmed === 'HEAD' ? EPHEMERAL_BRANCH_LABELS.detachedHead : trimmed;
 }
 
-/** The main chatroom fields the row branch rule reads: live branch and the room's own sensitive mark. */
-export interface MainChatroomBranchFields {
-  branch?: string;
-  sensitive: boolean;
-}
-
-/**
- * The main chatroom row branch label: the live branch, the mask on the room's
- * own sensitive mark, or null when unknown. Privacy mode does not change it.
- */
-export function getMainChatroomBranch(chatroom: MainChatroomBranchFields): string | null {
-  return formatBranchLabel(chatroom.branch, chatroom.sensitive);
-}
-
-/**
- * The branch text main chatroom search matches. Only a non-sensitive branch
- * produces text; a sensitive room never matches on its branch.
- */
-export function getMainChatroomSearchBranch(chatroom: MainChatroomBranchFields): string | null {
-  return chatroom.sensitive ? null : formatBranchLabel(chatroom.branch);
-}
-
 /**
  * The one branch-mask rule for the listing surfaces and the handoff
  * notification title: mask a branch only when the chatroom is sensitive and
@@ -124,6 +102,27 @@ export function getMainChatroomSearchBranch(chatroom: MainChatroomBranchFields):
  */
 export function shouldMaskBranch(sensitive: boolean, privacyModeActive: boolean): boolean {
   return sensitive && privacyModeActive;
+}
+
+/** The main chatroom fields the row branch rule reads: live branch and the room's own sensitive mark. */
+export interface MainChatroomBranchFields {
+  branch?: string;
+  sensitive: boolean;
+}
+
+/**
+ * The main chatroom row branch label and the branch text its search matches.
+ * It masks a sensitive room only while privacy mode is on, so the row label
+ * and the search term stay one rule. Returns null when the branch is unknown.
+ */
+export function getMainChatroomBranch(
+  chatroom: MainChatroomBranchFields,
+  privacyModeActive: boolean
+): string | null {
+  return formatBranchLabel(
+    chatroom.branch,
+    shouldMaskBranch(chatroom.sensitive, privacyModeActive)
+  );
 }
 
 /**

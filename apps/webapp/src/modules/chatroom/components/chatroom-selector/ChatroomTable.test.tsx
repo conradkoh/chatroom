@@ -10,6 +10,7 @@ import type {
   ChatroomWithStatus,
   ListedEphemeralChild,
 } from '../../context/ChatroomListingContext';
+import { PrivacyModeProvider } from '../../context/PrivacyModeContext';
 import { MASKED_BRANCH } from '../ephemeral/ephemeralRowState';
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
@@ -125,13 +126,15 @@ function renderTable(
   const onNewEphemeralChatroom = vi.fn();
   const state = chatroom.status === 'completed' ? 'completed' : 'active';
   render(
-    <ChatroomTable
-      chatrooms={[chatroom]}
-      statuses={new Map([[chatroom._id, makeStatus(chatroom._id, state)]])}
-      onSelect={onSelect}
-      activeTab={activeTab}
-      onNewEphemeralChatroom={onNewEphemeralChatroom}
-    />
+    <PrivacyModeProvider>
+      <ChatroomTable
+        chatrooms={[chatroom]}
+        statuses={new Map([[chatroom._id, makeStatus(chatroom._id, state)]])}
+        onSelect={onSelect}
+        activeTab={activeTab}
+        onNewEphemeralChatroom={onNewEphemeralChatroom}
+      />
+    </PrivacyModeProvider>
   );
   return { onSelect, onNewEphemeralChatroom };
 }
@@ -208,6 +211,10 @@ describe('ChatroomTable actions', () => {
 });
 
 describe('ChatroomTable branch', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it('renders the branch under the name, hidden from assistive technology', () => {
     renderTable(makeChatroom({ branch: 'feat/invoices' }));
     const row = screen.getByTestId('chatroom-table-row');
@@ -246,6 +253,14 @@ describe('ChatroomTable branch', () => {
     expect(within(row).getByTestId('chatroom-table-row-branch')).toHaveTextContent(MASKED_BRANCH);
     expect(row.innerHTML).not.toContain('feat/invoices');
     expect(row.querySelector('svg.lucide-git-branch')).not.toBeNull();
+  });
+
+  it('shows the real branch of a sensitive room when privacy mode is off', () => {
+    localStorage.setItem('chatroom:privacy-mode', 'false');
+    renderTable(makeChatroom({ branch: 'feat/invoices', sensitive: true }));
+    const row = screen.getByTestId('chatroom-table-row');
+
+    expect(within(row).getByTestId('chatroom-table-row-branch')).toHaveTextContent('feat/invoices');
   });
 
   it('renders detached HEAD for a raw HEAD branch', () => {

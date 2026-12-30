@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatroomCard } from './ChatroomCard';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
+import { PrivacyModeProvider } from '../../context/PrivacyModeContext';
 import { MASKED_BRANCH } from '../ephemeral/ephemeralRowState';
 
 const mocks = vi.hoisted(() => ({
@@ -62,12 +63,14 @@ function renderCard(chatroom: ChatroomWithStatus) {
   const onSelect = vi.fn();
   const onNewEphemeralChatroom = vi.fn();
   render(
-    <ChatroomCard
-      chatroom={chatroom}
-      onSelect={onSelect}
-      activeTab={chatroom.status === 'completed' ? 'complete' : 'current'}
-      onNewEphemeralChatroom={onNewEphemeralChatroom}
-    />
+    <PrivacyModeProvider>
+      <ChatroomCard
+        chatroom={chatroom}
+        onSelect={onSelect}
+        activeTab={chatroom.status === 'completed' ? 'complete' : 'current'}
+        onNewEphemeralChatroom={onNewEphemeralChatroom}
+      />
+    </PrivacyModeProvider>
   );
   return { onSelect, onNewEphemeralChatroom };
 }
@@ -144,6 +147,7 @@ describe('ChatroomCard actions', () => {
 
 describe('ChatroomCard branch', () => {
   beforeEach(() => {
+    localStorage.clear();
     mockStatuses.clear();
     mockStatuses.set('chr-1', { state: 'active' });
     mocks.eligibility = undefined;
@@ -182,6 +186,13 @@ describe('ChatroomCard branch', () => {
     expect(screen.getByTestId('chatroom-card-branch')).toHaveTextContent(MASKED_BRANCH);
     expect(screen.getByTestId('chatroom-card-surface').innerHTML).not.toContain('feat/invoices');
     expect(document.querySelector('svg.lucide-git-branch')).not.toBeNull();
+  });
+
+  it('shows the real branch of a sensitive room when privacy mode is off', () => {
+    localStorage.setItem('chatroom:privacy-mode', 'false');
+    renderCard(makeChatroom({ branch: 'feat/invoices', sensitive: true }));
+
+    expect(screen.getByTestId('chatroom-card-branch')).toHaveTextContent('feat/invoices');
   });
 
   it('renders detached HEAD for a raw HEAD branch', () => {

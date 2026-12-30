@@ -25,6 +25,7 @@ import { ChatroomStatusIndicator } from './ChatroomStatusIndicator';
 import { ListingEphemeralChildren } from './ListingEphemeralChildren';
 import { useChatroomOpening } from './useChatroomOpening';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
+import { usePrivacyModeActive } from '../../context/PrivacyModeContext';
 import { getChatroomDisplayName, isChatroomCompleted } from '../../viewModels/chatroomViewModel';
 import { ChatroomBranchLine } from '../ChatroomBranchLine';
 import { getMainChatroomBranch } from '../ephemeral/ephemeralRowState';
@@ -77,7 +78,8 @@ function ChatroomTableRow({
   rowRef,
 }: ChatroomTableRowProps) {
   const completed = isChatroomCompleted(chatroom, status?.state);
-  const branch = getMainChatroomBranch(chatroom);
+  const privacyModeActive = usePrivacyModeActive();
+  const branch = getMainChatroomBranch(chatroom, privacyModeActive);
   const { opening, handleSelect } = useChatroomOpening(onSelect, chatroom._id);
 
   return (

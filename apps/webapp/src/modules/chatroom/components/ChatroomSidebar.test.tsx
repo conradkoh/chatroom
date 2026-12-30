@@ -14,6 +14,7 @@ import { ChatroomSidebar } from './ChatroomSidebar';
 import { MASKED_BRANCH } from './ephemeral/ephemeralRowState';
 import type { ChatroomWithStatus } from '../context/ChatroomListingContext';
 import { useChatroomListing } from '../context/ChatroomListingContext';
+import { PrivacyModeProvider } from '../context/PrivacyModeContext';
 import { writeInflightImport } from '../features/transfer/lib/inflightImport';
 
 import type { ChatroomRemoteAgentStatus, ChatroomStatus } from '@/domain/entities/chatroom-status';
@@ -229,7 +230,11 @@ const renderSidebar = (chatrooms: ChatroomWithStatus[], activeChatroomId = chatr
     isLoading: false,
     ephemeralChildrenByParentId: new Map(),
   });
-  return render(<ChatroomSidebar activeChatroomId={activeChatroomId} />);
+  return render(
+    <PrivacyModeProvider>
+      <ChatroomSidebar activeChatroomId={activeChatroomId} />
+    </PrivacyModeProvider>
+  );
 };
 
 const CURRENT = { agentHarness: 'opencode-sdk', model: 'claude-opus-4-8[effort=high]' };
@@ -1274,6 +1279,10 @@ describe('ChatroomSidebar', () => {
 });
 
 describe('ChatroomSidebar main row branch', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it('renders the branch under the name inside the row button and hides it from assistive technology', () => {
     renderSidebar([makeChatroom({ branch: 'feat/invoices' })]);
     const row = screen.getByText('Test Chat').closest('[role="button"]') as HTMLElement;

@@ -162,7 +162,7 @@ describe('privacy-mode toggle and the sidebar branch label', () => {
     expect(row().innerHTML).toContain(BRANCH);
   });
 
-  it('keeps a sensitive main room masked while privacy mode is on and off', async () => {
+  it('masks a sensitive main room only while privacy mode is on', async () => {
     seedMainWithBranch(true);
     render(<ChatroomView chatroomId={PARENT_ID} />);
 
@@ -170,10 +170,11 @@ describe('privacy-mode toggle and the sidebar branch label', () => {
     const row = () => branch().closest('[role="button"]') as HTMLElement;
 
     await waitFor(() => expect(branch()).toHaveTextContent(MASKED_BRANCH));
+    expect(row().innerHTML).not.toContain(BRANCH);
 
     fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
-    await waitFor(() => expect(branch()).toHaveTextContent(MASKED_BRANCH));
-    expect(row().innerHTML).not.toContain(BRANCH);
+    await waitFor(() => expect(branch()).toHaveTextContent(BRANCH));
+    expect(row().innerHTML).toContain(BRANCH);
 
     fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
     await waitFor(() => expect(branch()).toHaveTextContent(MASKED_BRANCH));

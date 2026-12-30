@@ -169,17 +169,17 @@ describe('sortChatroomSwitcherChatrooms', () => {
 describe('getChatroomSwitcherKeywords', () => {
   it('returns display name plus team name when distinct', () => {
     const chatroom = makeChatroom({ _id: 'c1', name: 'Project Alpha', teamName: 'Acme' });
-    expect(getChatroomSwitcherKeywords(chatroom)).toEqual(['Project Alpha', 'Acme']);
+    expect(getChatroomSwitcherKeywords(chatroom, false)).toEqual(['Project Alpha', 'Acme']);
   });
 
   it('returns only display name when team name matches', () => {
     const chatroom = makeChatroom({ _id: 'c1', name: 'Project Alpha', teamName: 'Project Alpha' });
-    expect(getChatroomSwitcherKeywords(chatroom)).toEqual(['Project Alpha']);
+    expect(getChatroomSwitcherKeywords(chatroom, false)).toEqual(['Project Alpha']);
   });
 
   it('falls back to team name when chatroom has no name', () => {
     const chatroom = makeChatroom({ _id: 'c1', name: undefined, teamName: 'Acme' });
-    expect(getChatroomSwitcherKeywords(chatroom)).toEqual(['Acme']);
+    expect(getChatroomSwitcherKeywords(chatroom, false)).toEqual(['Acme']);
   });
 
   it('appends the branch of a non-sensitive room', () => {
@@ -190,7 +190,7 @@ describe('getChatroomSwitcherKeywords', () => {
       branch: 'feat/invoices',
       sensitive: false,
     });
-    expect(getChatroomSwitcherKeywords(chatroom)).toEqual([
+    expect(getChatroomSwitcherKeywords(chatroom, true)).toEqual([
       'Project Alpha',
       'Team',
       'feat/invoices',
@@ -204,10 +204,10 @@ describe('getChatroomSwitcherKeywords', () => {
       teamName: 'Project Alpha',
       branch: 'HEAD',
     });
-    expect(getChatroomSwitcherKeywords(chatroom)).toEqual(['Project Alpha', 'detached HEAD']);
+    expect(getChatroomSwitcherKeywords(chatroom, true)).toEqual(['Project Alpha', 'detached HEAD']);
   });
 
-  it('omits the branch of a sensitive room', () => {
+  it('appends the mask of a sensitive room while privacy mode is on', () => {
     const chatroom = makeChatroom({
       _id: 'c1',
       name: 'Project Alpha',
@@ -215,7 +215,21 @@ describe('getChatroomSwitcherKeywords', () => {
       branch: 'feat/invoices',
       sensitive: true,
     });
-    expect(getChatroomSwitcherKeywords(chatroom)).toEqual(['Project Alpha']);
+    expect(getChatroomSwitcherKeywords(chatroom, true)).toEqual(['Project Alpha', MASKED_BRANCH]);
+  });
+
+  it('appends the real branch of a sensitive room while privacy mode is off', () => {
+    const chatroom = makeChatroom({
+      _id: 'c1',
+      name: 'Project Alpha',
+      teamName: 'Project Alpha',
+      branch: 'feat/invoices',
+      sensitive: true,
+    });
+    expect(getChatroomSwitcherKeywords(chatroom, false)).toEqual([
+      'Project Alpha',
+      'feat/invoices',
+    ]);
   });
 
   it('omits an unknown branch', () => {
@@ -225,7 +239,8 @@ describe('getChatroomSwitcherKeywords', () => {
       teamName: 'Project Alpha',
       branch: '   ',
     });
-    expect(getChatroomSwitcherKeywords(chatroom)).toEqual(['Project Alpha']);
+    expect(getChatroomSwitcherKeywords(chatroom, true)).toEqual(['Project Alpha']);
+    expect(getChatroomSwitcherKeywords(chatroom, false)).toEqual(['Project Alpha']);
   });
 });
 
@@ -725,6 +740,35 @@ describe('buildChatroomSwitcherRows branch search', () => {
       expect(rowsForChild(overrides, 'invoices')).toEqual([]);
     }
   );
+});
+
+describe('buildChatroomSwitcherRows main room branch search', () => {
+  const rooms = [
+    makeChatroom({ _id: 'c1', name: 'Alpha', branch: 'feat/invoices', sensitive: false }),
+    makeChatroom({ _id: 'c2', name: 'Beta', branch: 'feat/invoices', sensitive: true }),
+  ];
+
+  it('matches a non-sensitive room by its branch while privacy mode is on', () => {
+    expect(rowsByParent(rooms, 'invoices', new Map(), true).map((row) => row.id)).toEqual(['c1']);
+  });
+
+  it('matches a sensitive room on the mask only while privacy mode is on', () => {
+    expect(rowsByParent(rooms, 'invoices', new Map(), true).map((row) => row.id)).toEqual(['c1']);
+    expect(rowsByParent(rooms, MASKED_BRANCH, new Map(), true).map((row) => row.id)).toEqual([
+      'c2',
+    ]);
+  });
+
+  it('matches a sensitive room by its real branch while privacy mode is off', () => {
+    expect(rowsByParent(rooms, 'invoices', new Map(), false).map((row) => row.id)).toEqual([
+      'c1',
+      'c2',
+    ]);
+  });
+
+  it('keeps the display name match for a sensitive room while privacy mode is on', () => {
+    expect(rowsByParent(rooms, 'beta', new Map(), true).map((row) => row.id)).toEqual(['c2']);
+  });
 });
 
 describe('getEphemeralChildSwitcherName', () => {

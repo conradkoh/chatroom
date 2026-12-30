@@ -850,6 +850,7 @@ describe('ChatroomSwitcher main item branch labels', () => {
   let unmount: () => void;
 
   beforeEach(() => {
+    localStorage.clear();
     resetContextManagedDialogsForTests();
     mocks.push.mockClear();
     mocks.currentChatroomId = null;
@@ -867,7 +868,7 @@ describe('ChatroomSwitcher main item branch labels', () => {
 
   function renderItems(rooms: ChatroomFixture[]) {
     mocks.listing.chatrooms = rooms;
-    ({ unmount } = renderSwitcher());
+    ({ unmount } = renderSwitcherWithPrivacy());
     cmdK();
   }
 
@@ -925,6 +926,17 @@ describe('ChatroomSwitcher main item branch labels', () => {
     expect(option.innerHTML).not.toContain('feat/invoices');
   });
 
+  it('shows the real branch of a sensitive room when privacy mode is off', () => {
+    renderItems([chatroom('chr-alpha', 'Alpha', { branch: 'feat/invoices', sensitive: true })]);
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+
+    const option = screen.getByRole('option', { name: 'Alpha' });
+    expect(within(option).getByTestId('chatroom-switcher-item-branch')).toHaveTextContent(
+      'feat/invoices'
+    );
+    expect(option.style.height).toBe('46px');
+  });
+
   it('renders detached HEAD for a raw HEAD branch', () => {
     renderItems([chatroom('chr-alpha', 'Alpha', { branch: 'HEAD' })]);
     const option = screen.getByRole('option', { name: 'Alpha' });
@@ -952,7 +964,7 @@ describe('ChatroomSwitcher main item branch labels', () => {
     expect(screen.queryByRole('option', { name: /invoices/i })).toBeNull();
   });
 
-  it('finds a non-sensitive room by branch and excludes a sensitive room', () => {
+  it('finds a non-sensitive room by branch and excludes a sensitive room while privacy mode is on', () => {
     renderItems([
       chatroom('chr-open', 'Open room', { branch: 'feat/invoices' }),
       chatroom('chr-secret', 'Secret room', { branch: 'feat/invoices', sensitive: true }),
@@ -963,6 +975,20 @@ describe('ChatroomSwitcher main item branch labels', () => {
 
     fireEvent.change(commandInput(), { target: { value: 'secret' } });
     expect(optionValues()).toEqual(['chr-secret']);
+  });
+
+  it('finds a sensitive room by its real branch after privacy mode turns off', () => {
+    renderItems([
+      chatroom('chr-open', 'Open room', { branch: 'feat/invoices' }),
+      chatroom('chr-secret', 'Secret room', { branch: 'feat/invoices', sensitive: true }),
+    ]);
+
+    fireEvent.change(commandInput(), { target: { value: 'invoices' } });
+    expect(optionValues()).toEqual(['chr-open']);
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    expect(optionValues()).toEqual(expect.arrayContaining(['chr-open', 'chr-secret']));
+    expect(optionValues()).toHaveLength(2);
   });
 });
 
