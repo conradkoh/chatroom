@@ -315,7 +315,9 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
 
     console.log(`[daemon] Local web UI: http://127.0.0.1:${localWeb.port}/`);
 
-    const layers = daemonSessionToLayers(init);
+    const layers = daemonSessionToLayers(init, {
+      gateway: { refreshModelCatalog: () => aiGateway.refreshModelCatalog() },
+    });
     init.agentProcessManagerService.startProcessing();
     startBackgroundMachineCapabilitiesDiscovery(
       createStartBackgroundCapabilitiesDiscoveryDeps(layers)

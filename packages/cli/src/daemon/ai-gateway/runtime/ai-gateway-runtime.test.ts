@@ -16,9 +16,13 @@ import {
 import { getActiveAIGatewayAvailability, setActiveAIGatewayAvailability } from '../index.js';
 import { createAIGateway } from './ai-gateway-runtime.js';
 import type { AIGatewayRuntime } from './ai-gateway-runtime.js';
-import { getActivePiModelRuntimeOptions } from '../../infrastructure/local/harness/gateway-routing/pi-routing.js';
+import {
+  getActivePiModelRuntimeOptions,
+  type PiGatewayModelDefinition,
+} from '../../infrastructure/local/harness/gateway-routing/pi-routing.js';
 import { assertGatewayModelSelection } from '../../infrastructure/local/harness/gateway-routing/selection.js';
 import type { OpencodeProviderModel } from '../../infrastructure/local/harness/services/opencode-sdk/opencode-model-catalog.js';
+import { importBundledPiSdk } from '../../infrastructure/local/harness/services/pi-sdk/pi-sdk-package.js';
 import {
   aiGatewayConfigPath,
   aiGatewayDeepseekPatchPath,
@@ -43,6 +47,41 @@ const RAW_GPT: OpencodeProviderModel = {
   name: 'GPT 5.6 Luna',
   variants: [],
 };
+
+const RAW_MUSE: OpencodeProviderModel = {
+  id: 'muse-ember-1.1',
+  modelID: 'muse-ember-1.1',
+  providerID: 'opencode-go',
+  name: 'Muse Ember 1.1',
+  type: 'chat',
+  enabled: true,
+  limit: { context: 1048576, output: 270000 },
+  variants: [
+    { id: 'minimal' },
+    { id: 'low' },
+    { id: 'medium' },
+    { id: 'high' },
+    { id: 'xhigh' },
+    { id: 'max' },
+  ],
+};
+
+const BUNDLED_WITHOUT_MUSE: PiGatewayModelDefinition[] = [
+  {
+    id: 'deepseek-v4.1-flash',
+    name: 'DeepSeek V4.1 Flash',
+    api: 'openai-completions',
+    reasoning: true,
+  },
+];
+
+interface WrittenPiModelsFile {
+  providers: Record<string, { models?: PiGatewayModelDefinition[] }>;
+}
+
+async function readPiModels(path: string): Promise<WrittenPiModelsFile> {
+  return JSON.parse(await fs.readFile(path, 'utf8')) as WrittenPiModelsFile;
+}
 
 const cleanups: (() => Promise<void>)[] = [];
 
@@ -621,7 +660,7 @@ describe('createAIGateway lifecycle', () => {
         upstreamBaseUrl: fixture.url,
         port: 0,
         log: () => undefined,
-        fetchRawModelCatalog: async () => [RAW_DEEPSEEK],
+        fetchRawModelCatalog: async () => [],
         loadPiGatewayModelDefinitions: async () => [],
       })
     );
@@ -639,6 +678,106 @@ describe('createAIGateway lifecycle', () => {
     expect(getActiveAIGatewayAvailability()).toEqual({ ready: false, enabled: false });
     await expect(fs.access(runtime.getPiModelsPath())).rejects.toThrow();
     await expect(runtime.stop()).resolves.toBeUndefined();
+  });
+
+  it('writes live-only gateway models to pi-models.json so the real Pi runtime resolves them', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const runtime = trackRuntime(
+      createAIGateway({
+        machineId: 'machine-pi-live',
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: () => undefined,
+        fetchRawModelCatalog: async () => [RAW_DEEPSEEK, RAW_MUSE],
+        loadPiGatewayModelDefinitions: async () => BUNDLED_WITHOUT_MUSE,
+      })
+    );
+
+    await runtime.start();
+    const piModelsPath = runtime.getPiModelsPath();
+    const written = await readPiModels(piModelsPath);
+    expect(written.providers['chatroom-local-ai-gateway']?.models).toEqual([
+      BUNDLED_WITHOUT_MUSE[0],
+      {
+        id: 'muse-ember-1.1',
+        name: 'Muse Ember 1.1',
+        api: 'openai-completions',
+        reasoning: true,
+        thinkingLevelMap: {
+          off: null,
+          minimal: 'minimal',
+          low: 'low',
+          medium: 'medium',
+          high: 'high',
+          xhigh: 'xhigh',
+          max: 'max',
+        },
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 1048576,
+        maxTokens: 270000,
+        compat: { supportsStore: false, supportsStrictMode: true, maxTokensField: 'max_tokens' },
+      },
+    ]);
+
+    const agentDir = join(home, '.pi', 'agent');
+    await fs.mkdir(agentDir, { recursive: true });
+    const authPath = join(agentDir, 'auth.json');
+    await fs.writeFile(
+      authPath,
+      JSON.stringify({ 'opencode-go': { type: 'api_key', key: 'test-pi-key' } }),
+      { mode: 0o600 }
+    );
+    const sdk = await importBundledPiSdk();
+    const modelRuntime = await sdk.ModelRuntime.create({ modelsPath: piModelsPath, authPath });
+
+    const resolved = modelRuntime.getModel('chatroom-local-ai-gateway', 'muse-ember-1.1');
+    expect(resolved).toBeDefined();
+    expect(resolved?.provider).toBe('chatroom-local-ai-gateway');
+    expect(resolved?.name).toBe('Muse Ember 1.1');
+    expect(resolved?.reasoning).toBe(true);
+    const available = await modelRuntime.getAvailable();
+    expect(
+      available.some(
+        (entry) => entry.provider === 'chatroom-local-ai-gateway' && entry.id === 'muse-ember-1.1'
+      )
+    ).toBe(true);
+  });
+
+  it('falls back to bundled definitions at start when the live catalog is empty or fails', async () => {
+    const bundled: PiGatewayModelDefinition[] = [
+      { id: 'bundled-first', name: 'Bundled First', api: 'openai-completions' },
+      { id: 'bundled-second', name: 'Bundled Second', api: 'openai-completions' },
+    ];
+    for (const [machineId, fetchRawModelCatalog] of [
+      ['machine-pi-empty', async () => []],
+      [
+        'machine-pi-fail',
+        async () => {
+          throw new Error('catalog down');
+        },
+      ],
+    ] as const) {
+      const home = await tempHome();
+      const fixture = await startFixture();
+      const runtime = trackRuntime(
+        createAIGateway({
+          machineId,
+          homeDir: home,
+          upstreamBaseUrl: fixture.url,
+          port: 0,
+          log: () => undefined,
+          fetchRawModelCatalog,
+          loadPiGatewayModelDefinitions: async () => bundled,
+        })
+      );
+
+      await runtime.start();
+      expect(runtime.getStatus().state).toBe('ready');
+      const written = await readPiModels(runtime.getPiModelsPath());
+      expect(written.providers['chatroom-local-ai-gateway']?.models).toEqual(bundled);
+    }
   });
 
   it('reports a corrupt config file as a sanitized start error', async () => {
@@ -668,6 +807,246 @@ describe('createAIGateway lifecycle', () => {
       state: 'error',
       message: 'AI Gateway config file could not be parsed',
     });
+  });
+});
+
+describe('createAIGateway Pi catalog refresh', () => {
+  it('refreshModelCatalog re-fetches the catalog, republishes routing, and rewrites pi-models.json', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    let rawCatalog: OpencodeProviderModel[] = [];
+    const fetchRawModelCatalog = vi.fn(async () => rawCatalog);
+    const runtime = trackRuntime(
+      createAIGateway({
+        machineId: 'machine-pi-refresh',
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: () => undefined,
+        fetchRawModelCatalog,
+        loadPiGatewayModelDefinitions: async () => [
+          ...BUNDLED_WITHOUT_MUSE,
+          { id: 'bundled-only', name: 'Bundled Only', api: 'openai-completions' },
+        ],
+      })
+    );
+    await runtime.start();
+    await runtime.createConnection({ label: 'Primary', apiKey: 'key-pi-refresh-1111' });
+    expect(fetchRawModelCatalog).toHaveBeenCalledTimes(1);
+    const initial = await readPiModels(runtime.getPiModelsPath());
+    expect(
+      initial.providers['chatroom-local-ai-gateway']?.models?.map((model) => model.id)
+    ).toEqual(['deepseek-v4.1-flash', 'bundled-only']);
+    await runtime.listModels();
+    await runtime.listModels();
+    expect(fetchRawModelCatalog).toHaveBeenCalledTimes(1);
+
+    rawCatalog = [RAW_DEEPSEEK, RAW_MUSE];
+    await runtime.refreshModelCatalog();
+    expect(fetchRawModelCatalog).toHaveBeenCalledTimes(2);
+    expect(runtime.getOpencodeModels()).toEqual([RAW_DEEPSEEK, RAW_MUSE]);
+    expect(getActiveAIGatewayOpencodeModels()).toEqual([RAW_DEEPSEEK, RAW_MUSE]);
+    const listed = await runtime.listModels();
+    expect(listed.models.map((group) => group.baseModel)).toEqual([
+      'deepseek-v4.1-flash',
+      'muse-ember-1.1',
+    ]);
+    expect(fetchRawModelCatalog).toHaveBeenCalledTimes(2);
+
+    const written = await readPiModels(runtime.getPiModelsPath());
+    const models = written.providers['chatroom-local-ai-gateway']?.models ?? [];
+    expect(models.map((model) => model.id)).toEqual(['deepseek-v4.1-flash', 'muse-ember-1.1']);
+    expect(models[0]).toEqual(BUNDLED_WITHOUT_MUSE[0]);
+    expect(models[1]).toMatchObject({
+      id: 'muse-ember-1.1',
+      name: 'Muse Ember 1.1',
+      api: 'openai-completions',
+      contextWindow: 1048576,
+      maxTokens: 270000,
+    });
+
+    const agentDir = join(home, '.pi', 'agent');
+    await fs.mkdir(agentDir, { recursive: true });
+    const authPath = join(agentDir, 'auth.json');
+    await fs.writeFile(
+      authPath,
+      JSON.stringify({ 'opencode-go': { type: 'api_key', key: 'test-pi-key' } }),
+      { mode: 0o600 }
+    );
+    const sdk = await importBundledPiSdk();
+    const modelRuntime = await sdk.ModelRuntime.create({
+      modelsPath: runtime.getPiModelsPath(),
+      authPath,
+    });
+    expect(modelRuntime.getModel('chatroom-local-ai-gateway', 'muse-ember-1.1')).toBeDefined();
+    expect(Boolean(modelRuntime.getModel('chatroom-local-ai-gateway', 'bundled-only'))).toBe(false);
+  });
+
+  it('clears the catalog cache on stop and resolves without writing when refreshed while stopped', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    let rawCatalog: OpencodeProviderModel[] = [RAW_DEEPSEEK];
+    const fetchRawModelCatalog = vi.fn(async () => rawCatalog);
+    const runtime = trackRuntime(
+      createAIGateway({
+        machineId: 'machine-pi-stop-cache',
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: () => undefined,
+        fetchRawModelCatalog,
+        loadPiGatewayModelDefinitions: async () => BUNDLED_WITHOUT_MUSE,
+      })
+    );
+    await runtime.start();
+    await runtime.listModels();
+    expect(fetchRawModelCatalog).toHaveBeenCalledTimes(1);
+
+    await runtime.stop();
+    expect(runtime.getOpencodeModels()).toEqual([]);
+    expect(fetchRawModelCatalog).toHaveBeenCalledTimes(1);
+
+    const piModelsPath = runtime.getPiModelsPath();
+    const before = await fs.readFile(piModelsPath, 'utf8');
+    rawCatalog = [RAW_DEEPSEEK, RAW_MUSE];
+    await expect(runtime.refreshModelCatalog()).resolves.toBeUndefined();
+    expect(fetchRawModelCatalog).toHaveBeenCalledTimes(1);
+    expect(await fs.readFile(piModelsPath, 'utf8')).toBe(before);
+
+    await runtime.start();
+    expect(fetchRawModelCatalog).toHaveBeenCalledTimes(2);
+    expect(runtime.getOpencodeModels()).toEqual([RAW_DEEPSEEK, RAW_MUSE]);
+    const written = await readPiModels(piModelsPath);
+    expect(
+      written.providers['chatroom-local-ai-gateway']?.models?.map((model) => model.id)
+    ).toEqual(['deepseek-v4.1-flash', 'muse-ember-1.1']);
+  });
+
+  it('ignores a refresh that finishes after stop', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    let releaseRefresh: ((models: OpencodeProviderModel[]) => void) | undefined;
+    let fetchCount = 0;
+    const runtime = trackRuntime(
+      createAIGateway({
+        machineId: 'machine-pi-refresh-stop-race',
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: () => undefined,
+        fetchRawModelCatalog: () => {
+          fetchCount += 1;
+          if (fetchCount === 1) return Promise.resolve([RAW_DEEPSEEK]);
+          return new Promise<OpencodeProviderModel[]>((resolve) => {
+            releaseRefresh = resolve;
+          });
+        },
+        loadPiGatewayModelDefinitions: async () => BUNDLED_WITHOUT_MUSE,
+      })
+    );
+    await runtime.start();
+    const piModelsPath = runtime.getPiModelsPath();
+    const before = await fs.readFile(piModelsPath, 'utf8');
+
+    const refresh = runtime.refreshModelCatalog();
+    expect(releaseRefresh).toBeTypeOf('function');
+    await runtime.stop();
+    releaseRefresh?.([RAW_DEEPSEEK, RAW_MUSE]);
+    await expect(refresh).resolves.toBeUndefined();
+
+    expect(runtime.getOpencodeModels()).toEqual([]);
+    expect(await fs.readFile(piModelsPath, 'utf8')).toBe(before);
+  });
+
+  it('logs and keeps the previous file when refresh has no definitions', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const logs: string[] = [];
+    let failCatalog = false;
+    const runtime = trackRuntime(
+      createAIGateway({
+        machineId: 'machine-pi-refresh-empty',
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: (line) => logs.push(line),
+        fetchRawModelCatalog: async () => {
+          if (failCatalog) throw new Error('catalog down');
+          return [RAW_MUSE];
+        },
+        loadPiGatewayModelDefinitions: async () => [],
+      })
+    );
+    await runtime.start();
+    const piModelsPath = runtime.getPiModelsPath();
+    const before = await fs.readFile(piModelsPath, 'utf8');
+    expect(before).toContain('muse-ember-1.1');
+
+    failCatalog = true;
+    await expect(runtime.refreshModelCatalog()).resolves.toBeUndefined();
+    expect(await fs.readFile(piModelsPath, 'utf8')).toBe(before);
+    expect(logs.join('\n')).toContain(
+      '[ai-gateway] AI Gateway Pi model definitions are unavailable.'
+    );
+  });
+
+  it('logs a bundled loader failure at refresh and still synthesizes the live definitions', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const logs: string[] = [];
+    let bundledFails = false;
+    let rawCatalog: OpencodeProviderModel[] = [RAW_MUSE];
+    const runtime = trackRuntime(
+      createAIGateway({
+        machineId: 'machine-pi-refresh-bundled-fail',
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: (line) => logs.push(line),
+        fetchRawModelCatalog: async () => rawCatalog,
+        loadPiGatewayModelDefinitions: async () => {
+          if (bundledFails) throw new Error('bundled down');
+          return [];
+        },
+      })
+    );
+    await runtime.start();
+
+    bundledFails = true;
+    rawCatalog = [RAW_DEEPSEEK, RAW_MUSE];
+    await expect(runtime.refreshModelCatalog()).resolves.toBeUndefined();
+    expect(logs.join('\n')).toContain(
+      '[ai-gateway] Pi gateway model definitions failed: bundled down'
+    );
+    const written = await readPiModels(runtime.getPiModelsPath());
+    const models = written.providers['chatroom-local-ai-gateway']?.models ?? [];
+    expect(models.map((model) => model.id)).toEqual(['deepseek-v4.1-flash', 'muse-ember-1.1']);
+    expect(models[0]?.name).toBe('DeepSeek V4.1 Flash');
+  });
+
+  it('logs and resolves when the refresh cannot write the Pi models file', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const logs: string[] = [];
+    const runtime = trackRuntime(
+      createAIGateway({
+        machineId: 'machine-pi-refresh-write-fail',
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: (line) => logs.push(line),
+        fetchRawModelCatalog: async () => [RAW_MUSE],
+        loadPiGatewayModelDefinitions: async () => [],
+      })
+    );
+    await runtime.start();
+    const piModelsPath = runtime.getPiModelsPath();
+    await fs.rm(piModelsPath);
+    await fs.mkdir(piModelsPath);
+
+    await expect(runtime.refreshModelCatalog()).resolves.toBeUndefined();
+    expect(logs.join('\n')).toContain('[ai-gateway] Pi gateway models file refresh failed:');
+    expect((await fs.stat(piModelsPath)).isDirectory()).toBe(true);
   });
 });
 

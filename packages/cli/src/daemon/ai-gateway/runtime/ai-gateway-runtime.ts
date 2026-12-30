@@ -24,6 +24,7 @@ import {
 } from '../../infrastructure/local/harness/gateway-routing/deepseek-routing.js';
 import type { DeepseekGatewayModelDefinition } from '../../infrastructure/local/harness/gateway-routing/deepseek-routing.js';
 import {
+  buildPiGatewayModelDefinitions,
   loadPiGatewayModelDefinitions,
   writePiGatewayModels,
 } from '../../infrastructure/local/harness/gateway-routing/pi-routing.js';
@@ -85,7 +86,7 @@ export interface CreateAIGatewayOptions {
   keyCheckTimeoutMs?: number;
   /** Test seam for the raw opencode-go catalog source. */
   fetchRawModelCatalog?: () => Promise<OpencodeProviderModel[]>;
-  /** Test seam for the bundled Pi gateway model definitions. */
+  /** Test seam for the bundled Pi gateway model definitions; used on an id match and as the empty-live fallback. */
   loadPiGatewayModelDefinitions?: () => Promise<PiGatewayModelDefinition[]>;
   /** Test seam for the gateway-owned DeepSeek model definitions. */
   loadDeepseekGatewayModelDefinitions?: () => Promise<DeepseekGatewayModelDefinition[]>;
@@ -94,6 +95,12 @@ export interface CreateAIGatewayOptions {
 export interface AIGatewayRuntime {
   start(): Promise<void>;
   stop(): Promise<void>;
+  /**
+   * Re-fetch the OpenCode catalog, republish routing, and rewrite the Pi
+   * gateway models file. It does nothing unless the runtime is ready and
+   * never rejects.
+   */
+  refreshModelCatalog(): Promise<void>;
   getStatus(): GatewayStatusView;
   getRouting(): HarnessGatewayRouting | undefined;
   getPiModelsPath(): string;
@@ -277,6 +284,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
   let startPromise: Promise<void> | undefined;
   let stopPromise: Promise<void> | undefined;
   let catalogPromise: Promise<CatalogResult> | undefined;
+  let catalogGeneration = 0;
   let opencodeModels: OpencodeProviderModel[] = [];
   let deepseekModels: DeepseekGatewayModelDefinition[] = [];
   let deepseekPatchPath: string | undefined;
@@ -510,7 +518,10 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
         };
         const loadGatewayModels =
           options.loadPiGatewayModelDefinitions ?? loadPiGatewayModelDefinitions;
-        const gatewayModels = await loadGatewayModels();
+        const gatewayModels = buildPiGatewayModelDefinitions({
+          liveModels: opencodeModels,
+          bundled: await loadGatewayModels(),
+        });
         if (gatewayModels.length === 0) {
           throw new Error('AI Gateway Pi model definitions are unavailable');
         }
@@ -591,6 +602,9 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
       abortAllKeyChecks();
       clearActiveRoutingIfOwned();
       token = undefined;
+      catalogPromise = undefined;
+      catalogGeneration += 1;
+      opencodeModels = [];
       setActiveAIGatewayAvailability({ ready: false, enabled: false });
       setStatus({ state: 'stopped' });
     })();
@@ -618,15 +632,78 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
     };
   }
 
+  function readyRuntimeTarget(): { handle: ProxyServerHandle; token: string } | undefined {
+    if (status.state !== 'ready' || !proxyHandle || !token) return undefined;
+    return { handle: proxyHandle, token };
+  }
+
+  function isSameRuntimeTarget(target: { handle: ProxyServerHandle; token: string }): boolean {
+    return status.state === 'ready' && proxyHandle === target.handle && token === target.token;
+  }
+
+  async function loadBundledPiModels(): Promise<PiGatewayModelDefinition[]> {
+    const loader = options.loadPiGatewayModelDefinitions ?? loadPiGatewayModelDefinitions;
+    try {
+      return await loader();
+    } catch (error) {
+      log(`[ai-gateway] Pi gateway model definitions failed: ${errorMessageOf(error)}`);
+      return [];
+    }
+  }
+
+  async function writePiModelsSafely(
+    routing: HarnessGatewayRouting,
+    gatewayModels: readonly PiGatewayModelDefinition[]
+  ): Promise<void> {
+    try {
+      await writePiGatewayModels({
+        userModelsPath: userPiModelsPath,
+        targetPath: piModelsPath,
+        routing,
+        gatewayModels,
+      });
+    } catch (error) {
+      log(`[ai-gateway] Pi gateway models file refresh failed: ${errorMessageOf(error)}`);
+    }
+  }
+
+  async function refreshModelCatalog(): Promise<void> {
+    const target = readyRuntimeTarget();
+    if (!target) return;
+    catalogPromise = undefined;
+    catalogGeneration += 1;
+    const catalog = await loadCatalog();
+    if (!isSameRuntimeTarget(target)) return;
+    syncActivation();
+    const gatewayModels = buildPiGatewayModelDefinitions({
+      liveModels: catalog.raw,
+      bundled: await loadBundledPiModels(),
+    });
+    if (gatewayModels.length === 0) {
+      log('[ai-gateway] AI Gateway Pi model definitions are unavailable.');
+      return;
+    }
+    await writePiModelsSafely(
+      { baseUrl: `http://127.0.0.1:${target.handle.port}`, token: target.token },
+      gatewayModels
+    );
+  }
+
+  /** Store the fetched models only while no stop or manual refresh discarded this fetch. */
+  function setCatalogModelsIfCurrent(generation: number, models: OpencodeProviderModel[]): void {
+    if (generation === catalogGeneration) opencodeModels = models;
+  }
+
   function loadCatalog(): Promise<CatalogResult> {
     if (!catalogPromise) {
+      const generation = catalogGeneration;
       catalogPromise = (async () => {
         try {
           const fetchRaw =
             options.fetchRawModelCatalog ??
             (() => fetchOpencodeRawModelCatalog(defaultCatalogDeps, process.cwd()));
           const raw = await fetchRaw();
-          opencodeModels = [...raw];
+          setCatalogModelsIfCurrent(generation, [...raw]);
           const groups = groupOpencodeGoModels(raw);
           if (groups.length === 0) {
             log('[ai-gateway] OpenCode model catalog is unavailable.');
@@ -634,7 +711,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
           }
           return { groups, raw };
         } catch (error) {
-          opencodeModels = [];
+          setCatalogModelsIfCurrent(generation, []);
           log(`[ai-gateway] OpenCode model catalog failed: ${errorMessageOf(error)}`);
           return { groups: [], raw: [], warning: 'OpenCode model catalog is unavailable.' };
         }
@@ -813,6 +890,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
   return {
     start,
     stop,
+    refreshModelCatalog,
     getStatus,
     getRouting,
     getPiModelsPath: () => piModelsPath,
