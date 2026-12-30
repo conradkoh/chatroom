@@ -3,34 +3,24 @@
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useCallback, useState } from 'react';
 
-import { useChatroomAgentOperations, type AssignmentToken } from './useChatroomAgentOperations';
-import { runStartAndReport } from '../features/machine-config/favouritesCheckCopy';
-import {
-  useStartAgentsWithFavorites,
-  type StartFavoritesCheckFailure,
-} from '../features/machine-config/hooks/useStartAgentsWithFavorites';
-import type { ReportFeedback } from '../utils/describeAgentOperation';
+import { useChatroomAgentOperations } from './useChatroomAgentOperations';
+import { describeAgentOperation, type ReportFeedback } from '../utils/describeAgentOperation';
+
+import { describeError } from '@/lib/errors';
 
 export interface UseStartAllRemoteAgentsOptions {
   chatroomId: string;
-  /** The agent-panel slot, used by the sidebar start and its favourites flow. */
+  /** The agent-panel slot, used by the agents-sidebar play control. */
   onSidebarFeedback: ReportFeedback;
   /** The persistent dashboard strip, used by the command palette. */
   onPaletteFeedback: ReportFeedback;
 }
 
-interface RunStartAllInput {
-  appliedCount: number;
-  expectedTeam?: AssignmentToken;
-  checkFailure?: StartFavoritesCheckFailure;
-  report: ReportFeedback;
-}
-
 /**
- * Start-all for one chatroom, with two entry points:
- * - `startAllFromPalette`: the command palette. Starts every agent with its last configuration; never prompts.
- * - `requestStartAllFromAgentsSidebar`: the agents-sidebar play control. Runs the favourites check first; may prompt.
- * Both end in the same start + feedback body (`runStartAll`), but report beside their own control.
+ * Start-all for one chatroom, with two entry points that both start every agent
+ * with its last configuration immediately:
+ * - `startAllFromPalette`: the command palette, reporting in the dashboard strip.
+ * - `startAllFromAgentsSidebar`: the agents-sidebar play control, reporting beside the control.
  */
 export function useStartAllRemoteAgents({
   chatroomId,
@@ -41,17 +31,17 @@ export function useStartAllRemoteAgents({
   const [isStartingAll, setIsStartingAll] = useState(false);
 
   const runStartAll = useCallback(
-    // fallow-ignore-next-line complexity
-    async ({ appliedCount, expectedTeam, checkFailure, report }: RunStartAllInput) => {
+    async (report: ReportFeedback) => {
       report(null);
       setIsStartingAll(true);
       try {
-        await runStartAndReport(
-          () => startAgents(chatroomId as Id<'chatroom_rooms'>, expectedTeam),
-          appliedCount,
-          report,
-          checkFailure
-        );
+        const result = await startAgents(chatroomId as Id<'chatroom_rooms'>);
+        report(describeAgentOperation(result, 'start', 0, result.startReport));
+      } catch (error) {
+        report({
+          tone: 'error',
+          message: describeError(error, { fallback: 'Failed to start agents' }).message,
+        });
       } finally {
         setIsStartingAll(false);
       }
@@ -59,28 +49,20 @@ export function useStartAllRemoteAgents({
     [chatroomId, startAgents]
   );
 
-  const startFlow = useStartAgentsWithFavorites({
-    chatroomId,
-    onAttemptStart: () => onSidebarFeedback(null),
-    start: (info) =>
-      runStartAll({
-        appliedCount: info.appliedCount,
-        ...(info.expectedTeam === undefined ? {} : { expectedTeam: info.expectedTeam }),
-        ...(info.checkFailure === undefined ? {} : { checkFailure: info.checkFailure }),
-        report: onSidebarFeedback,
-      }),
-  });
-
   const startAllFromPalette = useCallback(
-    () => runStartAll({ appliedCount: 0, report: onPaletteFeedback }),
+    () => runStartAll(onPaletteFeedback),
     [onPaletteFeedback, runStartAll]
+  );
+
+  const startAllFromAgentsSidebar = useCallback(
+    () => runStartAll(onSidebarFeedback),
+    [onSidebarFeedback, runStartAll]
   );
 
   return {
     startAllFromPalette,
-    requestStartAllFromAgentsSidebar: startFlow.requestStart,
-    /** True while any start-all is in flight: palette start, or the sidebar check, apply or start. */
-    isBusy: isStartingAll || startFlow.isBusy,
-    dialogProps: startFlow.dialogProps,
+    startAllFromAgentsSidebar,
+    /** True while any start-all is in flight. */
+    isBusy: isStartingAll,
   };
 }

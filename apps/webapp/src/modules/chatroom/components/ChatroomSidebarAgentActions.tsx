@@ -4,20 +4,16 @@ import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
 import { Loader2, Play, RefreshCw, Square } from 'lucide-react';
-import React, { memo, useCallback, useRef, useState } from 'react';
+import React, { memo, useCallback, useState } from 'react';
 
-import { StartWithFavoritesDialog } from '../features/machine-config/components/StartWithFavoritesDialog';
-import { runStartAndReport } from '../features/machine-config/favouritesCheckCopy';
-import {
-  useStartAgentsWithFavorites,
-  type StartFavoritesCheckFailure,
-} from '../features/machine-config/hooks/useStartAgentsWithFavorites';
 import { useChatroomAgentOperations } from '../hooks/useChatroomAgentOperations';
 import {
   describeAgentOperation,
   type FeedbackDraft,
   type ReportFeedback,
 } from '../utils/describeAgentOperation';
+
+import { describeError } from '@/lib/errors';
 
 type ChatroomId = Id<'chatroom_rooms'>;
 
@@ -70,7 +66,6 @@ interface AgentActionButtonsProps {
   onStop: (event: React.MouseEvent) => void;
   onStart: (event: React.MouseEvent) => void;
   onRestart: (event: React.MouseEvent) => void;
-  startButtonRef: React.RefObject<HTMLButtonElement | null>;
   size: AgentControlSize;
 }
 
@@ -113,15 +108,10 @@ function StartButton({
   isStarting,
   startTitle,
   onStart,
-  startButtonRef,
   size,
-}: Pick<
-  AgentActionButtonsProps,
-  'isStarting' | 'startTitle' | 'onStart' | 'startButtonRef' | 'size'
->) {
+}: Pick<AgentActionButtonsProps, 'isStarting' | 'startTitle' | 'onStart' | 'size'>) {
   return (
     <button
-      ref={startButtonRef}
       onClick={onStart}
       title={startTitle}
       aria-label="Start agents"
@@ -174,7 +164,6 @@ function AgentActionButtons({
   onStop,
   onStart,
   onRestart,
-  startButtonRef,
   size,
 }: AgentActionButtonsProps) {
   return (
@@ -185,7 +174,6 @@ function AgentActionButtons({
           isStarting={isStarting}
           startTitle={startTitle}
           onStart={onStart}
-          startButtonRef={startButtonRef}
           size={size}
         />
       )}
@@ -221,7 +209,10 @@ function runSidebarAgentAction(
   return action()
     .then((draft) => report(draft))
     .catch((error) => {
-      report({ tone: 'error', message: error instanceof Error ? error.message : fallbackMessage });
+      report({
+        tone: 'error',
+        message: describeError(error, { fallback: fallbackMessage }).message,
+      });
     })
     .finally(() => setBusy(false));
 }
@@ -234,37 +225,11 @@ export const ChatroomSidebarAgentActions = memo(function ChatroomSidebarAgentAct
   size = 'compact',
 }: ChatroomSidebarAgentActionsProps) {
   const { startAgents, stopAgents, restartAgents } = useChatroomAgentOperations();
-  const startButtonRef = useRef<HTMLButtonElement>(null);
   const stopAllCommandRuns = useSessionMutation(api.commands.stopAllCommandRunsForChatroom);
   const [isSubmittingStop, setIsSubmittingStop] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
   const [isRestarting, setIsRestarting] = useState(false);
   const id = chatroomId as ChatroomId;
-
-  // Runs after the favourites check resolves or is skipped. The hook controller does not catch errors, so `runStartAndReport` reports them.
-  const start = useCallback(
-    async ({
-      appliedCount,
-      expectedTeam,
-      checkFailure,
-    }: {
-      appliedCount: number;
-      expectedTeam?: Parameters<typeof startAgents>[1];
-      checkFailure?: StartFavoritesCheckFailure;
-    }) => {
-      await runStartAndReport(
-        () => startAgents(id, expectedTeam),
-        appliedCount,
-        report,
-        checkFailure
-      );
-    },
-    [id, report, startAgents]
-  );
-  const { phase, isBusy, requestStart, dialogProps } = useStartAgentsWithFavorites({
-    chatroomId,
-    onAttemptStart: () => report(null),
-    start,
-  });
 
   const handleStop = useCallback(
     (event: React.MouseEvent) =>
@@ -279,12 +244,18 @@ export const ChatroomSidebarAgentActions = memo(function ChatroomSidebarAgentAct
   );
 
   const handleStart = useCallback(
-    (event: React.MouseEvent) => {
-      event.stopPropagation();
-      event.preventDefault();
-      requestStart();
-    },
-    [requestStart]
+    (event: React.MouseEvent) =>
+      runSidebarAgentAction(
+        event,
+        setIsStarting,
+        report,
+        async () => {
+          const result = await startAgents(id);
+          return describeAgentOperation(result, 'start', 0, result.startReport);
+        },
+        'Failed to start agents'
+      ),
+    [id, report, startAgents]
   );
 
   const handleRestart = useCallback(
@@ -300,24 +271,18 @@ export const ChatroomSidebarAgentActions = memo(function ChatroomSidebarAgentAct
   );
 
   return (
-    <>
-      <AgentActionButtons
-        canStop={canStop}
-        showStart={showStart}
-        isRunning={isRunning}
-        isSubmittingStop={isSubmittingStop}
-        isStarting={isBusy}
-        startTitle={
-          phase === 'checking' ? 'Checking favourite models…' : 'Start with last configuration'
-        }
-        isRestarting={isRestarting}
-        onStop={handleStop}
-        onStart={handleStart}
-        onRestart={handleRestart}
-        startButtonRef={startButtonRef}
-        size={size}
-      />
-      <StartWithFavoritesDialog {...dialogProps} finalFocusRef={startButtonRef} />
-    </>
+    <AgentActionButtons
+      canStop={canStop}
+      showStart={showStart}
+      isRunning={isRunning}
+      isSubmittingStop={isSubmittingStop}
+      isStarting={isStarting}
+      startTitle="Start with last configuration"
+      isRestarting={isRestarting}
+      onStop={handleStop}
+      onStart={handleStart}
+      onRestart={handleRestart}
+      size={size}
+    />
   );
 });

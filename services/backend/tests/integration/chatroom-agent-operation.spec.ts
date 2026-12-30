@@ -126,15 +126,7 @@ describe('agents.requestChatroomAgentOperation', () => {
       })
     );
 
-    // The preview already sees the slot as starting, so it offers nothing.
-    const preview = await t.query(api.agents.getAgentFavoritePlan, {
-      sessionId: seed.sessionId,
-      chatroomId: seed.chatroomId,
-      mode: 'start',
-    });
-    expect(preview.offers).toEqual([]);
-
-    const withPreview = await requestStart(seed, preview.activeTeam ?? undefined);
+    const withPreview = await requestStart(seed);
     const builderWithPreview =
       withPreview.startReport?.outcome === 'complete'
         ? withPreview.startReport.permanent.find((slot) => slot.role === 'builder')
