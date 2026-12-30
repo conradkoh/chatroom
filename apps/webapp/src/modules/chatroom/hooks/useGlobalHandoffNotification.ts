@@ -208,6 +208,10 @@ function disposeDelivery(state: DeliveryState): void {
  *    service worker controller exists, and always plays the sound. The
  *    blocked-notification notice reports the state; `useNotificationBlockedReason`
  *    is the only owner of `Notification.requestPermission()`.
+ * 7. **Privacy mask.** The title masks a sensitive ephemeral child branch while
+ *    privacy mode is on, and shows the real branch while privacy mode is off.
+ *    A notification that waits in the throttle window uses the privacy mode
+ *    that is current when it fires.
  *
  * Done-event filtering: only a done event triggers a notification, not general
  * chatroom activity. The title comes from `buildHandoffNotificationContent`
