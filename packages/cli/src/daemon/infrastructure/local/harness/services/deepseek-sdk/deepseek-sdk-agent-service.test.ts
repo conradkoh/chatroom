@@ -104,6 +104,7 @@ interface PeerRecord {
     permissionMode: string | null;
     gatewayToken: string | null;
     gatewayApiKey: string | null;
+    gatewaySessionId: string | null;
   };
   initialize: Record<string, unknown> | null;
   methods: string[];
@@ -313,6 +314,7 @@ describe('DeepseekSdkAgentService main-room spawn', () => {
       DSH_TELEMETRY_MODE: 'DISABLED',
       hasPermissionMode: true,
       permissionMode: DEEPSEEK_MAIN_ROOM_PERMISSION_MODE,
+      gatewaySessionId: null,
     });
     expect(record.initialize).toEqual({
       cwd: h.workDir,
@@ -353,6 +355,7 @@ describe('DeepseekSdkAgentService main-room spawn', () => {
       hasPermissionMode: true,
       permissionMode: DEEPSEEK_MAIN_ROOM_PERMISSION_MODE,
       gatewayToken: GATEWAY_ROUTING.token,
+      gatewaySessionId: result.harnessSessionId,
     });
     expect(record.initialize).toEqual({
       cwd: h.workDir,
