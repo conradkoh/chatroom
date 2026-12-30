@@ -44,10 +44,6 @@ vi.mock('./hooks/useConversation', () => ({
   useConversation: (...args: unknown[]) => mockUseConversation(...args),
 }));
 
-vi.mock('../../hooks/useHandoffNotification', () => ({
-  useHandoffNotification: vi.fn(),
-}));
-
 vi.mock('../../hooks/useConversationMode', () => ({
   useConversationMode: () => ({
     mode: 'code',

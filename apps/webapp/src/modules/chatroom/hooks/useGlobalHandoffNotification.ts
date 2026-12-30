@@ -173,8 +173,10 @@ function disposeDelivery(state: DeliveryState): void {
  *
  * Monitors every owned chatroom, main and ephemeral, through the listing
  * context's combined target list. Mount it once in the app shell
- * (`GlobalNotificationListener`). `ConversationPanel` and `useHandoffNotification`
- * do not deliver a notification or a sound.
+ * (`GlobalNotificationListener`). This hook is the only delivery owner for
+ * completed handoff-to-user notifications and sound. The per-chatroom message
+ * watcher (`useHandoffNotification`) is deleted, and `ConversationPanel` does
+ * not deliver a notification or a sound.
  *
  * Rules:
  *

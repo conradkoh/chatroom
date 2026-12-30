@@ -135,7 +135,8 @@ exposes one combined handoff target list to the global listener
 global listener is the single delivery owner: it delivers one notification and
 one sound for each completed handoff-to-user, main or ephemeral, including the
 open chatroom. `ConversationPanel` does not deliver a notification or a sound,
-and `useHandoffNotification` is de-scoped. If the owned-child read fails,
+and the per-chatroom message watcher (`useHandoffNotification`) is deleted. If
+the owned-child read fails,
 main-room notifications continue.
 
 - **Visible-tab rule.** Tab visibility does not suppress a notification. A
