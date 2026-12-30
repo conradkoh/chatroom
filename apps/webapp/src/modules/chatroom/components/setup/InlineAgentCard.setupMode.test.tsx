@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import React, { useRef, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { SetupPresetOverride } from './setupPresetApply';
 import type { AgentConfig, MachineInfo, SendCommandFn } from '../../types/machine';
 import { AgentControlDataProvider } from '../AgentPanel/AgentControlDataContext';
 import { InlineAgentCard } from '../AgentPanel/InlineAgentCard';
@@ -236,7 +237,7 @@ function OverrideSetupCard({
   override,
   onConfig,
 }: {
-  override?: { agentHarness: string; model: string; nonce: number };
+  override?: SetupPresetOverride;
   onConfig?: (harness: string | null, model: string | null) => void;
 }) {
   return (
@@ -289,7 +290,11 @@ describe('InlineAgentCard setup preset override', () => {
 
   it('keeps a manual harness change after the override when the same nonce re-renders, and reapplies when the nonce increments', async () => {
     const onConfig = vi.fn();
-    const override = { agentHarness: 'opencode-sdk', model: 'opencode/claude-sonnet', nonce: 1 };
+    const override: SetupPresetOverride = {
+      agentHarness: 'opencode-sdk',
+      model: 'opencode/claude-sonnet',
+      nonce: 1,
+    };
     const { rerender } = render(<OverrideSetupCard override={override} onConfig={onConfig} />);
 
     await waitFor(() =>

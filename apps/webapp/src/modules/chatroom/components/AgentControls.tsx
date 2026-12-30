@@ -28,6 +28,7 @@ import { useRemoteTabModel } from './agent-controls/useRemoteTabModel';
 import { useSelectionHandlers } from './agent-controls/useSelectionHandlers';
 import { PromptViewerModal, toTitleCase } from './AgentPanel/PromptViewerModal';
 import { CopyButton } from './CopyButton';
+import type { SetupPresetOverride } from './setup/setupPresetApply';
 import type { MachineConnectivity } from '../../../hooks/useDaemonConnectivity';
 import { useMachineConfigFavorites } from '../features/machine-config/hooks/useMachineConfigFavorites';
 import { useMachineConfigUsage } from '../features/machine-config/hooks/useMachineConfigUsage';
@@ -357,7 +358,7 @@ export function useAgentControls({
    */
   defaultHarnessAllowed?: boolean;
   /** Setup mode only: preset-picked harness and model for this card. Applied once per nonce. */
-  setupPresetOverride?: { agentHarness: string; model: string; nonce: number };
+  setupPresetOverride?: SetupPresetOverride;
 }) {
   const { requestAgentStop } = useAgentStop();
   // Snapshot teamConfigHarness at mount — used as a seeding hint during initialization only
@@ -556,7 +557,7 @@ export function useAgentControls({
     lastPresetNonceRef.current = setupPresetOverride.nonce;
     harnessTouchedRef.current = true;
     // eslint-disable-next-line react-you-might-not-need-an-effect/no-derived-state -- intentional: a setup preset pick is an external event that must write the card selection once per nonce
-    setSelectedHarness(setupPresetOverride.agentHarness as AgentHarness);
+    setSelectedHarness(setupPresetOverride.agentHarness);
     // eslint-disable-next-line react-you-might-not-need-an-effect/no-derived-state -- intentional: a setup preset pick is an external event that must write the card selection once per nonce
     setUserModelByHarness((prev) => ({
       ...prev,

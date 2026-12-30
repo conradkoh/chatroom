@@ -8,21 +8,35 @@
  * offers its (trimmed) model. Anything else keeps the card's current setup.
  */
 
+import type { AgentHarness } from '../../types/machine';
+
 export interface SetupPresetEntryInput {
   role: string;
   agentHarness: string;
   model: string;
 }
 
-export interface SetupPresetOverride {
+/** One preset entry that may be pushed into a setup card, in rolesToShow casing. */
+export interface SetupPresetApplicableEntry {
+  role: string;
   agentHarness: string;
+  model: string;
+}
+
+/**
+ * The preset pick pushed into one card. `agentHarness` is an `AgentHarness`, not a plain
+ * string: the caller builds this only from partition overrides, which proved the harness
+ * is in the locked machine's reported list. `nonce` applies the pick once per pick.
+ */
+export interface SetupPresetOverride {
+  agentHarness: AgentHarness;
   model: string;
   nonce: number;
 }
 
 export interface SetupPresetPartition {
   /** Entries to push into cards, in rolesToShow order. Role uses rolesToShow casing. */
-  overrides: { role: string; agentHarness: string; model: string }[];
+  overrides: SetupPresetApplicableEntry[];
   appliedRoles: string[];
   /** In-team roles whose harness or model is unavailable on the locked machine. */
   unavailableRoles: string[];
@@ -71,7 +85,7 @@ export function partitionSetupPresetEntries(args: {
   }
 
   const entryKeys = new Set<string>();
-  const applicable = new Map<string, { role: string; agentHarness: string; model: string }>();
+  const applicable = new Map<string, SetupPresetApplicableEntry>();
 
   for (const entry of entries) {
     const canonical = canonicalRole(entry.role, rolesToShow);
@@ -101,7 +115,7 @@ export function partitionSetupPresetEntries(args: {
 
   const overrides = rolesToShow
     .map((role) => applicable.get(roleKey(role)))
-    .filter((entry): entry is { role: string; agentHarness: string; model: string } => !!entry);
+    .filter((entry): entry is SetupPresetApplicableEntry => !!entry);
   const unavailableRoles = rolesToShow.filter((role) => unavailableKeys.has(roleKey(role)));
   const omittedRoles = rolesToShow.filter((role) => !entryKeys.has(roleKey(role)));
 
@@ -159,16 +173,17 @@ export function describeSetupPresetResult(args: {
 
 // fallow-ignore-next-line complexity
 export function isSetupPresetModified(args: {
-  appliedEntries: readonly { role: string; agentHarness: string; model: string }[];
+  appliedEntries: readonly SetupPresetApplicableEntry[];
   roleConfigs: ReadonlyMap<string, { harness: string; model: string }>;
 }): boolean {
   const { appliedEntries, roleConfigs } = args;
+  // Cards report configs under their rolesToShow casing; index them by the same
+  // trimmed, lower-cased key the partition uses, so one lookup serves every entry.
+  const configByRoleKey = new Map(
+    [...roleConfigs.entries()].map(([role, config]) => [roleKey(role), config])
+  );
   for (const entry of appliedEntries) {
-    const key = roleKey(entry.role);
-    const config =
-      roleConfigs.get(entry.role) ??
-      roleConfigs.get(key) ??
-      [...roleConfigs.entries()].find(([candidate]) => roleKey(candidate) === key)?.[1];
+    const config = configByRoleKey.get(roleKey(entry.role));
     if (!config) return true;
     if (config.harness !== entry.agentHarness) return true;
     if (config.model.trim() !== entry.model.trim()) return true;

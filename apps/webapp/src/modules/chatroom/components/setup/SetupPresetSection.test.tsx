@@ -145,7 +145,7 @@ describe('SetupPresetSection states', () => {
       summary: {
         tone: 'error',
         message: 'Could not load preset "Deep work".',
-        canRetry: true,
+        action: 'retry',
       },
     });
     const summary = screen.getByTestId('setup-preset-summary');
@@ -162,7 +162,7 @@ describe('SetupPresetSection states', () => {
       summary: {
         tone: 'error',
         message: 'Preset "Deep work" is no longer available.',
-        canDismiss: true,
+        action: 'dismiss',
       },
     });
     expect(screen.getByTestId('setup-preset-summary')).toHaveTextContent(

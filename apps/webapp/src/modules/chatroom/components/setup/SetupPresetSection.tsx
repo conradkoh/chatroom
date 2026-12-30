@@ -19,10 +19,8 @@ export type SetupPresetSectionState = 'loading' | 'unavailable' | 'ready';
 export interface SetupPresetSummaryModel {
   tone: 'success' | 'warning' | 'error';
   message: string;
-  /** Present only in the plan-error state. */
-  canRetry?: boolean;
-  /** Present only in the plan-gone state. */
-  canDismiss?: boolean;
+  /** The one recovery action for this summary: Retry in the plan-error state, Dismiss in the plan-gone state. Absent otherwise. */
+  action?: 'retry' | 'dismiss';
 }
 
 export interface SetupPresetSectionProps {
@@ -165,7 +163,7 @@ export function SetupPresetSection(props: SetupPresetSectionProps) {
           >
             {props.summary.message}
           </p>
-          {props.summary.canRetry ? (
+          {props.summary.action === 'retry' ? (
             <button
               type="button"
               data-testid="setup-preset-retry"
@@ -175,7 +173,7 @@ export function SetupPresetSection(props: SetupPresetSectionProps) {
               Retry
             </button>
           ) : null}
-          {props.summary.canDismiss ? (
+          {props.summary.action === 'dismiss' ? (
             <button
               type="button"
               data-testid="setup-preset-dismiss"

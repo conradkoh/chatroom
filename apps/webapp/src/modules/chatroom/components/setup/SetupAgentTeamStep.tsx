@@ -9,6 +9,7 @@ import {
   describeSetupPresetResult,
   isSetupPresetModified,
   partitionSetupPresetEntries,
+  type SetupPresetApplicableEntry,
   type SetupPresetEntryInput,
   type SetupPresetOverride,
 } from './setupPresetApply';
@@ -21,10 +22,7 @@ import {
   useAgentModelPresets,
   type AgentModelPresetTarget,
 } from '../../features/model-presets/hooks/useAgentModelPresets';
-import type {
-  AgentModelPresetPreviewResult,
-  AgentModelPresetPreviewSlot,
-} from '../../features/model-presets/types/modelPresets';
+import type { AgentModelPresetPreviewResult } from '../../features/model-presets/types/modelPresets';
 import type {
   MachineInfo,
   UserMachine,
@@ -163,9 +161,7 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
   const [failedPreset, setFailedPreset] = useState<SelectedSetupPreset | null>(null);
   const [planNonce, setPlanNonce] = useState(0);
   const [appliedPreset, setAppliedPreset] = useState<SelectedSetupPreset | null>(null);
-  const [appliedEntries, setAppliedEntries] = useState<
-    readonly { role: string; agentHarness: string; model: string }[]
-  >([]);
+  const [appliedEntries, setAppliedEntries] = useState<readonly SetupPresetApplicableEntry[]>([]);
   const [presetOverrides, setPresetOverrides] = useState<Map<string, SetupPresetOverride>>(
     () => new Map()
   );
@@ -288,14 +284,14 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
         setPresetSummary({
           tone: 'error',
           message: `Could not load preset "${pending.name}".`,
-          canRetry: true,
+          action: 'retry',
         });
         return;
       }
       if (outcome.kind === 'unavailable') {
         setFailedPreset(pending);
         setPendingPreset(null);
-        setPresetSummary({ tone: 'error', message: outcome.message, canRetry: true });
+        setPresetSummary({ tone: 'error', message: outcome.message, action: 'retry' });
         return;
       }
       const plan = outcome.plan;
@@ -304,25 +300,19 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
         setPresetSummary({
           tone: 'error',
           message: `Preset "${pending.name}" is no longer available.`,
-          canDismiss: true,
+          action: 'dismiss',
         });
         return;
       }
       const entries: SetupPresetEntryInput[] = plan.slots
-        .filter((slot: AgentModelPresetPreviewSlot) => slot.kind !== 'failed')
-        .map((slot: AgentModelPresetPreviewSlot) => slot.entry);
+        .filter((slot) => slot.kind !== 'failed')
+        .map((slot) => slot.entry);
       const ignoredRoles = plan.slots
-        .filter(
-          (slot: AgentModelPresetPreviewSlot) =>
-            slot.kind === 'failed' && slot.reason?.code === 'role_not_in_team'
-        )
-        .map((slot: AgentModelPresetPreviewSlot) => slot.role);
+        .filter((slot) => slot.kind === 'failed' && slot.reason?.code === 'role_not_in_team')
+        .map((slot) => slot.role);
       const unavailableRoles = plan.slots
-        .filter(
-          (slot: AgentModelPresetPreviewSlot) =>
-            slot.kind === 'failed' && slot.reason?.code !== 'role_not_in_team'
-        )
-        .map((slot: AgentModelPresetPreviewSlot) => slot.role);
+        .filter((slot) => slot.kind === 'failed' && slot.reason?.code !== 'role_not_in_team')
+        .map((slot) => slot.role);
       const partition = partitionSetupPresetEntries({
         entries,
         ignoredRoles,
@@ -337,7 +327,13 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
         new Map(
           partition.overrides.map((entry) => [
             entry.role.toLowerCase(),
-            { agentHarness: entry.agentHarness, model: entry.model, nonce },
+            // Partition proved this harness is in reportedHarnesses (AgentHarness[]),
+            // so the string entry can enter the override as an AgentHarness here.
+            {
+              agentHarness: entry.agentHarness as AgentHarness,
+              model: entry.model,
+              nonce,
+            },
           ])
         )
       );

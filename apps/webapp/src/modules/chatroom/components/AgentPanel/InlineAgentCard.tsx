@@ -22,6 +22,7 @@ import {
   type WorkspaceAgentStatus,
 } from '../../hooks/useWorkspaceAgentQueries';
 import { useChatroomWorkspaces } from '../../workspace/hooks/useChatroomWorkspaces';
+import type { SetupPresetOverride } from '../setup/setupPresetApply';
 
 import { getDaemonStartCommand } from '@/lib/environment';
 
@@ -81,7 +82,7 @@ export interface InlineAgentCardProps {
   harnessesLoading?: boolean;
   onSetupConfigChange?: (harness: AgentHarness | null, model: string | null) => void;
   /** Setup mode only: preset-picked harness and model for this card. Applied once per nonce. */
-  setupPresetOverride?: { agentHarness: string; model: string; nonce: number };
+  setupPresetOverride?: SetupPresetOverride;
   teamId?: string;
 }
 
