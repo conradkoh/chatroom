@@ -94,17 +94,19 @@ async function writePreset(seeded: Seeded, name: string) {
 
 async function editorSeeds(
   seeded: Seeded,
-  presetId?: PresetId,
-  chatroomId = seeded.chatroomId,
-  workspaceId = seeded.workspaceId,
-  seedFromCurrent = false
+  options: {
+    presetId?: PresetId;
+    chatroomId?: ChatroomId;
+    workspaceId?: WorkspaceId;
+    seedFromCurrent?: boolean;
+  } = {}
 ) {
   return t.query(api.agentModelPresets.getAgentModelPresetEditorSeeds, {
     sessionId: seeded.sessionId as never,
-    chatroomId,
-    workspaceId,
-    ...(presetId === undefined ? {} : { presetId }),
-    ...(seedFromCurrent ? { seedFromCurrent: true } : {}),
+    chatroomId: options.chatroomId ?? seeded.chatroomId,
+    workspaceId: options.workspaceId ?? seeded.workspaceId,
+    ...(options.presetId === undefined ? {} : { presetId: options.presetId }),
+    ...(options.seedFromCurrent === undefined ? {} : { seedFromCurrent: options.seedFromCurrent }),
   });
 }
 
@@ -851,7 +853,7 @@ describe('agent model presets: editor seeds', () => {
       ctx.db.patch('chatroom_agentLastSentLaunchRequests', builder._id, { agentType: 'custom' })
     );
 
-    const result = await editorSeeds(seeded, presetId);
+    const result = await editorSeeds(seeded, { presetId });
 
     expect(result.machineId).toBe(seeded.machineId);
     expect(result.preset).toEqual({
@@ -880,6 +882,12 @@ describe('agent model presets: editor seeds', () => {
       agentHarness: '',
       model: '',
       optional: false,
+    });
+
+    // An explicit false keeps stored-entry seeding, like an omitted flag.
+    const explicit = await editorSeeds(seeded, { presetId, seedFromCurrent: false });
+    expect(explicit.seeds.find((seed) => seed.role === 'coordinator')).toMatchObject({
+      model: 'opencode/stored',
     });
   });
 
@@ -912,7 +920,7 @@ describe('agent model presets: editor seeds', () => {
       ctx.db.patch('chatroom_agentLastSentLaunchRequests', builder._id, { agentType: 'custom' })
     );
 
-    const result = await editorSeeds(seeded, presetId, seeded.chatroomId, seeded.workspaceId, true);
+    const result = await editorSeeds(seeded, { presetId, seedFromCurrent: true });
 
     expect(result.preset).toEqual({ presetId, name: 'Deep work', updatedAt: rowBefore.updatedAt });
     const byRole = new Map(result.seeds.map((seed) => [seed.role, seed] as const));
@@ -946,21 +954,27 @@ describe('agent model presets: editor seeds', () => {
     const written = await writePreset(other, 'Not yours');
     const presetId = (written as { presetId: PresetId }).presetId;
 
-    const result = await editorSeeds(seeded, presetId);
+    const result = await editorSeeds(seeded, { presetId });
 
-    expect(result).toEqual({
+    const expected = {
       machineId: null,
       preset: null,
       seeds: [],
       unavailable: { code: 'preset_not_found', message: 'This preset is no longer available.' },
-    });
+    };
+    expect(result).toEqual(expected);
+    // The seed source does not bypass the stale-preset check.
+    expect(await editorSeeds(seeded, { presetId, seedFromCurrent: true })).toEqual(expected);
   });
 
   test('a workspace outside the chatroom returns the scope unavailable reason', async () => {
     const seeded = await seedTrio('preset-editor-seeds-scope');
     const other = await seedTrio('preset-editor-seeds-scope-other');
 
-    const result = await editorSeeds(seeded, undefined, seeded.chatroomId, other.workspaceId);
+    const result = await editorSeeds(seeded, {
+      chatroomId: seeded.chatroomId,
+      workspaceId: other.workspaceId,
+    });
 
     expect(result.machineId).toBeNull();
     expect(result.preset).toBeNull();
