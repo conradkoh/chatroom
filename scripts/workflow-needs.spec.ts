@@ -294,13 +294,19 @@ describe('deploy-prod workflow wiring', () => {
 
   it('builds prebuilt Vercel artifacts and uploads them for the deploy job', () => {
     const runs = repoJobStepRuns('deploy-prod.yml', 'build_frontend');
-    expect(runs.some((run) => run.includes('vercel build --prod'))).toBe(true);
-    // No --output override: the CLI default writes apps/webapp/.vercel/output,
-    // which is where `vercel deploy --prebuilt` looks (project root directory).
-    // Token-level check: 'apps/webapp/.vercel/output' contains '.vercel/output'.
-    const tokens = runs.flatMap((run) => run.split(/\s+/));
-    expect(tokens).not.toContain('--output');
-    expect(tokens).toContain('apps/webapp/.vercel/output');
+    const buildRun = runs.find((run) => run.includes('vercel build --prod'));
+    expect(buildRun).toBeDefined();
+    // No --output override, in either form: the CLI default writes
+    // apps/webapp/.vercel/output, which is where `vercel deploy --prebuilt`
+    // looks (project root directory). Pin the tar step, not any run:
+    // 'apps/webapp/.vercel/output' contains '.vercel/output' as a substring.
+    const buildTokens = (buildRun ?? '').split(/\s+/);
+    expect(buildTokens.some((token) => token.startsWith('--output'))).toBe(false);
+    const packageRun = runs.find((run) => run.includes('vercel-prebuilt.tgz'));
+    expect(packageRun).toBeDefined();
+    const packageTokens = (packageRun ?? '').split(/\s+/);
+    expect(packageTokens).toContain('apps/webapp/.vercel/output');
+    expect(packageTokens).not.toContain('.vercel/output');
     expect(runs.some((run) => run.includes('vercel-prebuilt.tgz'))).toBe(true);
     expect(repoJobStepUses('deploy-prod.yml', 'build_frontend')).toContain(
       'actions/upload-artifact@v4'
