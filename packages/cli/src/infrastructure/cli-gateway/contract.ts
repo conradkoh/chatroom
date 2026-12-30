@@ -56,7 +56,7 @@ export interface HandoffGatewayOps {
 // ─── Task read ──────────────────────────────────────────────────────────────
 
 /** Task status a read can return. */
-export const taskReadStatusSchema = z.enum(['pending', 'acknowledged', 'in_progress']);
+const taskReadStatusSchema = z.enum(['pending', 'acknowledged', 'in_progress']);
 export type TaskReadStatus = z.infer<typeof taskReadStatusSchema>;
 
 /** One `cli.taskRead` request from the CLI. */
@@ -72,7 +72,7 @@ export type CliTaskReadRequest = z.infer<typeof cliTaskReadRequestSchema>;
  * Task view one `cli.taskRead` response carries. Unknown keys are stripped at
  * the boundary, so the inner code sees only the parsed contract.
  */
-export const cliTaskReadResultSchema = z.object({
+const cliTaskReadResultSchema = z.object({
   taskId: z.string(),
   status: taskReadStatusSchema,
   content: z.string(),

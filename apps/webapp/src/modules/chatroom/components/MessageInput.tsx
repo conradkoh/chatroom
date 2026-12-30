@@ -725,6 +725,7 @@ export function MessageInput({
             <AttachedCodeSketchChip
               key={s.id}
               mode="editable"
+              draftId={s.id}
               name={s.name}
               fileCount={s.fileCount}
               contentChars={s.contentChars}

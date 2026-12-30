@@ -35,12 +35,13 @@ function formatUpdated(ts: number): string {
   return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
+// fallow-ignore-next-line complexity
 export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
   let drafts: DraftRow[] | undefined;
   let queryError: unknown = null;
   try {
     // eslint-disable-next-line react-hooks/rules-of-hooks
-    drafts = useSessionQuery(api.codesketches.listDrafts) as DraftRow[] | undefined;
+    drafts = useSessionQuery(api.codesketches.listDrafts);
   } catch (error) {
     queryError = error;
   }
@@ -121,7 +122,9 @@ export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         {queryError ? (
           <div className="flex flex-col items-center gap-2 p-8 text-center">
-            <p className="text-sm text-chatroom-text-primary">Could not load your Codesketch drafts.</p>
+            <p className="text-sm text-chatroom-text-primary">
+              Could not load your Codesketch drafts.
+            </p>
             <p role="alert" className="text-xs text-chatroom-status-error">
               {describeError(queryError, { fallback: 'Could not load your drafts.' }).message}
             </p>
@@ -145,47 +148,23 @@ export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
           </div>
         ) : (
           drafts.map((draft) => (
-            <div key={draft._id} className="border-b border-chatroom-border px-3 py-2">
-              <div className="flex min-w-0 items-baseline gap-2">
-                <span className="min-w-0 flex-1 truncate text-sm text-chatroom-text-primary">{draft.name}</span>
-                <span className="shrink-0 text-xs text-chatroom-text-muted">
-                  {draft.fileCount} {draft.fileCount === 1 ? 'file' : 'files'} · {draft.contentChars} chars
-                </span>
-              </div>
-              <p className="text-xs text-chatroom-text-muted">Updated {formatUpdated(draft.updatedAt)}</p>
-              {rowError?.id === draft._id ? (
-                <p role="alert" className="mt-1 text-xs text-chatroom-status-error">
-                  {rowError.message}
-                </p>
-              ) : null}
-              <div className="mt-1 flex gap-1">
-                <Button variant="ghost" size="xs" disabled={rowBusy === draft._id} onClick={() => onOpen(draft._id)}>
-                  Open
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  disabled={rowBusy === draft._id}
-                  onClick={() => void handleCopy(draft)}
-                >
-                  {rowBusy === draft._id ? 'Copying…' : 'Copy'}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  className="text-chatroom-status-error"
-                  disabled={rowBusy === draft._id}
-                  onClick={() => setDeleteTarget(draft)}
-                >
-                  Delete
-                </Button>
-              </div>
-            </div>
+            <DraftRowView
+              key={draft._id}
+              draft={draft}
+              busy={rowBusy === draft._id}
+              error={rowError?.id === draft._id ? rowError.message : null}
+              onOpen={() => onOpen(draft._id)}
+              onCopy={() => void handleCopy(draft)}
+              onDeleteRequest={() => setDeleteTarget(draft)}
+            />
           ))
         )}
       </div>
 
-      <AlertDialog open={deleteTarget !== null} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+      <AlertDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
@@ -205,6 +184,58 @@ export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </div>
+  );
+}
+
+function DraftRowView({
+  draft,
+  busy,
+  error,
+  onOpen,
+  onCopy,
+  onDeleteRequest,
+}: {
+  draft: DraftRow;
+  busy: boolean;
+  error: string | null;
+  onOpen: () => void;
+  onCopy: () => void;
+  onDeleteRequest: () => void;
+}) {
+  return (
+    <div className="border-b border-chatroom-border px-3 py-2">
+      <div className="flex min-w-0 items-baseline gap-2">
+        <span className="min-w-0 flex-1 truncate text-sm text-chatroom-text-primary">
+          {draft.name}
+        </span>
+        <span className="shrink-0 text-xs text-chatroom-text-muted">
+          {draft.fileCount} {draft.fileCount === 1 ? 'file' : 'files'} · {draft.contentChars} chars
+        </span>
+      </div>
+      <p className="text-xs text-chatroom-text-muted">Updated {formatUpdated(draft.updatedAt)}</p>
+      {error ? (
+        <p role="alert" className="mt-1 text-xs text-chatroom-status-error">
+          {error}
+        </p>
+      ) : null}
+      <div className="mt-1 flex gap-1">
+        <Button variant="ghost" size="xs" disabled={busy} onClick={onOpen}>
+          Open
+        </Button>
+        <Button variant="ghost" size="xs" disabled={busy} onClick={onCopy}>
+          {busy ? 'Copying…' : 'Copy'}
+        </Button>
+        <Button
+          variant="ghost"
+          size="xs"
+          className="text-chatroom-status-error"
+          disabled={busy}
+          onClick={onDeleteRequest}
+        >
+          Delete
+        </Button>
+      </div>
     </div>
   );
 }

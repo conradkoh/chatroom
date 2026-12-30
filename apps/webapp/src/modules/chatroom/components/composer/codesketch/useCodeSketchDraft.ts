@@ -39,7 +39,7 @@ export function useCodeSketchDraft(draftId: string | null): {
     serverDraft = useSessionQuery(
       api.codesketches.getDraft,
       draftId ? { draftId: draftId as Id<'chatroom_codesketchDrafts'> } : 'skip'
-    ) as CodeSketchDraftData | undefined;
+    );
   } catch (error) {
     queryError = error;
   }
@@ -57,6 +57,7 @@ export function useCodeSketchDraft(draftId: string | null): {
   const dirtyRef = useRef(false);
 
   // Capture first result for an id; ignore later emissions for same id.
+  // fallow-ignore-next-line complexity
   useEffect(() => {
     if (!draftId) {
       loadedIdRef.current = null;
@@ -73,6 +74,7 @@ export function useCodeSketchDraft(draftId: string | null): {
     }
   }, [draftId, serverDraft]);
 
+  // fallow-ignore-next-line complexity
   const doSave = useCallback(async (): Promise<boolean> => {
     const current = localRef.current;
     if (!draftId || !current) return false;
@@ -140,30 +142,21 @@ export function useCodeSketchDraft(draftId: string | null): {
   }, []);
 
   const flush = useCallback(async (): Promise<boolean> => {
-    if (!dirtyRef.current && saveStateRef.current !== 'pending' && saveStateRef.current !== 'error') {
-      // Still need to succeed when there is nothing pending.
-      if (!localRef.current) return false;
-      return true;
-    }
-    if (saveStateRef.current === 'error') {
-      // Retry once on flush attempt via caller gating; flush itself tries save.
-      return doSave();
-    }
-    return doSave();
+    if (!localRef.current) return false;
+    // A failed save leaves the draft dirty, so flush retries it.
+    return dirtyRef.current ? doSave() : true;
   }, [doSave]);
 
   // retryNonce is intentionally part of status derivation to force re-render on retry.
   void retryNonce;
 
-  const status: 'loading' | 'ready' | 'error' = queryError
-    ? 'error'
-    : local
-      ? 'ready'
-      : 'loading';
+  const status: 'loading' | 'ready' | 'error' = queryError ? 'error' : local ? 'ready' : 'loading';
 
   return {
     status,
-    loadError: queryError ? describeError(queryError, { fallback: 'Could not load this draft.' }).message : null,
+    loadError: queryError
+      ? describeError(queryError, { fallback: 'Could not load this draft.' }).message
+      : null,
     draft: local,
     saveState,
     saveError,

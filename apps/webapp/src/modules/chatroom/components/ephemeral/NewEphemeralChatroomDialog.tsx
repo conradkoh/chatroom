@@ -156,7 +156,9 @@ function NewEphemeralChatroomForm({
   const [text, setText] = useState('');
   const [sketchOpen, setSketchOpen] = useState(false);
   const [codeSketchOpen, setCodeSketchOpen] = useState(false);
-  const [attachedSketches, setAttachedSketches] = useState<{ id: string; name: string; fileCount: number; contentChars: number }[]>([]);
+  const [attachedSketches, setAttachedSketches] = useState<
+    { id: string; name: string; fileCount: number; contentChars: number }[]
+  >([]);
   const { feedback, error: showError, clear: clearFeedback } = useFeedback();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const createEphemeralChatroom = useSessionMutation(api.chatrooms.createEphemeralChatroom);
@@ -230,7 +232,16 @@ function NewEphemeralChatroomForm({
       setBusy(false);
       showError(CREATE_FAILED_COPY);
     }
-  }, [attachedSketches, canSubmit, clearFeedback, createChild, onCreated, setBusy, showError, text]);
+  }, [
+    attachedSketches,
+    canSubmit,
+    clearFeedback,
+    createChild,
+    onCreated,
+    setBusy,
+    showError,
+    text,
+  ]);
 
   /** Dismissing a failed job also removes its reference text, so the message keeps no dead path. */
   const handleDismissUpload = useCallback(
@@ -298,6 +309,7 @@ function NewEphemeralChatroomForm({
               <AttachedCodeSketchChip
                 key={s.id}
                 mode="editable"
+                draftId={s.id}
                 name={s.name}
                 fileCount={s.fileCount}
                 contentChars={s.contentChars}
