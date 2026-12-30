@@ -2,7 +2,7 @@
  * Regression test: a loaded chatroom with no valid workspace must still show
  * the bottom bar with a call to action to link a workspace.
  */
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -73,5 +73,43 @@ describe('WorkspaceBottomBar with no workspace connected', () => {
     });
     await user.click(cta);
     expect(screen.getByTestId('switch-dialog-stub')).toBeInTheDocument();
+  });
+
+  it('shows the connect call to action on mobile too', async () => {
+    mockUseIsDesktop.mockReturnValue(false);
+    const user = userEvent.setup();
+    render(<WorkspaceBottomBar />);
+
+    expect(screen.getByTestId('workspace-bottom-bar')).toBeInTheDocument();
+    const cta = screen.getByTestId('connect-workspace-action');
+    expect(cta).toHaveTextContent('Connect a workspace');
+    await user.click(cta);
+    expect(screen.getByTestId('switch-dialog-stub')).toBeInTheDocument();
+  });
+
+  it('renders nothing while the workspace list is loading', () => {
+    mockUseChatroomWorkspace.mockReturnValue({
+      chatroomId: 'chatroom-1',
+      workspaces: [],
+      activeWorkspace: null,
+      isLoading: true,
+      setPrimaryWorkspace: vi.fn().mockResolvedValue(undefined),
+      removeWorkspace: vi.fn().mockResolvedValue(undefined),
+      switchWorkspace: vi.fn(),
+    });
+    render(<WorkspaceBottomBar />);
+
+    expect(screen.queryByTestId('workspace-bottom-bar')).not.toBeInTheDocument();
+  });
+
+  it('returns focus to the connect call to action when the dialog closes', async () => {
+    const user = userEvent.setup();
+    render(<WorkspaceBottomBar />);
+
+    const cta = screen.getByTestId('connect-workspace-action');
+    await user.click(cta);
+    await user.click(screen.getByRole('button', { name: 'close-switch' }));
+
+    await waitFor(() => expect(document.activeElement).toBe(cta));
   });
 });
