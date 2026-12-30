@@ -46,6 +46,8 @@ export interface HandoffNotificationTarget {
   name?: string;
   teamName?: string;
   hasUnreadHandoff: boolean;
+  /** Server time of the last done event. Absent when none. */
+  handoffEventAt?: number;
   /** Ephemeral child targets only. Parent display name; absent when the parent has no name. */
   parentName?: string;
   /** Ephemeral child targets only. Raw branch of the child's primary workspace; absent when unknown. */
@@ -67,6 +69,8 @@ interface MainListingValue {
   isLoading: boolean;
   /** Internal join input from listUnreadStatus. */
   unreadHandoffByChatroomId: ReadonlyMap<string, boolean> | undefined;
+  /** Internal join input from listUnreadStatus: chatroom id to last done event time. */
+  handoffEventAtByChatroomId: ReadonlyMap<string, number> | undefined;
 }
 
 interface ChatroomListingContextValue {
@@ -101,10 +105,14 @@ function groupByParent(
   return byParent;
 }
 
-function toMainTarget(room: ChatroomWithStatus): HandoffNotificationTarget {
+function toMainTarget(
+  room: ChatroomWithStatus,
+  handoffEventAt: number | undefined
+): HandoffNotificationTarget {
   return {
     _id: room._id,
     hasUnreadHandoff: room.hasUnreadHandoff,
+    ...(handoffEventAt === undefined ? {} : { handoffEventAt }),
     ...(room.name === undefined ? {} : { name: room.name }),
     ...(room.teamName === undefined ? {} : { teamName: room.teamName }),
   };
@@ -113,12 +121,15 @@ function toMainTarget(room: ChatroomWithStatus): HandoffNotificationTarget {
 function toChildTarget(
   child: ListedEphemeralChild,
   unreadHandoffByChatroomId: ReadonlyMap<string, boolean>,
+  handoffEventAtByChatroomId: ReadonlyMap<string, number>,
   parentNameByChatroomId: ReadonlyMap<string, string | undefined>
 ): HandoffNotificationTarget {
   const parentName = parentNameByChatroomId.get(child.parentChatroomId);
+  const handoffEventAt = handoffEventAtByChatroomId.get(child.chatroomId);
   return {
     _id: child.chatroomId,
     hasUnreadHandoff: unreadHandoffByChatroomId.get(child.chatroomId) ?? false,
+    ...(handoffEventAt === undefined ? {} : { handoffEventAt }),
     ...(child.name === undefined ? {} : { name: child.name }),
     ...(child.branch === undefined ? {} : { branch: child.branch }),
     ...(child.effectiveSensitive ? { sensitive: true } : {}),
@@ -178,6 +189,16 @@ function useMainListingValue(): MainListingValue {
     return new Map(unreadStatus.map((u) => [u.chatroomId, u.hasUnreadHandoff ?? false]));
   }, [unreadStatus]);
 
+  // Last done event time per chatroom, for the notification targets.
+  const handoffEventAtByChatroomId = useMemo<Map<string, number> | undefined>(() => {
+    if (unreadStatus === undefined) return undefined;
+    const byId = new Map<string, number>();
+    for (const row of unreadStatus) {
+      if (row.handoffEventAt !== undefined) byId.set(row.chatroomId, row.handoffEventAt);
+    }
+    return byId;
+  }, [unreadStatus]);
+
   // Merge listing subscriptions. Chatroom status is intentionally separate so one status change
   // does not rebuild every listing item.
   const chatrooms = useMemo<ChatroomWithStatus[] | undefined>(() => {
@@ -208,8 +229,9 @@ function useMainListingValue(): MainListingValue {
       chatrooms,
       isLoading: chatrooms === undefined,
       unreadHandoffByChatroomId,
+      handoffEventAtByChatroomId,
     }),
-    [chatrooms, unreadHandoffByChatroomId]
+    [chatrooms, unreadHandoffByChatroomId, handoffEventAtByChatroomId]
   );
 }
 
@@ -239,18 +261,28 @@ function ListingWithChildren({
     if (
       value.chatrooms === undefined ||
       value.unreadHandoffByChatroomId === undefined ||
+      value.handoffEventAtByChatroomId === undefined ||
       ephemeralChildren === undefined
     ) {
       return undefined;
     }
     const unreadHandoff = value.unreadHandoffByChatroomId;
+    const handoffEventAtByChatroomId = value.handoffEventAtByChatroomId;
     return [
-      ...value.chatrooms.map(toMainTarget),
+      ...value.chatrooms.map((room) =>
+        toMainTarget(room, handoffEventAtByChatroomId.get(room._id))
+      ),
       ...ephemeralChildren.map((child) =>
-        toChildTarget(child, unreadHandoff, parentNameByChatroomId)
+        toChildTarget(child, unreadHandoff, handoffEventAtByChatroomId, parentNameByChatroomId)
       ),
     ];
-  }, [value.chatrooms, value.unreadHandoffByChatroomId, ephemeralChildren, parentNameByChatroomId]);
+  }, [
+    value.chatrooms,
+    value.unreadHandoffByChatroomId,
+    value.handoffEventAtByChatroomId,
+    ephemeralChildren,
+    parentNameByChatroomId,
+  ]);
 
   const contextValue = useMemo<ChatroomListingContextValue>(
     () => ({
@@ -280,8 +312,11 @@ function ListingWithChildren({
 /** The degraded drawing when the owned-child read throws: main rooms only. */
 function MainOnlyProvider({ value, children }: { value: MainListingValue; children: ReactNode }) {
   const handoffNotificationTargets = useMemo(
-    () => value.chatrooms?.map(toMainTarget),
-    [value.chatrooms]
+    () =>
+      value.chatrooms?.map((room) =>
+        toMainTarget(room, value.handoffEventAtByChatroomId?.get(room._id))
+      ),
+    [value.chatrooms, value.handoffEventAtByChatroomId]
   );
 
   const contextValue = useMemo<ChatroomListingContextValue>(

@@ -42,6 +42,7 @@ import { WorkspaceTaskInboxEventType } from '../../entities/chatroom-workspace-t
 import { TERMINAL_TASK_STATUSES } from '../../entities/task';
 import type { TaskTransitionSource } from '../../entities/task-status-signal';
 import { requestEphemeralAgentRelease } from '../agent/request-ephemeral-agent-release';
+import { recordDoneEventOnQueueEmpty, type QueueEmptyCause } from '../chatroom/unread-status';
 import { writeWorkspaceTaskInboxEvent } from '../machine/write-workspace-task-inbox-event';
 
 // ============================================================================
@@ -93,6 +94,13 @@ export interface TransitionTaskOptions {
    * rerouting a task cannot itself wake a daemon.
    */
   skipWorkspaceTaskInbox?: boolean | undefined;
+
+  /**
+   * Who caused a terminal transition that empties the work queue. `'user'` (the
+   * default) resolves a pending handoff only. `'agent'` also records a done event
+   * with no pending handoff. A daemon completion uses `applyTaskProjection`.
+   */
+  doneEventCause?: QueueEmptyCause | undefined;
 }
 
 // ============================================================================
@@ -167,6 +175,7 @@ export async function transitionTask(
       if (!options?.skipAutoPromotion) {
         await autoPromoteUnplacedRoom(ctx, task.chatroomId);
       }
+      await recordDoneEventOnQueueEmpty(ctx, task.chatroomId, options?.doneEventCause ?? 'user');
     }
   }
 

@@ -128,13 +128,49 @@ a chatroom changes the room row.
 ## Task-completion notifications
 
 Ephemeral children use the same task-completion browser notification and sound
-as main chatrooms. The listing context joins `hasUnreadHandoff` from
-`chatrooms.listUnreadStatus` onto owned children and exposes one combined
-handoff target list to the global listener and the conversation panel. It waits
-for the main and owned-child reads before taking the first baseline, so an
-already-unread child on page load does not notify. A later handoff in a main or
-ephemeral chatroom does. If the owned-child read fails, main-room notifications
-continue.
+as main chatrooms. A chatroom is **done** when it has no current task
+(`pending`, `acknowledged`, `in_progress`) and no queued message. This matches
+the agent sidebar Current and Queued sections and the backend
+`isWorkQueueEmpty` rule. The listing context joins `hasUnreadHandoff` and
+`handoffEventAt` from `chatrooms.listUnreadStatus` onto owned children and
+exposes one combined handoff target list to the global listener
+(`GlobalNotificationListener` through `useGlobalHandoffNotification`). The
+global listener is the single delivery owner: it delivers one notification and
+one sound for each done event, main or ephemeral, including the open chatroom.
+`ConversationPanel` does not deliver a notification or a sound, and the
+per-chatroom message watcher (`useHandoffNotification`) is deleted. If the
+owned-child read fails, main-room notifications continue.
+
+- **Done-event rule.** Agent work records one done event when it moves the
+  chatroom into the done state: a daemon task completion that empties the work
+  queue, and a handoff-to-user with an empty queue. A pending handoff resolved
+  by the same completion is one event. An owner action that empties the work
+  queue (delete, force-complete, or close all acknowledged) records no done
+  event; a pending handoff it resolves still notifies.
+- **Visible-tab rule.** Tab visibility does not suppress a notification. A done
+  event notifies and plays the sound on a hidden tab and on a visible tab,
+  including the open visible chatroom.
+- **Repeat-event rule.** `handoffEventAt` is the per-chatroom done event marker.
+  Each done event advances the marker, so a repeat event while the previous
+  event is still unread notifies and plays the sound again. The 3000 ms
+  per-tag throttle delays a notification and never discards it.
+- **Page-load rule.** The listener records page start when it mounts. A marker
+  at or before page start does not notify, so an already-unread chatroom on
+  page load stays quiet. A marker after page start notifies once, also before
+  the first listing snapshot arrives.
+- **Mark-as-read rule.** A read action clears the unread indicator only. It
+  keeps a pending handoff and the done event marker, so the queue-empty resolve
+  still notifies.
+- **Blocked-notification notice.** `showNotification` posts to the service
+  worker only when `Notification.permission` is `granted` and a controller
+  exists. It uses the window `Notification` fallback when permission is
+  granted and no controller exists. It plays the sound for every delivered
+  notification, including when the browser blocks the notification, and it
+  resumes a suspended audio context. When notifications cannot be shown, the
+  authenticated shell shows a persistent notice from `NotificationBlockedNotice`.
+  `useNotificationBlockedReason` is the only owner of
+  `Notification.requestPermission()`: it requests permission on mount and again
+  on the first user gesture.
 
 For an ephemeral child target, the notification title is `<parent name> · <branch>`
 when a branch is known and the parent exists. An effectively sensitive child

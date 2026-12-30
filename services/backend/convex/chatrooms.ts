@@ -907,12 +907,20 @@ export const listFavoriteIds = query({
   },
 });
 
+export type UnreadStatusRow = {
+  chatroomId: string;
+  hasUnread: boolean;
+  hasUnreadHandoff: boolean;
+  /** Server time of the last done event. Absent when none. */
+  handoffEventAt?: number;
+};
+
 /** Returns unread status (has messages newer than read cursor) for each chatroom the user owns. */
 export const listUnreadStatus = query({
   args: {
     ...SessionIdArg,
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<UnreadStatusRow[]> => {
     const auth = await getSession(ctx, args.sessionId);
     if (!auth) return [];
 
@@ -927,6 +935,7 @@ export const listUnreadStatus = query({
         chatroomId: s.chatroomId as string,
         hasUnread: s.hasUnread,
         hasUnreadHandoff: s.hasUnreadHandoff,
+        ...(s.handoffEventAt === undefined ? {} : { handoffEventAt: s.handoffEventAt }),
       }));
     }
 

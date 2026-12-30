@@ -7,6 +7,7 @@ import { AuthErrorBoundary } from '@/modules/auth/AuthErrorBoundary';
 import { RequireLogin } from '@/modules/auth/RequireLogin';
 import { ChatroomSwitcher } from '@/modules/chatroom/components/ChatroomSwitcher';
 import { GlobalNotificationListener } from '@/modules/chatroom/components/GlobalNotificationListener';
+import { NotificationBlockedNotice } from '@/modules/chatroom/components/NotificationBlockedNotice';
 import { ChatroomListingProvider } from '@/modules/chatroom/context/ChatroomListingContext';
 import { CommandDialogProvider } from '@/modules/chatroom/context/CommandDialogContext';
 import { PrivacyModeProvider } from '@/modules/chatroom/context/PrivacyModeContext';
@@ -40,7 +41,10 @@ export default function AppLayout({
                 <ChatroomSwitcher />
               </Suspense>
               <GlobalNotificationListener />
-              <Suspense fallback={<PageSpinner />}>{children}</Suspense>
+              <NotificationBlockedNotice />
+              <div className="flex min-h-0 flex-1 flex-col">
+                <Suspense fallback={<PageSpinner />}>{children}</Suspense>
+              </div>
             </CommandDialogProvider>
           </ChatroomListingProvider>
         </PrivacyModeProvider>

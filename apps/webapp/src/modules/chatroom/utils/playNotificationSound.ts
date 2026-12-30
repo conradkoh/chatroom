@@ -25,6 +25,11 @@ export function playNotificationSound(options?: PlayNotificationSoundOptions): v
     if (!AudioContextCtor) return;
 
     const ctx = new AudioContextCtor();
+    // A context created under the autoplay policy or in a background tab starts
+    // suspended; resume it before scheduling so the oscillators produce audio.
+    if (ctx.state === 'suspended') {
+      void Promise.resolve(ctx.resume()).catch(() => {});
+    }
     synthesizeNotificationSound(ctx, profile, volume);
   } catch {
     // Audio unavailable in this environment

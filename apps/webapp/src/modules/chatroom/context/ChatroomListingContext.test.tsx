@@ -252,6 +252,66 @@ describe('ChatroomListingProvider', () => {
     expect(targets[0]).not.toHaveProperty('missingParent');
   });
 
+  it('copies handoffEventAt to main and child targets and omits it when absent', () => {
+    sessionQueryMocks['chatrooms:listByUser'] = [
+      baseChatrooms()[0],
+      { ...baseChatrooms()[0], _id: OTHER_PARENT_ID, name: 'Other Chat' },
+    ];
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+      {
+        chatroomId: CHATROOM_ID,
+        hasUnread: true,
+        hasUnreadHandoff: true,
+        handoffEventAt: 1700,
+      },
+      { chatroomId: OTHER_PARENT_ID, hasUnread: false, hasUnreadHandoff: false },
+      {
+        chatroomId: 'child-with-marker',
+        hasUnread: true,
+        hasUnreadHandoff: true,
+        handoffEventAt: 1800,
+      },
+      { chatroomId: 'child-without-marker', hasUnread: false, hasUnreadHandoff: false },
+    ];
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      { ...listedChild('child-with-marker', CHATROOM_ID), name: 'Child with marker' },
+      { ...listedChild('child-without-marker', CHATROOM_ID), name: 'Child without marker' },
+    ];
+
+    render(
+      <ChatroomListingProvider>
+        <ListingProbe />
+      </ChatroomListingProvider>
+    );
+
+    const targets = JSON.parse(screen.getByTestId('notification-targets').textContent ?? 'null');
+    expect(targets).toEqual([
+      {
+        _id: CHATROOM_ID,
+        name: 'Test Chat',
+        teamName: 'Duo',
+        hasUnreadHandoff: true,
+        handoffEventAt: 1700,
+      },
+      { _id: OTHER_PARENT_ID, name: 'Other Chat', teamName: 'Duo', hasUnreadHandoff: false },
+      {
+        _id: 'child-with-marker',
+        name: 'Child with marker',
+        parentName: 'Test Chat',
+        hasUnreadHandoff: true,
+        handoffEventAt: 1800,
+      },
+      {
+        _id: 'child-without-marker',
+        name: 'Child without marker',
+        parentName: 'Test Chat',
+        hasUnreadHandoff: false,
+      },
+    ]);
+    expect(targets[1]).not.toHaveProperty('handoffEventAt');
+    expect(targets[3]).not.toHaveProperty('handoffEventAt');
+  });
+
   it('carries branch, parentName and missingParent on child targets only', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
       { ...listedChild('child-branch', CHATROOM_ID), name: 'Child task', branch: 'feat/invoices' },
