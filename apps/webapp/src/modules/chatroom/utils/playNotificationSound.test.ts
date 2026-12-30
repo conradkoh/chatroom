@@ -10,6 +10,8 @@ describe('playNotificationSound', () => {
     createGain: ReturnType<typeof vi.fn>;
     destination: string;
     currentTime: number;
+    state: AudioContextState;
+    resume: ReturnType<typeof vi.fn>;
     close: ReturnType<typeof vi.fn>;
   };
   let originalAudioContext: typeof AudioContext | undefined;
@@ -34,6 +36,8 @@ describe('playNotificationSound', () => {
       })),
       destination: 'mock-destination',
       currentTime: 1000,
+      state: 'running',
+      resume: vi.fn(async () => {}),
       close: vi.fn(),
     };
 
@@ -91,6 +95,31 @@ describe('playNotificationSound', () => {
     playNotificationSound({ preview: { profile: 'urgent', volume: 1 } });
 
     expect(ctxMock.createOscillator).toHaveBeenCalled();
+  });
+
+  it('resumes a suspended AudioContext before scheduling the sound', () => {
+    ctxMock.state = 'suspended';
+
+    playNotificationSound();
+
+    expect(ctxMock.resume).toHaveBeenCalledTimes(1);
+    expect(ctxMock.createOscillator).toHaveBeenCalled();
+  });
+
+  it('does not resume a running AudioContext', () => {
+    playNotificationSound();
+
+    expect(ctxMock.resume).not.toHaveBeenCalled();
+  });
+
+  it('still plays when resuming the AudioContext rejects', async () => {
+    ctxMock.state = 'suspended';
+    ctxMock.resume.mockRejectedValue(new Error('autoplay policy'));
+
+    expect(() => playNotificationSound()).not.toThrow();
+
+    expect(ctxMock.createOscillator).toHaveBeenCalled();
+    await Promise.resolve();
   });
 
   it('preview volume scales peak gain (0.3 lower than 1.0)', () => {
