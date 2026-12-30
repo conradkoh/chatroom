@@ -1022,6 +1022,12 @@ export default defineSchema({
     acknowledgedAt: v.optional(v.number()), // When agent claimed task via get-next-task
     startedAt: v.optional(v.number()), // When task read was called
     completedAt: v.optional(v.number()), // When task-complete was called
+    /**
+     * Set when the owner's force-complete routes through the daemon
+     * (`task_complete`). The daemon's `completed` projection then resolves a
+     * pending handoff only and records no done event.
+     */
+    userCompletionRequestedAt: v.optional(v.number()),
 
     // Queue ordering (lower = earlier in queue)
     queuePosition: v.number(),
@@ -1309,9 +1315,10 @@ export default defineSchema({
     /** A handoff-to-user waits for the work queue to empty before notifying. */
     hasPendingHandoff: v.optional(v.boolean()),
     /**
-     * Server time of the last completed handoff-to-user for this owner and
-     * chatroom. Strictly increases on each completed handoff and is never
-     * cleared by a read action. Absent when no handoff has completed.
+     * Server time of the last done event for this owner and chatroom. A done
+     * event is a completed handoff-to-user or agent work that leaves the
+     * chatroom with no current task and no queued message. Strictly increases;
+     * a read action never clears it. Absent when no done event has occurred.
      */
     handoffEventAt: v.optional(v.number()),
   })
