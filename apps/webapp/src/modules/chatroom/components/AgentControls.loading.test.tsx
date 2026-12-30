@@ -173,7 +173,7 @@ describe('AgentControls pending field labels', () => {
 
     rerender(<PendingPanel harnesses={['claude-sdk']} />);
 
-    await waitFor(() => expect(screen.getByTitle('Select model')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTitle(/^Select model/)).toBeInTheDocument());
     expect(screen.queryByText('Loading models…')).toBeNull();
     expect(screen.queryByText('No models available')).toBeNull();
   });
@@ -265,9 +265,11 @@ describe('AgentControls pending field labels', () => {
     });
     rerender(<PendingPanel harnesses={['claude-sdk']} agentConfigs={agentConfigs} />);
 
-    expect(await screen.findByTitle('Select model')).toHaveTextContent(
-      'Chatroom Local AI Gateway / Deepseek V4.1 Flash'
-    );
+    expect(
+      await screen.findByTitle(
+        'Select model: Chatroom Local AI Gateway / Deepseek V4.1 Flash'
+      )
+    ).toHaveTextContent('Deepseek V4.1 Flash / Chatroom Local AI Gateway');
     expect(screen.queryByText(GATEWAY_WARNING)).toBeNull();
     expect(screen.queryByLabelText(UNAVAILABLE_MODEL_LABEL)).toBeNull();
     expect(screen.queryByText('Loading models…')).toBeNull();
@@ -305,7 +307,7 @@ describe('AgentControls pending field labels', () => {
 
     render(<PendingPanel machines={machines} />);
 
-    expect(await screen.findByTitle('Select model')).toBeInTheDocument();
+    expect(await screen.findByTitle(/^Select model/)).toBeInTheDocument();
     expect(screen.queryByText('Loading models…')).toBeNull();
 
     fireEvent.click(screen.getByTitle('Select Machine'));
@@ -337,7 +339,7 @@ describe('AgentControls pending field labels', () => {
     ];
     const { rerender } = render(<PendingPanel machines={machines} />);
 
-    await waitFor(() => expect(screen.getByTitle('Select model')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTitle(/^Select model/)).toBeInTheDocument());
     expect(screen.queryByText('Loading models…')).toBeNull();
 
     rerender(<PendingPanel machines={machines} agentConfigs={runningOnB} />);

@@ -126,10 +126,10 @@ describe('AgentControls model picker', () => {
     render(<ModelPickerHarness />);
     // Wait for initialization + isClient effects to settle
     await waitFor(() => {
-      expect(screen.getByTitle('Select model')).toBeInTheDocument();
+      expect(screen.getByTitle(/^Select model/)).toBeInTheDocument();
     });
     await act(async () => {});
-    fireEvent.click(screen.getByTitle('Select model'));
+    fireEvent.click(screen.getByTitle(/^Select model/));
     await waitFor(() => {
       expect(document.querySelector('[data-slot="popover-content"]')).not.toBeNull();
     });
@@ -180,7 +180,7 @@ describe('AgentControls model picker', () => {
 
     const save = await screen.findByRole('button', { name: 'Save Configuration' });
     const start = screen.getByRole('button', { name: 'Start Agent' });
-    const model = await screen.findByTitle('Select model');
+    const model = await screen.findByTitle(/^Select model/);
     const favorite = await screen.findByRole('button', { name: 'Add current config to favorites' });
     const filter = screen.getByRole('button', { name: 'Configure visible models' });
 
@@ -201,10 +201,10 @@ describe('AgentControls model picker', () => {
     mockUseIsDesktop.mockReturnValue(false);
     render(<ModelPickerHarness />);
     await waitFor(() => {
-      expect(screen.getByTitle('Select model')).toBeInTheDocument();
+      expect(screen.getByTitle(/^Select model/)).toBeInTheDocument();
     });
     await act(async () => {});
-    fireEvent.click(screen.getByTitle('Select model'));
+    fireEvent.click(screen.getByTitle(/^Select model/));
     await waitFor(() => {
       expect(document.querySelector('[data-slot="drawer-content"]')).not.toBeNull();
     });

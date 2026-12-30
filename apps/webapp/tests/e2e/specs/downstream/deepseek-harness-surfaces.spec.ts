@@ -197,7 +197,7 @@ test.describe('DeepSeek harness surfaces', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(deepseekOption).toBeVisible();
     await deepseekOption.click();
 
-    await modal.getByRole('button', { name: 'Select model' }).click();
+    await modal.getByRole('button', { name: /Select model/ }).click();
     await expect(
       page.getByRole('option', { name: /Deepseek V4\.1 Flash \[thinking=high\]/ })
     ).toBeVisible();
@@ -248,7 +248,7 @@ test.describe('DeepSeek harness surfaces', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(trigger).toHaveText('DeepSeek (SDK)');
     await expect(modal.getByTestId('direct-harness-only-notice')).toHaveCount(0);
     await expect(modal.getByRole('button', { name: 'No harnesses available' })).toHaveCount(0);
-    await expect(modal.getByRole('button', { name: 'Select model' })).toHaveText(
+    await expect(modal.getByRole('button', { name: /Select model/ })).toHaveText(
       'Deepseek Official / Deepseek Flash'
     );
 
@@ -283,7 +283,7 @@ test.describe('DeepSeek harness surfaces', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(harnessTriggers.filter({ hasText: 'DeepSeek (SDK)' })).toHaveCount(3);
     await expect(harnessTriggers.filter({ hasText: 'Harness...' })).toHaveCount(7);
     await expect(page.getByTestId('direct-harness-only-notice')).toHaveCount(0);
-    const modelTriggers = page.getByRole('button', { name: 'Select model' });
+    const modelTriggers = page.getByRole('button', { name: /Select model/ });
     await expect(modelTriggers).toHaveCount(3);
     await expect(modelTriggers.first()).toHaveText('Deepseek Official / Deepseek Flash');
     const start = page.getByRole('button', { name: 'Start Agents' });
