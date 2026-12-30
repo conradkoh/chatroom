@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   applyCatalogOverlay,
   fetchHarnessCatalog,
+  ModelRefreshEnv,
   refreshModelsEffect,
   startBackgroundModelDiscoveryEffect,
 } from './refresh-models.js';
@@ -265,6 +266,18 @@ describe('refreshModelsEffect — session config', () => {
     const outcome = await Effect.runPromise(refreshModelsEffect.pipe(Effect.provide(layers)));
 
     expect(outcome).toEqual({ kind: 'noop' });
+  });
+
+  it('leaves the gateway port absent when daemonSessionToLayers is called without options', async () => {
+    const layers = daemonSessionToLayers(createMockDaemonSessionInit({ config: null }));
+    const env = await Effect.runPromise(
+      Effect.gen(function* () {
+        return yield* ModelRefreshEnv;
+      }).pipe(Effect.provide(layers))
+    );
+
+    expect(env.gateway).toBeUndefined();
+    expect('gateway' in env).toBe(false);
   });
 });
 
