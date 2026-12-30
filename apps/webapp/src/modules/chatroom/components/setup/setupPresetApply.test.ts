@@ -69,6 +69,15 @@ describe('partitionSetupPresetEntries', () => {
     expect(result.overrides).toEqual([]);
   });
 
+  it('marks a whitespace-only model unavailable because the trimmed model is not offered', () => {
+    const result = partition({
+      entries: [{ role: 'planner', agentHarness: 'cursor-sdk', model: '   ' }],
+    });
+    expect(result.unavailableRoles).toEqual(['planner']);
+    expect(result.overrides).toEqual([]);
+    expect(result.omittedRoles).toEqual(['builder', 'architect']);
+  });
+
   it('treats an empty model catalog for the harness as model-not-offered', () => {
     const result = partition({
       entries: [{ role: 'planner', agentHarness: 'cursor-sdk', model: 'cursor-sdk/claude-sonnet' }],
@@ -163,6 +172,19 @@ describe('describeSetupPresetResult', () => {
     );
   });
 
+  it('builds the zero-applied summary with tone error when the preset has no entries', () => {
+    const summary = describeSetupPresetResult({
+      presetName: 'Deep work',
+      partition: partition({ entries: [] }),
+      totalRoles: 3,
+    });
+    expect(summary).toEqual({
+      tone: 'error',
+      message:
+        'Preset "Deep work" could not be applied to any agent. Agents not in this preset kept their current setup: planner, builder, architect.',
+    });
+  });
+
   it('builds the zero-applied summary with tone error when every entry is unavailable', () => {
     const result = partition({
       entries: [{ role: 'planner', agentHarness: 'pi-sdk', model: 'pi/model' }],
@@ -212,5 +234,19 @@ describe('isSetupPresetModified', () => {
     expect(isSetupPresetModified({ appliedEntries: applied, roleConfigs: unpresetOnly })).toBe(
       false
     );
+  });
+
+  it('matches roleConfigs keys case-insensitively, trimmed', () => {
+    const matching = new Map([
+      [' Planner ', { harness: 'cursor-sdk', model: 'cursor-sdk/claude-sonnet' }],
+      ['BUILDER', { harness: 'opencode-sdk', model: 'opencode/claude-sonnet' }],
+    ]);
+    expect(isSetupPresetModified({ appliedEntries: applied, roleConfigs: matching })).toBe(false);
+
+    const differing = new Map([
+      ['Planner', { harness: 'opencode-sdk', model: 'opencode/claude-sonnet' }],
+      ['builder', { harness: 'opencode-sdk', model: 'opencode/claude-sonnet' }],
+    ]);
+    expect(isSetupPresetModified({ appliedEntries: applied, roleConfigs: differing })).toBe(true);
   });
 });
