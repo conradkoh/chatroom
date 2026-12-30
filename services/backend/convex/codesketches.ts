@@ -59,9 +59,10 @@ export const listDrafts = query({
   args: { ...SessionIdArg },
   handler: async (ctx, args) => {
     const { userId } = await requireWebCaller(ctx, args.sessionId);
+    const ownerUserId = userId;
     const rows = await ctx.db
       .query('chatroom_codesketchDrafts')
-      .withIndex('by_owner_updatedAt', (q) => q.eq('ownerUserId', userId))
+      .withIndex('by_owner_updatedAt', (q) => q.eq('ownerUserId', ownerUserId))
       .order('desc')
       .take(CODESKETCH_MAX_DRAFTS_PER_OWNER);
     return rows.map((r) => ({

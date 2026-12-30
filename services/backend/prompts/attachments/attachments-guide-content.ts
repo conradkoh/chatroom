@@ -238,8 +238,8 @@ A document attachment keeps its command in \`<read-command>\` or \`<list-command
   <attachment type="backlog" backlog-item-id="item-111">
     <content>Add login page</content>
     <interactions>
-      <interaction type="command">How to progress after the task is done: when the item is implemented, verified end-to-end, and the PR is raised for user review, run: chatroom backlog mark-for-review --chatroom-id="..." --role="..." --backlog-item-id=item-111 — this moves the item to pending review. Do not use complete.</interaction>
-      <interaction type="command">How to find any other backlog action: activate the backlog skill for the full command reference and lifecycle rules: chatroom skill activate backlog --chatroom-id="..." --role="..."</interaction>
+      <interaction type="command">How to progress after the task is done: when the item is implemented, verified end-to-end, and the PR is raised for user review, run: ${cliCommand('chatroom', 'backlog', 'mark-for-review --chatroom-id="..." --role="..." --backlog-item-id=item-111')} — this moves the item to pending review. Do not use complete.</interaction>
+      <interaction type="command">How to find any other backlog action: activate the backlog skill for the full command reference and lifecycle rules: ${cliCommand('chatroom', 'skill', 'activate backlog --chatroom-id="..." --role="..."')}</interaction>
     </interactions>
   </attachment>
 \`\`\`
