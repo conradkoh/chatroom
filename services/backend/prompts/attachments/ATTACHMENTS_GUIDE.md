@@ -17,6 +17,7 @@ End-to-end steps for adding a new message attachment type to Chatroom.
 | snippet  | `attachedSnippets`       | ✅ chip + Cmd+I                             | ✅ `<attachments>` XML                                    | ✅ XML    |
 | document | `attachedArtifactIds`    | ❌ (agent → agent; CLI `--attach-document`) | ✅ `<attachments>` XML (identity + read command, no body) | ❌        |
 | file     | `attachedFileIds`        | ❌ (agent → user only; CLI `--attach-file`) | ❌ reserved                                               | ❌        |
+| codesketch | `attachedCodesketches` | ✅ chip + editor dialog                   | ✅ `<attachments>` XML (appended last)                    | ✅ XML    |
 
 **Policy notes**
 
@@ -24,6 +25,7 @@ End-to-end steps for adding a new message attachment type to Chatroom.
 - **Backlog** items appear in primary delivery and `task read`, using the shared `<attachments>` XML renderer.
 - **Attached messages** appear in primary delivery and `task read` as `<attachment type="message" message-id="...">` inside the shared `<attachments>` block (source message only).
 - **Tasks** appear in primary delivery and `task read` as `<attachment type="task">` inside the shared `<attachments>` block (source message only).
+- **Codesketches** appear in primary delivery and `task read` as `<attachment type="codesketch">` appended last, after `document`, with each file path and content. Drafts are owner-only server rows in `chatroom_codesketchDrafts`; a sent sketch is an inline immutable snapshot on the message. Download builds a `.codesketch` ZIP in the browser; there is no blob storage.
 
 ### File attachments
 
@@ -211,7 +213,7 @@ Add a kind to `PRIMARY_DELIVERY_ATTACHMENT_KINDS` and `PRIMARY_DELIVERY_INPUT_KE
 3. Add kind to `MESSAGE_ATTACHMENT_KINDS` if it has a delivery renderer
 4. Implement renderer in `DELIVERY_ATTACHMENT_RENDERERS` (`render-delivery-attachments.ts`)
 5. Add unit tests in `render-delivery-attachments.test.ts`
-6. If primary delivery: add to `PRIMARY_DELIVERY_ATTACHMENT_KINDS` + wire `sourceAttachments` in `messages.getTaskDeliveryPrompt` and `fullOutput.ts` / `native/task-delivery.ts`
+6. If primary delivery: add to `PRIMARY_DELIVERY_ATTACHMENT_KINDS` + wire `sourceAttachments` in `messages.getTaskDeliveryPrompt` and `fullOutput.ts` / `native/task-delivery.ts`. Codesketch is primary delivery and appends last in `renderDeliveryAttachmentsBlock` so existing renderings stay byte-identical.
 7. If task-read only: wire through `readTask` → CLI `render.ts` input only
 8. Add integration test in `get-next-task-prompt.spec.ts` when delivery path changes
 
@@ -269,6 +271,16 @@ Rendered by `renderDeliveryAttachmentsBlock` — identical in both paths:
   </snippet>
   </attachment>
 </attachments>
+```
+
+### Codesketch (primary delivery + task read)
+
+```xml
+  <attachment type="codesketch" name="Auth redesign" files="2">
+    <file path="src/auth/login.ts">
+      <content>export function login() {}</content>
+    </file>
+  </attachment>
 ```
 
 ### Inline reference token (composer)
