@@ -17,10 +17,12 @@ import { useRouter } from 'next/navigation';
 import React, { memo, useCallback, useMemo, useRef, useState } from 'react';
 
 import { createChatroomSelectKeyDown } from './chatroom-select-keydown';
+import { ChatroomBranchLine } from './ChatroomBranchLine';
 import { CHATROOM_MENU, CHATROOM_SENSITIVE_FEEDBACK } from './chatroomMenuCopy';
 import { ChatroomSidebarAgentActions } from './ChatroomSidebarAgentActions';
 import { ChatroomSidebarSkeleton } from './ChatroomSidebarSkeleton';
 import { EphemeralChildren } from './ephemeral/EphemeralChildren';
+import { getMainChatroomBranch } from './ephemeral/ephemeralRowState';
 import { LifecycleConfirmDialog } from './LifecycleConfirmDialog';
 import type { ChatroomWithStatus } from '../context/ChatroomListingContext';
 import { InterruptedImportNotice } from '../features/transfer/components/InterruptedImportNotice';
@@ -62,25 +64,54 @@ interface ChatroomSidebarItemTriggerProps {
   triggerRef: React.RefObject<HTMLDivElement | null>;
 }
 
+function ChatroomSidebarStatusDot({
+  chatroomStatus,
+}: {
+  chatroomStatus: ChatroomStatus | undefined;
+}) {
+  return (
+    <span
+      className={
+        chatroomStatus
+          ? getChatroomActivityIndicatorClasses(chatroomStatus.activityStatus)
+          : getChatroomActivityIndicatorLoadingClasses()
+      }
+    />
+  );
+}
+
 function ChatroomSidebarItemIdentity({
   chatroom,
   chatroomStatus,
   displayName,
 }: Pick<ChatroomSidebarItemTriggerProps, 'chatroom' | 'chatroomStatus' | 'displayName'>) {
+  const branch = getMainChatroomBranch(chatroom);
+
+  const unreadDot = chatroom.hasUnread && (
+    <span className="w-1.5 h-1.5 bg-chatroom-accent flex-shrink-0" />
+  );
   return (
     <>
-      <span
-        className={
-          chatroomStatus
-            ? getChatroomActivityIndicatorClasses(chatroomStatus.activityStatus)
-            : getChatroomActivityIndicatorLoadingClasses()
-        }
-      />
+      <ChatroomSidebarStatusDot chatroomStatus={chatroomStatus} />
       <span className="flex-1 flex items-center gap-1.5 min-w-0 overflow-hidden">
-        <span className="text-xs font-bold uppercase tracking-wide truncate text-chatroom-text-primary">
-          {displayName}
-        </span>
-        {chatroom.hasUnread && <span className="w-1.5 h-1.5 bg-chatroom-accent flex-shrink-0" />}
+        {branch === null ? (
+          <>
+            <span className="text-xs font-bold uppercase tracking-wide truncate text-chatroom-text-primary">
+              {displayName}
+            </span>
+            {unreadDot}
+          </>
+        ) : (
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="text-xs font-bold uppercase tracking-wide truncate text-chatroom-text-primary">
+                {displayName}
+              </span>
+              {unreadDot}
+            </span>
+            <ChatroomBranchLine branch={branch} testId="chatroom-sidebar-item-branch" />
+          </span>
+        )}
       </span>
       {chatroom.isFavorite && (
         <Star
