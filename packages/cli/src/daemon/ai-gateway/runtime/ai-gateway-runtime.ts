@@ -139,6 +139,11 @@ function cloneKeyCheck(entry: KeyCheckEntryView): KeyCheckEntryView {
   return { ...entry };
 }
 
+interface RuntimeTarget {
+  handle: ProxyServerHandle;
+  token: string;
+}
+
 interface CatalogResult {
   groups: ModelGroup[];
   raw: OpencodeProviderModel[];
@@ -533,7 +538,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
           gatewayModels,
         });
         const deepseekDefinitions = await loadDeepseekDefinitions(opencodeModels);
-        await applyDeepseekState(routing, deepseekDefinitions, false);
+        await applyDeepseekState(routing, deepseekDefinitions, 'clear');
         token = rotatedToken;
         proxyHandle = pendingProxy;
         setStatus({ state: 'ready', port: pendingProxy.port });
@@ -608,12 +613,12 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
     };
   }
 
-  function readyRuntimeTarget(): { handle: ProxyServerHandle; token: string } | undefined {
+  function readyRuntimeTarget(): RuntimeTarget | undefined {
     if (status.state !== 'ready' || !proxyHandle || !token) return undefined;
     return { handle: proxyHandle, token };
   }
 
-  function isSameRuntimeTarget(target: { handle: ProxyServerHandle; token: string }): boolean {
+  function isSameRuntimeTarget(target: RuntimeTarget): boolean {
     return status.state === 'ready' && proxyHandle === target.handle && token === target.token;
   }
 
@@ -665,14 +670,14 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
 
   /**
    * Write the DeepSeek patch and update `deepseekModels`/`deepseekPatchPath`.
-   * Empty definitions clear state and remove the patch. Without
-   * `preserveOnWriteFailure`, a write failure clears state and removes the stale
-   * file; with it, the previous state and patch path stay in place.
+   * Empty definitions clear state and remove the patch. On a write failure,
+   * `'clear'` removes the stale file and clears state; `'preserve'` keeps the
+   * previous state and patch path in place.
    */
   async function applyDeepseekState(
     routing: HarnessGatewayRouting,
     definitions: readonly DeepseekGatewayModelDefinition[],
-    preserveOnWriteFailure: boolean
+    onWriteFailure: 'clear' | 'preserve'
   ): Promise<void> {
     const target = aiGatewayDeepseekPatchPath(options.machineId, homeDir);
     if (definitions.length === 0) {
@@ -685,12 +690,12 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
       deepseekPatchPath = target;
     } catch (error) {
       log(`[ai-gateway] DeepSeek gateway patch write failed: ${errorMessageOf(error)}`);
-      if (!preserveOnWriteFailure) await clearDeepseekState(target);
+      if (onWriteFailure === 'clear') await clearDeepseekState(target);
     }
   }
 
   async function refreshPiDeclarations(
-    target: { handle: ProxyServerHandle; token: string },
+    target: RuntimeTarget,
     routing: HarnessGatewayRouting,
     rawCatalog: readonly OpencodeProviderModel[]
   ): Promise<boolean> {
@@ -710,7 +715,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
 
   /** Reload and rewrite both harness declarations; false when the runtime target moved. */
   async function refreshGatewayDeclarations(
-    target: { handle: ProxyServerHandle; token: string },
+    target: RuntimeTarget,
     rawCatalog: readonly OpencodeProviderModel[]
   ): Promise<boolean> {
     const routing: HarnessGatewayRouting = {
@@ -719,7 +724,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
     };
     const deepseekDefinitions = await loadDeepseekDefinitions(rawCatalog);
     if (!isSameRuntimeTarget(target)) return false;
-    await applyDeepseekState(routing, deepseekDefinitions, true);
+    await applyDeepseekState(routing, deepseekDefinitions, 'preserve');
     if (!isSameRuntimeTarget(target)) return false;
     return refreshPiDeclarations(target, routing, rawCatalog);
   }
