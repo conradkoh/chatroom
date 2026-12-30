@@ -51,6 +51,7 @@ function makeProps(overrides: Partial<Parameters<typeof AgentModelPresetPicker>[
     triggerRef: { current: null },
     onSaveNew: vi.fn(),
     onSelect: vi.fn(),
+    onEdit: vi.fn(),
     onRequestDelete: vi.fn(),
     ...overrides,
   };
@@ -169,6 +170,19 @@ describe('AgentModelPresetPicker', () => {
 
       expect(props.onRequestDelete).toHaveBeenCalledTimes(1);
       expect(props.onRequestDelete).toHaveBeenCalledWith(FAST);
+      expect(props.onSelect).not.toHaveBeenCalled();
+      expect(screen.queryByPlaceholderText('Search presets...')).toBeNull();
+    });
+
+    it('edits a preset from the pencil action and closes the picker first', async () => {
+      const { props } = renderPicker();
+      await openPicker();
+
+      const editButton = screen.getByTestId('preset-edit-Fast');
+      expect(editButton).toHaveAttribute('aria-label', 'Edit preset Fast');
+      await userEvent.click(editButton);
+      expect(props.onEdit).toHaveBeenCalledTimes(1);
+      expect(props.onEdit).toHaveBeenCalledWith(FAST);
       expect(props.onSelect).not.toHaveBeenCalled();
       expect(screen.queryByPlaceholderText('Search presets...')).toBeNull();
     });

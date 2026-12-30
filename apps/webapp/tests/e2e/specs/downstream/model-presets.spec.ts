@@ -57,10 +57,12 @@ test.describe('Model presets', { tag: [TAG_DOWNSTREAM] }, () => {
     await openChatroom(page, chatroomId);
     await expect(page.getByTestId('preset-trigger')).toBeVisible({ timeout: 15_000 });
 
-    // Save the current configuration under a name.
+    // Save the current configuration under a name through the preset editor.
     await expect(presetTrigger(page)).toHaveText(/No preset/);
     await presetTrigger(page).click();
     await page.getByTestId('preset-save-new').click();
+    await expect(page.getByTestId('preset-editor-dialog')).toBeVisible();
+    await expect(page.getByTestId('preset-editor-row-planner')).toBeVisible();
     await page.getByTestId('preset-name-input').fill(PRESET_NAME);
     await page.getByTestId('preset-save-submit').click();
 
@@ -87,13 +89,22 @@ test.describe('Model presets', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(presetTrigger(page)).toHaveAttribute('data-modified', 'true');
     await expect(page.getByTestId('preset-save-changes')).toBeVisible();
 
-    // Save changes updates the active preset and clears the marker.
+    // Save changes opens the editor in edit mode and clears the marker on save.
     await page.getByTestId('preset-save-changes').click();
     await expect(page.getByRole('dialog')).toBeVisible();
-    await expect(page.getByTestId('preset-save-submit')).toHaveText('Update preset');
+    await expect(page.getByRole('heading', { name: 'Edit preset' })).toBeVisible();
+    await expect(page.getByTestId('preset-save-submit')).toHaveText('Save preset');
     await page.getByTestId('preset-save-submit').click();
     await expect(page.getByTestId('preset-save-changes')).toHaveCount(0);
     await expect(presetTrigger(page)).toHaveAttribute('data-modified', 'false');
+
+    // The pencil action opens the same editor for the stored preset.
+    await presetTrigger(page).click();
+    await page.getByTestId(`preset-edit-${PRESET_NAME}`).click();
+    await expect(page.getByRole('heading', { name: 'Edit preset' })).toBeVisible();
+    await expect(page.getByTestId('preset-name-input')).toHaveValue(PRESET_NAME);
+    await page.getByTestId('preset-save-cancel').click();
+    await expect(page.getByTestId('preset-editor-dialog')).toHaveCount(0);
 
     // Delete keeps every agent's current harness and model.
     const builderRow = page.getByTestId('agent-sidebar-row-builder');

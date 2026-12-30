@@ -10,6 +10,7 @@ import { AgentPanel } from '../AgentPanel';
 const mocks = vi.hoisted(() => ({
   list: undefined as unknown,
   plan: undefined as unknown,
+  seeds: undefined as unknown,
   mutation: vi.fn(),
   workspaceId: 'ws-1',
 }));
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionId: () => ['session-1'],
   useSessionMutation: () => mocks.mutation,
+  useSessionQuery: () => undefined,
 }));
 
 vi.mock('convex/react', async (importOriginal) => {
@@ -30,6 +32,8 @@ vi.mock('convex/react', async (importOriginal) => {
         if (entry.query === 'agentModelPresets:listAgentModelPresets') result[key] = mocks.list;
         else if (entry.query === 'agentModelPresets:getAgentModelPresetApplyPlan')
           result[key] = mocks.plan;
+        else if (entry.query === 'agentModelPresets:getAgentModelPresetEditorSeeds')
+          result[key] = mocks.seeds;
       }
       return result;
     },
@@ -41,9 +45,14 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
     agentModelPresets: {
       listAgentModelPresets: 'agentModelPresets:listAgentModelPresets',
       getAgentModelPresetApplyPlan: 'agentModelPresets:getAgentModelPresetApplyPlan',
+      getAgentModelPresetEditorSeeds: 'agentModelPresets:getAgentModelPresetEditorSeeds',
       writeAgentModelPreset: 'agentModelPresets:writeAgentModelPreset',
       applyAgentModelPreset: 'agentModelPresets:applyAgentModelPreset',
       deleteAgentModelPreset: 'agentModelPresets:deleteAgentModelPreset',
+    },
+    machines: {
+      getMachineModels: 'machines:getMachineModels',
+      getMachineCapabilities: 'machines:getMachineCapabilities',
     },
     applyToMachine: {
       start: 'applyToMachine:start',
