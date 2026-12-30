@@ -94,6 +94,42 @@ function repoJobNeeds(file: string, job: string): string[] {
   return normalizeNeeds(asRecord(readRepoWorkflowJobs(file)[job])?.needs);
 }
 
+/** Reads one job record from a checked-in workflow, or an empty record. */
+function repoJobRecord(file: string, job: string): WorkflowRecord {
+  return asRecord(readRepoWorkflowJobs(file)[job]) ?? {};
+}
+
+/** Returns the string-valued `env` entries for one job in one checked-in workflow. */
+function repoJobEnv(file: string, job: string): Record<string, string> {
+  const env = asRecord(repoJobRecord(file, job).env);
+  const result: Record<string, string> = {};
+  if (!env) {
+    return result;
+  }
+  for (const [name, value] of Object.entries(env)) {
+    if (typeof value === 'string') {
+      result[name] = value;
+    }
+  }
+  return result;
+}
+
+/** Returns the `run` commands of one job's steps, in step order. */
+function repoJobStepRuns(file: string, job: string): string[] {
+  const steps = repoJobRecord(file, job).steps;
+  if (!Array.isArray(steps)) {
+    return [];
+  }
+  const runs: string[] = [];
+  for (const step of steps) {
+    const run = asRecord(step)?.run;
+    if (typeof run === 'string') {
+      runs.push(run);
+    }
+  }
+  return runs;
+}
+
 describe('normalizeNeeds', () => {
   it('accepts both the string and list forms GitHub allows', () => {
     expect(normalizeNeeds('tests')).toEqual(['tests']);
@@ -178,9 +214,34 @@ describe('deploy-prod workflow wiring', () => {
     expect(repoJobNeeds('deploy-prod.yml', 'deploy_webapp')).toEqual(['migrate']);
   });
 
-  it('gates no deploy job on the tests job', () => {
-    for (const job of ['deploy_backend', 'migrate', 'deploy_webapp']) {
-      expect(repoJobNeeds('deploy-prod.yml', job)).not.toContain('tests');
-    }
+  // The exact `needs` lists above also prove that no deploy job needs `tests`:
+  // deploy_backend needs nothing, migrate needs only deploy_backend, and
+  // deploy_webapp needs only migrate.
+
+  it('passes the three Vercel secrets to the webapp job by their exact names', () => {
+    // A typo here surfaces only as a missing-secret failure after the backend
+    // deploy and migrations already ran in production, so pin the names here.
+    expect(repoJobEnv('deploy-prod.yml', 'deploy_webapp')).toEqual({
+      VERCEL_TOKEN: '${{ secrets.VERCEL_TOKEN }}',
+      VERCEL_ORG_ID: '${{ secrets.VERCEL_ORG_ID }}',
+      VERCEL_PROJECT_ID: '${{ secrets.VERCEL_PROJECT_ID }}',
+    });
+  });
+
+  it('checks every Vercel secret before any other webapp step runs', () => {
+    const [firstRun] = repoJobStepRuns('deploy-prod.yml', 'deploy_webapp');
+    expect(firstRun).toContain('for name in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID');
+    expect(firstRun).toContain('exit 1');
+  });
+
+  it('deploys the checked-out tree to Vercel production', () => {
+    expect(repoJobStepRuns('deploy-prod.yml', 'deploy_webapp')).toContain('vercel deploy --prod');
+  });
+
+  it('does not override the needs chain with an always() condition', () => {
+    // An `if: always()` would run the webapp deploy even when migrate was
+    // skipped (workflow_dispatch with deploy_backend=false) or failed.
+    const jobIf = repoJobRecord('deploy-prod.yml', 'deploy_webapp').if;
+    expect(typeof jobIf === 'string' ? jobIf : '').not.toContain('always()');
   });
 });
