@@ -1,10 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  NOTIFICATION_BLOCKED_COPY,
-  WINDOW_NOTIFICATION_FALLBACK_FAILED_EVENT,
-} from '../utils/notificationBlockedReason';
+import { WINDOW_NOTIFICATION_FALLBACK_FAILED_EVENT } from '../utils/notificationBlockedReason';
 import { showNotification } from '../utils/showNotification';
 
 const originalNotification = Object.getOwnPropertyDescriptor(window, 'Notification');
@@ -153,12 +151,18 @@ describe('NotificationBlockedNotice', () => {
     expect(screen.queryByTestId('notification-blocked-action')).toBeNull();
   });
 
-  it('renders the Allow notifications action in permission-default and uppercases the label', async () => {
+  it('renders the permission-default copy and the Allow notifications action with an uppercase label', async () => {
     stubBrowser({ permission: 'default' });
 
     await renderNotice();
     await act(async () => {});
 
+    expect(screen.getByText('Notifications not allowed')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Select Allow notifications and accept the browser prompt. Sound alerts still play.'
+      )
+    ).toBeInTheDocument();
     const button = screen.getByRole('button', { name: 'Allow notifications' });
     expect(button).toHaveClass('uppercase');
   });
@@ -189,6 +193,8 @@ describe('NotificationBlockedNotice', () => {
     expect(screen.getByTestId('notification-blocked-outcome')).toHaveTextContent(
       'Permission not granted. Try again.'
     );
+    expect(button).not.toHaveAttribute('aria-disabled');
+    expect(button).not.toHaveAttribute('aria-busy');
   });
 
   it('unmounts the band when the request resolves granted', async () => {
@@ -282,18 +288,25 @@ describe('NotificationBlockedNotice', () => {
     }
   });
 
-  it('announces the label and message for each blocked state', async () => {
-    const states: { reason: keyof typeof NOTIFICATION_BLOCKED_COPY; setup: () => void }[] = [
+  it('announces the literal label and message for each blocked state', async () => {
+    const states: {
+      setup: () => void;
+      announcement: string;
+      flushMountRequest?: boolean;
+      dispatchFallbackFailedEvent?: boolean;
+    }[] = [
       {
-        reason: 'permission-denied',
         setup: () => stubBrowser({ permission: 'denied', controller: { postMessage: vi.fn() } }),
+        announcement:
+          "Notifications blocked. Open this site's browser settings, set Notifications to Allow, then reload. Sound alerts still play.",
       },
       {
-        reason: 'permission-default',
         setup: () => stubBrowser({ permission: 'default' }),
+        announcement:
+          'Notifications not allowed. Select Allow notifications and accept the browser prompt. Sound alerts still play.',
+        flushMountRequest: true,
       },
       {
-        reason: 'unsupported',
         setup: () => {
           stubBrowser({ permission: 'default' });
           Object.defineProperty(window, 'Notification', {
@@ -302,32 +315,43 @@ describe('NotificationBlockedNotice', () => {
             value: undefined,
           });
         },
+        announcement:
+          'Notifications blocked. This browser does not support notifications. Open the app in a browser that supports them. Sound alerts still play.',
       },
       {
-        reason: 'no-delivery-path',
-        setup: () => {
-          stubBrowser({ permission: 'granted', controller: null });
-        },
+        setup: () => stubBrowser({ permission: 'granted', controller: null }),
+        announcement:
+          'Notifications blocked. Notifications cannot be shown right now. Reload the page to reconnect them. Sound alerts still play.',
+        dispatchFallbackFailedEvent: true,
       },
     ];
 
     for (const state of states) {
       state.setup();
       await renderNotice();
-      if (state.reason === 'no-delivery-path') {
+      if (state.flushMountRequest) await act(async () => {});
+      if (state.dispatchFallbackFailedEvent) {
         act(() => {
           window.dispatchEvent(new CustomEvent(WINDOW_NOTIFICATION_FALLBACK_FAILED_EVENT));
         });
       }
-      if (state.reason === 'permission-default') {
-        await act(async () => {});
-      }
 
-      const copy = NOTIFICATION_BLOCKED_COPY[state.reason];
       expect(screen.getByTestId('notification-blocked-announcement').textContent).toBe(
-        `${copy.label}. ${copy.message}`
+        state.announcement
       );
       cleanup();
     }
+  });
+
+  it('renders no band and an empty live region on the server', async () => {
+    stubBrowser({ permission: 'denied', controller: { postMessage: vi.fn() } });
+    vi.resetModules();
+    const { NotificationBlockedNotice } = await import('./NotificationBlockedNotice');
+
+    const html = renderToString(<NotificationBlockedNotice />);
+
+    expect(html).toContain('notification-blocked-announcement');
+    expect(html).not.toContain('notification-blocked-notice');
+    expect(html).not.toContain('Notifications');
   });
 });

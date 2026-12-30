@@ -59,20 +59,56 @@ describe('deriveNotificationBlockedReason', () => {
   });
 });
 
-describe('NOTIFICATION_BLOCKED_COPY', () => {
-  const reasons = Object.keys(NOTIFICATION_BLOCKED_COPY) as NotificationBlockedReason[];
+const BLOCKED_REASONS: NotificationBlockedReason[] = [
+  'permission-denied',
+  'permission-default',
+  'unsupported',
+  'no-delivery-path',
+];
 
+describe('NOTIFICATION_BLOCKED_COPY', () => {
   it('covers the four blocked reasons', () => {
-    expect([...reasons].sort()).toEqual([
-      'no-delivery-path',
-      'permission-default',
-      'permission-denied',
-      'unsupported',
-    ]);
+    expect(Object.keys(NOTIFICATION_BLOCKED_COPY).sort()).toEqual([...BLOCKED_REASONS].sort());
+  });
+
+  it('pins the exact copy for each blocked reason', () => {
+    expect(NOTIFICATION_BLOCKED_COPY).toEqual({
+      'permission-denied': {
+        label: 'Notifications blocked',
+        message:
+          "Open this site's browser settings, set Notifications to Allow, then reload. Sound alerts still play.",
+        action: null,
+        actionLabel: null,
+      },
+      'permission-default': {
+        label: 'Notifications not allowed',
+        message:
+          'Select Allow notifications and accept the browser prompt. Sound alerts still play.',
+        action: 'request-permission',
+        actionLabel: 'Allow notifications',
+      },
+      unsupported: {
+        label: 'Notifications blocked',
+        message:
+          'This browser does not support notifications. Open the app in a browser that supports them. Sound alerts still play.',
+        action: null,
+        actionLabel: null,
+      },
+      'no-delivery-path': {
+        label: 'Notifications blocked',
+        message:
+          'Notifications cannot be shown right now. Reload the page to reconnect them. Sound alerts still play.',
+        action: null,
+        actionLabel: null,
+      },
+    });
   });
 
   it('ends every message with the sound sentence and fits two 60-character lines', () => {
-    for (const reason of reasons) {
+    // The design prose says 111 characters. The pinned table's longest message
+    // is `unsupported` at 115 characters. The table is authoritative and 115
+    // still fits two 60-character lines at 360 px.
+    for (const reason of BLOCKED_REASONS) {
       const { message } = NOTIFICATION_BLOCKED_COPY[reason];
       expect(message.endsWith('Sound alerts still play.')).toBe(true);
       expect(message.length).toBeLessThanOrEqual(120);
@@ -80,7 +116,7 @@ describe('NOTIFICATION_BLOCKED_COPY', () => {
   });
 
   it('offers the Allow notifications action only in permission-default', () => {
-    for (const reason of reasons) {
+    for (const reason of BLOCKED_REASONS) {
       const copy = NOTIFICATION_BLOCKED_COPY[reason];
       expect(copy.action === 'request-permission').toBe(reason === 'permission-default');
       expect(copy.actionLabel === null).toBe(reason !== 'permission-default');
