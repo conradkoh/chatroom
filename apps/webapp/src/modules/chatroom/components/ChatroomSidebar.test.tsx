@@ -35,14 +35,9 @@ const mockMarkAsRead = vi.fn().mockResolvedValue(undefined);
 const mockSetSensitive = vi.fn().mockResolvedValue({ sensitive: true });
 const mockPush = vi.fn();
 const mockApplyFavorites = vi.fn();
-// Convex boundary for the favourites check. The one-shot plan is answered by query name.
 const mockQueryData: Record<string, unknown> = {};
 /** Children returned by the mocked `listEphemeralChildren`, keyed by parent id. */
 const mockEphemeralChildren = new Map<string, unknown[]>();
-let mockPlanPending = false;
-let mockPlanError = false;
-let resolvePendingPlan: ((value: unknown) => void) | null = null;
-let mockPlan: unknown = { activeTeam: null, workspaceCount: 1, offers: [] };
 
 vi.mock('convex/react', async (importOriginal) => ({
   ...(await importOriginal<typeof ConvexReact>()),
@@ -58,14 +53,7 @@ vi.mock('convex/react', async (importOriginal) => ({
       ])
     ),
   useConvex: () => ({
-    query: (ref: { name: string }) => {
-      if (ref.name !== 'getAgentFavoritePlan') return Promise.resolve(undefined);
-      if (mockPlanError) return Promise.reject(new Error('plan unavailable'));
-      if (!mockPlanPending) return Promise.resolve(mockPlan);
-      return new Promise((resolve) => {
-        resolvePendingPlan = resolve;
-      });
-    },
+    query: () => Promise.resolve(undefined),
   }),
 }));
 
@@ -237,25 +225,6 @@ const renderSidebar = (chatrooms: ChatroomWithStatus[], activeChatroomId = chatr
   );
 };
 
-const CURRENT = { agentHarness: 'opencode-sdk', model: 'claude-opus-4-8[effort=high]' };
-const FAVOURITE = { agentHarness: 'pi-sdk', model: 'gpt-5.6-terra[reasoning=high]' };
-const ACTIVE_TEAM = { teamStructureId: 'team-1', updatedAt: 11 };
-
-const changeOffer = (overrides: Record<string, unknown> = {}) => ({
-  workspaceId: 'ws-1',
-  workspaceLabel: 'laptop:/repo',
-  role: 'builder',
-  kind: 'change' as const,
-  favourite: FAVOURITE,
-  previous: CURRENT,
-  expectedRequestId: 'request-1',
-  ...overrides,
-});
-
-function setStartPlan(offers: unknown[] = []) {
-  mockPlan = { activeTeam: ACTIVE_TEAM, workspaceCount: 1, offers };
-}
-
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('ChatroomSidebar', () => {
@@ -296,10 +265,6 @@ describe('ChatroomSidebar', () => {
         },
       ],
     });
-    mockPlanPending = false;
-    mockPlanError = false;
-    resolvePendingPlan = null;
-    setStartPlan([]);
     mockStatuses.clear();
     mockEphemeralChildren.clear();
     (useChatroomListing as ReturnType<typeof vi.fn>).mockClear();
@@ -933,11 +898,12 @@ describe('ChatroomSidebar', () => {
       expect(mockRequestChatroomStart).toHaveBeenCalledWith({
         chatroomId: 'chr-1',
         operation: 'start',
-        expectedTeam: ACTIVE_TEAM,
       });
     });
     await act(async () => {});
     expect(screen.queryByTestId('sidebar-feedback')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('start-favourites-dialog')).not.toBeInTheDocument();
+    expect(mockApplyFavorites).not.toHaveBeenCalled();
   });
 
   it('reports a neutral message when no saved agent configuration exists', async () => {
@@ -1026,7 +992,6 @@ describe('ChatroomSidebar', () => {
       expect(mockRequestChatroomStart).toHaveBeenCalledWith({
         chatroomId: 'chr-1',
         operation: 'start',
-        expectedTeam: ACTIVE_TEAM,
       });
     });
     await act(async () => {});
@@ -1095,186 +1060,6 @@ describe('ChatroomSidebar', () => {
     expect(box).toHaveAttribute('role', 'alert');
     expect(within(box).getByText('Failed to restart 1 agent(s)')).toBeInTheDocument();
     expect(within(box).getByText('builder: Machine offline')).toBeInTheDocument();
-  });
-
-  describe('play button with favourites check', () => {
-    const clickPlay = () => fireEvent.click(screen.getByLabelText('Start agents'));
-
-    /**
-     * Renders the sidebar with the one-shot plan pending, starts the flow, reproduces the browser's
-     * focus loss from a disabled control, then resolves the plan so the dialog opens.
-     */
-    const renderWithDeferredCheck = () => {
-      mockPlanPending = true;
-      setStartPlan([changeOffer()]);
-      renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })]);
-      const play = screen.getByLabelText('Start agents');
-      play.focus();
-      clickPlay();
-      expect(play).toBeDisabled();
-      // Browsers move focus to <body> when the focused control becomes disabled; jsdom keeps focus and refuses
-      // to blur a disabled control, so move focus to the body explicitly. The popup records <body> as the
-      // element focused before open, which is why returning to the play button needs an explicit finalFocus.
-      act(() => {
-        document.body.setAttribute('tabindex', '-1');
-        document.body.focus();
-        document.body.removeAttribute('tabindex');
-      });
-      expect(play).not.toHaveFocus();
-      mockPlanPending = false;
-      act(() => {
-        resolvePendingPlan?.(mockPlan);
-        resolvePendingPlan = null;
-      });
-    };
-
-    it('starts immediately with no dialog when every agent is on its top favourite', async () => {
-      setStartPlan([]);
-      renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })]);
-      clickPlay();
-      await waitFor(() =>
-        expect(mockRequestChatroomStart).toHaveBeenCalledWith({
-          chatroomId: 'chr-1',
-          operation: 'start',
-          expectedTeam: ACTIVE_TEAM,
-        })
-      );
-      expect(screen.queryByTestId('start-favourites-dialog')).not.toBeInTheDocument();
-      expect(mockApplyFavorites).not.toHaveBeenCalled();
-      await act(async () => {});
-      expect(screen.queryByTestId('sidebar-feedback')).not.toBeInTheDocument();
-    });
-
-    it('opens the dialog listing current → favourite and starts nothing until the user chooses', async () => {
-      setStartPlan([changeOffer()]);
-      renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })]);
-      clickPlay();
-      const dialog = await screen.findByTestId('start-favourites-dialog');
-      const rows = within(dialog).getAllByTestId('start-favourites-row');
-      expect(rows).toHaveLength(1);
-      expect(
-        within(rows[0]).getByText('opencode-sdk · Claude Opus 4.8 [high]')
-      ).toBeInTheDocument();
-      expect(within(rows[0]).getByText('pi-sdk · Gpt 5.6 Terra [high]')).toBeInTheDocument();
-      expect(mockRequestChatroomStart).not.toHaveBeenCalled();
-      expect(mockApplyFavorites).not.toHaveBeenCalled();
-    });
-
-    it('Start with current starts without saving', async () => {
-      setStartPlan([changeOffer()]);
-      renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })]);
-      clickPlay();
-      fireEvent.click(await screen.findByTestId('start-favourites-current'));
-      await waitFor(() =>
-        expect(mockRequestChatroomStart).toHaveBeenCalledWith({
-          chatroomId: 'chr-1',
-          operation: 'start',
-          expectedTeam: ACTIVE_TEAM,
-        })
-      );
-      expect(mockApplyFavorites).not.toHaveBeenCalled();
-      await act(async () => {});
-      expect(screen.queryByTestId('sidebar-feedback')).not.toBeInTheDocument();
-    });
-
-    it('Use favourites & start saves the favourite before starting and reports it', async () => {
-      setStartPlan([changeOffer()]);
-      renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })]);
-      clickPlay();
-      fireEvent.click(await screen.findByTestId('start-favourites-use'));
-      await waitFor(() =>
-        expect(mockRequestChatroomStart).toHaveBeenCalledWith({
-          chatroomId: 'chr-1',
-          operation: 'start',
-          expectedTeam: ACTIVE_TEAM,
-        })
-      );
-      expect(mockApplyFavorites).toHaveBeenCalledWith({
-        chatroomId: 'chr-1',
-        mode: 'start',
-        expectedTeam: ACTIVE_TEAM,
-        reviewed: [
-          {
-            role: 'builder',
-            workspaceId: 'ws-1',
-            favourite: FAVOURITE,
-            expectedRequestId: 'request-1',
-          },
-        ],
-      });
-      expect(mockApplyFavorites.mock.invocationCallOrder[0]).toBeLessThan(
-        mockRequestChatroomStart.mock.invocationCallOrder[0]
-      );
-      await act(async () => {});
-      expect(screen.queryByTestId('sidebar-feedback')).not.toBeInTheDocument();
-    });
-
-    it('Cancel starts and saves nothing', async () => {
-      setStartPlan([changeOffer()]);
-      renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })]);
-      clickPlay();
-      fireEvent.click(await screen.findByTestId('start-favourites-cancel'));
-      await waitFor(() =>
-        expect(screen.queryByTestId('start-favourites-dialog')).not.toBeInTheDocument()
-      );
-      expect(mockRequestChatroomStart).not.toHaveBeenCalled();
-      expect(mockApplyFavorites).not.toHaveBeenCalled();
-    });
-
-    it('clicks, keys and context menus inside the dialog do not select the chatroom row or open its menu', async () => {
-      setStartPlan([changeOffer()]);
-      // Render the row inactive: selection is a no-op for the active chatroom, so it could not observe propagation.
-      renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })], 'chr-other');
-      clickPlay();
-      const row = await screen.findByTestId('start-favourites-row');
-      fireEvent.click(row);
-      fireEvent.keyDown(row, { key: 'Enter' });
-      fireEvent.contextMenu(row);
-      expect(mockPush).not.toHaveBeenCalled();
-      expect(mockRequestChatroomStart).not.toHaveBeenCalled();
-      expect(screen.queryByText('Archive Chat')).not.toBeInTheDocument();
-    });
-
-    it('play button is disabled with aria-busy and a checking title while the check runs', () => {
-      mockPlanPending = true;
-      setStartPlan([changeOffer()]);
-      renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })]);
-      clickPlay();
-      const button = screen.getByTitle('Checking favourite models…');
-      expect(button).toBeDisabled();
-      expect(button).toHaveAttribute('aria-busy', 'true');
-      expect(mockRequestChatroomStart).not.toHaveBeenCalled();
-    });
-
-    it('reports a failed favourites check in the sidebar feedback slot', async () => {
-      mockPlanError = true;
-      renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })]);
-      clickPlay();
-      const feedback = await screen.findByTestId('sidebar-feedback');
-      expect(feedback).toHaveTextContent(
-        'The favourites could not be checked. Agents started with their current configuration.'
-      );
-      expect(mockRequestChatroomStart).toHaveBeenCalledTimes(1);
-    });
-
-    it('returns focus to the play button after Cancel', async () => {
-      renderWithDeferredCheck();
-      fireEvent.click(await screen.findByTestId('start-favourites-cancel'));
-      await waitFor(() => expect(screen.getByLabelText('Start agents')).toHaveFocus());
-    });
-
-    it('returns focus to the play button after Start with current', async () => {
-      renderWithDeferredCheck();
-      fireEvent.click(await screen.findByTestId('start-favourites-current'));
-      await waitFor(() =>
-        expect(mockRequestChatroomStart).toHaveBeenCalledWith({
-          chatroomId: 'chr-1',
-          operation: 'start',
-          expectedTeam: ACTIVE_TEAM,
-        })
-      );
-      await waitFor(() => expect(screen.getByLabelText('Start agents')).toHaveFocus());
-    });
   });
 });
 

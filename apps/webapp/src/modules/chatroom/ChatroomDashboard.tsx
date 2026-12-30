@@ -86,7 +86,6 @@ import { usePrivacyMode } from './context/PrivacyModeContext';
 import { WorkspaceFileLinkProvider } from './context/WorkspaceFileLinkContext';
 import { RightSplitPanel } from './explorer-split-panels/RightSplitPanel';
 import type { ConversationNavigationActions } from './features/conversation/ConversationPanel';
-import { StartWithFavoritesDialog } from './features/machine-config/components/StartWithFavoritesDialog';
 import { useExplorerSidebarVisible } from './hooks/persistence/useExplorerSidebarVisible';
 import { useExplorerSidebarWidth } from './hooks/persistence/useExplorerSidebarWidth';
 import { useExplorerSplitPanelSizes } from './hooks/persistence/useExplorerSplitPanelSizes';
@@ -858,7 +857,6 @@ function ChatroomDashboardContent({
     chatroomId as Id<'chatroom_rooms'>
   );
   const fileExplorerPanelRef = useRef<FileExplorerPanelHandle>(null);
-  const startAllButtonRef = useRef<HTMLButtonElement>(null);
   const [agenticFocusToken, setAgenticFocusToken] = useState(0);
   const requestAgenticFocus = useCallback(() => setAgenticFocusToken((n) => n + 1), []);
 
@@ -1555,9 +1553,8 @@ function ChatroomDashboardContent({
     [sendAction, handleSwitchToSourceControl, dashboardCopySucceeded, showDashboardCopyError]
   );
 
-  // Start all remote agents. The command palette starts unprompted and reports in the dashboard
-  // strip; the agents-sidebar play control runs the favourites check and reports in the panel slot.
-  // See hooks/useStartAllRemoteAgents.ts.
+  // Start all remote agents. The command palette reports in the dashboard strip; the
+  // agents-sidebar play control reports in the panel slot. See hooks/useStartAllRemoteAgents.ts.
   const startAll = useStartAllRemoteAgents({
     chatroomId,
     onSidebarFeedback: showAgentAction,
@@ -2277,14 +2274,13 @@ function ChatroomDashboardContent({
                         onOpenAgents={handleOpenAgents}
                         hasRunningRemoteAgents={hasRunningRemoteAgents}
                         canStopRemoteAgents={chatroomStatus?.canStop ?? false}
-                        onStartAllRemoteAgents={startAll.requestStartAllFromAgentsSidebar}
+                        onStartAllRemoteAgents={startAll.startAllFromAgentsSidebar}
                         onStopAllRemoteAgents={handleStopAllRemoteAgents}
                         onRestartAllRemoteAgents={handleRestartAllRemoteAgents}
                         isStoppingAgents={isStoppingAgents}
                         isStartingAllAgents={
                           startAll.isBusy || chatroomStatus?.remoteAgentStatus === undefined
                         }
-                        startAllButtonRef={startAllButtonRef}
                       />
                       <WorkQueue
                         chatroomId={chatroomId as Id<'chatroom_rooms'>}
@@ -2300,10 +2296,6 @@ function ChatroomDashboardContent({
                   />
                 </div>
 
-                <StartWithFavoritesDialog
-                  {...startAll.dialogProps}
-                  finalFocusRef={startAllButtonRef}
-                />
                 <TeamSwitchConfirmDialog
                   {...teamSwitch.dialogProps}
                   finalFocusRef={teamTriggerRef}
