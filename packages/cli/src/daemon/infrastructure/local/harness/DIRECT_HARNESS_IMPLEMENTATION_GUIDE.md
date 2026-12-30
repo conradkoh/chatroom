@@ -146,7 +146,7 @@ The local AI Gateway routes requests through the saved connections in the AI Gat
 The shared mechanism lives in `packages/cli/src/daemon/infrastructure/local/harness/gateway-routing/`:
 
 - `constants.ts` defines `GATEWAY_PROVIDER_ID` (`chatroom-local-ai-gateway`) and `GATEWAY_TOKEN_HEADER`.
-- `active-routing.ts` holds the active routing state. `AIGatewayRuntime` in `packages/cli/src/daemon/ai-gateway/` is the only publisher. It publishes routing on start and config changes. It clears routing on stop, start failure, or last deletion.
+- `active-routing.ts` holds the active routing state. `AIGatewayRuntime` in `packages/cli/src/daemon/ai-gateway/` is the only publisher. It publishes routing on start, config changes, and manual model refreshes. It clears routing on stop, start failure, or last deletion.
 - Read active state with `getActiveAIGatewayRouting()` and the per-harness model accessors. Do not call `setActiveAIGatewayRouting()` from adapter code.
 - `opencode-routing.ts`, `pi-routing.ts`, and `deepseek-routing.ts` are the current per-harness helpers. They build the provider declaration, child environment, or daemon-managed file.
 - `selection.ts` defines the `GatewayHarness` union and `assertGatewayModelSelection(model, harness)`. The check refuses a saved gateway selection before session creation when the gateway is disabled, not ready, or missing its model catalog. It never falls back to a direct provider.
