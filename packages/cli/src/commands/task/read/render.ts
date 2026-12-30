@@ -24,6 +24,7 @@ export interface RenderTaskPromptInput {
   // fallow-ignore-next-line code-duplication
   attachedSnippets?:
     { reference: string; fileSource: string; selectedContent: string }[] | undefined;
+  attachedCodesketches?: { name: string; files: { path: string; content: string }[] }[] | undefined;
   attachedTasks?: { _id: string; content: string; status: string }[] | undefined;
   attachedMessages?: DeliveryAttachedMessage[] | undefined;
 }
@@ -37,6 +38,7 @@ function renderAttachments(
     {
       attachedBacklogItems: input.attachedBacklogItems,
       attachedSnippets: input.attachedSnippets,
+      attachedCodesketches: input.attachedCodesketches,
       attachedTasks: input.attachedTasks,
       attachedMessages: input.attachedMessages,
     },

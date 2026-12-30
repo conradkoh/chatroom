@@ -82,6 +82,14 @@ export const cliTaskReadResultSchema = z.object({
   attachedSnippets: z
     .array(z.object({ reference: z.string(), fileSource: z.string(), selectedContent: z.string() }))
     .optional(),
+  attachedCodesketches: z
+    .array(
+      z.object({
+        name: z.string(),
+        files: z.array(z.object({ path: z.string(), content: z.string() })),
+      })
+    )
+    .optional(),
   attachedTasks: z
     .array(z.object({ _id: z.string(), content: z.string(), status: z.string() }))
     .optional(),
