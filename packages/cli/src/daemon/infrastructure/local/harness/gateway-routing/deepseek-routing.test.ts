@@ -8,8 +8,6 @@ import { parse } from 'yaml';
 import {
   DEEPSEEK_GATEWAY_MODEL_DEFINITIONS,
   DEEPSEEK_GATEWAY_PATCH_ID,
-  DEEPSEEK_GATEWAY_SESSION_ENV,
-  DEEPSEEK_GATEWAY_SESSION_HEADER,
   buildDeepseekGatewayModelDefinitions,
   buildDeepseekGatewayRouteConfig,
   loadDeepseekGatewayModelDefinitions,
@@ -161,11 +159,8 @@ describe('writeDeepseekGatewayPatch', () => {
     expect(text).toContain(
       'x-chatroom-gateway-token: !!js process.env.CHATROOM_LOCAL_AI_GATEWAY_TOKEN'
     );
-    expect(text).toMatch(
-      new RegExp(
-        `^\\s*${DEEPSEEK_GATEWAY_SESSION_HEADER}: !!js process\\.env\\.${DEEPSEEK_GATEWAY_SESSION_ENV}$`,
-        'm'
-      )
+    expect(text).toContain(
+      'x-opencode-session: !!js process.env.CHATROOM_LOCAL_AI_GATEWAY_SESSION_ID'
     );
     expect(text).toContain("name: '@deepseek-ai/dsh-llm-pi-ai/provider'");
     expect(text).toContain('provider: chatroom-local-ai-gateway');

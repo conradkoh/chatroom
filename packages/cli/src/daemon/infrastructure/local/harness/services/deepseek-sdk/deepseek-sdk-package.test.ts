@@ -342,6 +342,7 @@ describe('buildDeepseekChildEnv', () => {
       gatewayRouting: { baseUrl: 'http://127.0.0.1:4567', token: 'current-token' },
       gatewayPatchPath: '/daemon/manager/deepseek-gateway.patch.yml',
       gatewayModelsActive: false,
+      gatewaySessionId: 'ignored-session',
     });
     expect(env.CHATROOM_LOCAL_AI_GATEWAY_TOKEN).toBeUndefined();
     expect(env.CHATROOM_LOCAL_AI_GATEWAY_API_KEY).toBeUndefined();
