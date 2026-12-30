@@ -6,6 +6,8 @@ import { useCallback, useState } from 'react';
 import { useChatroomAgentOperations } from './useChatroomAgentOperations';
 import { describeAgentOperation, type ReportFeedback } from '../utils/describeAgentOperation';
 
+import { describeError } from '@/lib/errors';
+
 export interface UseStartAllRemoteAgentsOptions {
   chatroomId: string;
   /** The agent-panel slot, used by the agents-sidebar play control. */
@@ -38,7 +40,7 @@ export function useStartAllRemoteAgents({
       } catch (error) {
         report({
           tone: 'error',
-          message: error instanceof Error ? error.message : 'Failed to start agents',
+          message: describeError(error, { fallback: 'Failed to start agents' }).message,
         });
       } finally {
         setIsStartingAll(false);

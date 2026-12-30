@@ -121,7 +121,7 @@ describe('useStartAllRemoteAgents', () => {
 
       expect(mocks.onPaletteFeedback).toHaveBeenLastCalledWith({
         tone: 'error',
-        message: 'backend down',
+        message: 'Failed to start agents',
       });
       expect(result.current.isBusy).toBe(false);
     });
@@ -164,7 +164,7 @@ describe('useStartAllRemoteAgents', () => {
 
       expect(mocks.onSidebarFeedback).toHaveBeenLastCalledWith({
         tone: 'error',
-        message: 'backend down',
+        message: 'Failed to start agents',
       });
       expect(result.current.isBusy).toBe(false);
     });

@@ -13,6 +13,8 @@ import {
   type ReportFeedback,
 } from '../utils/describeAgentOperation';
 
+import { describeError } from '@/lib/errors';
+
 type ChatroomId = Id<'chatroom_rooms'>;
 
 /** `compact` is the sidebar row (20px), `listing` the /app listing row (28px), `comfortable` the mobile sheet row (44px). */
@@ -207,7 +209,10 @@ function runSidebarAgentAction(
   return action()
     .then((draft) => report(draft))
     .catch((error) => {
-      report({ tone: 'error', message: error instanceof Error ? error.message : fallbackMessage });
+      report({
+        tone: 'error',
+        message: describeError(error, { fallback: fallbackMessage }).message,
+      });
     })
     .finally(() => setBusy(false));
 }
