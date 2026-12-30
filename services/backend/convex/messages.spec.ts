@@ -15,6 +15,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { t } from '../test.setup';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { buildMachineFavoriteScopeKey } from './utils/machineFavoriteScopeKey';
 import { recordRolePlacement } from '../src/domain/usecase/agent/record-role-placement';
 import { registerWorkspace as registerWorkspaceUseCase } from '../src/domain/usecase/workspace/register-workspace';
 import { getInboxCommandsForMachine } from '../tests/helpers/machine-command-inbox';
@@ -256,7 +257,8 @@ async function saveRoleConfig(
   chatroomId: Id<'chatroom_rooms'>,
   workspaceId: Id<'chatroom_workspaces'>,
   machineId: string,
-  role: string
+  role: string,
+  model: string = TEST_MODEL_OPENCODE
 ): Promise<void> {
   await t.mutation(api.agents.saveConfig, {
     sessionId,
@@ -265,7 +267,7 @@ async function saveRoleConfig(
     role,
     machineId,
     agentHarness: 'opencode-sdk',
-    model: TEST_MODEL_OPENCODE,
+    model,
     workingDir: '/tmp/test',
   });
 }
@@ -543,6 +545,69 @@ describe('_sendMessageHandler — queued user message routing', () => {
         workspaceId: primaryWorkspaceId,
         workingDir: '/tmp/test',
       });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a user message wake keeps the saved launch models', async () => {
+    vi.useFakeTimers();
+    try {
+      const savedModel = 'older-model';
+      const { sessionId } = await createTestSession('msg-wake-keeps-saved-models');
+      const chatroomId = await createChatroom(sessionId);
+      const machineId = 'msg-wake-keeps-saved-models-machine';
+      await t.mutation(api.machines.register, {
+        sessionId,
+        machineId,
+        hostname: 'test-host',
+        os: 'linux',
+        availableHarnesses: ['opencode-sdk'],
+      });
+      const workspaceId = await registerPrimaryWorkspace(
+        sessionId,
+        chatroomId,
+        machineId,
+        '/tmp/test'
+      );
+      // The team's top favourite differs from the saved model, so a wake that
+      // applied favourites would rewrite the saved launch snapshot.
+      for (const role of ['planner', 'builder']) {
+        await t.mutation(api.machineConfigFavorites.setMachineConfigFavorites, {
+          sessionId,
+          machineId,
+          teamRoleKey: buildMachineFavoriteScopeKey('duo', role),
+          favorites: [{ agentHarness: 'opencode-sdk', model: TEST_MODEL_OPENCODE }],
+        });
+        await saveRoleConfig(sessionId, chatroomId, workspaceId, machineId, role, savedModel);
+      }
+
+      await t.mutation(api.messages.sendMessage, {
+        sessionId,
+        chatroomId,
+        senderRole: 'user',
+        content: 'send with current',
+        type: 'message',
+      });
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+      const wakes = await wakeCommands(machineId);
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]?.command).toMatchObject({
+        type: 'agent_wake',
+        chatroomId,
+        workingDir: '/tmp/test',
+      });
+      // The wake never rewrites the saved configuration; the daemon starts from
+      // its applied configuration stream.
+      const launchModels = await t.run(async (ctx) => {
+        const rows = await ctx.db
+          .query('chatroom_agentLastSentLaunchRequests')
+          .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+          .collect();
+        return rows.map((row) => row.model);
+      });
+      expect(launchModels).toEqual([savedModel, savedModel]);
     } finally {
       vi.useRealTimers();
     }

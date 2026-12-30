@@ -12,12 +12,6 @@ const REASON: Record<StartFavoritesCheckFailure, string> = {
 };
 
 const STARTED_CURRENT = 'Agents started with their current configuration.';
-const SENT = 'Your message was sent.';
-
-/** Line under the composer after a send whose favourites check did not run. */
-export function composerCheckFailureLine(failure: StartFavoritesCheckFailure): string {
-  return `${REASON[failure]} ${SENT} ${STARTED_CURRENT}`;
-}
 
 /** Line in the start-control feedback slot after a start whose favourites check did not run. */
 // fallow-ignore-next-line unused-export

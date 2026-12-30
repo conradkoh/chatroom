@@ -15,8 +15,7 @@ export interface MessageWakeTarget {
 
 /**
  * Single owner of the message-wake set. The message wake appends it to the
- * machine action stream, and the wake favourites plan previews it. Do not
- * recompute it elsewhere.
+ * machine action stream. Do not recompute it elsewhere.
  *
  * Every configured team role is returned. The daemon decides which slots to
  * start or skip from its applied configuration and local slots, so Convex
