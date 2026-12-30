@@ -789,7 +789,7 @@ describe('agent model presets: editor seeds', () => {
     });
   });
 
-  test('edit mode seeds stored pairs, the preset revision, and empty missing entries', async () => {
+  test('edit mode seeds stored pairs, the preset revision, and empty missing or blank entries', async () => {
     const seeded = await seedTrio('preset-editor-seeds-edit');
     await saveAllTrio(seeded);
     const written = await writePreset(seeded, 'Deep work');
@@ -800,11 +800,13 @@ describe('agent model presets: editor seeds', () => {
       const preset = await ctx.db.get('chatroom_agentModelPresets', presetId);
       if (!preset) throw new Error('missing preset');
       await ctx.db.patch('chatroom_agentModelPresets', presetId, {
-        entries: preset.entries
-          .filter((entry) => entry.role !== 'specifier')
-          .map((entry) =>
-            entry.role === 'coordinator' ? { ...entry, model: 'opencode/stored' } : entry
-          ),
+        entries: preset.entries.map((entry) =>
+          entry.role === 'coordinator'
+            ? { ...entry, model: 'opencode/stored' }
+            : entry.role === 'specifier'
+              ? { ...entry, model: '   ' }
+              : entry
+        ),
       });
     });
     // The live snapshot diverges from the stored pair; edit seeds keep the stored pair.
@@ -912,6 +914,17 @@ describe('agent model presets: explicit entries and edits', () => {
     expect((await snapshotFor(seeded, 'coordinator'))?.model).toBe(TEST_MODEL_OPENCODE);
   });
 
+  test('stores the trimmed model for explicit entries', async () => {
+    const seeded = await seedTrio('preset-explicit-trim');
+
+    const written = await writePresetEntries(seeded, 'Trimmed', [
+      { ...EXPLICIT_COORDINATOR, model: '  explicit/coordinator  ' },
+    ]);
+
+    expect(written).toMatchObject({ outcome: 'saved', name: 'Trimmed' });
+    expect((await presetRows(seeded))[0]?.entries).toEqual([EXPLICIT_COORDINATOR]);
+  });
+
   test('explicit create with an occupied name replaces that row', async () => {
     const seeded = await seedTrio('preset-explicit-replace');
     const first = await writePresetEntries(seeded, 'Deep', [EXPLICIT_COORDINATOR]);
@@ -998,6 +1011,27 @@ describe('agent model presets: explicit entries and edits', () => {
     expect(renamed).toEqual({ outcome: 'saved', presetId: betaId, name: 'Gamma', replaced: false });
     expect((await selectionRows(seeded.chatroomId))[0]?.presetId).toBe(betaId);
     expect((await presetRows(seeded)).map((row) => row.name).sort()).toEqual(['Alpha', 'Gamma']);
+  });
+
+  test('an edit with invalid entries writes nothing, including no rename replacement', async () => {
+    const seeded = await seedTrio('preset-edit-invalid');
+    await saveAllTrio(seeded);
+    const alpha = await writePreset(seeded, 'Alpha');
+    const alphaId = (alpha as { presetId: PresetId }).presetId;
+    await writePreset(seeded, 'Beta');
+    const before = await presetRows(seeded);
+    const alphaRow = before.find((row) => row._id === alphaId);
+    if (!alphaRow) throw new Error('missing Alpha');
+
+    const result = await writePresetEntries(
+      seeded,
+      'Beta',
+      [explicitEntry({ agentHarness: 'not-a-harness' })],
+      { presetId: alphaId, expectedUpdatedAt: alphaRow.updatedAt }
+    );
+
+    expect(result).toMatchObject({ outcome: 'invalid_entries' });
+    expect(await presetRows(seeded)).toEqual(before);
   });
 
   test('stale, foreign, and deleted edit targets return stale_preset and write nothing', async () => {
