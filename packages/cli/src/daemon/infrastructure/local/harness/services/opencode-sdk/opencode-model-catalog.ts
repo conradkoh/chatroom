@@ -18,6 +18,14 @@ const OPENCODE_GO_PROVIDER_ID = 'opencode-go';
 /** Variant ids that represent the unparameterized model and add no encoded entry. */
 const PLAIN_VARIANT_IDS = new Set(['default', 'none']);
 
+/** One OpenCode model variant, as mirrored into gateway provider declarations. */
+interface OpencodeModelVariant {
+  id: string;
+  settings?: unknown;
+  headers?: unknown;
+  body?: unknown;
+}
+
 /** Raw OpenCode model definition needed to mirror `opencode-go` under the gateway provider. */
 export interface OpencodeProviderModel {
   id: string;
@@ -26,13 +34,56 @@ export interface OpencodeProviderModel {
   name: string;
   package?: string | undefined;
   settings?: Record<string, unknown> | undefined;
-  variants?:
-    readonly { id: string; settings?: unknown; headers?: unknown; body?: unknown }[] | undefined;
+  variants?: readonly OpencodeModelVariant[] | undefined;
   capabilities?: unknown;
   compatibility?: unknown;
   limit?: unknown;
   type?: string | undefined;
   enabled?: boolean | undefined;
+}
+
+/** True when the model is an enabled `opencode-go` chat model the gateway can route. */
+export function isGatewayChatModel(
+  model: Pick<OpencodeProviderModel, 'providerID' | 'enabled' | 'type'>
+): boolean {
+  if (model.providerID !== OPENCODE_GO_PROVIDER_ID || model.enabled === false) return false;
+  return model.type === undefined || model.type === 'chat';
+}
+
+/** Trimmed base model id for a gateway model; `modelID` wins over `id` when present. */
+export function gatewayBaseModelId(model: Pick<OpencodeProviderModel, 'modelID' | 'id'>): string {
+  return (model.modelID ?? model.id).trim();
+}
+
+/** Copy one model variant, leaving out undefined fields. */
+function copyOpencodeModelVariant(variant: OpencodeModelVariant): OpencodeModelVariant {
+  return {
+    id: variant.id,
+    ...(variant.settings !== undefined ? { settings: variant.settings } : {}),
+    ...(variant.headers !== undefined ? { headers: variant.headers } : {}),
+    ...(variant.body !== undefined ? { body: variant.body } : {}),
+  };
+}
+
+/** Copy the optional model fields shared by raw and gateway model entries. */
+export function copyOpencodeModelFields(
+  model: Pick<
+    OpencodeProviderModel,
+    'package' | 'variants' | 'capabilities' | 'compatibility' | 'limit'
+  >
+): Pick<
+  OpencodeProviderModel,
+  'package' | 'variants' | 'capabilities' | 'compatibility' | 'limit'
+> {
+  return {
+    ...(model.package !== undefined ? { package: model.package } : {}),
+    ...(model.variants !== undefined
+      ? { variants: model.variants.map(copyOpencodeModelVariant) }
+      : {}),
+    ...(model.capabilities !== undefined ? { capabilities: model.capabilities } : {}),
+    ...(model.compatibility !== undefined ? { compatibility: model.compatibility } : {}),
+    ...(model.limit !== undefined ? { limit: model.limit } : {}),
+  };
 }
 
 /**
@@ -91,9 +142,8 @@ export function expandGatewayProviderCatalog(models: readonly OpencodeProviderMo
   const result: string[] = [];
 
   for (const model of models) {
-    if (model.providerID !== OPENCODE_GO_PROVIDER_ID || model.enabled === false) continue;
-    if (model.type !== undefined && model.type !== 'chat') continue;
-    const baseModelID = model.modelID ?? model.id;
+    if (!isGatewayChatModel(model)) continue;
+    const baseModelID = gatewayBaseModelId(model);
     if (!baseModelID) continue;
     for (const expandedModelID of expandOpencodeModelVariants(baseModelID, model.variants)) {
       const entry = `${GATEWAY_PROVIDER_ID}/${expandedModelID}`;
@@ -227,21 +277,8 @@ function toOpencodeProviderModel(model: ModelInfo): OpencodeProviderModel {
     ...(model.modelID !== undefined ? { modelID: model.modelID } : {}),
     providerID: model.providerID,
     name: model.name,
-    ...(model.package !== undefined ? { package: model.package } : {}),
     ...(model.settings !== undefined ? { settings: model.settings } : {}),
-    ...(model.variants !== undefined
-      ? {
-          variants: model.variants.map((variant) => ({
-            id: variant.id,
-            ...(variant.settings !== undefined ? { settings: variant.settings } : {}),
-            ...(variant.headers !== undefined ? { headers: variant.headers } : {}),
-            ...(variant.body !== undefined ? { body: variant.body } : {}),
-          })),
-        }
-      : {}),
-    ...(model.capabilities !== undefined ? { capabilities: model.capabilities } : {}),
-    ...(model.compatibility !== undefined ? { compatibility: model.compatibility } : {}),
-    ...(model.limit !== undefined ? { limit: model.limit } : {}),
+    ...copyOpencodeModelFields(model),
     ...(model.type !== undefined ? { type: model.type } : {}),
     ...(model.enabled !== undefined ? { enabled: model.enabled } : {}),
   };
@@ -257,11 +294,7 @@ export async function fetchOpencodeRawModelCatalog(
 ): Promise<OpencodeProviderModel[]> {
   try {
     const models = await fetchOpencodeModelList(deps, workingDir);
-    return models
-      .filter((model) => model.providerID === OPENCODE_GO_PROVIDER_ID)
-      .filter((model) => model.enabled !== false)
-      .filter((model) => model.type === undefined || model.type === 'chat')
-      .map(toOpencodeProviderModel);
+    return models.filter(isGatewayChatModel).map(toOpencodeProviderModel);
   } catch (err) {
     warnCatalogFailure(err);
     return [];

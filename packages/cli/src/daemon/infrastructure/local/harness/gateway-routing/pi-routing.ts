@@ -6,7 +6,11 @@ import { getActiveAIGatewayPiModelsPath, getActiveAIGatewayRouting } from './act
 import { GATEWAY_PROVIDER_ID, GATEWAY_TOKEN_HEADER } from './constants.js';
 import type { HarnessGatewayRouting } from './constants.js';
 import { parseJsonc } from '../../../../../infrastructure/services/workspace/jsonc.js';
-import type { OpencodeProviderModel } from '../services/opencode-sdk/opencode-model-catalog.js';
+import {
+  gatewayBaseModelId,
+  isGatewayChatModel,
+  type OpencodeProviderModel,
+} from '../services/opencode-sdk/opencode-model-catalog.js';
 import { importBundledPiSdk } from '../services/pi-sdk/pi-sdk-package.js';
 import { PI_THINKING_LEVELS } from '../services/pi-sdk/pure.js';
 
@@ -76,15 +80,6 @@ export async function loadPiGatewayModelDefinitions(): Promise<PiGatewayModelDef
     // Pi model entries carry extra fields beyond the SDK type; copy them to JSON.
     stripPiGatewayModelDefinition(entry as unknown as Record<string, unknown> & { id: string })
   );
-}
-
-function isLiveOpenCodeGoChatModel(model: OpencodeProviderModel): boolean {
-  if (model.providerID !== OPENCODE_GO_PROVIDER_ID || model.enabled === false) return false;
-  return model.type === undefined || model.type === 'chat';
-}
-
-function liveBaseModelId(model: OpencodeProviderModel): string {
-  return (model.modelID ?? model.id).trim();
 }
 
 function positiveTokenLimit(value: unknown): number | undefined {
@@ -157,19 +152,36 @@ function synthesizePiGatewayModelDefinition(
   };
 }
 
+function addLiveModel(
+  groups: Map<string, OpencodeProviderModel[]>,
+  baseModel: string,
+  model: OpencodeProviderModel
+): void {
+  const existing = groups.get(baseModel);
+  if (existing) existing.push(model);
+  else groups.set(baseModel, [model]);
+}
+
 function groupLiveBaseModels(
   liveModels: readonly OpencodeProviderModel[]
 ): Map<string, OpencodeProviderModel[]> {
   const groups = new Map<string, OpencodeProviderModel[]>();
-  for (const model of liveModels.filter(isLiveOpenCodeGoChatModel)) {
-    const baseModel = liveBaseModelId(model);
+  for (const model of liveModels) {
+    if (!isGatewayChatModel(model)) continue;
+    const baseModel = gatewayBaseModelId(model);
     if (!baseModel) continue;
-    groups.set(baseModel, [...(groups.get(baseModel) ?? []), model]);
+    addLiveModel(groups, baseModel, model);
   }
   return groups;
 }
 
-/** Build Pi gateway definitions with the live catalog as the source of truth. */
+/**
+ * Build Pi gateway definitions with the live catalog as the source of truth:
+ * one definition per live base model in live order. A live id that matches a
+ * bundled definition reuses it unchanged; any other live id is synthesized
+ * from the live fields. An empty live catalog falls back to the bundled
+ * definitions in bundled order.
+ */
 export function buildPiGatewayModelDefinitions(input: {
   liveModels: readonly OpencodeProviderModel[];
   bundled: readonly PiGatewayModelDefinition[];
