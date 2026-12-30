@@ -472,6 +472,7 @@ describe('task reset', () => {
         startedAt: 50,
         sessionPolicyConsumedAt: 60,
         deliveryFailure: 'boom',
+        userCompletionRequestedAt: 70,
       }),
     ];
     content.messages = [];
