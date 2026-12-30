@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import React, { useRef, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -64,7 +65,8 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
 vi.mock('../../../../hooks/useMachineModels', () => ({
   useMachineModels: () => ({
     availableModels: {
-      'cursor-sdk': ['cursor-sdk/claude-sonnet'],
+      'cursor-sdk': ['cursor-sdk/claude-sonnet', 'cursor-sdk/gpt-4o'],
+      'opencode-sdk': ['opencode/claude-sonnet'],
     },
     isLoading: false,
   }),
@@ -93,7 +95,7 @@ function mkMachine(): MachineInfo {
     machineId: MACHINE_ID,
     hostname: 'dev-mac',
     os: 'darwin',
-    availableHarnesses: ['cursor-sdk'],
+    availableHarnesses: ['cursor-sdk', 'opencode-sdk'],
     harnessVersions: {},
   };
 }
@@ -226,5 +228,92 @@ describe('InlineAgentCard setup mode default', () => {
     );
     expect(onConfig).toHaveBeenCalledWith(null, null);
     expect(onConfig).not.toHaveBeenCalledWith('cursor-sdk', expect.anything());
+  });
+});
+
+/** Renders one setup-mode card with a preset override prop the test can change. */
+function OverrideSetupCard({
+  override,
+  onConfig,
+}: {
+  override?: { agentHarness: string; model: string; nonce: number };
+  onConfig?: (harness: string | null, model: string | null) => void;
+}) {
+  return (
+    <AgentControlDataProvider
+      value={{
+        machines: [mkMachine()],
+        daemonConnectivity: new Map(),
+        isLoadingMachines: false,
+        agentConfigs: [] as AgentConfig[],
+        sendCommand: vi.fn().mockResolvedValue(undefined) as unknown as SendCommandFn,
+      }}
+    >
+      <InlineAgentCard
+        role="builder"
+        allRoles={['builder']}
+        statusLabel="OFFLINE"
+        statusVariant="offline"
+        prompt=""
+        chatroomId={CHATROOM_ID}
+        setupMode
+        lockedMachineId={MACHINE_ID}
+        lockedWorkingDir={WORKING_DIR}
+        setupPresetOverride={override}
+        onSetupConfigChange={(harness, model) => onConfig?.(harness, model)}
+      />
+    </AgentControlDataProvider>
+  );
+}
+
+describe('InlineAgentCard setup preset override', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+
+  it('applies the preset harness and model when setupPresetOverride arrives with a new nonce', async () => {
+    const onConfig = vi.fn();
+    render(
+      <OverrideSetupCard
+        override={{ agentHarness: 'opencode-sdk', model: 'opencode/claude-sonnet', nonce: 1 }}
+        onConfig={onConfig}
+      />
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTitle('Select Harness')).toHaveTextContent('OpenCode (SDK)')
+    );
+    expect(onConfig).toHaveBeenCalledWith('opencode-sdk', 'opencode/claude-sonnet');
+  });
+
+  it('keeps a manual harness change after the override when the same nonce re-renders, and reapplies when the nonce increments', async () => {
+    const onConfig = vi.fn();
+    const override = { agentHarness: 'opencode-sdk', model: 'opencode/claude-sonnet', nonce: 1 };
+    const { rerender } = render(<OverrideSetupCard override={override} onConfig={onConfig} />);
+
+    await waitFor(() =>
+      expect(screen.getByTitle('Select Harness')).toHaveTextContent('OpenCode (SDK)')
+    );
+
+    // Manual change to another harness.
+    await userEvent.click(screen.getByTitle('Select Harness'));
+    const harnessOption = await screen.findByRole('option', { name: 'Cursor (SDK)' });
+    await userEvent.click(harnessOption);
+    await waitFor(() =>
+      expect(screen.getByTitle('Select Harness')).toHaveTextContent('Cursor (SDK)')
+    );
+
+    // Same nonce with a fresh object identity must not clobber the manual change.
+    rerender(<OverrideSetupCard override={{ ...override }} onConfig={onConfig} />);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByTitle('Select Harness')).toHaveTextContent('Cursor (SDK)');
+
+    // A new nonce reapplies the preset over the manual change.
+    rerender(<OverrideSetupCard override={{ ...override, nonce: 2 }} onConfig={onConfig} />);
+    await waitFor(() =>
+      expect(screen.getByTitle('Select Harness')).toHaveTextContent('OpenCode (SDK)')
+    );
+    expect(onConfig).toHaveBeenCalledWith('opencode-sdk', 'opencode/claude-sonnet');
   });
 });

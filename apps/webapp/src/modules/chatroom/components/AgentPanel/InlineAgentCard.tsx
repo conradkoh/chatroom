@@ -80,6 +80,8 @@ export interface InlineAgentCardProps {
   /** Setup wizard: the locked machine's harness list is still loading. */
   harnessesLoading?: boolean;
   onSetupConfigChange?: (harness: AgentHarness | null, model: string | null) => void;
+  /** Setup mode only: preset-picked harness and model for this card. Applied once per nonce. */
+  setupPresetOverride?: { agentHarness: string; model: string; nonce: number };
   teamId?: string;
 }
 
@@ -160,6 +162,7 @@ export const InlineAgentCard = memo(function InlineAgentCard({
   lockedWorkingDir,
   harnessesLoading,
   onSetupConfigChange,
+  setupPresetOverride,
   teamId,
 }: InlineAgentCardProps) {
   const { machines, agentConfigs: fallbackAgentConfigs, sendCommand } = useAgentControlData();
@@ -233,6 +236,7 @@ export const InlineAgentCard = memo(function InlineAgentCard({
     lockedWorkingDir,
     defaultHarnessAllowed,
     harnessesLoading,
+    setupPresetOverride,
     teamId,
   });
 

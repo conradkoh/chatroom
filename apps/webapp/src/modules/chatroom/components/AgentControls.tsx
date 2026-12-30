@@ -320,6 +320,7 @@ export function useAgentControls({
   defaultHarnessAllowed = true,
   teamId,
   harnessesLoading = false,
+  setupPresetOverride,
 }: {
   role: string;
   chatroomId: string;
@@ -355,6 +356,8 @@ export function useAgentControls({
    * saved snapshot, the team config, a favourite or the user can choose one. Defaults to true.
    */
   defaultHarnessAllowed?: boolean;
+  /** Setup mode only: preset-picked harness and model for this card. Applied once per nonce. */
+  setupPresetOverride?: { agentHarness: string; model: string; nonce: number };
 }) {
   const { requestAgentStop } = useAgentStop();
   // Snapshot teamConfigHarness at mount — used as a seeding hint during initialization only
@@ -542,6 +545,24 @@ export function useAgentControls({
     setUserModelByHarness,
     setWorkingDir,
   });
+
+  // Setup preset override: apply once per nonce so a manual edit after the pick wins, and a
+  // fresh pick (new nonce) reapplies over manual edits. Marking the harness touched stops the
+  // favourite default and late initialization from replacing the preset pick.
+  const lastPresetNonceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!setupPresetOverride) return;
+    if (lastPresetNonceRef.current === setupPresetOverride.nonce) return;
+    lastPresetNonceRef.current = setupPresetOverride.nonce;
+    harnessTouchedRef.current = true;
+    // eslint-disable-next-line react-you-might-not-need-an-effect/no-derived-state -- intentional: a setup preset pick is an external event that must write the card selection once per nonce
+    setSelectedHarness(setupPresetOverride.agentHarness as AgentHarness);
+    // eslint-disable-next-line react-you-might-not-need-an-effect/no-derived-state -- intentional: a setup preset pick is an external event that must write the card selection once per nonce
+    setUserModelByHarness((prev) => ({
+      ...prev,
+      [setupPresetOverride.agentHarness]: setupPresetOverride.model,
+    }));
+  }, [setupPresetOverride]);
 
   return {
     workspaceId,
