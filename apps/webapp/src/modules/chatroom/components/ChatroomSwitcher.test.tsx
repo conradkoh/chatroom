@@ -445,6 +445,18 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
     expect(mocks.push).toHaveBeenCalledWith('/app/chatroom?id=chr-alpha-2');
   });
 
+  it('hides the child icon and indentation for a child row while a search is active', () => {
+    ({ unmount } = renderSwitcher());
+    cmdK();
+
+    fireEvent.change(commandInput(), { target: { value: 'alpha-2' } });
+
+    expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-2']);
+    const childOption = screen.getAllByRole('option')[1]!;
+    expect(childOption.querySelector('svg.lucide-corner-down-right')).toBeNull();
+    expect(childOption.querySelector('.ml-4')).toBeNull();
+  });
+
   it('lists preparing, starting and failed child rows at 32px with the glyph and word', () => {
     mocks.listing.childrenByParentId = new Map([
       [
