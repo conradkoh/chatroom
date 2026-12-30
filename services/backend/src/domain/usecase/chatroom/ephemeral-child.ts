@@ -32,8 +32,7 @@ import {
   type StoredEphemeralStartError,
   type StoredEphemeralStartStepId,
 } from '../../entities/ephemeral-start';
-import { getPrimaryWorkspaceForChatroom } from '../workspace/get-primary-workspace-for-chatroom';
-import { findUnitRow } from '../workspace/workspace-git-unit-rows';
+import { readPrimaryWorkspaceBranch } from '../workspace/read-primary-workspace-branch';
 
 /** One child as the sidebar reads it. */
 export const ephemeralChildValidator = v.object({
@@ -156,28 +155,6 @@ function buildEphemeralChild(input: {
     ...(setup?.deleteError === undefined ? {} : { deleteError: setup.deleteError }),
     ...(cleanupState === undefined ? {} : { cleanupState }),
   };
-}
-
-/**
- * Live branch of the child's own primary workspace.
- *
- * Reads the head unit row only, so sibling git-unit churn does not invalidate
- * the child listing. Returns undefined when the child has no active workspace,
- * the head row is missing or not available, or the branch is blank.
- */
-async function readPrimaryWorkspaceBranch(
-  ctx: QueryCtx,
-  chatroomId: Id<'chatroom_rooms'>
-): Promise<string | undefined> {
-  const workspace = await getPrimaryWorkspaceForChatroom(ctx, chatroomId);
-  if (workspace === null) return undefined;
-  const head = await findUnitRow(ctx, 'head', {
-    machineId: workspace.machineId,
-    workingDir: workspace.workingDir,
-  });
-  if (head === null || head.status !== 'available') return undefined;
-  const branch = head.branch?.trim();
-  return branch ? branch : undefined;
 }
 
 /** Read the start request a setup names, if the setup names one. */
