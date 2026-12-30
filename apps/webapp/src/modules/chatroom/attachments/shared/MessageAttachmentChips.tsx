@@ -4,6 +4,7 @@ import { countMessageAttachments } from './messageAttachmentUtils';
 import type { Message } from '../../types/message';
 import { AttachedBacklogItemChip } from '../backlog/AttachedBacklogItemChip';
 import { AttachedMessageChip } from '../message/AttachedMessageChip';
+import { AttachedCodeSketchChip } from '../codesketch/AttachedCodeSketchChip';
 import { AttachedSnippetChip } from '../snippet/AttachedSnippetChip';
 import { AttachedTaskChip } from '../task/AttachedTaskChip';
 
@@ -50,6 +51,14 @@ export function MessageAttachmentChips({ message }: MessageAttachmentChipsProps)
           messageId={msg._id as Id<'chatroom_messages'>}
           content={msg.content}
           senderRole={msg.senderRole}
+        />
+      ))}
+      {message.attachedCodesketches?.map((s, i) => (
+        <AttachedCodeSketchChip
+          key={`${s.name}-${i}`}
+          mode="view"
+          name={s.name}
+          files={s.files}
         />
       ))}
       {message.attachedSnippets?.map((s) => (
