@@ -29,6 +29,7 @@ Use the shared mechanism in `packages/cli/src/daemon/infrastructure/local/harnes
 - `active-routing.ts` holds the active routing state. `AIGatewayRuntime` in `packages/cli/src/daemon/ai-gateway/` is the only publisher. It publishes routing on start, config changes, and manual model refreshes. It clears routing on stop, start failure, or last deletion.
 - Read active state with `getActiveAIGatewayRouting()`, `getActiveAIGatewayAvailability()`, and the per-harness model accessors. Do not call `setActiveAIGatewayRouting()` from harness code.
 - `opencode-routing.ts`, `pi-routing.ts`, and `deepseek-routing.ts` are the current per-harness helpers. Each helper builds the provider declaration, child environment, or daemon-managed file, and loads model definitions.
+- `live-model-catalog.ts` holds the shared pure readers for the live `opencode-go` catalog, used by `pi-routing.ts` and `deepseek-routing.ts`.
 - `selection.ts` defines the `GatewayHarness` union and `assertGatewayModelSelection(model, harness)`. The check refuses a saved gateway selection before spawn when the gateway is disabled, not ready, or missing its model catalog. It never falls back to a direct provider.
 
 Follow these steps for a new harness:

@@ -5,12 +5,14 @@ import { dirname } from 'node:path';
 import { getActiveAIGatewayPiModelsPath, getActiveAIGatewayRouting } from './active-routing.js';
 import { GATEWAY_PROVIDER_ID, GATEWAY_TOKEN_HEADER } from './constants.js';
 import type { HarnessGatewayRouting } from './constants.js';
-import { parseJsonc } from '../../../../../infrastructure/services/workspace/jsonc.js';
 import {
-  gatewayBaseModelId,
-  isGatewayChatModel,
-  type OpencodeProviderModel,
-} from '../services/opencode-sdk/opencode-model-catalog.js';
+  collectLiveGatewayVariantIds,
+  groupLiveGatewayBaseModels,
+  readLiveGatewayModelLimit,
+  readLiveGatewayModelName,
+  type LiveGatewayModel,
+} from './live-model-catalog.js';
+import { parseJsonc } from '../../../../../infrastructure/services/workspace/jsonc.js';
 import { importBundledPiSdk } from '../services/pi-sdk/pi-sdk-package.js';
 import { PI_THINKING_LEVELS } from '../services/pi-sdk/pure.js';
 
@@ -82,48 +84,6 @@ export async function loadPiGatewayModelDefinitions(): Promise<PiGatewayModelDef
   );
 }
 
-function positiveTokenLimit(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
-}
-
-function firstPositiveLimit(
-  models: readonly OpencodeProviderModel[],
-  key: 'context' | 'output'
-): number | undefined {
-  for (const model of models) {
-    const limit = isRecord(model.limit) ? model.limit[key] : undefined;
-    const value = positiveTokenLimit(limit);
-    if (value !== undefined) return value;
-  }
-  return undefined;
-}
-
-function readLiveLimit(models: readonly OpencodeProviderModel[]): {
-  contextWindow?: number;
-  maxTokens?: number;
-} {
-  const contextWindow = firstPositiveLimit(models, 'context');
-  const maxTokens = firstPositiveLimit(models, 'output');
-  return {
-    ...(contextWindow !== undefined ? { contextWindow } : {}),
-    ...(maxTokens !== undefined ? { maxTokens } : {}),
-  };
-}
-
-function readLiveName(baseModel: string, models: readonly OpencodeProviderModel[]): string {
-  for (const model of models) {
-    const trimmed = typeof model.name === 'string' ? model.name.trim() : '';
-    if (trimmed) return trimmed;
-  }
-  return baseModel;
-}
-
-function collectLiveVariantIds(models: readonly OpencodeProviderModel[]): string[] {
-  const ids = models.flatMap((model) => (model.variants ?? []).map((variant) => variant?.id));
-  const unique = new Set(ids);
-  return [...unique].filter((id): id is string => typeof id === 'string' && id.length > 0);
-}
-
 function buildThinkingLevelMap(
   variantIds: readonly string[]
 ): Record<string, string | null> | undefined {
@@ -137,42 +97,19 @@ function buildThinkingLevelMap(
 
 function synthesizePiGatewayModelDefinition(
   baseModel: string,
-  models: readonly OpencodeProviderModel[]
+  models: readonly LiveGatewayModel[]
 ): PiGatewayModelDefinition {
-  const thinkingLevelMap = buildThinkingLevelMap(collectLiveVariantIds(models));
+  const thinkingLevelMap = buildThinkingLevelMap(collectLiveGatewayVariantIds(models));
   return {
     id: baseModel,
-    name: readLiveName(baseModel, models),
+    name: readLiveGatewayModelName(baseModel, models),
     api: 'openai-completions',
     reasoning: thinkingLevelMap !== undefined,
     ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    ...readLiveLimit(models),
+    ...readLiveGatewayModelLimit(models),
     compat: { supportsStore: false, supportsStrictMode: true, maxTokensField: 'max_tokens' },
   };
-}
-
-function addLiveModel(
-  groups: Map<string, OpencodeProviderModel[]>,
-  baseModel: string,
-  model: OpencodeProviderModel
-): void {
-  const existing = groups.get(baseModel);
-  if (existing) existing.push(model);
-  else groups.set(baseModel, [model]);
-}
-
-function groupLiveBaseModels(
-  liveModels: readonly OpencodeProviderModel[]
-): Map<string, OpencodeProviderModel[]> {
-  const groups = new Map<string, OpencodeProviderModel[]>();
-  for (const model of liveModels) {
-    if (!isGatewayChatModel(model)) continue;
-    const baseModel = gatewayBaseModelId(model);
-    if (!baseModel) continue;
-    addLiveModel(groups, baseModel, model);
-  }
-  return groups;
 }
 
 /**
@@ -183,10 +120,10 @@ function groupLiveBaseModels(
  * definitions in bundled order.
  */
 export function buildPiGatewayModelDefinitions(input: {
-  liveModels: readonly OpencodeProviderModel[];
+  liveModels: readonly LiveGatewayModel[];
   bundled: readonly PiGatewayModelDefinition[];
 }): PiGatewayModelDefinition[] {
-  const groups = groupLiveBaseModels(input.liveModels);
+  const groups = groupLiveGatewayBaseModels(input.liveModels);
   if (groups.size === 0) {
     return input.bundled.map((definition) => ({ ...definition }));
   }

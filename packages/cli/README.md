@@ -234,7 +234,7 @@ Direct `deepseek-official` models read `DEEPSEEK_API_KEY`. Set that key in the e
 **Models:**
 
 - Direct provider `deepseek-official`: `deepseek-official/deepseek-flash` (**DeepSeek-V4.1-Flash**) and `deepseek-official/deepseek-v4-pro` (**DeepSeek-V4-Pro**), each with `[thinking=off]`, `[thinking=low]`, `[thinking=high]`, and `[thinking=max]` variants (for example `deepseek-official/deepseek-flash[thinking=high]`). Direct models are always listed.
-- Local AI Gateway provider `chatroom-local-ai-gateway` (`Chatroom Local AI Gateway`): `chatroom-local-ai-gateway/deepseek-v4.1-flash` with `[thinking=off]`, `[thinking=low]`, `[thinking=high]`, and `[thinking=max]` variants (for example `chatroom-local-ai-gateway/deepseek-v4.1-flash[thinking=high]`). Gateway entries appear only while the gateway is enabled and ready. A saved gateway selection fails before spawn when the gateway is disabled or unavailable, and it never falls back to the direct provider.
+- Local AI Gateway provider `chatroom-local-ai-gateway` (`Chatroom Local AI Gateway`): lists the live gateway models (for example `chatroom-local-ai-gateway/deepseek-v4.1-flash` and `chatroom-local-ai-gateway/muse-ember-1.1`), with `[thinking=off]`, `[thinking=low]`, `[thinking=high]`, and `[thinking=max]` variants where the live model declares those levels (for example `chatroom-local-ai-gateway/deepseek-v4.1-flash[thinking=high]`). The static `deepseek-v4.1-flash` definition is the fallback when the live gateway catalog is unavailable. Refresh the machine's harness and model list, or restart the daemon, to pick up a new gateway model. Gateway entries appear only while the gateway is enabled and ready. A saved gateway selection fails before spawn when the gateway is disabled or unavailable, and it never falls back to the direct provider.
 
 Each session fixes its provider, model, and reasoning level when it starts; start a new session to change the model. Text and reasoning reach the session as message deltas when the step commits, not per token.
 
@@ -254,7 +254,7 @@ Direct-harness sessions keep their current behavior. The machine report, `chatro
 
 **Local AI Gateway:**
 
-The daemon writes the provider declaration to the daemon-managed `deepseek-gateway.patch.yml` file at `~/.chatroom/daemon/<machineId>/ai-gateway/deepseek-gateway.patch.yml`. A gateway-route child receives `--patch <path>` and the gateway token through its environment only while active gateway routing exists. The patch file holds an environment-variable reference, never the token value. Chatroom sets `DSH_HOME` to its own `~/.chatroom/daemon/<machineId>/deepseek-home` directory and writes no user-owned `~/.dsh` file.
+The daemon writes the provider declaration to the daemon-managed `deepseek-gateway.patch.yml` file at `~/.chatroom/daemon/<machineId>/ai-gateway/deepseek-gateway.patch.yml`. It writes the patch at start and rewrites it on each manual model refresh. A running session keeps its model and loaded patch; start a new session to use a refreshed model. A gateway-route child receives `--patch <path>` and the gateway token through its environment only while active gateway routing exists. The patch file holds an environment-variable reference, never the token value. Chatroom sets `DSH_HOME` to its own `~/.chatroom/daemon/<machineId>/deepseek-home` directory and writes no user-owned `~/.dsh` file.
 
 #### Live acceptance check (operator only)
 

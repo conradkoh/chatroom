@@ -7,14 +7,18 @@ import { encodeModelVariant } from '@workspace/backend/src/domain/entities/harne
 import { ensureLocation } from './ensure-location.js';
 import { serverAuthHeaders, waitForListeningUrl } from './parse-listening-url.js';
 import { GATEWAY_PROVIDER_ID } from '../../gateway-routing/constants.js';
+import {
+  gatewayBaseModelId,
+  isGatewayChatModel,
+} from '../../gateway-routing/live-model-catalog.js';
 import type { CLIAgentServiceDeps } from '../base-cli-agent-service.js';
+
+export { gatewayBaseModelId, isGatewayChatModel };
 
 const OPENCODE_COMMAND = 'opencode';
 const SERVE_STARTUP_TIMEOUT_MS = 10_000;
 const SERVE_KILL_TIMEOUT_MS = 5_000;
 const SERVE_KILL_POLL_INTERVAL_MS = 200;
-const OPENCODE_GO_PROVIDER_ID = 'opencode-go';
-
 /** Variant ids that represent the unparameterized model and add no encoded entry. */
 const PLAIN_VARIANT_IDS = new Set(['default', 'none']);
 
@@ -40,19 +44,6 @@ export interface OpencodeProviderModel {
   limit?: unknown;
   type?: string | undefined;
   enabled?: boolean | undefined;
-}
-
-/** True when the model is an enabled `opencode-go` chat model the gateway can route. */
-export function isGatewayChatModel(
-  model: Pick<OpencodeProviderModel, 'providerID' | 'enabled' | 'type'>
-): boolean {
-  if (model.providerID !== OPENCODE_GO_PROVIDER_ID || model.enabled === false) return false;
-  return model.type === undefined || model.type === 'chat';
-}
-
-/** Trimmed base model id for a gateway model; `modelID` wins over `id` when present. */
-export function gatewayBaseModelId(model: Pick<OpencodeProviderModel, 'modelID' | 'id'>): string {
-  return (model.modelID ?? model.id).trim();
 }
 
 /** Copy one model variant, leaving out undefined fields. */

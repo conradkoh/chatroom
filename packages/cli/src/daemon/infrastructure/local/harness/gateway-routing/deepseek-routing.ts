@@ -2,22 +2,32 @@
 /**
  * DeepSeek Harness gateway routing.
  *
- * Owns the gateway-owned DeepSeek model definitions, the daemon-managed YAML patch
- * file that declares `chatroom-local-ai-gateway` to a `dsh --profile sdk` process,
- * and the shared env/model constants. The patch layer inserts one
- * `@deepseek-ai/dsh-llm-pi-ai/provider` row so user routes stay intact. The token
- * reaches the child through the environment; the patch holds only a `!!js` env
- * expression, never the token value.
+ * Owns the gateway-owned DeepSeek model definitions, the live-catalog builder
+ * that derives the gateway model list from the live `opencode-go` catalog with
+ * the static definitions as the id-match source and empty-live fallback, the
+ * daemon-managed YAML patch file that declares `chatroom-local-ai-gateway` to a
+ * `dsh --profile sdk` process, and the shared env/model constants. The patch
+ * layer inserts one `@deepseek-ai/dsh-llm-pi-ai/provider` row so user routes
+ * stay intact. The token reaches the child through the environment; the patch
+ * holds only a `!!js` env expression, never the token value.
  */
 
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { dirname } from 'node:path';
 
+import { DEEPSEEK_THINKING_LEVEL_VALUES } from '@workspace/backend/src/domain/entities/harness/deepseek-sdk.model-variants.js';
 import { Document, Scalar } from 'yaml';
 
 import { GATEWAY_PROVIDER_ID, GATEWAY_TOKEN_HEADER } from './constants.js';
 import type { HarnessGatewayRouting } from './constants.js';
+import {
+  collectLiveGatewayVariantIds,
+  groupLiveGatewayBaseModels,
+  readLiveGatewayModelLimit,
+  readLiveGatewayModelName,
+  type LiveGatewayModel,
+} from './live-model-catalog.js';
 
 // fallow-ignore-next-line unused-export
 export const DEEPSEEK_GATEWAY_PATCH_ID = 'llm-pi-ai-chatroom-gateway';
@@ -26,7 +36,9 @@ export const DEEPSEEK_GATEWAY_API_KEY_ENV = 'CHATROOM_LOCAL_AI_GATEWAY_API_KEY';
 /** Non-secret bearer value: the gateway replaces `authorization` with the stored connection key. */
 export const DEEPSEEK_GATEWAY_API_KEY_VALUE = 'chatroom-local-ai-gateway';
 
-export type DeepseekReasoningLevel = 'off' | 'low' | 'high' | 'max';
+export type DeepseekReasoningLevel = (typeof DEEPSEEK_THINKING_LEVEL_VALUES)[number];
+
+export type DeepseekGatewayThinkingFormat = 'deepseek' | 'openai';
 
 export interface DeepseekGatewayModelDefinition {
   id: string;
@@ -34,9 +46,14 @@ export interface DeepseekGatewayModelDefinition {
   contextWindow?: number;
   maxTokens?: number;
   reasoningEfforts?: Partial<Record<DeepseekReasoningLevel, string | null>>;
+  /** Per-model `compat.thinkingFormat`; omitted inherits the route-level `deepseek` format. */
+  thinkingFormat?: DeepseekGatewayThinkingFormat;
 }
 
-/** Gateway-owned DeepSeek models. Independent of OpenCode and Pi catalogs. */
+/**
+ * Static gateway-owned DeepSeek models. The id-match source and empty-live
+ * fallback for the live gateway catalog.
+ */
 // fallow-ignore-next-line unused-export
 export const DEEPSEEK_GATEWAY_MODEL_DEFINITIONS: readonly DeepseekGatewayModelDefinition[] = [
   {
@@ -53,11 +70,68 @@ function cloneDefinition(model: DeepseekGatewayModelDefinition): DeepseekGateway
   };
 }
 
-/** Load a fresh copy of the gateway-owned DeepSeek model definitions. */
+/** Load a fresh copy of the static gateway-owned DeepSeek model definitions. */
 export async function loadDeepseekGatewayModelDefinitions(): Promise<
   DeepseekGatewayModelDefinition[]
 > {
   return DEEPSEEK_GATEWAY_MODEL_DEFINITIONS.map(cloneDefinition);
+}
+
+const LIVE_DEEPSEEK_REASONING_LEVELS: readonly DeepseekReasoningLevel[] =
+  DEEPSEEK_THINKING_LEVEL_VALUES.filter((level) => level !== 'off');
+
+function liveReasoningEfforts(
+  variantIds: readonly string[]
+): DeepseekGatewayModelDefinition['reasoningEfforts'] | undefined {
+  const matched = LIVE_DEEPSEEK_REASONING_LEVELS.filter((level) => variantIds.includes(level));
+  if (matched.length === 0) return undefined;
+  const efforts: Partial<Record<DeepseekReasoningLevel, string | null>> = { off: null };
+  for (const level of matched) efforts[level] = level;
+  return efforts;
+}
+
+function positiveInteger(value: number | undefined): number | undefined {
+  return value !== undefined && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+function synthesizeDeepseekGatewayModelDefinition(
+  baseModel: string,
+  models: readonly LiveGatewayModel[]
+): DeepseekGatewayModelDefinition {
+  const limit = readLiveGatewayModelLimit(models);
+  const contextWindow = positiveInteger(limit.contextWindow);
+  const maxTokens = positiveInteger(limit.maxTokens);
+  const reasoningEfforts = liveReasoningEfforts(collectLiveGatewayVariantIds(models));
+  return {
+    id: baseModel,
+    name: readLiveGatewayModelName(baseModel, models),
+    ...(contextWindow === undefined ? {} : { contextWindow }),
+    ...(maxTokens === undefined ? {} : { maxTokens }),
+    ...(reasoningEfforts === undefined ? {} : { reasoningEfforts }),
+    thinkingFormat: 'openai',
+  };
+}
+
+/**
+ * Build DeepSeek gateway definitions with the live catalog as the source of
+ * truth: one definition per live base model in live order. A live id that
+ * matches a static definition reuses it unchanged; any other live id is
+ * synthesized from the live fields. An empty live catalog falls back to the
+ * static definitions in static order.
+ */
+export function buildDeepseekGatewayModelDefinitions(input: {
+  liveModels: readonly LiveGatewayModel[];
+  bundled: readonly DeepseekGatewayModelDefinition[];
+}): DeepseekGatewayModelDefinition[] {
+  const groups = groupLiveGatewayBaseModels(input.liveModels);
+  if (groups.size === 0) return input.bundled.map(cloneDefinition);
+  const bundledById = new Map(input.bundled.map((definition) => [definition.id, definition]));
+  return [...groups.entries()].map(([baseModel, models]) => {
+    const bundled = bundledById.get(baseModel);
+    return bundled
+      ? cloneDefinition(bundled)
+      : synthesizeDeepseekGatewayModelDefinition(baseModel, models);
+  });
 }
 
 function gatewayBaseUrl(routing: HarnessGatewayRouting): string {
@@ -89,6 +163,9 @@ export function buildDeepseekGatewayRouteConfig(
       ...(model.reasoningEfforts === undefined
         ? {}
         : { reasoningEfforts: { ...model.reasoningEfforts } }),
+      ...(model.thinkingFormat === undefined
+        ? {}
+        : { compat: { thinkingFormat: model.thinkingFormat } }),
     })),
   };
 }
