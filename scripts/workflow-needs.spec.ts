@@ -171,4 +171,16 @@ describe('deploy-prod workflow wiring', () => {
   it('keeps migrate behind a successful deploy_backend', () => {
     expect(repoJobNeeds('deploy-prod.yml', 'migrate')).toEqual(['deploy_backend']);
   });
+
+  it('keeps the Vercel webapp deploy behind a successful migrate', () => {
+    // Ordering is deploy_backend -> migrate -> deploy_webapp, so production
+    // never runs a webapp ahead of the backend and migrations it calls.
+    expect(repoJobNeeds('deploy-prod.yml', 'deploy_webapp')).toEqual(['migrate']);
+  });
+
+  it('gates no deploy job on the tests job', () => {
+    for (const job of ['deploy_backend', 'migrate', 'deploy_webapp']) {
+      expect(repoJobNeeds('deploy-prod.yml', job)).not.toContain('tests');
+    }
+  });
 });
