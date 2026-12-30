@@ -154,13 +154,20 @@ function orderListedEphemeralChildren(
 
 interface ChildGroup {
   parent: ChatroomWithStatus;
+  /**
+   * Render the parent row before its children. False only in search mode
+   * when the parent alone does not match and only children match.
+   */
+  showParentRow: boolean;
   score: number;
   children: { child: ListedEphemeralChild; score: number }[];
 }
 
 /**
- * One flat row list for the switcher. A parent row always precedes its openable
- * children, so a child is an anchor plus its own row and never a top-level row.
+ * One flat row list for the switcher. In browse mode a parent row always
+ * precedes its openable children. In search mode the parent row renders only
+ * when the parent itself matches; a child-only match renders only the
+ * matching child rows.
  */
 export function buildChatroomSwitcherRows(
   chatrooms: ChatroomWithStatus[],
@@ -214,7 +221,10 @@ function groupRows(group: ChildGroup, isSearching: boolean): ChatroomSwitcherRow
       child: entry.child,
       parentName,
     }));
-  return [{ type: 'item', id: group.parent._id, chatroom: group.parent }, ...children];
+  const parentRow: ChatroomSwitcherRow[] = group.showParentRow
+    ? [{ type: 'item', id: group.parent._id, chatroom: group.parent }]
+    : [];
+  return [...parentRow, ...children];
 }
 
 function childGroup(
@@ -235,5 +245,12 @@ function childGroup(
   }));
   const parentScore = isSearching ? scoreChatroomForSearch(parent, query, privacyModeActive) : 0;
   const childScore = children.reduce((best, entry) => Math.max(best, entry.score), 0);
-  return { parent, children, score: Math.max(parentScore, childScore) };
+  return {
+    parent,
+    // Browse mode always shows the parent. Search mode shows the parent
+    // only when the parent alone matches (score above zero).
+    showParentRow: !isSearching || parentScore > 0,
+    children,
+    score: Math.max(parentScore, childScore),
+  };
 }
