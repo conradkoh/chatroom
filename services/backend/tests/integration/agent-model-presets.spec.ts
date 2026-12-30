@@ -94,6 +94,24 @@ async function editorSeeds(
   });
 }
 
+type PresetEntryInput = { role: string; agentHarness: string; model: string };
+
+async function writePresetEntries(
+  seeded: Seeded,
+  name: string,
+  entries: readonly PresetEntryInput[] | undefined,
+  edit?: { presetId: PresetId; expectedUpdatedAt: number }
+) {
+  return t.mutation(api.agentModelPresets.writeAgentModelPreset, {
+    sessionId: seeded.sessionId as never,
+    chatroomId: seeded.chatroomId,
+    workspaceId: seeded.workspaceId,
+    name,
+    ...(entries === undefined ? {} : { entries: [...entries] }),
+    ...(edit === undefined ? {} : { edit }),
+  });
+}
+
 async function listPresets(
   seeded: Seeded,
   chatroomId = seeded.chatroomId,
@@ -853,6 +871,242 @@ describe('agent model presets: editor seeds', () => {
     expect(result.preset).toBeNull();
     expect(result.seeds).toEqual([]);
     expect(result.unavailable?.code).toBe('inactive_workspace');
+  });
+});
+
+// ─── Explicit entries and edits ─────────────────────────────────────────────
+
+const EXPLICIT_COORDINATOR: PresetEntryInput = {
+  role: 'coordinator',
+  agentHarness: 'opencode-sdk',
+  model: 'explicit/coordinator',
+};
+const EXPLICIT_BUILDER: PresetEntryInput = {
+  role: 'builder',
+  agentHarness: 'opencode-sdk',
+  model: 'explicit/builder',
+};
+
+function explicitEntry(overrides: Partial<PresetEntryInput>): PresetEntryInput {
+  return { ...EXPLICIT_COORDINATOR, ...overrides };
+}
+
+describe('agent model presets: explicit entries and edits', () => {
+  test('saves explicit entries in team order for a subset, ignoring snapshots', async () => {
+    const seeded = await seedTrio('preset-explicit-save');
+    await saveAllTrio(seeded);
+
+    const written = await writePresetEntries(seeded, 'Explicit', [
+      { ...EXPLICIT_BUILDER, role: 'Builder' },
+      EXPLICIT_COORDINATOR,
+    ]);
+
+    expect(written).toMatchObject({ outcome: 'saved', name: 'Explicit', replaced: false });
+    const rows = await presetRows(seeded);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.entries).toEqual([EXPLICIT_COORDINATOR, EXPLICIT_BUILDER]);
+    // Creation sets the caller's selection, as the legacy write does.
+    expect((await listPresets(seeded)).activePreset).toMatchObject({ name: 'Explicit' });
+    expect((await selectionRows(seeded.chatroomId))[0]?.presetId).toBe(rows[0]!._id);
+    // Snapshots are neither read into the preset nor rewritten by the save.
+    expect((await snapshotFor(seeded, 'coordinator'))?.model).toBe(TEST_MODEL_OPENCODE);
+  });
+
+  test('explicit create with an occupied name replaces that row', async () => {
+    const seeded = await seedTrio('preset-explicit-replace');
+    const first = await writePresetEntries(seeded, 'Deep', [EXPLICIT_COORDINATOR]);
+    const second = await writePresetEntries(seeded, 'deep', [EXPLICIT_BUILDER]);
+
+    expect(first).toMatchObject({ outcome: 'saved', replaced: false });
+    expect(second).toMatchObject({ outcome: 'saved', replaced: true });
+    const rows = await presetRows(seeded);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!._id).toBe(first.outcome === 'saved' ? first.presetId : null);
+    expect(rows[0]!.entries).toEqual([EXPLICIT_BUILDER]);
+  });
+
+  test('invalid explicit entries return invalid_entries and write nothing', async () => {
+    const seeded = await seedTrio('preset-explicit-invalid');
+    const cases: { name: string; entries: PresetEntryInput[] }[] = [
+      { name: 'empty list', entries: [] },
+      { name: 'unknown role', entries: [explicitEntry({ role: 'departed-role' })] },
+      { name: 'user role', entries: [explicitEntry({ role: 'user' })] },
+      {
+        name: 'duplicate role',
+        entries: [EXPLICIT_COORDINATOR, explicitEntry({ role: 'Coordinator' })],
+      },
+      { name: 'unknown harness', entries: [explicitEntry({ agentHarness: 'not-a-harness' })] },
+      { name: 'harness not on machine', entries: [explicitEntry({ agentHarness: 'pi-sdk' })] },
+      { name: 'empty model', entries: [explicitEntry({ model: '   ' })] },
+    ];
+    for (const invalid of cases) {
+      const result = await writePresetEntries(seeded, 'Bad', invalid.entries);
+      expect(result, invalid.name).toMatchObject({ outcome: 'invalid_entries' });
+      if (result.outcome === 'invalid_entries') expect(result.message.length).toBeGreaterThan(0);
+    }
+    expect(await presetRows(seeded)).toHaveLength(0);
+    expect(await selectionRows(seeded.chatroomId)).toHaveLength(0);
+  });
+
+  test('an explicit entry for a custom-agent role is invalid and writes nothing', async () => {
+    const seeded = await seedTrio('preset-explicit-custom');
+    await saveAllTrio(seeded);
+    const snapshot = await snapshotFor(seeded, 'builder');
+    if (!snapshot) throw new Error('missing snapshot');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_agentLastSentLaunchRequests', snapshot._id, { agentType: 'custom' })
+    );
+
+    const result = await writePresetEntries(seeded, 'Custom entry', [
+      EXPLICIT_COORDINATOR,
+      EXPLICIT_BUILDER,
+    ]);
+
+    expect(result).toMatchObject({ outcome: 'invalid_entries' });
+    expect(await presetRows(seeded)).toHaveLength(0);
+  });
+
+  test('edit updates by id, bumps updatedAt, and leaves the selection unchanged', async () => {
+    const seeded = await seedTrio('preset-edit-save');
+    await saveAllTrio(seeded);
+    const alpha = await writePreset(seeded, 'Alpha');
+    const alphaId = (alpha as { presetId: PresetId }).presetId;
+    const beta = await writePreset(seeded, 'Beta');
+    const betaId = (beta as { presetId: PresetId }).presetId;
+    const alphaBefore = (await presetRows(seeded)).find((row) => row._id === alphaId);
+    if (!alphaBefore) throw new Error('missing Alpha');
+
+    const edited = await writePresetEntries(seeded, 'Alpha', [EXPLICIT_COORDINATOR], {
+      presetId: alphaId,
+      expectedUpdatedAt: alphaBefore.updatedAt,
+    });
+
+    expect(edited).toEqual({ outcome: 'saved', presetId: alphaId, name: 'Alpha', replaced: false });
+    const alphaAfter = (await presetRows(seeded)).find((row) => row._id === alphaId);
+    expect(alphaAfter?.updatedAt).toBeGreaterThan(alphaBefore.updatedAt);
+    expect(alphaAfter?.entries).toEqual([EXPLICIT_COORDINATOR]);
+    // The room still selects Beta; an edit never moves the caller's selection.
+    expect((await selectionRows(seeded.chatroomId))[0]?.presetId).toBe(betaId);
+
+    // Renaming the selected preset to a free name keeps the selection on that row.
+    const betaBefore = (await presetRows(seeded)).find((row) => row._id === betaId);
+    if (!betaBefore) throw new Error('missing Beta');
+    const renamed = await writePresetEntries(seeded, 'Gamma', [EXPLICIT_BUILDER], {
+      presetId: betaId,
+      expectedUpdatedAt: betaBefore.updatedAt,
+    });
+    expect(renamed).toEqual({ outcome: 'saved', presetId: betaId, name: 'Gamma', replaced: false });
+    expect((await selectionRows(seeded.chatroomId))[0]?.presetId).toBe(betaId);
+    expect((await presetRows(seeded)).map((row) => row.name).sort()).toEqual(['Alpha', 'Gamma']);
+  });
+
+  test('stale, foreign, and deleted edit targets return stale_preset and write nothing', async () => {
+    const seeded = await seedTrio('preset-edit-stale');
+    await saveAllTrio(seeded);
+    const written = await writePreset(seeded, 'Alpha');
+    const alphaId = (written as { presetId: PresetId }).presetId;
+    const before = (await presetRows(seeded))[0];
+    if (!before) throw new Error('missing preset');
+    const staleMessage =
+      'This preset changed since you opened the editor. Close the editor and open the preset again.';
+
+    const stale = await writePresetEntries(seeded, 'Alpha', [EXPLICIT_BUILDER], {
+      presetId: alphaId,
+      expectedUpdatedAt: before.updatedAt + 999,
+    });
+    expect(stale).toEqual({ outcome: 'stale_preset', message: staleMessage });
+
+    const other = await seedTrio('preset-edit-stale-other');
+    await saveAllTrio(other);
+    const foreign = await writePreset(other, 'Foreign');
+    const foreignId = (foreign as { presetId: PresetId }).presetId;
+    const foreignRow = (await presetRows(other))[0];
+    if (!foreignRow) throw new Error('missing foreign preset');
+    const foreignAttempt = await writePresetEntries(seeded, 'Foreign', [EXPLICIT_BUILDER], {
+      presetId: foreignId,
+      expectedUpdatedAt: foreignRow.updatedAt,
+    });
+    expect(foreignAttempt).toMatchObject({ outcome: 'stale_preset' });
+    expect(await presetRows(other)).toHaveLength(1);
+
+    expect(await presetRows(seeded)).toEqual([before]);
+
+    expect(await deletePreset(seeded, alphaId)).toEqual({ outcome: 'deleted' });
+    const deletedAttempt = await writePresetEntries(seeded, 'Alpha', [EXPLICIT_BUILDER], {
+      presetId: alphaId,
+      expectedUpdatedAt: before.updatedAt,
+    });
+    expect(deletedAttempt).toEqual({ outcome: 'stale_preset', message: staleMessage });
+    expect(await presetRows(seeded)).toHaveLength(0);
+  });
+
+  test('an edit without entries returns invalid_entries and writes nothing', async () => {
+    const seeded = await seedTrio('preset-edit-no-entries');
+    await saveAllTrio(seeded);
+    const written = await writePreset(seeded, 'Alpha');
+    const alphaId = (written as { presetId: PresetId }).presetId;
+    const before = (await presetRows(seeded))[0];
+    if (!before) throw new Error('missing preset');
+
+    const result = await writePresetEntries(seeded, 'Alpha', undefined, {
+      presetId: alphaId,
+      expectedUpdatedAt: before.updatedAt,
+    });
+
+    expect(result).toEqual({
+      outcome: 'invalid_entries',
+      message: 'Saving an edit needs the entry list.',
+    });
+    expect(await presetRows(seeded)).toEqual([before]);
+  });
+
+  test('rename to an occupied name replaces that preset and repoints its selections', async () => {
+    const seeded = await seedTrio('preset-edit-rename-replace');
+    await saveAllTrio(seeded);
+    const alpha = await writePreset(seeded, 'Alpha');
+    const alphaId = (alpha as { presetId: PresetId }).presetId;
+    await writePreset(seeded, 'Beta');
+    const alphaBefore = (await presetRows(seeded)).find((row) => row._id === alphaId);
+    if (!alphaBefore) throw new Error('missing Alpha');
+    // The room selection currently points at Beta.
+    expect((await listPresets(seeded)).activePreset?.name).toBe('Beta');
+
+    const edited = await writePresetEntries(seeded, 'Beta', [EXPLICIT_COORDINATOR], {
+      presetId: alphaId,
+      expectedUpdatedAt: alphaBefore.updatedAt,
+    });
+
+    expect(edited).toEqual({ outcome: 'saved', presetId: alphaId, name: 'Beta', replaced: true });
+    const rows = await presetRows(seeded);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?._id).toBe(alphaId);
+    expect(rows[0]?.name).toBe('Beta');
+    expect(rows[0]?.entries).toEqual([EXPLICIT_COORDINATOR]);
+    expect((await selectionRows(seeded.chatroomId))[0]?.presetId).toBe(alphaId);
+    expect((await listPresets(seeded)).activePreset).toMatchObject({
+      presetId: alphaId,
+      name: 'Beta',
+    });
+  });
+
+  test('edit succeeds at the preset limit while a new explicit preset is rejected', async () => {
+    const seeded = await seedTrio('preset-edit-limit');
+    await saveAllTrio(seeded);
+    for (let index = 0; index < 20; index += 1) {
+      await writePreset(seeded, `Preset ${index}`);
+    }
+    const first = (await presetRows(seeded)).find((row) => row.name === 'Preset 0');
+    if (!first) throw new Error('missing first preset');
+
+    const edited = await writePresetEntries(seeded, 'Preset 0', [EXPLICIT_COORDINATOR], {
+      presetId: first._id,
+      expectedUpdatedAt: first.updatedAt,
+    });
+    expect(edited).toMatchObject({ outcome: 'saved', presetId: first._id });
+
+    const created = await writePresetEntries(seeded, 'Preset 20', [EXPLICIT_COORDINATOR]);
+    expect(created).toMatchObject({ outcome: 'limit_reached', limit: 20 });
+    expect(await presetRows(seeded)).toHaveLength(20);
   });
 });
 

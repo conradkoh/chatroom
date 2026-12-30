@@ -21,6 +21,17 @@ import {
 } from '../src/domain/usecase/agent/agent-model-presets';
 import { applyAgentModelPreset as applyAgentModelPresetUseCase } from '../src/domain/usecase/agent/apply-agent-model-preset';
 
+const agentModelPresetEntryInputValidator = v.object({
+  role: v.string(),
+  agentHarness: v.string(),
+  model: v.string(),
+});
+
+const agentModelPresetEditTargetValidator = v.object({
+  presetId: v.id('chatroom_agentModelPresets'),
+  expectedUpdatedAt: v.number(),
+});
+
 const assignmentTokenValidator = v.object({
   teamStructureId: v.string(),
   updatedAt: v.number(),
@@ -84,6 +95,8 @@ export const writeAgentModelPreset = mutation({
     chatroomId: v.id('chatroom_rooms'),
     workspaceId: v.id('chatroom_workspaces'),
     name: v.string(),
+    entries: v.optional(v.array(agentModelPresetEntryInputValidator)),
+    edit: v.optional(agentModelPresetEditTargetValidator),
   },
   handler: async (ctx, args) => {
     const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
@@ -91,6 +104,8 @@ export const writeAgentModelPreset = mutation({
       chatroomId: args.chatroomId,
       workspaceId: args.workspaceId,
       name: args.name,
+      entries: args.entries,
+      edit: args.edit,
       requestedBy: session.userId,
     });
   },

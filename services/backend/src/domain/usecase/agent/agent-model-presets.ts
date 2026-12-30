@@ -24,7 +24,7 @@ import {
 } from './resolve-workspace-agent-config';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
-import type { AgentType } from '../../entities/agent';
+import { isAgentHarness, type AgentType } from '../../entities/agent';
 import {
   AGENT_MODEL_PRESET_LIMIT,
   AGENT_MODEL_PRESET_LIMITS,
@@ -102,9 +102,24 @@ export type AgentModelPresetEditorSeedsResult = {
   unavailable?: AgentConfigReason | undefined;
 };
 
+export type AgentModelPresetEntryInput = {
+  role: string;
+  /** Runtime-checked with `isAgentHarness`; unknown values return `invalid_entries`. */
+  agentHarness: string;
+  model: string;
+};
+
+export type AgentModelPresetEditTarget = {
+  presetId: PresetId;
+  /** The `updatedAt` returned with the seeded editor data. */
+  expectedUpdatedAt: number;
+};
+
 export type WriteAgentModelPresetResult =
   | { outcome: 'saved'; presetId: PresetId; name: string; replaced: boolean }
   | { outcome: 'invalid_name'; message: string; limits: AgentModelPresetLimits }
+  | { outcome: 'invalid_entries'; message: string }
+  | { outcome: 'stale_preset'; message: string }
   | { outcome: 'limit_reached'; message: string; limit: number }
   | { outcome: 'no_configuration'; message: string }
   | { outcome: 'unavailable'; reason: AgentConfigReason };
@@ -621,10 +636,96 @@ async function assertPresetCapacity(
   };
 }
 
-async function storePreset(
+const STALE_PRESET_MESSAGE =
+  'This preset changed since you opened the editor. Close the editor and open the preset again.';
+
+type ExplicitEntriesValidation =
+  { ok: true; entries: AgentModelPresetEntry[] } | { ok: false; message: string };
+
+// fallow-ignore-next-line complexity
+async function validateExplicitEntries(
   ctx: MutationCtx,
   args: {
     chatroomId: ChatroomId;
+    scope: PresetScope;
+    entries: readonly AgentModelPresetEntryInput[];
+  }
+): Promise<ExplicitEntriesValidation> {
+  if (args.entries.length === 0) {
+    return { ok: false, message: 'Select a harness and model for at least one agent.' };
+  }
+  const roles = remoteRoles(args.scope);
+  const canonicalByKey = new Map(
+    roles.map((member) => [member.role.trim().toLowerCase(), member.role] as const)
+  );
+  const availableHarnesses = await readMachineAvailableHarnesses(ctx, args.scope.machine.machineId);
+  const seenRoleKeys = new Set<string>();
+  const entryByRoleKey = new Map<string, AgentModelPresetEntry>();
+  for (const entry of args.entries) {
+    const roleKey = entry.role.trim().toLowerCase();
+    const canonicalRole = canonicalByKey.get(roleKey);
+    if (!canonicalRole) {
+      return { ok: false, message: `Role "${entry.role.trim()}" is not part of the active team.` };
+    }
+    if (seenRoleKeys.has(roleKey)) {
+      return { ok: false, message: `Role "${canonicalRole}" is listed more than once.` };
+    }
+    seenRoleKeys.add(roleKey);
+    if (!isAgentHarness(entry.agentHarness)) {
+      return { ok: false, message: `Unknown agent harness '${entry.agentHarness}'.` };
+    }
+    if (!availableHarnesses.includes(entry.agentHarness)) {
+      return {
+        ok: false,
+        message: `Agent harness '${entry.agentHarness}' is not available on this machine.`,
+      };
+    }
+    if (!entry.model.trim()) {
+      return { ok: false, message: `Select a model for ${canonicalRole}.` };
+    }
+    const snapshot = await savedSnapshot(ctx, args.scope, {
+      chatroomId: args.chatroomId,
+      role: canonicalRole,
+    });
+    if (snapshot !== null && snapshot.agentType !== 'remote') {
+      return {
+        ok: false,
+        message: `Role "${canonicalRole}" runs a custom agent and cannot be included in a preset.`,
+      };
+    }
+    entryByRoleKey.set(roleKey, {
+      role: canonicalRole,
+      agentHarness: entry.agentHarness,
+      model: entry.model,
+    });
+  }
+  const entries: AgentModelPresetEntry[] = [];
+  for (const member of roles) {
+    const entry = entryByRoleKey.get(member.role.trim().toLowerCase());
+    if (entry) entries.push(entry);
+  }
+  return { ok: true, entries };
+}
+
+async function repointPresetSelections(
+  ctx: MutationCtx,
+  args: { replacedId: PresetId; replacementId: PresetId; now: number }
+): Promise<void> {
+  const selections = await ctx.db
+    .query('chatroom_agentModelPresetSelections')
+    .withIndex('by_presetId', (q) => q.eq('presetId', args.replacedId))
+    .take(AGENT_MODEL_PRESET_SELECTION_CLEANUP_LIMIT);
+  for (const selection of selections) {
+    await ctx.db.patch('chatroom_agentModelPresetSelections', selection._id, {
+      presetId: args.replacementId,
+      updatedAt: args.now,
+    });
+  }
+}
+
+async function storePreset(
+  ctx: MutationCtx,
+  args: {
     requestedBy: Id<'users'>;
     scope: PresetScope;
     name: string;
@@ -655,12 +756,6 @@ async function storePreset(
       updatedAt: now,
     });
   }
-  await upsertPresetSelection(ctx, {
-    chatroomId: args.chatroomId,
-    userId: args.requestedBy,
-    presetId,
-    now,
-  });
   return presetId;
 }
 
@@ -671,6 +766,8 @@ export async function writeAgentModelPreset(
     chatroomId: ChatroomId;
     workspaceId: WorkspaceId;
     name: string;
+    entries?: readonly AgentModelPresetEntryInput[] | undefined;
+    edit?: AgentModelPresetEditTarget | undefined;
     requestedBy: Id<'users'>;
   }
 ): Promise<WriteAgentModelPresetResult> {
@@ -687,36 +784,87 @@ export async function writeAgentModelPreset(
   }
   const { scope } = resolved;
 
+  if (args.edit && args.entries === undefined) {
+    return { outcome: 'invalid_entries', message: 'Saving an edit needs the entry list.' };
+  }
+  let editRow: PresetRow | null = null;
+  if (args.edit) {
+    const row = await ctx.db.get('chatroom_agentModelPresets', args.edit.presetId);
+    if (
+      !presetFitsScope(row, scope, args.requestedBy) ||
+      row.updatedAt !== args.edit.expectedUpdatedAt
+    ) {
+      return { outcome: 'stale_preset', message: STALE_PRESET_MESSAGE };
+    }
+    editRow = row;
+  }
+
+  let entries: AgentModelPresetEntry[];
+  if (args.entries !== undefined) {
+    const validated = await validateExplicitEntries(ctx, {
+      chatroomId: args.chatroomId,
+      scope,
+      entries: args.entries,
+    });
+    if (!validated.ok) return { outcome: 'invalid_entries', message: validated.message };
+    entries = validated.entries;
+  } else {
+    entries = await collectEntries(ctx, scope, args.chatroomId);
+    if (entries.length === 0) {
+      return {
+        outcome: 'no_configuration',
+        message: 'No agent on this workspace has a saved harness and model.',
+      };
+    }
+  }
+
   const name = normalizeAgentModelPresetName(args.name);
   const nameKey = agentModelPresetNameKey(args.name);
-  const existing = await findPresetByNameKey(ctx, {
+  const nameHolder = await findPresetByNameKey(ctx, {
     requestedBy: args.requestedBy,
     scope,
     nameKey,
   });
 
-  const entries = await collectEntries(ctx, scope, args.chatroomId);
-  if (entries.length === 0) {
-    return {
-      outcome: 'no_configuration',
-      message: 'No agent on this workspace has a saved harness and model.',
-    };
-  }
-  if (!existing) {
-    const rejected = await assertPresetCapacity(ctx, { requestedBy: args.requestedBy, scope });
-    if (rejected) return rejected;
+  let target: PresetRow | null;
+  let replaced = false;
+  if (editRow) {
+    target = editRow;
+    if (nameHolder && nameHolder._id !== editRow._id) {
+      await repointPresetSelections(ctx, {
+        replacedId: nameHolder._id,
+        replacementId: editRow._id,
+        now: Date.now(),
+      });
+      await ctx.db.delete('chatroom_agentModelPresets', nameHolder._id);
+      replaced = true;
+    }
+  } else {
+    target = nameHolder;
+    replaced = nameHolder !== null;
+    if (!target) {
+      const rejected = await assertPresetCapacity(ctx, { requestedBy: args.requestedBy, scope });
+      if (rejected) return rejected;
+    }
   }
 
   const presetId = await storePreset(ctx, {
-    chatroomId: args.chatroomId,
     requestedBy: args.requestedBy,
     scope,
     name,
     nameKey,
     entries,
-    existing,
+    existing: target,
   });
-  return { outcome: 'saved', presetId, name, replaced: existing !== null };
+  if (!editRow) {
+    await upsertPresetSelection(ctx, {
+      chatroomId: args.chatroomId,
+      userId: args.requestedBy,
+      presetId,
+      now: Date.now(),
+    });
+  }
+  return { outcome: 'saved', presetId, name, replaced };
 }
 
 // ─── Delete ──────────────────────────────────────────────────────────────────
