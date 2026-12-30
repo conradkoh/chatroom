@@ -5,7 +5,6 @@ import { FileCode2 } from 'lucide-react';
 import { useState } from 'react';
 
 import { codeSketchChipLabel, CodeSketchPreviewDialog } from './CodeSketchPreviewDialog';
-
 import { AttachmentChipShell } from '../shared/AttachmentChipShell';
 
 type AttachedCodeSketchChipProps =

@@ -6,7 +6,6 @@ import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessio
 import { FileCode2, FilePlus2, RotateCw } from 'lucide-react';
 import { useState } from 'react';
 
-import { describeError } from '@/lib/errors';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,6 +17,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { describeError } from '@/lib/errors';
 
 export type CodeSketchDraftListProps = {
   onOpen: (draftId: string) => void;

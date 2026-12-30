@@ -3,8 +3,8 @@ import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { countMessageAttachments } from './messageAttachmentUtils';
 import type { Message } from '../../types/message';
 import { AttachedBacklogItemChip } from '../backlog/AttachedBacklogItemChip';
-import { AttachedMessageChip } from '../message/AttachedMessageChip';
 import { AttachedCodeSketchChip } from '../codesketch/AttachedCodeSketchChip';
+import { AttachedMessageChip } from '../message/AttachedMessageChip';
 import { AttachedSnippetChip } from '../snippet/AttachedSnippetChip';
 import { AttachedTaskChip } from '../task/AttachedTaskChip';
 

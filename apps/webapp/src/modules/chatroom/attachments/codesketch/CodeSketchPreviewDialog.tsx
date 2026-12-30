@@ -12,7 +12,6 @@ import { useMemo, useState } from 'react';
 
 import { downloadCodeSketch } from './buildCodeSketchFile';
 
-import { describeError } from '@/lib/errors';
 import { Button } from '@/components/ui/button';
 import {
   FixedModal,
@@ -21,6 +20,7 @@ import {
   FixedModalHeader,
   FixedModalTitle,
 } from '@/components/ui/fixed-modal';
+import { describeError } from '@/lib/errors';
 import { SyntaxHighlighter } from '@/modules/chatroom/workspace/file-renderers/SyntaxHighlighter';
 
 export type CodeSketchPreviewDialogProps = {

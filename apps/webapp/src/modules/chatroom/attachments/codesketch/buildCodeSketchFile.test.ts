@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'vitest';
 import { unzipSync, strFromU8 } from 'fflate';
+import { describe, expect, test } from 'vitest';
 
 import { buildCodeSketchZip, codeSketchDownloadName } from './buildCodeSketchFile';
 

@@ -56,7 +56,6 @@ import {
   requireBacklogChatroom,
 } from '../src/domain/usecase/backlog/resolve-backlog-chatroom';
 import { enqueueUserMessageAtFront } from '../src/domain/usecase/chatroom/enqueue-user-message-at-front';
-import { resolveAttachedCodeSketches } from '../src/domain/usecase/codesketch/attach-codesketch';
 import { getTeamRolesFromChatroom } from '../src/domain/usecase/chatroom/get-team-roles';
 import { reorderQueuedMessage as reorderQueuedMessageUsecase } from '../src/domain/usecase/chatroom/reorder-queued-message';
 import { sendAutomatedUserMessage } from '../src/domain/usecase/chatroom/send-automated-user-message';
@@ -64,6 +63,7 @@ import {
   markChatroomUnread,
   markPendingHandoffNotification,
 } from '../src/domain/usecase/chatroom/unread-status';
+import { resolveAttachedCodeSketches } from '../src/domain/usecase/codesketch/attach-codesketch';
 import {
   bindHandoffAttachments,
   deleteFileAttachments,

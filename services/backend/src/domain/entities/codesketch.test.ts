@@ -1,8 +1,8 @@
 import type { CodeSketchInvalidReason } from '@workspace/shared/domain/codesketch';
 import { describe, expect, test } from 'vitest';
 
-import { BACKEND_ERROR_CODES } from '../../../config/errorCodes';
 import { codeSketchErrorCodeFor } from './codesketch';
+import { BACKEND_ERROR_CODES } from '../../../config/errorCodes';
 
 const reasons: CodeSketchInvalidReason[] = [
   'empty_name',

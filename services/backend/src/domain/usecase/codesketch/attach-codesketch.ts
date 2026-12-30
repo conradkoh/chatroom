@@ -7,9 +7,9 @@ import {
 } from '@workspace/shared/domain/codesketch';
 import { ConvexError } from 'convex/values';
 
-import { codeSketchErrorCodeFor, codeSketchErrorMessageFor } from '../../entities/codesketch';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
+import { codeSketchErrorCodeFor, codeSketchErrorMessageFor } from '../../entities/codesketch';
 
 export async function resolveAttachedCodeSketches(
   ctx: MutationCtx,

@@ -1,5 +1,5 @@
-import { isValidAttachmentFilename } from '@workspace/shared/domain/file-attachment';
 import type { CodeSketchEntry } from '@workspace/shared/domain/codesketch';
+import { isValidAttachmentFilename } from '@workspace/shared/domain/file-attachment';
 
 export interface CodeSketchTreeRow {
   path: string;

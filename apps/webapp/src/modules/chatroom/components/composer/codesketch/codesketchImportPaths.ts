@@ -46,7 +46,11 @@ export function detectImportContext(value: string, caret: number): ImportContext
     const token = pyMatch[1] ?? '';
     const tokenStartInLine = caretInLine - token.length;
     let tokenEndInLine = caretInLine;
-    while (tokenEndInLine < line.length && /[A-Za-z0-9_.]/.test(line[tokenEndInLine]!)) tokenEndInLine++;
+    while (
+      tokenEndInLine < line.length &&
+      /[A-Za-z0-9_.]/.test(line.charAt(tokenEndInLine))
+    )
+      tokenEndInLine++;
     return {
       token,
       start: lineStart + tokenStartInLine,

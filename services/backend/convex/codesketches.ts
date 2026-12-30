@@ -14,10 +14,10 @@ import {
 import { ConvexError, v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
-import { requireWebCaller } from './auth/webSession';
 import type { Id } from './_generated/dataModel';
 import type { MutationCtx, QueryCtx } from './_generated/server';
 import { mutation, query } from './_generated/server';
+import { requireWebCaller } from './auth/webSession';
 import { codeSketchEntryValidator, codeSketchErrorCodeFor, codeSketchErrorMessageFor } from '../src/domain/entities/codesketch';
 
 function throwValidation(reason: Parameters<typeof codeSketchErrorCodeFor>[0]): never {

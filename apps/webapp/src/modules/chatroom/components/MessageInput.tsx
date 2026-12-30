@@ -25,8 +25,8 @@ import {
   useTaskAttachments,
 } from '../attachments';
 import { AttachmentSourcePicker } from './composer/AttachmentSourcePicker';
-import { SketchDialog } from './composer/SketchDialog';
 import { CodeSketchDialog } from './composer/codesketch/CodeSketchDialog';
+import { SketchDialog } from './composer/SketchDialog';
 import { FileReferenceAutocomplete } from './FileReferenceAutocomplete';
 import type { FileEntry } from './FileSelector/useFileSelector';
 import {

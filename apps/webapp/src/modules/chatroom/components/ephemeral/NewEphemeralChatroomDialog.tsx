@@ -17,6 +17,7 @@ import {
 
 import { CREATE_FAILED_COPY, NEW_EPHEMERAL_CHATROOM_DIALOG } from './ephemeralCopy';
 import { useCreateEphemeralChatroom } from './useCreateEphemeralChatroom';
+import { AttachedCodeSketchChip } from '../../attachments/codesketch/AttachedCodeSketchChip';
 import { useCommandDialogActions } from '../../context/CommandDialogContext';
 import {
   getNewEphemeralChatroomOpen,
@@ -26,7 +27,6 @@ import {
 import { useChatInputFileDrop } from '../../hooks/useChatInputFileDrop';
 import { formatFileReferenceFinal } from '../../triggers/fileReferenceQuery';
 import { WorkspaceUploadProgressList } from '../../workspace/components/WorkspaceUploadProgressList';
-import { AttachedCodeSketchChip } from '../../attachments/codesketch/AttachedCodeSketchChip';
 import { AttachmentSourcePicker } from '../composer/AttachmentSourcePicker';
 import { CodeSketchDialog } from '../composer/codesketch/CodeSketchDialog';
 import { SketchDialog } from '../composer/SketchDialog';

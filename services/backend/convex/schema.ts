@@ -18,6 +18,10 @@ import {
   ephemeralDeleteStateValidator,
 } from '../src/domain/entities/chatroom';
 import { workspaceAgentConfigInboxEventValidator } from '../src/domain/entities/chatroom-workspace-agent-config-inbox';
+import {
+  codeSketchEntryValidator,
+  codeSketchSnapshotValidator,
+} from '../src/domain/entities/codesketch';
 import { documentKindValidator } from '../src/domain/entities/document';
 import { ephemeralFirstMessageSkipReasonValidator } from '../src/domain/entities/ephemeral-first-message';
 import { ephemeralRunSkipReasonValidator } from '../src/domain/entities/ephemeral-run';
@@ -28,10 +32,6 @@ import {
   ephemeralStartStoredErrorValidator,
   ephemeralStartStoredStepIdValidator,
 } from '../src/domain/entities/ephemeral-start';
-import {
-  codeSketchEntryValidator,
-  codeSketchSnapshotValidator,
-} from '../src/domain/entities/codesketch';
 import { fileAttachmentStatusValidator } from '../src/domain/entities/file-attachment';
 import {
   folderBrowseEntryValidator,
