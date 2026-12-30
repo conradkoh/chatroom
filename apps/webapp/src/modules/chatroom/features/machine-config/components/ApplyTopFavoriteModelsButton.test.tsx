@@ -240,6 +240,24 @@ describe('ApplyTopFavoriteModelsButton', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
+  it('keeps the default hint and shows the plan tooltip when a role has a favourite', () => {
+    seedTeam('duo', {
+      planner: { agentHarness: 'claude-sdk', model: 'opus' },
+      builder: { agentHarness: 'opencode-sdk', model: 'gpt-5' },
+    });
+
+    const { container } = render(<ApplyTopFavoriteModelsButton variant="labelled" />);
+
+    expect(screen.getByRole('button', { name: 'Apply top favourites' })).toBeEnabled();
+    expect(
+      screen.getByText('Sets each agent to its top favourite model on this machine.')
+    ).toBeInTheDocument();
+    expect(container.querySelector('[title]')).toHaveAttribute(
+      'title',
+      'Apply top favourite model: planner → Opus, builder → Gpt 5'
+    );
+  });
+
   it('disables the icon button and publishes no error when no role has a favourite', () => {
     seedTeam('duo', {});
     const onFeedbackChange = vi.fn();
