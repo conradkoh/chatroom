@@ -8,6 +8,7 @@ import { Layer } from 'effect';
 
 import { enqueueAgentLifecycleFact } from './agent-lifecycle-outbox-runtime.js';
 import { createModelRefreshEnv } from './bridge/models-refresh-bridge.js';
+import type { ModelRefreshEnvOptions } from './bridge/models-refresh-bridge.js';
 import {
   DaemonAgentProcessManagerServiceLive,
   DaemonAgentProcessManagerCommandServiceLive,
@@ -21,13 +22,7 @@ import { BackendServiceLive } from '../../infrastructure/services/backend.js';
 import { ClockServiceLive } from '../../infrastructure/services/clock.js';
 import { FsServiceLive } from '../../infrastructure/services/fs.js';
 import { ProcessServiceLive } from '../../infrastructure/services/process.js';
-import type { GatewayModelCatalogPort } from '../domain/usecase/refresh-models.js';
 import { ModelRefreshEnv } from '../domain/usecase/refresh-models.js';
-
-/** Optional daemon-owned ports passed into the Effect layers. */
-export interface DaemonLayerOptions {
-  gateway?: GatewayModelCatalogPort | undefined;
-}
 
 /**
  * Build all daemon Effect service layers from flat bootstrap data.
@@ -44,7 +39,7 @@ export interface DaemonLayerOptions {
  *   - WorkspaceService carried on DaemonSessionService (sole owner of workspace sync)
  *   - DaemonSessionService  carrying sessionId, machineId, config, agentServices
  */
-export function daemonSessionToLayers(init: DaemonSessionInit, options?: DaemonLayerOptions) {
+export function daemonSessionToLayers(init: DaemonSessionInit, options?: ModelRefreshEnvOptions) {
   return Layer.mergeAll(
     BackendServiceLive({
       mutation: (e, a) => init.backend.mutation(e, a),

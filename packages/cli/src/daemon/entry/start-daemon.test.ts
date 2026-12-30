@@ -492,9 +492,7 @@ describe('startDaemon', () => {
   it('passes the gateway refresh port to the daemon layers', async () => {
     await startDaemon();
 
-    const options = (
-      vi.mocked(daemonSessionToLayers).mock.calls[0] as unknown[] | undefined
-    )?.[1] as { gateway?: { refreshModelCatalog?: () => Promise<void> } } | undefined;
+    const options = vi.mocked(daemonSessionToLayers).mock.calls[0]?.[1];
     expect(options?.gateway?.refreshModelCatalog).toBeTypeOf('function');
 
     await options?.gateway?.refreshModelCatalog?.();
