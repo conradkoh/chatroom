@@ -228,16 +228,15 @@ describe('publish-cli workflow: tests do not gate publishing', () => {
     const workflow = readWorkflow();
 
     expect(needsList(workflow, PUBLISH_JOB)).toEqual([CHECK_VERSION_JOB]);
-    expect(needsList(workflow, PUBLISH_JOB)).not.toContain(CLI_TESTS_JOB);
   });
 
   it('runs cli-tests in parallel behind check-version only', () => {
     const workflow = readWorkflow();
+    const shouldPublishCondition = `needs.${CHECK_VERSION_JOB}.outputs.should_publish == 'true'`;
 
     expect(needsList(workflow, CLI_TESTS_JOB)).toEqual([CHECK_VERSION_JOB]);
-    expect(workflow.jobs[CLI_TESTS_JOB]?.if).toBe(
-      `needs.${CHECK_VERSION_JOB}.outputs.should_publish == 'true'`
-    );
+    expect(workflow.jobs[CLI_TESTS_JOB]?.if).toBe(shouldPublishCondition);
+    expect(workflow.jobs[PUBLISH_JOB]?.if).toBe(shouldPublishCondition);
   });
 
   it('keeps the build in publish and moves the test run to cli-tests', () => {

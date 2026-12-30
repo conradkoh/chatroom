@@ -160,8 +160,12 @@ describe('findWorkflowNeedsErrors', () => {
 });
 
 describe('deploy-prod workflow wiring', () => {
-  it('runs deploy_backend without waiting for the tests job', () => {
-    expect(repoJobNeeds('deploy-prod.yml', 'deploy_backend')).not.toContain('tests');
+  it('keeps the tests job in the same run as the deployment', () => {
+    expect(Object.keys(readRepoWorkflowJobs('deploy-prod.yml'))).toContain('tests');
+  });
+
+  it('runs deploy_backend without waiting for any job', () => {
+    expect(repoJobNeeds('deploy-prod.yml', 'deploy_backend')).toEqual([]);
   });
 
   it('keeps migrate behind a successful deploy_backend', () => {
