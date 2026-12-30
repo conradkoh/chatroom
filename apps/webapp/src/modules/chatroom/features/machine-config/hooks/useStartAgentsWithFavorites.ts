@@ -15,7 +15,6 @@ export type FavoriteOffer = FavoritePlan['offers'][number];
 type AssignmentToken = NonNullable<FavoritePlan['activeTeam']>;
 
 export type StartFavoritesCheckFailure = 'no_session' | 'timeout' | 'error';
-export type StartFavoritesDialogContext = 'start' | 'message';
 
 export type StartFlowPhase =
   | 'idle'
@@ -50,14 +49,10 @@ export interface StartWithFavoritesDialogProps {
   onCancel: () => void;
   /** Element focus returns to when the dialog closes: the play button that started the flow. */
   finalFocusRef?: RefObject<HTMLElement | null>;
-  /** Copy variant. Defaults to 'start'. */
-  context?: StartFavoritesDialogContext;
 }
 
 export interface UseStartAgentsWithFavoritesOptions {
   chatroomId: string;
-  /** `start` for start controls; `wake` before a message wakes the team. */
-  planMode?: 'start' | 'wake';
   /** Called before every check (initial and recheck) so the caller clears its report slot. */
   onAttemptStart?: () => void;
   /**
@@ -97,7 +92,6 @@ function activeTeamArgument(token: AssignmentToken | null): AssignmentToken | un
 // fallow-ignore-next-line complexity
 export function useStartAgentsWithFavorites({
   chatroomId,
-  planMode,
   onAttemptStart,
   start,
 }: UseStartAgentsWithFavoritesOptions): UseStartAgentsWithFavoritesResult {
@@ -223,7 +217,7 @@ export function useStartAgentsWithFavorites({
         const plan = await convex.query(api.agents.getAgentFavoritePlan, {
           sessionId,
           chatroomId: chatroomId as Id<'chatroom_rooms'>,
-          mode: planMode ?? 'start',
+          mode: 'start',
         });
         if (attemptRef.current !== attempt) return;
         clearTimer();
@@ -246,7 +240,7 @@ export function useStartAgentsWithFavorites({
         void finish(0, null, false, undefined, 'error');
       }
     },
-    [chatroomId, clearTimer, convex, finish, moveTo, planMode, sessionId]
+    [chatroomId, clearTimer, convex, finish, moveTo, sessionId]
   );
 
   const requestStart = useCallback(() => {

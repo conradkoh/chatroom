@@ -8,7 +8,6 @@ import type {
   FavoriteOffer,
   StartFavoriteFailure,
   StartFlowPhase,
-  StartFavoritesDialogContext,
   StartWithFavoritesDialogProps,
 } from '../hooks/useStartAgentsWithFavorites';
 
@@ -32,26 +31,14 @@ const FOOTER_BUTTON_CLASS = 'w-full sm:w-auto';
 const PRIMARY_CLASS = cn(FOOTER_BUTTON_CLASS, chatroomIndustrialButtonPrimaryClassName);
 const SECONDARY_CLASS = cn(FOOTER_BUTTON_CLASS, chatroomIndustrialButtonSecondaryClassName);
 const COPY = {
-  start: {
-    title: 'Start agents with your favourite models?',
-    use: 'Use favourites & start',
-    current: 'Start with current',
-    anyway: 'Start anyway',
-    applying: 'Applying…',
-    starting: 'Starting…',
-    explanation:
-      "Use favourites saves them as these agents' configuration, so future starts use them too. Start with current keeps every agent as it is.",
-  },
-  message: {
-    title: 'Send with your favourite models?',
-    use: 'Use favourites & send',
-    current: 'Send with current',
-    anyway: 'Send anyway',
-    applying: 'Saving favourites…',
-    starting: 'Sending…',
-    explanation:
-      "Use favourites saves them as these agents' configuration, so future starts use them too. Send with current sends now and keeps every agent as it is.",
-  },
+  title: 'Start agents with your favourite models?',
+  use: 'Use favourites & start',
+  current: 'Start with current',
+  anyway: 'Start anyway',
+  applying: 'Applying…',
+  starting: 'Starting…',
+  explanation:
+    "Use favourites saves them as these agents' configuration, so future starts use them too. Start with current keeps every agent as it is.",
 } as const;
 
 function isBusyPhase(phase: StartFlowPhase): boolean {
@@ -64,23 +51,7 @@ function describeModel(entry: { agentHarness: string; model: string }): string {
 
 /** Copy for the prompt intro, composed from the two kinds of offer. */
 // fallow-ignore-next-line complexity
-function introCopy(
-  changes: number,
-  configures: number,
-  context: StartFavoritesDialogContext
-): string {
-  const total = changes + configures;
-  if (context === 'message') {
-    const lead =
-      total === 1
-        ? '1 agent starts when you send this message.'
-        : `${total} agents start when you send this message.`;
-    if (changes > 0 && configures === 0)
-      return `${lead} ${changes === 1 ? 'It is not using its top favourite model.' : 'They are not using their top favourite models.'}`;
-    if (configures > 0 && changes === 0)
-      return `${lead} ${configures === 1 ? 'It is not configured from your top favourite yet.' : 'They are not configured from your top favourite yet.'}`;
-    return `${lead} ${changes} will change to ${changes === 1 ? 'its' : 'their'} top favourite; ${configures} will be configured from it.`;
-  }
+function introCopy(changes: number, configures: number): string {
   if (changes > 0 && configures === 0) {
     return changes === 1
       ? '1 agent is not using its top favourite model.'
@@ -160,17 +131,15 @@ function OfferRow({
 function PromptBody({
   offers,
   planWorkspaceCount,
-  context,
 }: {
   offers: readonly FavoriteOffer[];
   planWorkspaceCount: number;
-  context: StartFavoritesDialogContext;
 }) {
   const changes = offers.filter((offer) => offer.kind === 'change').length;
   const configures = offers.length - changes;
   return (
     <>
-      <p>{introCopy(changes, configures, context)}</p>
+      <p>{introCopy(changes, configures)}</p>
       <ul className="max-h-[32dvh] space-y-1.5 overflow-y-auto border border-chatroom-border bg-chatroom-bg-tertiary p-3 text-xs sm:max-h-[40dvh]">
         {offers.map((offer) => (
           <OfferRow
@@ -180,12 +149,7 @@ function PromptBody({
           />
         ))}
       </ul>
-      <p className="text-xs text-chatroom-text-muted">{COPY[context].explanation}</p>
-      {context === 'message' ? (
-        <p className="text-xs text-chatroom-text-muted">
-          Your message is not sent until you choose. Cancel keeps it in the composer.
-        </p>
-      ) : null}
+      <p className="text-xs text-chatroom-text-muted">{COPY.explanation}</p>
     </>
   );
 }
@@ -224,12 +188,10 @@ function ApplyErrorBody({
   offers,
   failures,
   planWorkspaceCount,
-  context,
 }: {
   offers: readonly FavoriteOffer[];
   failures: readonly StartFavoriteFailure[];
   planWorkspaceCount: number;
-  context: StartFavoritesDialogContext;
 }) {
   return (
     <>
@@ -250,10 +212,7 @@ function ApplyErrorBody({
           ))}
         </ul>
       </div>
-      <p className="text-xs text-chatroom-text-muted">
-        {context === 'message' ? 'Your message is not sent yet. ' : ''}
-        {savedSummary(offers, failures)}
-      </p>
+      <p className="text-xs text-chatroom-text-muted">{savedSummary(offers, failures)}</p>
     </>
   );
 }
@@ -287,7 +246,6 @@ function PrimaryLabel({
 }
 
 interface PromptFooterProps {
-  context: StartFavoritesDialogContext;
   phase: StartFlowPhase;
   busy: boolean;
   primaryRef: RefObject<HTMLButtonElement | null>;
@@ -296,7 +254,6 @@ interface PromptFooterProps {
 }
 
 function PromptFooter({
-  context,
   phase,
   busy,
   primaryRef,
@@ -320,7 +277,7 @@ function PromptFooter({
         onClick={onStartWithCurrent}
         data-testid="start-favourites-current"
       >
-        {COPY[context].current}
+        {COPY.current}
       </Button>
       <Button
         ref={primaryRef}
@@ -332,9 +289,9 @@ function PromptFooter({
       >
         <PrimaryLabel
           phase={phase}
-          idle={COPY[context].use}
-          applying={COPY[context].applying}
-          starting={COPY[context].starting}
+          idle={COPY.use}
+          applying={COPY.applying}
+          starting={COPY.starting}
         />
       </Button>
     </AlertDialogFooter>
@@ -342,14 +299,13 @@ function PromptFooter({
 }
 
 interface ErrorFooterProps {
-  context: StartFavoritesDialogContext;
   phase: StartFlowPhase;
   busy: boolean;
   startAnywayRef: RefObject<HTMLButtonElement | null>;
   onStartAnyway: () => void;
 }
 
-function ErrorFooter({ context, phase, busy, startAnywayRef, onStartAnyway }: ErrorFooterProps) {
+function ErrorFooter({ phase, busy, startAnywayRef, onStartAnyway }: ErrorFooterProps) {
   return (
     <AlertDialogFooter className="shrink-0">
       <AlertDialogCancel
@@ -369,9 +325,9 @@ function ErrorFooter({ context, phase, busy, startAnywayRef, onStartAnyway }: Er
       >
         <PrimaryLabel
           phase={phase}
-          idle={COPY[context].anyway}
-          applying={COPY[context].applying}
-          starting={COPY[context].starting}
+          idle={COPY.anyway}
+          applying={COPY.applying}
+          starting={COPY.starting}
         />
       </Button>
     </AlertDialogFooter>
@@ -438,7 +394,6 @@ export function StartWithFavoritesDialog({
   onRecheck,
   onCancel,
   finalFocusRef,
-  context = 'start',
 }: StartWithFavoritesDialogProps) {
   const busy = isBusyPhase(phase);
   const stale = phase === 'stale-team' || phase === 'rechecking';
@@ -480,7 +435,7 @@ export function StartWithFavoritesDialog({
           finalFocus={finalFocusRef}
         >
           <AlertDialogHeader className="shrink-0">
-            <AlertDialogTitle>{COPY[context].title}</AlertDialogTitle>
+            <AlertDialogTitle>{COPY.title}</AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogDescription
             className="min-h-0 flex-1 overflow-y-auto pr-1"
@@ -489,30 +444,22 @@ export function StartWithFavoritesDialog({
           >
             {stale ? (
               <p>
-                {context === 'message'
-                  ? 'The active team changed while you were reviewing. Your favourites were not applied and your message was not sent.'
-                  : 'The active team changed while you were reviewing. Your favourites were not applied.'}
+                The active team changed while you were reviewing. Your favourites were not applied.
               </p>
             ) : hasFailures ? (
               <ApplyErrorBody
                 offers={offers}
                 failures={failures}
                 planWorkspaceCount={planWorkspaceCount}
-                context={context}
               />
             ) : (
-              <PromptBody
-                offers={offers}
-                planWorkspaceCount={planWorkspaceCount}
-                context={context}
-              />
+              <PromptBody offers={offers} planWorkspaceCount={planWorkspaceCount} />
             )}
           </AlertDialogDescription>
           {stale ? (
             <StaleFooter phase={phase} recheckRef={recheckRef} onRecheck={onRecheck} />
           ) : hasFailures ? (
             <ErrorFooter
-              context={context}
               phase={phase}
               busy={busy}
               startAnywayRef={startAnywayRef}
@@ -520,7 +467,6 @@ export function StartWithFavoritesDialog({
             />
           ) : (
             <PromptFooter
-              context={context}
               phase={phase}
               busy={busy}
               primaryRef={primaryRef}
