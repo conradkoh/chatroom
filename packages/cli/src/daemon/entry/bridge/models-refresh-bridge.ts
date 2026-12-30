@@ -12,6 +12,7 @@ import { Ref, Semaphore } from 'effect';
 import { api } from '../../../api.js';
 import { ensureMachineRegistered } from '../../../infrastructure/machine/index.js';
 import type {
+  GatewayModelCatalogPort,
   HarnessCatalogPort,
   ModelCapabilitiesBackendPort,
   ModelRefreshEnvShape,
@@ -85,8 +86,16 @@ function createCapabilitiesBackendPort(init: DaemonSessionInit): ModelCapabiliti
   };
 }
 
+/** Optional ports supplied by the composition root that owns them. */
+export interface ModelRefreshEnvOptions {
+  gateway?: GatewayModelCatalogPort | undefined;
+}
+
 /** Builds the model-refresh environment for one daemon session. */
-export function createModelRefreshEnv(init: DaemonSessionInit): ModelRefreshEnvShape {
+export function createModelRefreshEnv(
+  init: DaemonSessionInit,
+  options?: ModelRefreshEnvOptions
+): ModelRefreshEnvShape {
   return {
     config: init.config
       ? {
@@ -97,6 +106,7 @@ export function createModelRefreshEnv(init: DaemonSessionInit): ModelRefreshEnvS
     agentServices: init.agentServices,
     localDiscoveryOnlyHarnesses: new Set(LOCAL_DISCOVERY_ONLY_HARNESSES),
     catalog: createHarnessCatalogPort(init.client, init.sessionId),
+    ...(options?.gateway ? { gateway: options.gateway } : {}),
     machine: createCapabilitiesBackendPort(init),
     state: {
       lastPushedModels: Ref.makeUnsafe(init.lastPushedModels),

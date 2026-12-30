@@ -16,6 +16,7 @@ import {
   refreshModelsEffect,
   startBackgroundModelDiscoveryEffect,
 } from './refresh-models.js';
+import type { GatewayModelCatalogPort } from './refresh-models.js';
 import type * as MachineModule from '../../../infrastructure/machine/index.js';
 import { createHarnessCatalogPort } from '../../entry/bridge/models-refresh-bridge.js';
 import { daemonSessionToLayers } from '../../entry/daemon-layers.js';
@@ -92,10 +93,17 @@ function clientWith(sequence: (string[] | Error)[]) {
  * change the source between cycles while reusing one layers object (one
  * committed snapshot, one set of locks).
  */
-function harness(discovered: Record<string, string[]>, harnessId: string): RemoteAgentService {
+function harness(
+  discovered: Record<string, string[]>,
+  harnessId: string,
+  onListModels?: (harnessId: string) => void
+): RemoteAgentService {
   return {
     isInstalled: async () => true,
-    listModels: async () => discovered[harnessId] ?? [],
+    listModels: async () => {
+      onListModels?.(harnessId);
+      return discovered[harnessId] ?? [];
+    },
   } as unknown as RemoteAgentService;
 }
 
@@ -124,6 +132,8 @@ function setup(args: {
     pushArgs: { availableModels: Record<string, string[]> },
     call: number
   ) => Promise<unknown>;
+  gateway?: GatewayModelCatalogPort;
+  onListModels?: (harnessId: string) => void;
 }) {
   const pushed: Record<string, string[]>[] = [];
   const failingCatalog = new Set(args.failingCatalog ?? []);
@@ -159,13 +169,22 @@ function setup(args: {
     } as unknown as DaemonSessionInit['backend'],
     config: baseConfig(),
     agentServices: new Map<string, RemoteAgentService>(
-      Object.keys(args.discovered).map((id) => [id, harness(args.discovered, id)])
+      Object.keys(args.discovered).map((id) => [
+        id,
+        harness(args.discovered, id, args.onListModels),
+      ])
     ),
     lastPushedModels: args.stored ?? null,
     lastPushedHarnessFingerprint: null,
   });
 
-  return { init, layers: daemonSessionToLayers(init), pushed, catalogQuery, mutation };
+  return {
+    init,
+    layers: daemonSessionToLayers(init, args.gateway ? { gateway: args.gateway } : undefined),
+    pushed,
+    catalogQuery,
+    mutation,
+  };
 }
 
 beforeEach(() => {
@@ -298,6 +317,50 @@ describe('refreshModelsEffect — manual refresh policy', () => {
     expect(pushed).toHaveLength(0);
   });
 
+  it('calls the gateway refresh before harness discovery on a manual refresh', async () => {
+    const order: string[] = [];
+    const gateway: GatewayModelCatalogPort = {
+      refreshModelCatalog: vi.fn(async () => {
+        order.push('gateway');
+      }),
+    };
+    const { layers, pushed } = setup({
+      discovered: { 'codex-sdk': DISCOVERED_CODEX_MODELS },
+      stored: { 'codex-sdk': STORED_CODEX_MODELS },
+      gateway,
+      onListModels: (harnessId) => order.push(`list:${harnessId}`),
+    });
+
+    const outcome = await Effect.runPromise(refreshModelsEffect.pipe(Effect.provide(layers)));
+
+    expect(outcome.kind).toBe('pushed');
+    expect(gateway.refreshModelCatalog).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(['gateway', 'list:codex-sdk']);
+    expect(pushed.at(-1)?.['codex-sdk']).toEqual(DISCOVERED_CODEX_MODELS);
+  });
+
+  it('logs a gateway refresh failure and still discovers and pushes harness models', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const gateway: GatewayModelCatalogPort = {
+      refreshModelCatalog: vi.fn(async () => {
+        throw new Error('gateway down');
+      }),
+    };
+    const { layers, pushed } = setup({
+      discovered: { 'codex-sdk': DISCOVERED_CODEX_MODELS },
+      stored: { 'codex-sdk': STORED_CODEX_MODELS },
+      gateway,
+    });
+
+    const outcome = await Effect.runPromise(refreshModelsEffect.pipe(Effect.provide(layers)));
+
+    expect(outcome.kind).toBe('pushed');
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('AI Gateway model catalog refresh failed: gateway down')
+    );
+    expect(pushed.at(-1)?.['codex-sdk']).toEqual(DISCOVERED_CODEX_MODELS);
+  });
+
   it('retries and pushes after a failed backend mutation', async () => {
     const { layers, pushed } = setup({
       discovered: { 'codex-sdk': DISCOVERED_CODEX_MODELS },
@@ -346,5 +409,21 @@ describe('startBackgroundModelDiscoveryEffect — per-harness policy', () => {
 
     expect(pushed.at(-1)?.['codex-sdk']).toEqual(DISCOVERED_CODEX_MODELS);
     expect(pushed.at(-1)?.['codex-sdk']).not.toContain('openai/gpt-5.4-mini');
+  });
+
+  it('does not call the gateway refresh from background discovery', async () => {
+    const gateway: GatewayModelCatalogPort = {
+      refreshModelCatalog: vi.fn(async () => undefined),
+    };
+    const { layers, pushed } = setup({
+      discovered: { 'codex-sdk': DISCOVERED_CODEX_MODELS },
+      stored: { 'codex-sdk': STORED_CODEX_MODELS },
+      gateway,
+    });
+
+    await Effect.runPromise(startBackgroundModelDiscoveryEffect.pipe(Effect.provide(layers)));
+
+    expect(gateway.refreshModelCatalog).not.toHaveBeenCalled();
+    expect(pushed.at(-1)?.['codex-sdk']).toEqual(DISCOVERED_CODEX_MODELS);
   });
 });
