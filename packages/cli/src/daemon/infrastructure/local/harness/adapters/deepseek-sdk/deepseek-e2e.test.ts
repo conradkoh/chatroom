@@ -37,6 +37,7 @@ import {
   writeDeepseekMainRoomPatch,
 } from '../../services/deepseek-sdk/deepseek-main-room-patch.js';
 import { DEEPSEEK_MAIN_ROOM_PERMISSION_MODE } from '../../services/deepseek-sdk/deepseek-sdk-package.js';
+import type { OpencodeProviderModel } from '../../services/opencode-sdk/opencode-model-catalog.js';
 
 const FAKE_PEER_PATH = fileURLToPath(new URL('./fake-dsh-peer.mjs', import.meta.url));
 const GATEWAY_DEFINITIONS = [
@@ -294,6 +295,117 @@ describe('DeepSeek harness gateway end-to-end proof', () => {
     expect((await harness.models()).map((model) => model.id)).toContain(
       'deepseek-official/deepseek-flash'
     );
+  });
+
+  it('lists and spawns a freshly live gateway model after a manual refresh', async () => {
+    const home = await tempDir();
+    const workDir = await tempDir();
+    const machineId = 'machine-deepseek-e2e-refresh';
+    const recordPath = join(home, 'peer-record-refresh.json');
+    const dshHome = join(home, 'deepseek-home');
+    const liveDeepseek: OpencodeProviderModel = {
+      id: 'deepseek-v4.1-flash',
+      modelID: 'deepseek-v4.1-flash',
+      providerID: 'opencode-go',
+      name: 'DeepSeek V4.1 Flash',
+      type: 'chat',
+      enabled: true,
+      variants: [{ id: 'low' }, { id: 'high' }, { id: 'max' }],
+    };
+    const liveMuse: OpencodeProviderModel = {
+      id: 'muse-ember-1.1',
+      modelID: 'muse-ember-1.1',
+      providerID: 'opencode-go',
+      name: 'Muse Ember 1.1',
+      type: 'chat',
+      enabled: true,
+      limit: { context: 1048576, output: 270000 },
+      variants: [
+        { id: 'minimal' },
+        { id: 'low' },
+        { id: 'medium' },
+        { id: 'high' },
+        { id: 'xhigh' },
+        { id: 'max' },
+      ],
+    };
+    let rawCatalog: OpencodeProviderModel[] = [liveDeepseek];
+
+    const runtime = trackRuntime(
+      createAIGateway({
+        machineId,
+        homeDir: home,
+        upstreamBaseUrl: 'http://127.0.0.1:1',
+        port: 0,
+        log: () => undefined,
+        fetchRawModelCatalog: async () => rawCatalog,
+        loadPiGatewayModelDefinitions: async () => [{ id: 'pi-fixture-model' }],
+        loadDeepseekGatewayModelDefinitions: async () => GATEWAY_DEFINITIONS,
+      })
+    );
+
+    const spawnCalls: string[] = [];
+    const spawnProcess = ((
+      command: string,
+      args: readonly string[],
+      options: object
+    ): ReturnType<typeof nodeSpawn> => {
+      spawnCalls.push(args.join(' '));
+      return nodeSpawn(command, args as string[], options as never);
+    }) as unknown as typeof nodeSpawn;
+
+    const harness = new DeepseekSdkHarness({
+      cwd: workDir,
+      launch: {
+        launcher: FAKE_PEER_PATH,
+        realPath: FAKE_PEER_PATH,
+        command: process.execPath,
+        argsPrefix: [FAKE_PEER_PATH],
+      },
+      dshHome,
+      baseEnv: { FAKE_DSH_RECORD_PATH: recordPath },
+      spawnProcess,
+      clientOptions: { disposeEofGraceMs: 50, disposeGraceMs: 50, shutdownTimeoutMs: 1000 },
+    });
+    cleanups.push(async () => {
+      await harness.close();
+    });
+
+    await runtime.start();
+    await runtime.createConnection({ label: 'Primary', apiKey: 'key-e2e-refresh-1111' });
+    expect((await harness.models()).map((model) => model.id)).not.toContain(
+      'chatroom-local-ai-gateway/muse-ember-1.1[thinking=high]'
+    );
+
+    rawCatalog = [liveDeepseek, liveMuse];
+    await runtime.refreshModelCatalog();
+
+    expect((await harness.models()).map((model) => model.id)).toContain(
+      'chatroom-local-ai-gateway/muse-ember-1.1[thinking=high]'
+    );
+
+    const patchPath = aiGatewayDeepseekPatchPath(machineId, home);
+    const session = await harness.newSession({
+      model: 'chatroom-local-ai-gateway/muse-ember-1.1[thinking=high]',
+    });
+    expect(spawnCalls).toHaveLength(1);
+    expect(spawnCalls[0]).toContain(`--patch ${patchPath}`);
+
+    const record = JSON.parse(await fs.readFile(recordPath, 'utf8')) as {
+      patchPath: string | null;
+      patchText: string | null;
+      initialize: Record<string, unknown> | null;
+    };
+    expect(record.patchPath).toBe(patchPath);
+    expect(record.patchText).toContain('id: muse-ember-1.1');
+    expect(record.initialize).toEqual({
+      cwd: expect.any(String),
+      approvalRequests: true,
+      provider: 'chatroom-local-ai-gateway',
+      model: 'muse-ember-1.1',
+      reasoningEffort: 'high',
+    });
+    await session.close();
   });
 });
 

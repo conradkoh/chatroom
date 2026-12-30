@@ -53,7 +53,7 @@ export interface HarnessCatalogPort {
 
 /** Gateway model catalog refresh, run before harness discovery on a manual refresh. */
 export interface GatewayModelCatalogPort {
-  /** Re-fetch the gateway catalog and rewrite the Pi gateway models file. Never rejects. */
+  /** Re-fetch the gateway catalog and rewrite every harness gateway declaration. Never rejects. */
   refreshModelCatalog(): Promise<void>;
 }
 
@@ -110,6 +110,7 @@ export class ModelRefreshEnv extends Context.Service<ModelRefreshEnv, ModelRefre
  * Discover available models from a single harness.
  * Returns installed=false when the harness is not present on the machine.
  */
+// fallow-ignore-next-line unused-export
 export async function discoverModelsForHarness(
   harness: string,
   service: HarnessModelSource
@@ -138,6 +139,7 @@ export async function discoverModelsForHarness(
  * Discover available models from all installed remote agent services.
  * Non-critical: returns empty record on failure per harness.
  */
+// fallow-ignore-next-line unused-export
 export async function discoverModels(
   agentServices: ReadonlyMap<string, HarnessModelSource>
 ): Promise<Record<string, string[]>> {

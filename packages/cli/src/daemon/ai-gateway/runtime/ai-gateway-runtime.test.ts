@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { parse } from 'yaml';
 
 import {
   getActiveAIGatewayDeepseekModels,
@@ -2453,7 +2454,7 @@ describe('DeepSeek gateway patch and active routing', () => {
         upstreamBaseUrl: fixture.url,
         port: 0,
         log: () => undefined,
-        fetchRawModelCatalog: async () => [RAW_DEEPSEEK],
+        fetchRawModelCatalog: async () => [],
         loadDeepseekGatewayModelDefinitions: async () => [],
       })
     );
@@ -2485,7 +2486,7 @@ describe('DeepSeek gateway patch and active routing', () => {
         upstreamBaseUrl: fixture.url,
         port: 0,
         log: (line) => logs.push(line),
-        fetchRawModelCatalog: async () => [RAW_DEEPSEEK],
+        fetchRawModelCatalog: async () => [],
         loadDeepseekGatewayModelDefinitions: async () => {
           throw new Error('definitions unavailable');
         },
@@ -2500,6 +2501,158 @@ describe('DeepSeek gateway patch and active routing', () => {
     await runtime.createConnection({ label: 'Primary', apiKey: 'key-deepseek-4444' });
     expect(getActiveAIGatewayDeepseekModels()).toEqual([]);
     expect(getActiveAIGatewayDeepseekPatchPath()).toBeUndefined();
+    await runtime.stop();
+  });
+
+  it('builds DeepSeek definitions from the live catalog at start and writes per-model openai compat', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const machineId = 'machine-deepseek-live-start';
+    const runtime = trackRuntime(
+      createAIGateway({
+        machineId,
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: () => undefined,
+        fetchRawModelCatalog: async () => [RAW_DEEPSEEK, RAW_MUSE],
+        loadDeepseekGatewayModelDefinitions: async () => DEEPSEEK_DEFINITIONS,
+      })
+    );
+
+    await runtime.start();
+    await runtime.createConnection({ label: 'Primary', apiKey: 'key-deepseek-live-1111' });
+
+    expect(getActiveAIGatewayDeepseekModels()).toEqual([
+      DEEPSEEK_DEFINITIONS[0],
+      {
+        id: 'muse-ember-1.1',
+        name: 'Muse Ember 1.1',
+        contextWindow: 1048576,
+        maxTokens: 270000,
+        reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' },
+        thinkingFormat: 'openai',
+      },
+    ]);
+
+    const patchPath = aiGatewayDeepseekPatchPath(machineId, home);
+    const parsed = parse(await fs.readFile(patchPath, 'utf8'), { logLevel: 'silent' }) as {
+      insert: { config: { models: Record<string, unknown>[] } }[];
+    }[];
+    expect(parsed[0]?.insert[0]?.config.models).toEqual([
+      {
+        id: 'deepseek-v4.1-flash',
+        name: 'DeepSeek V4.1 Flash',
+        contextWindow: 1048576,
+        reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' },
+      },
+      {
+        id: 'muse-ember-1.1',
+        name: 'Muse Ember 1.1',
+        contextWindow: 1048576,
+        maxTokens: 270000,
+        reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' },
+        compat: { thinkingFormat: 'openai' },
+      },
+    ]);
+    await runtime.stop();
+  });
+
+  it('reloads DeepSeek definitions from the live catalog on refresh and rewrites the patch', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const machineId = 'machine-deepseek-refresh';
+    const patchPath = aiGatewayDeepseekPatchPath(machineId, home);
+    let rawCatalog: OpencodeProviderModel[] = [RAW_DEEPSEEK];
+    const runtime = trackRuntime(
+      createAIGateway({
+        machineId,
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: () => undefined,
+        fetchRawModelCatalog: async () => rawCatalog,
+        loadDeepseekGatewayModelDefinitions: async () => DEEPSEEK_DEFINITIONS,
+      })
+    );
+
+    await runtime.start();
+    await runtime.createConnection({ label: 'Primary', apiKey: 'key-deepseek-refresh-1111' });
+    expect(getActiveAIGatewayDeepseekModels()).toEqual(DEEPSEEK_DEFINITIONS);
+    expect(getActiveAIGatewayDeepseekPatchPath()).toBe(patchPath);
+    expect(await fs.readFile(patchPath, 'utf8')).not.toContain('muse-ember-1.1');
+
+    rawCatalog = [RAW_DEEPSEEK, RAW_MUSE];
+    await runtime.refreshModelCatalog();
+
+    const withMuse = getActiveAIGatewayDeepseekModels();
+    expect(withMuse.map((model) => model.id)).toEqual(['deepseek-v4.1-flash', 'muse-ember-1.1']);
+    expect(withMuse[1]).toEqual({
+      id: 'muse-ember-1.1',
+      name: 'Muse Ember 1.1',
+      contextWindow: 1048576,
+      maxTokens: 270000,
+      reasoningEfforts: { off: null, low: 'low', high: 'high', max: 'max' },
+      thinkingFormat: 'openai',
+    });
+    expect(getActiveAIGatewayDeepseekPatchPath()).toBe(patchPath);
+    const patchWithMuse = await fs.readFile(patchPath, 'utf8');
+    expect(patchWithMuse).toContain('id: muse-ember-1.1');
+    expect(patchWithMuse).toContain('reasoningEfforts:');
+    expect(patchWithMuse).toContain('compat:');
+    expect(patchWithMuse).toContain('thinkingFormat: openai');
+
+    rawCatalog = [];
+    await runtime.refreshModelCatalog();
+
+    expect(getActiveAIGatewayDeepseekModels()).toEqual(DEEPSEEK_DEFINITIONS);
+    expect(getActiveAIGatewayDeepseekPatchPath()).toBe(patchPath);
+    const patchWithoutMuse = await fs.readFile(patchPath, 'utf8');
+    expect(patchWithoutMuse).not.toContain('muse-ember-1.1');
+    expect(patchWithoutMuse).toContain('id: deepseek-v4.1-flash');
+    await runtime.stop();
+  });
+
+  it('keeps the previous DeepSeek state when a refresh patch write fails', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const machineId = 'machine-deepseek-refresh-write-fail';
+    const patchPath = aiGatewayDeepseekPatchPath(machineId, home);
+    const logs: string[] = [];
+    let rawCatalog: OpencodeProviderModel[] = [RAW_DEEPSEEK];
+    const runtime = trackRuntime(
+      createAIGateway({
+        machineId,
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: (line) => logs.push(line),
+        fetchRawModelCatalog: async () => rawCatalog,
+        loadPiGatewayModelDefinitions: async () => BUNDLED_WITHOUT_MUSE,
+        loadDeepseekGatewayModelDefinitions: async () => DEEPSEEK_DEFINITIONS,
+      })
+    );
+
+    await runtime.start();
+    await runtime.createConnection({ label: 'Primary', apiKey: 'key-deepseek-fail-1111' });
+    expect(getActiveAIGatewayDeepseekModels()).toEqual(DEEPSEEK_DEFINITIONS);
+    expect(getActiveAIGatewayDeepseekPatchPath()).toBe(patchPath);
+
+    // Replace the patch file with a directory so the atomic rename fails.
+    await fs.rm(patchPath);
+    await fs.mkdir(patchPath);
+
+    rawCatalog = [RAW_DEEPSEEK, RAW_MUSE];
+    await expect(runtime.refreshModelCatalog()).resolves.toBeUndefined();
+
+    expect(logs.join('\n')).toContain('[ai-gateway] DeepSeek gateway patch write failed:');
+    expect(getActiveAIGatewayDeepseekModels()).toEqual(DEEPSEEK_DEFINITIONS);
+    expect(getActiveAIGatewayDeepseekPatchPath()).toBe(patchPath);
+
+    const written = await readPiModels(runtime.getPiModelsPath());
+    expect(
+      written.providers['chatroom-local-ai-gateway']?.models?.map((model) => model.id)
+    ).toEqual(['deepseek-v4.1-flash', 'muse-ember-1.1']);
     await runtime.stop();
   });
 });

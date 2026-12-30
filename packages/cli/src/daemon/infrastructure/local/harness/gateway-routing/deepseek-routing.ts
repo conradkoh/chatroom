@@ -119,7 +119,6 @@ function synthesizeDeepseekGatewayModelDefinition(
  * synthesized from the live fields. An empty live catalog falls back to the
  * static definitions in static order.
  */
-// fallow-ignore-next-line unused-export
 export function buildDeepseekGatewayModelDefinitions(input: {
   liveModels: readonly LiveGatewayModel[];
   bundled: readonly DeepseekGatewayModelDefinition[];
