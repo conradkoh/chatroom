@@ -94,6 +94,7 @@ const record = {
     permissionMode: envValue('DSH_PERMISSION_MODE'),
     gatewayToken: envValue('CHATROOM_LOCAL_AI_GATEWAY_TOKEN'),
     gatewayApiKey: envValue('CHATROOM_LOCAL_AI_GATEWAY_API_KEY'),
+    gatewaySessionId: envValue('CHATROOM_LOCAL_AI_GATEWAY_SESSION_ID'),
     deepseekApiKey: envValue('DEEPSEEK_API_KEY'),
     deepseekBaseUrl: envValue('DEEPSEEK_BASE_URL'),
   },

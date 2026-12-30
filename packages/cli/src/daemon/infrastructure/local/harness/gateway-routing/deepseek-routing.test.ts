@@ -142,7 +142,7 @@ describe('buildDeepseekGatewayRouteConfig', () => {
 });
 
 describe('writeDeepseekGatewayPatch', () => {
-  it('writes a provider-row insert with a !!js token expression and owner-only modes', async () => {
+  it('writes a provider-row insert with !!js token and session expressions and owner-only modes', async () => {
     const dir = await tempDir();
     const targetPath = join(dir, 'nested', 'deepseek-gateway.patch.yml');
     const token = 'secret-gateway-token-value';
@@ -158,6 +158,9 @@ describe('writeDeepseekGatewayPatch', () => {
     const text = await fs.readFile(targetPath, 'utf8');
     expect(text).toContain(
       'x-chatroom-gateway-token: !!js process.env.CHATROOM_LOCAL_AI_GATEWAY_TOKEN'
+    );
+    expect(text).toContain(
+      'x-opencode-session: !!js process.env.CHATROOM_LOCAL_AI_GATEWAY_SESSION_ID'
     );
     expect(text).toContain("name: '@deepseek-ai/dsh-llm-pi-ai/provider'");
     expect(text).toContain('provider: chatroom-local-ai-gateway');
@@ -176,6 +179,7 @@ describe('writeDeepseekGatewayPatch', () => {
     expect(row?.config.baseURL).toBe('http://127.0.0.1:4567/v1');
     expect(row?.config.headers).toEqual({
       'x-chatroom-gateway-token': 'process.env.CHATROOM_LOCAL_AI_GATEWAY_TOKEN',
+      'x-opencode-session': 'process.env.CHATROOM_LOCAL_AI_GATEWAY_SESSION_ID',
     });
     expect(row?.config.models).toEqual([
       {

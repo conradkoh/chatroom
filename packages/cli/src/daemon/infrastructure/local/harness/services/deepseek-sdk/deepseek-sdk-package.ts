@@ -5,8 +5,8 @@
  * The daemon never bundles or installs the harness. It detects a user-installed
  * `dsh` launcher on PATH and accepts only the pinned version `0.3.0-rc.4`. The
  * child gets a daemon-managed `DSH_HOME` at mode `0700`, disabled telemetry, and
- * no inherited `DSH_PERMISSION_MODE`. The gateway token reaches the child only
- * through the environment while a gateway route is active.
+ * no inherited `DSH_PERMISSION_MODE`. The gateway token and session id reach
+ * the child only through the environment while a gateway route is active.
  */
 
 import { execFileSync, execSync } from 'node:child_process';
@@ -19,6 +19,7 @@ import type { HarnessGatewayRouting } from '../../gateway-routing/constants.js';
 import {
   DEEPSEEK_GATEWAY_API_KEY_ENV,
   DEEPSEEK_GATEWAY_API_KEY_VALUE,
+  DEEPSEEK_GATEWAY_SESSION_ENV,
   DEEPSEEK_GATEWAY_TOKEN_ENV,
 } from '../../gateway-routing/deepseek-routing.js';
 import { DetectionResult } from '../detection-result.js';
@@ -278,6 +279,8 @@ export interface BuildDeepseekChildEnvInput {
   gatewayRouting?: HarnessGatewayRouting | undefined;
   gatewayPatchPath?: string | undefined;
   gatewayModelsActive: boolean;
+  /** Child session id for the patch's x-opencode-session header; required on a gateway route. */
+  gatewaySessionId?: string | undefined;
   /** Explicit preset for a main-room child. Omitted deletes inherited DSH_PERMISSION_MODE. */
   permissionMode?: DeepseekPermissionMode | undefined;
 }
@@ -303,12 +306,18 @@ export function buildDeepseekChildEnv(input: BuildDeepseekChildEnvInput): NodeJS
     input.gatewayRouting !== undefined &&
     input.gatewayPatchPath !== undefined &&
     input.gatewayPatchPath.length > 0;
+  const gatewaySessionId = input.gatewaySessionId?.trim() ?? '';
+  if (gatewayActive && gatewaySessionId.length === 0) {
+    throw new Error('DeepSeek child env requires a gateway session id');
+  }
   if (gatewayActive && input.gatewayRouting) {
     env[DEEPSEEK_GATEWAY_TOKEN_ENV] = input.gatewayRouting.token;
     env[DEEPSEEK_GATEWAY_API_KEY_ENV] = DEEPSEEK_GATEWAY_API_KEY_VALUE;
+    env[DEEPSEEK_GATEWAY_SESSION_ENV] = gatewaySessionId;
   } else {
     delete env[DEEPSEEK_GATEWAY_TOKEN_ENV];
     delete env[DEEPSEEK_GATEWAY_API_KEY_ENV];
+    delete env[DEEPSEEK_GATEWAY_SESSION_ENV];
   }
   return env;
 }

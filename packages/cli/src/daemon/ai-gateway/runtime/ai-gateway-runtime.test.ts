@@ -2404,6 +2404,9 @@ describe('DeepSeek gateway patch and active routing', () => {
     expect(patchText).toContain(
       'x-chatroom-gateway-token: !!js process.env.CHATROOM_LOCAL_AI_GATEWAY_TOKEN'
     );
+    expect(patchText).toContain(
+      'x-opencode-session: !!js process.env.CHATROOM_LOCAL_AI_GATEWAY_SESSION_ID'
+    );
     expect(patchText).toContain('apiKeyEnv: CHATROOM_LOCAL_AI_GATEWAY_API_KEY');
     expect(patchText).toContain('thinkingFormat: deepseek');
     expect(patchText).toContain('id: deepseek-v4.1-flash');

@@ -8,8 +8,9 @@
  * daemon-managed YAML patch file that declares `chatroom-local-ai-gateway` to a
  * `dsh --profile sdk` process, and the shared env/model constants. The patch
  * layer inserts one `@deepseek-ai/dsh-llm-pi-ai/provider` row so user routes
- * stay intact. The token reaches the child through the environment; the patch
- * holds only a `!!js` env expression, never the token value.
+ * stay intact. The token and session id reach the child through the
+ * environment; the patch holds only `!!js` env expressions, never the token or
+ * session value.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -32,6 +33,9 @@ import {
 // fallow-ignore-next-line unused-export
 export const DEEPSEEK_GATEWAY_PATCH_ID = 'llm-pi-ai-chatroom-gateway';
 export const DEEPSEEK_GATEWAY_TOKEN_ENV = 'CHATROOM_LOCAL_AI_GATEWAY_TOKEN';
+export const DEEPSEEK_GATEWAY_SESSION_ENV = 'CHATROOM_LOCAL_AI_GATEWAY_SESSION_ID';
+// fallow-ignore-next-line unused-export
+export const DEEPSEEK_GATEWAY_SESSION_HEADER = 'x-opencode-session';
 export const DEEPSEEK_GATEWAY_API_KEY_ENV = 'CHATROOM_LOCAL_AI_GATEWAY_API_KEY';
 /** Non-secret bearer value: the gateway replaces `authorization` with the stored connection key. */
 export const DEEPSEEK_GATEWAY_API_KEY_VALUE = 'chatroom-local-ai-gateway';
@@ -147,6 +151,8 @@ export function buildDeepseekGatewayRouteConfig(
   if (models.length === 0) return undefined;
   const tokenExpression = new Scalar(`process.env.${DEEPSEEK_GATEWAY_TOKEN_ENV}`);
   tokenExpression.tag = 'tag:yaml.org,2002:js';
+  const sessionExpression = new Scalar(`process.env.${DEEPSEEK_GATEWAY_SESSION_ENV}`);
+  sessionExpression.tag = 'tag:yaml.org,2002:js';
   return {
     provider: GATEWAY_PROVIDER_ID,
     displayName: 'Chatroom Local AI Gateway',
@@ -154,7 +160,10 @@ export function buildDeepseekGatewayRouteConfig(
     api: 'openai-completions',
     baseURL: gatewayBaseUrl(routing),
     compat: { thinkingFormat: 'deepseek' },
-    headers: { [GATEWAY_TOKEN_HEADER]: tokenExpression },
+    headers: {
+      [GATEWAY_TOKEN_HEADER]: tokenExpression,
+      [DEEPSEEK_GATEWAY_SESSION_HEADER]: sessionExpression,
+    },
     models: models.map((model) => ({
       id: model.id,
       ...(model.name === undefined ? {} : { name: model.name }),

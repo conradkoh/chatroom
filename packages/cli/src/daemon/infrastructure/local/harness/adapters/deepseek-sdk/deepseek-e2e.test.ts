@@ -165,6 +165,7 @@ describe('DeepSeek harness gateway end-to-end proof', () => {
         hasPermissionMode: boolean;
         gatewayToken: string | null;
         gatewayApiKey: string | null;
+        gatewaySessionId: string | null;
       };
       initialize: Record<string, unknown> | null;
       prompts: { sessionId: string; text: string }[];
@@ -178,6 +179,7 @@ describe('DeepSeek harness gateway end-to-end proof', () => {
       hasPermissionMode: false,
       gatewayToken: routing.token,
       gatewayApiKey: DEEPSEEK_GATEWAY_API_KEY_VALUE,
+      gatewaySessionId: session.opencodeSessionId,
     });
     expect(record.initialize).toEqual({
       cwd: expect.any(String),
@@ -191,6 +193,9 @@ describe('DeepSeek harness gateway end-to-end proof', () => {
     const patchText = record.patchText ?? '';
     expect(patchText).toContain(
       'x-chatroom-gateway-token: !!js process.env.CHATROOM_LOCAL_AI_GATEWAY_TOKEN'
+    );
+    expect(patchText).toContain(
+      'x-opencode-session: !!js process.env.CHATROOM_LOCAL_AI_GATEWAY_SESSION_ID'
     );
     expect(patchText).toContain('apiKeyEnv: CHATROOM_LOCAL_AI_GATEWAY_API_KEY');
     expect(patchText).toContain(`baseURL: http://127.0.0.1:${status.port}/v1`);
@@ -210,7 +215,10 @@ describe('DeepSeek harness gateway end-to-end proof', () => {
       api: 'openai-completions',
       baseURL: `http://127.0.0.1:${status.port}/v1`,
       compat: { thinkingFormat: 'deepseek' },
-      headers: { 'x-chatroom-gateway-token': 'process.env.CHATROOM_LOCAL_AI_GATEWAY_TOKEN' },
+      headers: {
+        'x-chatroom-gateway-token': 'process.env.CHATROOM_LOCAL_AI_GATEWAY_TOKEN',
+        'x-opencode-session': 'process.env.CHATROOM_LOCAL_AI_GATEWAY_SESSION_ID',
+      },
       models: [
         {
           id: 'deepseek-v4.1-flash',
@@ -394,10 +402,15 @@ describe('DeepSeek harness gateway end-to-end proof', () => {
     const record = JSON.parse(await fs.readFile(recordPath, 'utf8')) as {
       patchPath: string | null;
       patchText: string | null;
+      env: { gatewaySessionId: string | null };
       initialize: Record<string, unknown> | null;
     };
     expect(record.patchPath).toBe(patchPath);
     expect(record.patchText).toContain('id: muse-ember-1.1');
+    expect(record.patchText).toContain(
+      'x-opencode-session: !!js process.env.CHATROOM_LOCAL_AI_GATEWAY_SESSION_ID'
+    );
+    expect(record.env.gatewaySessionId).toBe(session.opencodeSessionId);
     expect(record.initialize).toEqual({
       cwd: expect.any(String),
       approvalRequests: true,
