@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AttachedCodeSketchChip } from './AttachedCodeSketchChip';
@@ -35,7 +36,7 @@ function renderChip() {
   return render(
     <AttachedCodeSketchChip
       mode="editable"
-      draftId="d1"
+      draftId={'d1' as Id<'chatroom_codesketchDrafts'>}
       name="Auth redesign"
       fileCount={1}
       contentChars={27}

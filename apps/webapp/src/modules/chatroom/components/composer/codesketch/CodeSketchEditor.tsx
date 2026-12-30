@@ -1,5 +1,6 @@
 'use client';
 
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import {
   codeSketchContentChars,
   codeSketchFiles,
@@ -36,16 +37,19 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
+/** Draft passed to the attach callback when the user attaches a sketch. */
+export type CodeSketchAttachDraft = {
+  id: Id<'chatroom_codesketchDrafts'>;
+  name: string;
+  fileCount: number;
+  contentChars: number;
+};
+
 export type CodeSketchEditorProps = {
-  draftId: string;
+  draftId: Id<'chatroom_codesketchDrafts'>;
   onBack: () => void;
   onDismiss: () => void;
-  onAttach: (draft: {
-    id: string;
-    name: string;
-    fileCount: number;
-    contentChars: number;
-  }) => boolean;
+  onAttach: (draft: CodeSketchAttachDraft) => boolean;
   attachError?: string | null;
   registerRequestDismiss?: (requestDismiss: () => void) => void;
 };

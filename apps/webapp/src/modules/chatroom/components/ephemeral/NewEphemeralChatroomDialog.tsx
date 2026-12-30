@@ -29,6 +29,7 @@ import { formatFileReferenceFinal } from '../../triggers/fileReferenceQuery';
 import { WorkspaceUploadProgressList } from '../../workspace/components/WorkspaceUploadProgressList';
 import { AttachmentSourcePicker } from '../composer/AttachmentSourcePicker';
 import { CodeSketchDialog } from '../composer/codesketch/CodeSketchDialog';
+import type { CodeSketchAttachDraft } from '../composer/codesketch/CodeSketchEditor';
 import { SketchDialog } from '../composer/SketchDialog';
 import { measureTextareaContentHeightPx } from '../messageInputAutosize';
 import { ComposerAccessoryButton } from '../shared/ComposerAccessoryButton';
@@ -156,9 +157,7 @@ function NewEphemeralChatroomForm({
   const [text, setText] = useState('');
   const [sketchOpen, setSketchOpen] = useState(false);
   const [codeSketchOpen, setCodeSketchOpen] = useState(false);
-  const [attachedSketches, setAttachedSketches] = useState<
-    { id: string; name: string; fileCount: number; contentChars: number }[]
-  >([]);
+  const [attachedSketches, setAttachedSketches] = useState<CodeSketchAttachDraft[]>([]);
   const { feedback, error: showError, clear: clearFeedback } = useFeedback();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const createEphemeralChatroom = useSessionMutation(api.chatrooms.createEphemeralChatroom);
@@ -221,7 +220,7 @@ function NewEphemeralChatroomForm({
     // Every create opens the new child at once; the first message arrives when setup is ready.
     const outcome = await createChild(
       trimmed === '' ? undefined : trimmed,
-      attachedSketches.map((s) => s.id as Id<'chatroom_codesketchDrafts'>)
+      attachedSketches.map((s) => s.id)
     );
     if (outcome.status === 'created') {
       onCreated(outcome.chatroomId);

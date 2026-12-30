@@ -36,7 +36,7 @@ export type MessageAttachment = {
 
 export type CodeSketchAttachment = {
   type: 'codesketch';
-  id: string;
+  id: Id<'chatroom_codesketchDrafts'>;
   name: string;
   fileCount: number;
   contentChars: number;
@@ -51,11 +51,7 @@ export type SnippetAttachment = {
 
 /** Discriminated union of all supported attachment types. */
 export type Attachment =
-  | TaskAttachment
-  | BacklogAttachment
-  | MessageAttachment
-  | SnippetAttachment
-  | CodeSketchAttachment;
+  TaskAttachment | BacklogAttachment | MessageAttachment | SnippetAttachment | CodeSketchAttachment;
 
 // ── Context interface ──────────────────────────────────────────────────────
 

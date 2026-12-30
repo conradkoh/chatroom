@@ -11,14 +11,14 @@ import { describeError } from '@/lib/errors';
 export type CodeSketchSaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
 
 export type CodeSketchDraftData = {
-  _id: string;
+  _id: Id<'chatroom_codesketchDrafts'>;
   name: string;
   entries: CodeSketchEntry[];
   updatedAt: number;
 };
 
 // fallow-ignore-next-line complexity
-export function useCodeSketchDraft(draftId: string | null): {
+export function useCodeSketchDraft(draftId: Id<'chatroom_codesketchDrafts'> | null): {
   status: 'loading' | 'ready' | 'error';
   loadError: string | null;
   draft: CodeSketchDraftData | null;
@@ -36,10 +36,7 @@ export function useCodeSketchDraft(draftId: string | null): {
   let queryError: unknown = null;
   try {
     // eslint-disable-next-line react-hooks/rules-of-hooks
-    serverDraft = useSessionQuery(
-      api.codesketches.getDraft,
-      draftId ? { draftId: draftId as Id<'chatroom_codesketchDrafts'> } : 'skip'
-    );
+    serverDraft = useSessionQuery(api.codesketches.getDraft, draftId ? { draftId } : 'skip');
   } catch (error) {
     queryError = error;
   }
@@ -48,7 +45,7 @@ export function useCodeSketchDraft(draftId: string | null): {
   const [saveState, setSaveState] = useState<CodeSketchSaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
-  const loadedIdRef = useRef<string | null>(null);
+  const loadedIdRef = useRef<Id<'chatroom_codesketchDrafts'> | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const localRef = useRef<CodeSketchDraftData | null>(null);
   localRef.current = local;
@@ -85,7 +82,7 @@ export function useCodeSketchDraft(draftId: string | null): {
     setSaveState('saving');
     try {
       const result = await writeDraft({
-        draftId: draftId as Id<'chatroom_codesketchDrafts'>,
+        draftId,
         name: current.name,
         entries: current.entries,
       });

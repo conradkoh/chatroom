@@ -1,21 +1,22 @@
 'use client';
 
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useCallback, useRef, useState } from 'react';
 
 import { CodeSketchDraftList } from './CodeSketchDraftList';
-import { CodeSketchEditor } from './CodeSketchEditor';
+import { CodeSketchEditor, type CodeSketchAttachDraft } from './CodeSketchEditor';
 
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 
 export type CodeSketchDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onAttach: (draft: { id: string; name: string; fileCount: number; contentChars: number }) => boolean;
+  onAttach: (draft: CodeSketchAttachDraft) => boolean;
 };
 
 export function CodeSketchDialog({ open, onOpenChange, onAttach }: CodeSketchDialogProps) {
   const [screen, setScreen] = useState<'list' | 'editor'>('list');
-  const [openedDraftId, setOpenedDraftId] = useState<string | null>(null);
+  const [openedDraftId, setOpenedDraftId] = useState<Id<'chatroom_codesketchDrafts'> | null>(null);
   const [attachError, setAttachError] = useState<string | null>(null);
   const requestDismissRef = useRef<() => void>(() => onOpenChange(false));
 
@@ -27,14 +28,14 @@ export function CodeSketchDialog({ open, onOpenChange, onAttach }: CodeSketchDia
     [onOpenChange]
   );
 
-  const openDraft = (draftId: string) => {
+  const openDraft = (draftId: Id<'chatroom_codesketchDrafts'>) => {
     setAttachError(null);
     setOpenedDraftId(draftId);
     setScreen('editor');
   };
 
   const handleAttach = useCallback(
-    (draft: { id: string; name: string; fileCount: number; contentChars: number }): boolean => {
+    (draft: CodeSketchAttachDraft): boolean => {
       const ok = onAttach(draft);
       if (!ok) {
         setAttachError('This sketch is already attached, or the attachment limit was reached.');

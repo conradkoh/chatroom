@@ -21,7 +21,7 @@ type AttachedCodeSketchChipProps =
       mode: 'editable';
       name: string;
       /** Draft id to load files from when the preview opens. */
-      draftId?: string;
+      draftId?: Id<'chatroom_codesketchDrafts'>;
       files?: readonly CodeSketchFile[];
       fileCount?: number;
       contentChars?: number;
@@ -80,7 +80,7 @@ function AttachedCodeSketchPreview({
   name: string;
   files?: readonly CodeSketchFile[];
   fileCount?: number;
-  draftId?: string;
+  draftId?: Id<'chatroom_codesketchDrafts'>;
   onClose: () => void;
 }) {
   if (files !== undefined) {
@@ -113,7 +113,7 @@ function DraftCodeSketchPreviewDialog({
   name,
   onClose,
 }: {
-  draftId: string;
+  draftId: Id<'chatroom_codesketchDrafts'>;
   name: string;
   onClose: () => void;
 }) {
@@ -122,7 +122,7 @@ function DraftCodeSketchPreviewDialog({
   try {
     // eslint-disable-next-line react-hooks/rules-of-hooks
     draft = useSessionQuery(api.codesketches.getDraft, {
-      draftId: draftId as Id<'chatroom_codesketchDrafts'>,
+      draftId,
     });
   } catch (error) {
     queryError = error;

@@ -20,11 +20,11 @@ import { Button } from '@/components/ui/button';
 import { describeError } from '@/lib/errors';
 
 export type CodeSketchDraftListProps = {
-  onOpen: (draftId: string) => void;
+  onOpen: (draftId: Id<'chatroom_codesketchDrafts'>) => void;
 };
 
 type DraftRow = {
-  _id: string;
+  _id: Id<'chatroom_codesketchDrafts'>;
   name: string;
   fileCount: number;
   contentChars: number;
@@ -73,7 +73,7 @@ export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
     setRowBusy(draft._id);
     setRowError(null);
     try {
-      const result = await copyDraft({ draftId: draft._id as Id<'chatroom_codesketchDrafts'> });
+      const result = await copyDraft({ draftId: draft._id });
       onOpen(result.draftId);
     } catch (error) {
       setRowError({
@@ -92,7 +92,7 @@ export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
     setRowBusy(target._id);
     setRowError(null);
     try {
-      await deleteDraft({ draftId: target._id as Id<'chatroom_codesketchDrafts'> });
+      await deleteDraft({ draftId: target._id });
     } catch (error) {
       setRowError({
         id: target._id,
