@@ -249,7 +249,11 @@ test.describe('DeepSeek harness surfaces', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(modal.getByTestId('direct-harness-only-notice')).toHaveCount(0);
     await expect(modal.getByRole('button', { name: 'No harnesses available' })).toHaveCount(0);
     await expect(modal.getByRole('button', { name: /Select model/ })).toHaveText(
-      'Deepseek Official / Deepseek Flash'
+      'Deepseek Flash / Deepseek Official'
+    );
+    await expect(modal.getByRole('button', { name: /Select model/ })).toHaveAttribute(
+      'title',
+      'Select model: Deepseek Official / Deepseek Flash'
     );
 
     await trigger.click();
@@ -285,7 +289,7 @@ test.describe('DeepSeek harness surfaces', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(page.getByTestId('direct-harness-only-notice')).toHaveCount(0);
     const modelTriggers = page.getByRole('button', { name: /Select model/ });
     await expect(modelTriggers).toHaveCount(3);
-    await expect(modelTriggers.first()).toHaveText('Deepseek Official / Deepseek Flash');
+    await expect(modelTriggers.first()).toHaveText('Deepseek Flash / Deepseek Official');
     const start = page.getByRole('button', { name: 'Start Agents' });
     await expect(start).toBeEnabled({ timeout: 15_000 });
     await start.click();

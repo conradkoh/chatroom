@@ -59,23 +59,29 @@ const MODELS: Readonly<Record<string, readonly string[]>> = {
 
 const GATEWAY_MODEL = 'chatroom-local-ai-gateway/deepseek-v4.1-flash';
 
-const remote = (role: string, agentHarness = 'pi-sdk', model = 'provider/model-a') => ({
+const remote = (
+  role: string,
+  agentHarness = 'pi-sdk',
+  model = 'provider/model-a',
+  optional = false
+) => ({
   role,
   agentType: 'remote' as const,
   agentHarness,
   model,
+  optional,
 });
 
 const COMPLETE_SEEDS: PresetEditorSeedRow[] = [
   remote('coordinator'),
   remote('prime'),
-  { role: 'billing-specialist', agentType: 'custom', agentHarness: '', model: '' },
+  { role: 'billing-specialist', agentType: 'custom', agentHarness: '', model: '', optional: false },
 ];
 
 const EMPTY_PAIR_SEEDS: PresetEditorSeedRow[] = [
   remote('coordinator', '', ''),
   remote('prime', '', ''),
-  { role: 'billing-specialist', agentType: 'custom', agentHarness: '', model: '' },
+  { role: 'billing-specialist', agentType: 'custom', agentHarness: '', model: '', optional: false },
 ];
 
 type SubmitFn = (
@@ -398,6 +404,102 @@ describe('PresetEditorDialog', () => {
     expect(screen.getByTestId('preset-editor-incomplete-hint')).toHaveTextContent('prime');
   });
 
+  it('omits an empty optional row from the submit payload and enables save', async () => {
+    const onSubmit = vi.fn<SubmitFn>(async () => savedResult());
+    await renderEditor({
+      seeds: [remote('coordinator'), remote('architect', '', '', true)],
+      onSubmit,
+    });
+
+    await userEvent.type(nameInput(), 'Subset');
+
+    expect(submitBtn()).toBeEnabled();
+    expect(screen.queryByTestId('preset-editor-incomplete-hint')).toBeNull();
+
+    await userEvent.click(submitBtn());
+
+    expect(onSubmit).toHaveBeenCalledWith('Subset', [
+      { role: 'coordinator', agentHarness: 'pi-sdk', model: 'provider/model-a' },
+    ]);
+  });
+
+  it('blocks save when a permanent row is empty and names only blocking rows', async () => {
+    await renderEditor({
+      seeds: [remote('coordinator'), remote('builder', '', ''), remote('architect', '', '', true)],
+    });
+
+    await userEvent.type(nameInput(), 'Subset');
+
+    expect(submitBtn()).toBeDisabled();
+    const hint = screen.getByTestId('preset-editor-incomplete-hint');
+    expect(hint).toHaveTextContent('Select a harness and model for: builder.');
+    expect(hint).not.toHaveTextContent('architect');
+  });
+
+  it('blocks save when an optional row is partially filled', async () => {
+    await renderEditor({
+      seeds: [remote('coordinator'), remote('architect', 'pi-sdk', '', true)],
+    });
+
+    await userEvent.type(nameInput(), 'Subset');
+
+    expect(submitBtn()).toBeDisabled();
+    expect(screen.getByTestId('preset-editor-incomplete-hint')).toHaveTextContent('architect');
+  });
+
+  it('blocks save when no remote row is complete', async () => {
+    await renderEditor({
+      seeds: [remote('architect', '', '', true), remote('reviewer', '', '', true)],
+    });
+
+    await userEvent.type(nameInput(), 'Subset');
+
+    expect(submitBtn()).toBeDisabled();
+    expect(screen.queryByTestId('preset-editor-incomplete-hint')).toBeNull();
+  });
+
+  it('re-saves a subset preset in edit mode without filling omitted optional roles', async () => {
+    const onSubmit = vi.fn<SubmitFn>(async () => savedResult());
+    await renderEditor({
+      mode: 'edit',
+      editingPresetId: 'preset-deep',
+      seeds: [remote('coordinator'), remote('builder'), remote('architect', '', '', true)],
+      onSubmit,
+    });
+
+    expect(submitBtn()).toBeEnabled();
+
+    await userEvent.click(submitBtn());
+
+    expect(onSubmit).toHaveBeenCalledWith('Deep', [
+      { role: 'coordinator', agentHarness: 'pi-sdk', model: 'provider/model-a' },
+      { role: 'builder', agentHarness: 'pi-sdk', model: 'provider/model-a' },
+    ]);
+  });
+
+  it('submits an optional row completed in edit mode', async () => {
+    const onSubmit = vi.fn<SubmitFn>(async () => savedResult());
+    await renderEditor({
+      mode: 'edit',
+      editingPresetId: 'preset-deep',
+      seeds: [remote('coordinator'), remote('builder'), remote('architect', '', '', true)],
+      onSubmit,
+    });
+
+    await pickHarness(row('architect'), 'Pi \\(SDK\\)');
+    await pickModel(row('architect'), /Model A/);
+
+    expect(submitBtn()).toBeEnabled();
+
+    await userEvent.click(submitBtn());
+
+    expect(onSubmit).toHaveBeenCalledWith('Deep', [
+      { role: 'coordinator', agentHarness: 'pi-sdk', model: 'provider/model-a' },
+      { role: 'builder', agentHarness: 'pi-sdk', model: 'provider/model-a' },
+      { role: 'architect', agentHarness: 'pi-sdk', model: 'provider/model-a' },
+    ]);
+  });
+
   it('shows the loading state with a disabled save and an enabled cancel', async () => {
     await renderEditor({ seeds: undefined });
 
@@ -489,7 +591,13 @@ describe('PresetEditorDialog', () => {
 
 describe('PresetEditorDialog long provider label', () => {
   const gatewaySeed: PresetEditorSeedRow[] = [
-    { role: 'coordinator', agentType: 'remote', agentHarness: 'pi-sdk', model: GATEWAY_MODEL },
+    {
+      role: 'coordinator',
+      agentType: 'remote',
+      agentHarness: 'pi-sdk',
+      model: GATEWAY_MODEL,
+      optional: false,
+    },
   ];
 
   it('shows the model name first in the row trigger when the model is in the catalog', async () => {
