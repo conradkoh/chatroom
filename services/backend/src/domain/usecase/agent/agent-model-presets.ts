@@ -1,5 +1,5 @@
 /**
- * Agent model presets: list, preview, write and delete.
+ * Agent model presets: list, preview, editor seeds, write and delete.
  *
  * Scope is one user, one machine, and one canonical team kind (for example
  * `trio`). A preset is not a `TeamPreset`: it is a named harness and model
@@ -24,6 +24,7 @@ import {
 } from './resolve-workspace-agent-config';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
+import type { AgentType } from '../../entities/agent';
 import {
   AGENT_MODEL_PRESET_LIMIT,
   AGENT_MODEL_PRESET_LIMITS,
@@ -79,6 +80,25 @@ export type AgentModelPresetPreviewResult = {
   preset: { presetId: PresetId; name: string; updatedAt: number } | null;
   workspace: { workspaceId: WorkspaceId; workspaceLabel: string } | null;
   slots: AgentModelPresetPreviewSlot[];
+  unavailable?: AgentConfigReason | undefined;
+};
+
+export interface AgentModelPresetEditorSeedRow {
+  role: string;
+  agentType: AgentType;
+  /** Empty string when the role has no complete pair. */
+  agentHarness: string;
+  /** Empty string when the role has no complete pair. */
+  model: string;
+}
+
+export type AgentModelPresetEditorSeedsResult = {
+  /** Active workspace machine id, or null when `unavailable` is set. */
+  machineId: string | null;
+  /** Edited preset identity and revision; null in create mode or on unavailable. */
+  preset: { presetId: PresetId; name: string; updatedAt: number } | null;
+  /** One row per active remote team role, in team order; excludes `user`. */
+  seeds: AgentModelPresetEditorSeedRow[];
   unavailable?: AgentConfigReason | undefined;
 };
 
@@ -478,6 +498,93 @@ export async function getAgentModelPresetApplyPlan(
     preset: { presetId: preset._id, name: preset.name, updatedAt: preset.updatedAt },
     workspace,
     slots,
+  };
+}
+
+// ─── Editor seeds ────────────────────────────────────────────────────────────
+
+function completeSeedPair(
+  source:
+    | { agentHarness?: string | null | undefined; model?: string | null | undefined }
+    | null
+    | undefined
+): { agentHarness: string; model: string } {
+  if (!source?.agentHarness || !source.model?.trim()) {
+    return { agentHarness: '', model: '' };
+  }
+  return { agentHarness: source.agentHarness, model: source.model };
+}
+
+// fallow-ignore-next-line complexity
+async function buildEditorSeeds(
+  ctx: QueryCtx,
+  args: { chatroomId: ChatroomId; scope: PresetScope; presetRow: PresetRow | null }
+): Promise<AgentModelPresetEditorSeedRow[]> {
+  const entryByRoleKey = new Map(
+    (args.presetRow?.entries ?? []).map(
+      (entry) => [entry.role.trim().toLowerCase(), entry] as const
+    )
+  );
+  const seeds: AgentModelPresetEditorSeedRow[] = [];
+  for (const member of remoteRoles(args.scope)) {
+    const snapshot = await savedSnapshot(ctx, args.scope, {
+      chatroomId: args.chatroomId,
+      role: member.role,
+    });
+    const agentType: AgentType =
+      snapshot !== null && snapshot.agentType !== 'remote' ? 'custom' : 'remote';
+    const source =
+      agentType === 'custom'
+        ? null
+        : args.presetRow !== null
+          ? (entryByRoleKey.get(member.role.trim().toLowerCase()) ?? null)
+          : snapshot;
+    seeds.push({ role: member.role, agentType, ...completeSeedPair(source) });
+  }
+  return seeds;
+}
+
+// fallow-ignore-next-line complexity
+export async function getAgentModelPresetEditorSeeds(
+  ctx: QueryCtx,
+  args: {
+    chatroomId: ChatroomId;
+    workspaceId: WorkspaceId;
+    presetId?: PresetId | undefined;
+    requestedBy: Id<'users'>;
+  }
+): Promise<AgentModelPresetEditorSeedsResult> {
+  const resolved = await resolvePresetScope(ctx, args);
+  if (!resolved.ok) {
+    return {
+      machineId: null,
+      preset: null,
+      seeds: [],
+      unavailable: unavailableScopeReason(resolved),
+    };
+  }
+  const { scope } = resolved;
+
+  let presetRow: PresetRow | null = null;
+  if (args.presetId !== undefined) {
+    const row = await ctx.db.get('chatroom_agentModelPresets', args.presetId);
+    if (!presetFitsScope(row, scope, args.requestedBy)) {
+      return {
+        machineId: null,
+        preset: null,
+        seeds: [],
+        unavailable: presetReason('preset_not_found', 'This preset is no longer available.'),
+      };
+    }
+    presetRow = row;
+  }
+
+  return {
+    machineId: scope.machine.machineId,
+    preset: presetRow
+      ? { presetId: presetRow._id, name: presetRow.name, updatedAt: presetRow.updatedAt }
+      : null,
+    seeds: await buildEditorSeeds(ctx, { chatroomId: args.chatroomId, scope, presetRow }),
   };
 }
 

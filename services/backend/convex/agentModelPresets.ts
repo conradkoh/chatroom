@@ -1,7 +1,7 @@
 /**
  * Agent model preset public API.
  *
- * Five thin handlers over the use cases in
+ * Six thin handlers over the use cases in
  * `services/backend/src/domain/usecase/agent/`. Every handler authenticates the
  * session and requires chatroom access; the use cases own scope, ownership and
  * the reviewed apply. Listing and previewing never read the status read model.
@@ -15,6 +15,7 @@ import { requireChatroomAccess } from './auth/chatroomAccess';
 import {
   deleteAgentModelPreset as deleteAgentModelPresetUseCase,
   getAgentModelPresetApplyPlan as getAgentModelPresetApplyPlanUseCase,
+  getAgentModelPresetEditorSeeds as getAgentModelPresetEditorSeedsUseCase,
   listAgentModelPresets as listAgentModelPresetsUseCase,
   writeAgentModelPreset as writeAgentModelPresetUseCase,
 } from '../src/domain/usecase/agent/agent-model-presets';
@@ -54,6 +55,24 @@ export const getAgentModelPresetApplyPlan = query({
       chatroomId: args.chatroomId,
       workspaceId: args.workspaceId,
       presetId: args.presetId,
+      requestedBy: session.userId,
+    });
+  },
+});
+
+export const getAgentModelPresetEditorSeeds = query({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+    workspaceId: v.id('chatroom_workspaces'),
+    presetId: v.optional(v.id('chatroom_agentModelPresets')),
+  },
+  handler: async (ctx, args) => {
+    const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    return getAgentModelPresetEditorSeedsUseCase(ctx, {
+      chatroomId: args.chatroomId,
+      workspaceId: args.workspaceId,
+      ...(args.presetId === undefined ? {} : { presetId: args.presetId }),
       requestedBy: session.userId,
     });
   },

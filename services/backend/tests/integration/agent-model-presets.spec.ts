@@ -80,6 +80,20 @@ async function writePreset(seeded: Seeded, name: string) {
   });
 }
 
+async function editorSeeds(
+  seeded: Seeded,
+  presetId?: PresetId,
+  chatroomId = seeded.chatroomId,
+  workspaceId = seeded.workspaceId
+) {
+  return t.query(api.agentModelPresets.getAgentModelPresetEditorSeeds, {
+    sessionId: seeded.sessionId as never,
+    chatroomId,
+    workspaceId,
+    ...(presetId === undefined ? {} : { presetId }),
+  });
+}
+
 async function listPresets(
   seeded: Seeded,
   chatroomId = seeded.chatroomId,
@@ -692,6 +706,153 @@ describe('agent model presets: stale safety', () => {
     expect(after?._id).toBe(before?._id);
     expect(after?.model).toBe('opencode/diverged');
     expect(await inboxCommandCount(seeded, 'agent.restart')).toBe(0);
+  });
+});
+
+// ─── Editor seeds ───────────────────────────────────────────────────────────
+
+describe('agent model presets: editor seeds', () => {
+  test('create mode seeds current pairs, empty pairs, and machine id', async () => {
+    const seeded = await seedTrio('preset-editor-seeds-create');
+    await saveSnapshot(seeded, 'coordinator');
+    await saveSnapshot(seeded, 'builder', 'opencode/other-model');
+
+    const result = await editorSeeds(seeded);
+
+    expect(result.machineId).toBe(seeded.machineId);
+    expect(result.preset).toBeNull();
+    expect(result.unavailable).toBeUndefined();
+    // One row per remote team role (including optional roles), never `user`.
+    expect(result.seeds.map((seed) => seed.role)).not.toContain('user');
+    const byRole = new Map(result.seeds.map((seed) => [seed.role, seed] as const));
+    expect(byRole.get('coordinator')).toEqual({
+      role: 'coordinator',
+      agentType: 'remote',
+      agentHarness: 'opencode-sdk',
+      model: TEST_MODEL_OPENCODE,
+    });
+    expect(byRole.get('specifier')).toEqual({
+      role: 'specifier',
+      agentType: 'remote',
+      agentHarness: '',
+      model: '',
+    });
+    expect(byRole.get('builder')).toEqual({
+      role: 'builder',
+      agentType: 'remote',
+      agentHarness: 'opencode-sdk',
+      model: 'opencode/other-model',
+    });
+    const roles = result.seeds.map((seed) => seed.role);
+    expect(roles.indexOf('coordinator')).toBeLessThan(roles.indexOf('specifier'));
+    expect(roles.indexOf('specifier')).toBeLessThan(roles.indexOf('builder'));
+  });
+
+  test('create mode marks a custom snapshot with an empty pair', async () => {
+    const seeded = await seedTrio('preset-editor-seeds-create-custom');
+    await saveAllTrio(seeded);
+    const snapshot = await snapshotFor(seeded, 'builder');
+    if (!snapshot) throw new Error('missing snapshot');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_agentLastSentLaunchRequests', snapshot._id, { agentType: 'custom' })
+    );
+
+    const result = await editorSeeds(seeded);
+
+    expect(result.seeds.find((seed) => seed.role === 'builder')).toEqual({
+      role: 'builder',
+      agentType: 'custom',
+      agentHarness: '',
+      model: '',
+    });
+    expect(result.seeds.find((seed) => seed.role === 'coordinator')).toMatchObject({
+      agentType: 'remote',
+      model: TEST_MODEL_OPENCODE,
+    });
+  });
+
+  test('edit mode seeds stored pairs, the preset revision, and empty missing entries', async () => {
+    const seeded = await seedTrio('preset-editor-seeds-edit');
+    await saveAllTrio(seeded);
+    const written = await writePreset(seeded, 'Deep work');
+    const presetId = (written as { presetId: PresetId }).presetId;
+    const rowBefore = (await presetRows(seeded))[0];
+    if (!rowBefore) throw new Error('missing preset');
+    await t.run(async (ctx) => {
+      const preset = await ctx.db.get('chatroom_agentModelPresets', presetId);
+      if (!preset) throw new Error('missing preset');
+      await ctx.db.patch('chatroom_agentModelPresets', presetId, {
+        entries: preset.entries
+          .filter((entry) => entry.role !== 'specifier')
+          .map((entry) =>
+            entry.role === 'coordinator' ? { ...entry, model: 'opencode/stored' } : entry
+          ),
+      });
+    });
+    // The live snapshot diverges from the stored pair; edit seeds keep the stored pair.
+    await saveSnapshot(seeded, 'coordinator', 'opencode/diverged');
+    const builder = await snapshotFor(seeded, 'builder');
+    if (!builder) throw new Error('missing snapshot');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_agentLastSentLaunchRequests', builder._id, { agentType: 'custom' })
+    );
+
+    const result = await editorSeeds(seeded, presetId);
+
+    expect(result.machineId).toBe(seeded.machineId);
+    expect(result.preset).toEqual({
+      presetId,
+      name: 'Deep work',
+      updatedAt: rowBefore.updatedAt,
+    });
+    const byRole = new Map(result.seeds.map((seed) => [seed.role, seed] as const));
+    expect(byRole.get('coordinator')).toEqual({
+      role: 'coordinator',
+      agentType: 'remote',
+      agentHarness: 'opencode-sdk',
+      model: 'opencode/stored',
+    });
+    expect(byRole.get('specifier')).toEqual({
+      role: 'specifier',
+      agentType: 'remote',
+      agentHarness: '',
+      model: '',
+    });
+    expect(byRole.get('builder')).toEqual({
+      role: 'builder',
+      agentType: 'custom',
+      agentHarness: '',
+      model: '',
+    });
+  });
+
+  test('a missing or foreign edited preset returns preset_not_found', async () => {
+    const seeded = await seedTrio('preset-editor-seeds-foreign');
+    const other = await seedTrio('preset-editor-seeds-foreign-other');
+    await saveAllTrio(other);
+    const written = await writePreset(other, 'Not yours');
+    const presetId = (written as { presetId: PresetId }).presetId;
+
+    const result = await editorSeeds(seeded, presetId);
+
+    expect(result).toEqual({
+      machineId: null,
+      preset: null,
+      seeds: [],
+      unavailable: { code: 'preset_not_found', message: 'This preset is no longer available.' },
+    });
+  });
+
+  test('a workspace outside the chatroom returns the scope unavailable reason', async () => {
+    const seeded = await seedTrio('preset-editor-seeds-scope');
+    const other = await seedTrio('preset-editor-seeds-scope-other');
+
+    const result = await editorSeeds(seeded, undefined, seeded.chatroomId, other.workspaceId);
+
+    expect(result.machineId).toBeNull();
+    expect(result.preset).toBeNull();
+    expect(result.seeds).toEqual([]);
+    expect(result.unavailable?.code).toBe('inactive_workspace');
   });
 });
 
