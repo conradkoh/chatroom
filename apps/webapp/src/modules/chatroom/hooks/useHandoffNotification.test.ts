@@ -2,6 +2,8 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useHandoffNotification } from './useHandoffNotification';
+import { MASKED_BRANCH } from '../components/ephemeral/ephemeralRowState';
+import { PrivacyModeProvider } from '../context/PrivacyModeContext';
 
 function makeMessage(
   overrides: Partial<{
@@ -82,6 +84,7 @@ function setDocumentHidden(hidden: boolean) {
 // ─── Setup / Teardown ────────────────────────────────────────────────────────
 
 beforeEach(() => {
+  localStorage.clear();
   vi.useFakeTimers({ shouldAdvanceTime: true });
 
   visibilityListeners = [];
@@ -245,6 +248,46 @@ describe('useHandoffNotification', () => {
       },
     });
   });
+
+  it.each([
+    { privacyModeActive: true, expectedTitle: `Billing · ${MASKED_BRANCH}` },
+    { privacyModeActive: false, expectedTitle: 'Billing · feat/invoices' },
+  ])(
+    'masks a sensitive child title only while privacy mode is on (privacy=$privacyModeActive)',
+    ({ privacyModeActive, expectedTitle }) => {
+      localStorage.setItem('chatroom:privacy-mode', JSON.stringify(privacyModeActive));
+      const initialMessages = [makeMessage({ _id: 'init-1' })];
+      const { rerender } = renderHook(
+        ({ msgs }) =>
+          useHandoffNotification(msgs, 'child-1', {
+            name: 'fix-login',
+            parentName: 'Billing',
+            branch: 'feat/invoices',
+            sensitive: true,
+          }),
+        { initialProps: { msgs: initialMessages }, wrapper: PrivacyModeProvider }
+      );
+
+      setDocumentHidden(true);
+
+      rerender({
+        msgs: [
+          ...initialMessages,
+          makeMessage({ _id: 'sensitive-1', type: 'handoff', targetRole: 'user' }),
+        ],
+      });
+
+      expect(swPostMessage).toHaveBeenCalledWith({
+        type: 'SHOW_NOTIFICATION',
+        payload: {
+          title: expectedTitle,
+          body: 'Tasks complete',
+          tag: 'chatroom-handoff-child-1',
+          chatroomId: 'child-1',
+        },
+      });
+    }
+  );
 
   it('falls back to Notification API when SW is not available', () => {
     disableServiceWorker();

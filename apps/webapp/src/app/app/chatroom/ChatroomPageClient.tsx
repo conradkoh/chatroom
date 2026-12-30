@@ -12,7 +12,6 @@ import { ChatroomSidebar } from '@/modules/chatroom/components/ChatroomSidebar';
 import { AgentPanelDataProvider } from '@/modules/chatroom/context/AgentPanelDataContext';
 import { useChatroomListing } from '@/modules/chatroom/context/ChatroomListingContext';
 import { useCommandDialogActions } from '@/modules/chatroom/context/CommandDialogContext';
-import { PrivacyModeProvider } from '@/modules/chatroom/context/PrivacyModeContext';
 import { useObserveChatroom } from '@/modules/chatroom/hooks/useObserveChatroom';
 import { isListingSidebarVisible } from '@/modules/chatroom/utils/focusMode';
 
@@ -102,30 +101,28 @@ function ChatroomRouteBody({ chatroomId, onBack }: { chatroomId: string; onBack:
   const listingSidebarVisible = isListingSidebarVisible(focusModeEnabled);
 
   return (
-    <PrivacyModeProvider>
-      <div className="flex h-full overflow-hidden">
-        <div
-          className={cn(
-            'chatroom-root hidden lg:flex flex-shrink-0 border-r-2 border-chatroom-border-strong bg-chatroom-bg-surface transition-all duration-200 overflow-hidden',
-            listingSidebarVisible ? 'w-80' : 'w-0 border-r-0'
-          )}
-        >
-          {listingSidebarVisible && <ChatroomSidebar activeChatroomId={chatroomId} />}
-        </div>
-
-        <div className="flex-1 min-w-0">
-          <AgentPanelDataProvider chatroomId={chatroomId}>
-            <ChatroomDashboard
-              key={chatroomId}
-              chatroomId={chatroomId}
-              onBack={onBack}
-              focusModeEnabled={focusModeEnabled}
-              onSetFocusModeEnabled={setFocusModeEnabled}
-            />
-          </AgentPanelDataProvider>
-        </div>
+    <div className="flex h-full overflow-hidden">
+      <div
+        className={cn(
+          'chatroom-root hidden lg:flex flex-shrink-0 border-r-2 border-chatroom-border-strong bg-chatroom-bg-surface transition-all duration-200 overflow-hidden',
+          listingSidebarVisible ? 'w-80' : 'w-0 border-r-0'
+        )}
+      >
+        {listingSidebarVisible && <ChatroomSidebar activeChatroomId={chatroomId} />}
       </div>
-    </PrivacyModeProvider>
+
+      <div className="flex-1 min-w-0">
+        <AgentPanelDataProvider chatroomId={chatroomId}>
+          <ChatroomDashboard
+            key={chatroomId}
+            chatroomId={chatroomId}
+            onBack={onBack}
+            focusModeEnabled={focusModeEnabled}
+            onSetFocusModeEnabled={setFocusModeEnabled}
+          />
+        </AgentPanelDataProvider>
+      </div>
+    </div>
   );
 }
 

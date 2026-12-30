@@ -34,12 +34,7 @@ vi.mock('@/hooks/useIsDesktop', () => ({
   useIsDesktop: () => mockUseIsDesktop(),
 }));
 
-vi.mock('convex/react', () => ({
-  useConvex: () => ({ query: async () => ({ activeTeam: null, workspaceCount: 0, offers: [] }) }),
-}));
-
 vi.mock('convex-helpers/react/sessions', () => ({
-  useSessionId: () => ['test-session'],
   useSessionMutation: () => vi.fn().mockResolvedValue('msg-id'),
 }));
 
@@ -47,10 +42,6 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
     messages: {
       sendMessage: 'messages:sendMessage',
-    },
-    agents: {
-      getAgentFavoritePlan: 'agents:getAgentFavoritePlan',
-      applyTopAgentFavorites: 'agents:applyTopAgentFavorites',
     },
   },
 }));

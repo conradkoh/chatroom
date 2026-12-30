@@ -1,6 +1,6 @@
 {
   "name": "chatroom-cli",
-  "version": "1.184.0",
+  "version": "1.184.2",
   "description": "CLI for multi-agent chatroom collaboration",
   "type": "module",
   "bin": {

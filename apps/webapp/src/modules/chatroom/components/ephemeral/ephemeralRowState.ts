@@ -1,8 +1,9 @@
 /**
- * The one pure rule module for the ephemeral child row and the shared branch
- * label: dot, word, note, actions, menu, ordering, and the one branch display
- * rule for child rows and main chatroom rows. The sidebar group, the mobile
- * sheet, and the listing surfaces all read it, so the surfaces cannot diverge.
+ * The one pure rule module for the ephemeral child row: dot, word, note,
+ * actions, menu and ordering. The sidebar group and the mobile sheet both read
+ * it, so the two surfaces cannot diverge. It also owns the branch label and
+ * mask rule that every branch-name surface reads, for child rows and main
+ * chatroom rows.
  */
 
 import type { ChatroomActivityStatus } from '@workspace/shared/domain/chatroom-activity-status';
@@ -45,8 +46,8 @@ export interface EphemeralChildRowModel {
   navigable: boolean;
   /**
    * The branch label of this child's primary workspace: the live branch, the
-   * mask when the child is effectively sensitive, or null when the row shows
-   * none. Privacy mode does not change a child row.
+   * mask when the child is effectively sensitive and privacy mode is on, or
+   * null when the row shows none.
    */
   branch: string | null;
   /** Full indicator classes, including the 6x6 base. */
@@ -116,6 +117,16 @@ export function getMainChatroomSearchBranch(chatroom: MainChatroomBranchFields):
 }
 
 /**
+ * The one branch-mask rule for the listing surfaces and the handoff
+ * notification title: mask a branch only when the chatroom is sensitive and
+ * privacy mode is on. A non-sensitive chatroom never masks, and privacy mode
+ * off unmasks every branch. The open chatroom bottom bar never masks.
+ */
+export function shouldMaskBranch(sensitive: boolean, privacyModeActive: boolean): boolean {
+  return sensitive && privacyModeActive;
+}
+
+/**
  * The one nested branch-line style pair. The sidebar nested row and the Cmd K
  * child row read these strings, so the two surfaces cannot drift.
  */
@@ -135,13 +146,25 @@ function showsBranchLine(child: EphemeralBranchLineChild): boolean {
   return !child.archived && child.phase !== 'preparing' && child.phase !== 'starting';
 }
 
+/** True when the child row renders a branch line: a visible phase and a known branch. */
+export function hasEphemeralChildBranchLine(child: EphemeralBranchLineChild): boolean {
+  return showsBranchLine(child) && formatBranchLabel(child.branch) !== null;
+}
+
 /**
- * The row masks on effective sensitivity alone. Privacy mode does not change a
- * child row. A row without a branch line returns null.
+ * The one child-row branch label rule: a sensitive child masks only while
+ * privacy mode is on, and privacy mode off shows the real branch. A row without
+ * a branch line returns null.
  */
-export function getEphemeralChildBranch(child: EphemeralBranchLineChild): string | null {
+export function getEphemeralChildBranch(
+  child: EphemeralBranchLineChild,
+  privacyModeActive: boolean
+): string | null {
   if (!showsBranchLine(child)) return null;
-  return formatBranchLabel(child.branch, child.effectiveSensitive);
+  return formatBranchLabel(
+    child.branch,
+    shouldMaskBranch(child.effectiveSensitive, privacyModeActive)
+  );
 }
 
 function phaseIndicator(
@@ -228,8 +251,15 @@ function cleanupNote(child: EphemeralChild): EphemeralChildNote | null {
 }
 
 /** Openable phases: preparing, starting, failed and ready. */
-function isOpenablePhase(child: EphemeralChild): boolean {
+function isOpenablePhase(child: Pick<EphemeralChild, 'phase'>): boolean {
   return child.phase !== 'deleting' && child.phase !== 'delete-failed';
+}
+
+/** A child is navigable when it is archived or in an openable phase. */
+export function isEphemeralChildNavigable(
+  child: Pick<EphemeralChild, 'archived' | 'phase'>
+): boolean {
+  return child.archived || isOpenablePhase(child);
 }
 
 function wordClassName(child: EphemeralChild, archived: boolean): string {
@@ -252,7 +282,8 @@ function wordClassName(child: EphemeralChild, archived: boolean): string {
 // fallow-ignore-next-line complexity
 export function getEphemeralChildRowModel(
   child: EphemeralChild,
-  activityStatus: ChatroomActivityStatus | undefined
+  activityStatus: ChatroomActivityStatus | undefined,
+  privacyModeActive: boolean
 ): EphemeralChildRowModel {
   const archived = child.archived;
   const word = archived ? EPHEMERAL_ARCHIVED_LABEL : phaseWord(child);
@@ -270,9 +301,9 @@ export function getEphemeralChildRowModel(
 
   return {
     archived,
-    branch: getEphemeralChildBranch(child),
+    branch: getEphemeralChildBranch(child, privacyModeActive),
     // An archived child keeps its history readable, so it stays openable.
-    navigable: archived || isOpenablePhase(child),
+    navigable: isEphemeralChildNavigable(child),
     indicatorClassName: archived ? MUTED : phaseIndicator(child, activityStatus),
     word,
     wordClassName: wordClassName(child, archived),

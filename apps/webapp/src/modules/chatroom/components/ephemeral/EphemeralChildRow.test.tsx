@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EphemeralChildRow } from './EphemeralChildRow';
 import { MASKED_BRANCH } from './ephemeralRowState';
 import type { EphemeralChild } from './types';
+import { PrivacyModeProvider } from '../../context/PrivacyModeContext';
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 import { contextMenuPositionerStyle, domRect } from '@/test-utils';
@@ -111,17 +112,21 @@ function renderRow(
     status?: ChatroomStatus | undefined;
     density?: 'nested' | 'panel' | 'listing';
     activeChatroomId?: string;
+    privacyModeActive?: boolean;
   } = {}
 ) {
   const onOpen = options.onOpen ?? vi.fn();
+  localStorage.setItem('chatroom:privacy-mode', JSON.stringify(options.privacyModeActive ?? true));
   render(
-    <EphemeralChildRow
-      child={child(overrides)}
-      status={options.status}
-      density={options.density}
-      activeChatroomId={options.activeChatroomId}
-      onOpen={onOpen}
-    />
+    <PrivacyModeProvider>
+      <EphemeralChildRow
+        child={child(overrides)}
+        status={options.status}
+        density={options.density}
+        activeChatroomId={options.activeChatroomId}
+        onOpen={onOpen}
+      />
+    </PrivacyModeProvider>
   );
   return { onOpen };
 }
@@ -148,6 +153,7 @@ function stubRowRect() {
 
 describe('EphemeralChildRow', () => {
   beforeEach(() => {
+    localStorage.clear();
     for (const mock of Object.values(SESSION_MUTATIONS)) mock.mockClear();
   });
 
@@ -679,6 +685,46 @@ describe('EphemeralChildRow', () => {
       }
     }
   );
+
+  it.each(['nested', 'panel', 'listing'] as const)(
+    'shows the real branch of a sensitive %s row when privacy mode is off',
+    (density) => {
+      renderRow(
+        { phase: 'ready', branch: 'feat/invoices', effectiveSensitive: true },
+        { status: status(), density, privacyModeActive: false }
+      );
+
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices');
+      expect(row().outerHTML).toContain('feat/invoices');
+    }
+  );
+
+  it('shows the real branch of a sensitive row when no privacy provider wraps it', () => {
+    render(
+      <EphemeralChildRow
+        child={child({ phase: 'ready', branch: 'feat/invoices', effectiveSensitive: true })}
+        status={status()}
+        onOpen={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices');
+  });
+
+  it('shows the real branch of a non-sensitive row with privacy mode on and off', () => {
+    renderRow(
+      { phase: 'ready', branch: 'feat/invoices', effectiveSensitive: false },
+      { status: status(), privacyModeActive: true }
+    );
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices');
+    cleanup();
+
+    renderRow(
+      { phase: 'ready', branch: 'feat/invoices', effectiveSensitive: false },
+      { status: status(), privacyModeActive: false }
+    );
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices');
+  });
 
   it('shows Mark as Sensitive for an inherited mask while its branch stays masked', () => {
     renderRow(

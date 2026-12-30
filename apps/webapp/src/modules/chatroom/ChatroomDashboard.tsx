@@ -72,7 +72,6 @@ import { TrioMigrationPromptDialog } from './components/team/TrioMigrationPrompt
 import { TerminalOutputPanel } from './components/TerminalOutputPanel';
 import { ChatroomMessagesPanel } from './components/timeline/ChatroomMessagesPanel';
 import { WorkQueue } from './components/WorkQueue';
-import { useOpenChatroomSensitive } from './context/ChatroomListingContext';
 import { ChatroomWorkspaceProvider } from './context/ChatroomWorkspaceContext';
 import { useCommandDialogActions } from './context/CommandDialogContext';
 import {
@@ -117,6 +116,7 @@ import {
   getSelectionPrefillNotice,
   isMessagesComposerVisible,
 } from './utils/selectionPrefillNotice';
+import { getSetupDecision } from './utils/setupDecision';
 import { isMainSetupMode } from './utils/setupModeGate';
 import {
   shouldAutoOpenSetupChecklist,
@@ -797,6 +797,7 @@ function ChatroomDashboardContent({
 
   // Setup checklist modal state - opened once after the migration offer settles
   const [setupModalOpen, setSetupModalOpen] = useState(false);
+  const [setupAutoOpenApplied, setSetupAutoOpenApplied] = useState(false);
   const setupAutoOpenAppliedRef = useRef(false);
 
   // Saved Command modal state
@@ -840,10 +841,8 @@ function ChatroomDashboardContent({
   );
   const [ephemeralSheetOpen, setEphemeralSheetOpen] = useState(false);
   const handleViewEphemeralChatrooms = useCallback(() => setEphemeralSheetOpen(true), []);
-  // `PrivacyModeProvider` in `ChatroomRouteBody` owns the persisted value for the bottom bar.
+  // `PrivacyModeProvider` in the `/app` layout owns one persisted value for every branch-name surface.
   const { privacyModeActive, togglePrivacyMode } = usePrivacyMode();
-  // The bottom bar masks only a sensitive open chatroom while privacy mode is on.
-  const chatroomSensitive = useOpenChatroomSensitive(chatroomId);
   // The keyboard lift belongs to the layout, not the bar: reserving the inset here keeps the
   // composer and the bottom bar in flow, so the bar can never be painted over the composer.
   const isMobileBottomBar = !useIsDesktop(WORKSPACE_BOTTOM_BAR_MOBILE_BREAKPOINT_PX);
@@ -1876,6 +1875,7 @@ function ChatroomDashboardContent({
     if (isMainStatusLoading) return;
     if (trioMigration.offerStatus === 'pending') return;
     setupAutoOpenAppliedRef.current = true;
+    setSetupAutoOpenApplied(true);
     if (
       shouldAutoOpenSetupChecklist({
         offerStatus: trioMigration.offerStatus,
@@ -1885,6 +1885,13 @@ function ChatroomDashboardContent({
       setSetupModalOpen(true);
     }
   }, [trioMigration.offerStatus, isSetupMode, isMainStatusLoading]);
+
+  // Publish the settled setup-gate decision for E2E helpers on the root element.
+  const setupDecision = getSetupDecision({
+    autoOpenApplied: setupAutoOpenApplied,
+    isSetupMode,
+    setupModalOpen,
+  });
 
   // Derive display name
   const displayName = chatroom?.name || teamName || 'Chatroom';
@@ -2037,6 +2044,7 @@ function ChatroomDashboardContent({
                 <div
                   className="chatroom-root flex flex-col h-full overflow-hidden bg-chatroom-bg-primary text-chatroom-text-primary font-sans"
                   style={getKeyboardInsetLayoutStyle(keyboardLiftPx)}
+                  data-setup-decision={setupDecision}
                 >
                   <div className="flex flex-1 overflow-hidden relative min-h-0">
                     {/* Activity Bar — VSCode-style icon sidebar (always render, even before workspace loads) */}
@@ -2286,8 +2294,6 @@ function ChatroomDashboardContent({
                     </div>
                   </div>
                   <WorkspaceBottomBar
-                    privacyModeActive={privacyModeActive}
-                    chatroomSensitive={chatroomSensitive}
                     onSwitchToSourceControl={handleSwitchToSourceControl}
                     onCopied={dashboardCopySucceeded}
                     onCopyError={showDashboardCopyError}

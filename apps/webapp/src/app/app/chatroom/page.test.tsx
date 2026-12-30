@@ -9,6 +9,8 @@ import { ChatroomPageClient } from './ChatroomPageClient';
 
 import type * as ChatroomModule from '@/modules/chatroom';
 import { ChatroomWorkspaceProvider } from '@/modules/chatroom/context/ChatroomWorkspaceContext';
+import { PrivacyModeProvider } from '@/modules/chatroom/context/PrivacyModeContext';
+import { PrivacyModeToggleProbe } from '@/test/privacyModeHarness';
 
 const mockUseSessionQuery = vi.fn();
 const mockUseChatroomListing = vi.fn();
@@ -332,19 +334,10 @@ vi.mock('@/components/ui/fixed-modal', () => ({
 vi.mock('@/modules/chatroom', async (importOriginal) => {
   const actual = (await importOriginal()) as typeof ChatroomModule;
   const { AgentSettingsModal } = await import('@/modules/chatroom/components/AgentSettingsModal');
-  const { usePrivacyMode } = await import('@/modules/chatroom/context/PrivacyModeContext');
+  const { usePrivacyModeActive } = await import('@/modules/chatroom/context/PrivacyModeContext');
   function PrivacyModeProbe() {
-    const { privacyModeActive, togglePrivacyMode } = usePrivacyMode();
-    return (
-      <button
-        type="button"
-        data-testid="privacy-mode-probe"
-        data-active={String(privacyModeActive)}
-        onClick={togglePrivacyMode}
-      >
-        Toggle privacy
-      </button>
-    );
+    const privacyModeActive = usePrivacyModeActive();
+    return <span data-testid="privacy-mode-probe" data-active={String(privacyModeActive)} />;
   }
   return {
     ...actual,
@@ -556,20 +549,33 @@ describe('Chatroom page route gate', () => {
     expect(screen.getByTestId('chatroom-dashboard')).toBe(nextDashboard);
   });
 
+  it('reads privacy mode off when the route renders without the /app layout provider', async () => {
+    render(<ChatroomPageClient />);
+
+    await screen.findByTestId('chatroom-dashboard');
+    expect(screen.getByTestId('privacy-mode-probe')).toHaveAttribute('data-active', 'false');
+  });
+
   it('keeps the stored privacy mode preference when the open chatroom changes', async () => {
     mockListing({ chatroomIds: [CHATROOM_ID, NEXT_CHATROOM_ID] });
-    const { rerender } = render(<ChatroomPageClient />);
+    const tree = (
+      <PrivacyModeProvider>
+        <PrivacyModeToggleProbe />
+        <ChatroomPageClient />
+      </PrivacyModeProvider>
+    );
+    const { rerender } = render(tree);
 
     await screen.findByTestId('chatroom-dashboard');
     expect(screen.getByTestId('privacy-mode-probe')).toHaveAttribute('data-active', 'true');
 
-    fireEvent.click(screen.getByTestId('privacy-mode-probe'));
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
     expect(screen.getByTestId('privacy-mode-probe')).toHaveAttribute('data-active', 'false');
     expect(localStorage.getItem('chatroom:privacy-mode')).toBe('false');
 
     mockSearchParams = new URLSearchParams(`id=${NEXT_CHATROOM_ID}`);
     mockResolveResult = undefined;
-    rerender(<ChatroomPageClient />);
+    rerender(tree);
 
     expect(screen.getByTestId('privacy-mode-probe')).toHaveAttribute('data-active', 'false');
   });

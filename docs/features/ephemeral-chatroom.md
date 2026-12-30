@@ -148,49 +148,68 @@ continue.
 
 For an ephemeral child target, the notification title is `<parent name> · <branch>`
 when a branch is known and the parent exists. An effectively sensitive child
-shows the mask in place of the branch name. The parent name falls back to
-`Chatroom` when the parent has no name. A missing parent or an unknown branch
-keeps the child name as the title. The body stays `Tasks complete`, and neither
-the title nor the body contains a chatroom id. The main chatroom notification
-title and body stay unchanged.
+shows the mask in place of the branch name while privacy mode is on, and its
+real branch while privacy mode is off. The parent name falls back to `Chatroom`
+when the parent has no name. A missing parent or an unknown branch keeps the
+child name as the title. The body stays `Tasks complete`, and neither the title
+nor the body contains a chatroom id. The main chatroom notification title and
+body stay unchanged.
 
 ## Where children appear
 
-Below 1024px the `/app` listing nests each parent's active children under its
+At every width the `/app` listing nests each parent's active children under its
 card, and under its row in the table view. The group uses a compact listing
 density that matches the card and table typography and shares the parent
 surface. It indents under the parent with the same left border guide as the
-sidebar group. It keeps the same phases, actions, recovery and menus. At 1024px
-and wider the listing shows no group; the desktop sidebar carries the same rows
-and recovery block.
+sidebar group. It keeps the same phases, actions, recovery and menus. The card
+grid uses 1 column below 768px, 2 columns from 768px to 1279px, 3 columns from
+1280px to 1535px, and 4 columns from 1536px, so a desktop card is never narrower
+than 360px. In the table view at 1024px and wider the group is inset 37px so the
+child name aligns with the parent name column; below 1024px it stays inset 16px.
+The desktop sidebar and the `/app` listing carry the same rows and recovery
+block.
 
 Each active child row shows the live `branch` of its own primary workspace when
 it is known. A detached head shows `detached HEAD`, never the literal `HEAD`. An
-effectively sensitive child shows `MASKED_BRANCH` in place of the branch name on
-every surface, including a detached head: the sidebar nested child row, the
-mobile ephemeral sheet child row, the `/app` listing child row, the Cmd K child
-row, and the handoff notification title. A non-sensitive child shows its real
-branch on every surface. Privacy mode does not change a child row. It masks only
-the open chatroom bottom bar branch, and only when the open chatroom is
-sensitive. A main chatroom is sensitive on its own `sensitive` mark. An
-ephemeral child is sensitive on `effectiveSensitive`, the child's own mark or
-its parent main chatroom's mark. The `/app` listing, the Cmd K child row, and
-the handoff notification title never read privacy mode. Privacy mode is stored
-in browser `localStorage` under the `chatroom:privacy-mode` key, so the
-preference survives reloads and chatroom switches. It starts on when nothing is
-stored, and an invalid stored value falls back to on. A storage failure does
-not break the view. The top-right privacy-mode toggle changes the bottom bar
-mask in place. The mask replaces only the branch text: the branch line and the
-`GitBranch` icon stay. A row with an unknown branch, and a `preparing`,
-`starting`, or `archived` row, shows no branch line and no placeholder. The
-label is passive text: it adds no action, no focus stop, and no change to the
-row accessible name.
+effectively sensitive child shows `MASKED_BRANCH` in place of the branch name
+only while privacy mode is on, including a detached head. This applies to the
+sidebar nested child row, the mobile ephemeral sheet child row, the `/app`
+listing child row, the Cmd K child row, and the handoff notification title. A
+non-sensitive child shows its real branch with privacy mode on and off. With
+privacy mode off, every surface shows the real branch of a sensitive child too.
+The open chatroom bottom bar never masks its branch. It shows the real branch of
+a main chatroom and of an ephemeral child on the desktop branch trigger and its
+title, the mobile compact bar, and the mobile workspace-details branch row, with
+privacy mode on and off. It keeps the `formatBranchLabel` handling: a detached
+head shows `detached HEAD`, and an unknown branch stays empty. A main chatroom is
+sensitive on its own `sensitive` mark. An ephemeral child is sensitive on
+`effectiveSensitive`, the child's own mark or its parent main chatroom's mark.
+Privacy mode is stored in browser `localStorage` under the `chatroom:privacy-mode`
+key, so the preference survives reloads and chatroom switches. It starts on when
+nothing is stored, and an invalid stored value falls back to on. A storage
+failure does not break the view. One `PrivacyModeProvider` in the `/app` layout
+owns the preference for the `/app` listing, Cmd K, the sidebar, the sheet, and
+the handoff notification listener. A missing provider reads privacy mode as off,
+so the branch labels fail open. The top-right privacy-mode toggle changes every
+masked surface in place without a reload. The mask replaces only the branch
+text: the branch line and the `GitBranch` icon stay. A row with an unknown
+branch, and a `preparing`, `starting`, or `archived` row, shows no branch line
+and no placeholder. The label is passive text: it adds no action, no focus stop,
+and no change to the row accessible name.
 
 The Cmd K `Chatrooms` dialog shows one child row under its parent at every width.
 A `preparing`, `starting`, `failed`, or `ready` child has a row. `deleting`,
 `delete-failed`, and archived children never have a row. An archived child never
 matches the dialog search, including a search that matches only that child. A
 child row opens the same `/app/chatroom?id=` route as its parent.
+
+The Cmd K dialog matches a child on its chatroom id, its display name, and the
+branch label its row shows. A sensitive child with privacy mode on matches only
+`MASKED_BRANCH`, never its real branch. With privacy mode off, it matches its
+real branch. A detached head matches as `detached HEAD`. A row with no branch
+line adds no branch search term: a missing or blank branch, and a `preparing`,
+`starting`, or archived row. A branch match keeps the parent row as the anchor
+above the matching child row.
 
 A child row with a branch shows the branch under its name in the sidebar's nested
 branch style with a `GitBranch` icon. That row is 46 px tall; a child row without
@@ -254,7 +273,7 @@ losing a branch adds or removes the line without a reload.
 
 ## Child row status and controls
 
-Both the sidebar and mobile sheet use one child list and one row model.
+The sidebar, mobile sheet, and `/app` listing use one child list and one row model.
 Active children keep query order. Archived children never render as listing rows.
 
 A ready child uses the normal chatroom activity dot:
@@ -291,7 +310,7 @@ A navigable row has no `aria-haspopup`.
 The nested sidebar row menu opens from right-click, Shift+F10, or the context-menu key.
 The listing and sheet rows use the `Chatroom actions` control.
 The mobile sheet has a visible Chatroom actions control with 44-pixel targets.
-The `/app` listing rows below 1024px use 28px triggers with a 44px minimum row height.
+The `/app` listing rows at every width use 28px triggers with a 44px minimum row height.
 `deleting` and `delete-failed` children are non-openable. They have no role, no tab stop,
 and no menu.
 
@@ -315,9 +334,9 @@ button.
 
 A pending or finished archived cleanup shows no row and no recovery item. A
 parent with only archived pending or finished children shows the existing empty
-drawings. A failed archived cleanup shows one parent-level `WORKSPACE CLEANUP
-FAILED` recovery block on the sidebar, mobile sheet, and `/app` card and table
-groups below 1024px. Each item names the archived chatroom, shows the mapped
+drawings. A failed archived cleanup shows one parent-level `WORKSPACE CLEANUP FAILED`
+recovery block on the sidebar, mobile sheet, and `/app` card and table groups at
+every width. Each item names the archived chatroom, shows the mapped
 host failure, and offers Retry workspace cleanup. A failed retry shows the inline
 error under that item only. An accepted retry returns cleanup to pending and
 removes the item.

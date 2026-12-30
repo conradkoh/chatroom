@@ -141,10 +141,17 @@ describe('expandGatewayProviderCatalog', () => {
         name: 'Image',
         type: 'image',
       },
+      {
+        id: ' padded-model ',
+        modelID: ' padded-model ',
+        providerID: 'opencode-go',
+        name: 'Padded',
+      },
     ];
     expect(expandGatewayProviderCatalog(raw)).toEqual([
       'chatroom-local-ai-gateway/deepseek-v4.1-flash',
       'chatroom-local-ai-gateway/deepseek-v4.1-flash[variant=max]',
+      'chatroom-local-ai-gateway/padded-model',
     ]);
   });
 });

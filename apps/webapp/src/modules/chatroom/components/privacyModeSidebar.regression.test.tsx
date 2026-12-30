@@ -128,7 +128,7 @@ describe('privacy-mode toggle and the sidebar branch label', () => {
     expect(sidebarBranch().row.innerHTML).toContain(BRANCH);
   });
 
-  it('masks a sensitive child while privacy mode is on and off', async () => {
+  it('masks a sensitive child only while privacy mode is on', async () => {
     seedParentWithBranchChild(true);
     render(<ChatroomView chatroomId={PARENT_ID} />);
 
@@ -136,8 +136,8 @@ describe('privacy-mode toggle and the sidebar branch label', () => {
     expect(sidebarBranch().row.innerHTML).not.toContain(BRANCH);
 
     fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
-    await waitFor(() => expect(sidebarBranch().branch).toHaveTextContent(MASKED_BRANCH));
-    expect(sidebarBranch().row.innerHTML).not.toContain(BRANCH);
+    await waitFor(() => expect(sidebarBranch().branch).toHaveTextContent(BRANCH));
+    expect(sidebarBranch().row.innerHTML).toContain(BRANCH);
 
     fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
     await waitFor(() => expect(sidebarBranch().branch).toHaveTextContent(MASKED_BRANCH));
@@ -180,7 +180,7 @@ describe('privacy-mode toggle and the sidebar branch label', () => {
     expect(row().innerHTML).not.toContain(BRANCH);
   });
 
-  it('keeps the stored preference when the open chatroom changes and leaves the child row unchanged', async () => {
+  it('keeps the stored preference when the open chatroom changes and leaves the non-sensitive child row unchanged', async () => {
     seedParentWithBranchChild(false);
     const { rerender } = render(<ChatroomView chatroomId={PARENT_ID} />);
     await waitFor(() => expect(sidebarBranch().branch).toHaveTextContent(BRANCH));

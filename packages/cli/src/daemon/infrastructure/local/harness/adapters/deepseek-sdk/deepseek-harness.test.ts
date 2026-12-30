@@ -62,6 +62,7 @@ interface PeerRecord {
     hasPermissionMode: boolean;
     gatewayToken: string | null;
     gatewayApiKey: string | null;
+    gatewaySessionId: string | null;
     deepseekApiKey: string | null;
     deepseekBaseUrl: string | null;
   };
@@ -186,6 +187,7 @@ describe('DeepseekSdkHarness newSession', () => {
       hasPermissionMode: false,
       gatewayToken: null,
       gatewayApiKey: null,
+      gatewaySessionId: null,
       deepseekApiKey: 'user-deepseek-key',
     });
     expect(record.initialize).toEqual({
@@ -221,6 +223,7 @@ describe('DeepseekSdkHarness newSession', () => {
       hasPermissionMode: false,
       gatewayToken: ROUTING.token,
       gatewayApiKey: DEEPSEEK_GATEWAY_API_KEY_VALUE,
+      gatewaySessionId: session.opencodeSessionId,
     });
     expect(record.initialize).toEqual({
       cwd,
@@ -400,6 +403,24 @@ describe('DeepseekSdkHarness resumeSession', () => {
       'DeepSeek resume requires a model (deepseek-sdk resumeSession)'
     );
     expect(spawnSpy).not.toHaveBeenCalled();
+    await harness.close();
+  });
+
+  it('uses the resumed session id as the gateway session env for a gateway route', async () => {
+    const dir = await tempDir();
+    const patchPath = join(dir, 'deepseek-gateway.patch.yml');
+    await fs.writeFile(patchPath, '- insert:\n    - id: llm-pi-ai-chatroom-gateway\n');
+    setActiveAIGatewayRouting(ROUTING, undefined, [], { patchPath, models: [GATEWAY_DEFINITION] });
+
+    const { harness, recordPath } = await createHarness();
+    const resumed = await harness.resumeSession('resumable-gateway-1' as OpenCodeSessionId, {
+      model: 'chatroom-local-ai-gateway/deepseek-v4.1-flash',
+    });
+
+    const record = await readRecord(recordPath!);
+    expect(record.resumes).toEqual([{ sessionId: 'resumable-gateway-1' }]);
+    expect(record.env.gatewaySessionId).toBe('resumable-gateway-1');
+    expect(resumed.opencodeSessionId).toBe('resumable-gateway-1');
     await harness.close();
   });
 

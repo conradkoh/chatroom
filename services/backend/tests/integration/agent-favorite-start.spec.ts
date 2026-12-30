@@ -588,6 +588,14 @@ describe('agent favourite start — public API', () => {
         mode: 'apply',
       })
     ).rejects.toThrow('Apply mode requires a workspace');
+
+    await expect(
+      t.query(api.agents.getAgentFavoritePlan, {
+        sessionId: seeded.sessionId as never,
+        chatroomId: seeded.chatroomId,
+        mode: 'wake' as never,
+      })
+    ).rejects.toThrow(/Expected one of literal, literal, got .*wake/);
   });
 
   test('repeat start publishes no config event across two workspaces on one machine', async () => {

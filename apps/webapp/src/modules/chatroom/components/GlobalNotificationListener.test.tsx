@@ -1,12 +1,16 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MASKED_BRANCH } from './ephemeral/ephemeralRowState';
 import { GlobalNotificationListener } from './GlobalNotificationListener';
 import {
   ChatroomListingProvider,
   type ListedEphemeralChild,
 } from '../context/ChatroomListingContext';
+import { PrivacyModeProvider } from '../context/PrivacyModeContext';
+
+import { PrivacyModeToggleProbe } from '@/test/privacyModeHarness';
 
 const { mockState, pathnameState, mockReplace } = vi.hoisted(() => ({
   mockState: { throwOwnedChildren: false },
@@ -59,7 +63,11 @@ function mainRoom(_id: string, name: string) {
   };
 }
 
-function listedChild(chatroomId: string, name: string): ListedEphemeralChild {
+function listedChild(
+  chatroomId: string,
+  name: string,
+  overrides: Partial<ListedEphemeralChild> = {}
+): ListedEphemeralChild {
   return {
     chatroomId: chatroomId as ListedEphemeralChild['chatroomId'],
     parentChatroomId: MAIN_ID as ListedEphemeralChild['parentChatroomId'],
@@ -72,6 +80,7 @@ function listedChild(chatroomId: string, name: string): ListedEphemeralChild {
     missingParent: false,
     createdAt: 0,
     name,
+    ...overrides,
   };
 }
 
@@ -136,6 +145,34 @@ function renderListener() {
   );
   const result = render(ui);
   return { ...result, ui };
+}
+
+function listenerTreeWithPrivacy(includeToggle = false) {
+  return (
+    <PrivacyModeProvider>
+      <ChatroomListingProvider>
+        {includeToggle && <PrivacyModeToggleProbe />}
+        <GlobalNotificationListener />
+      </ChatroomListingProvider>
+    </PrivacyModeProvider>
+  );
+}
+
+function renderListenerWithPrivacy(includeToggle = false) {
+  return render(listenerTreeWithPrivacy(includeToggle));
+}
+
+const SENSITIVE_CHILD = {
+  branch: 'feat/invoices',
+  sensitive: false,
+  effectiveSensitive: true,
+};
+
+function setChildUnread(hasUnreadHandoff: boolean) {
+  sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+    { chatroomId: MAIN_ID, hasUnread: false, hasUnreadHandoff: false },
+    { chatroomId: CHILD_ID, hasUnread: hasUnreadHandoff, hasUnreadHandoff },
+  ];
 }
 
 beforeEach(() => {
@@ -298,6 +335,74 @@ describe('GlobalNotificationListener', () => {
       },
     });
     expect(oscillatorStart).toHaveBeenCalled();
+  });
+
+  it('notifies with the masked branch of a sensitive child while privacy mode is on', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      listedChild(CHILD_ID, 'Child task', SENSITIVE_CHILD),
+    ];
+    const { rerender } = renderListenerWithPrivacy();
+
+    setChildUnread(true);
+    rerender(listenerTreeWithPrivacy());
+
+    expect(swPostMessage).toHaveBeenCalledWith({
+      type: 'SHOW_NOTIFICATION',
+      payload: {
+        title: `Main task · ${MASKED_BRANCH}`,
+        body: 'Tasks complete',
+        tag: 'chatroom-handoff-child-1',
+        chatroomId: 'child-1',
+      },
+    });
+  });
+
+  it('notifies with the real branch of a sensitive child when privacy mode is off', () => {
+    localStorage.setItem('chatroom:privacy-mode', 'false');
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      listedChild(CHILD_ID, 'Child task', SENSITIVE_CHILD),
+    ];
+    const { rerender } = renderListenerWithPrivacy();
+
+    setChildUnread(true);
+    rerender(listenerTreeWithPrivacy());
+
+    expect(swPostMessage).toHaveBeenCalledWith({
+      type: 'SHOW_NOTIFICATION',
+      payload: {
+        title: 'Main task · feat/invoices',
+        body: 'Tasks complete',
+        tag: 'chatroom-handoff-child-1',
+        chatroomId: 'child-1',
+      },
+    });
+  });
+
+  it('does not notify when privacy mode changes alone and uses the new state for the next handoff', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      listedChild(CHILD_ID, 'Child task', SENSITIVE_CHILD),
+    ];
+    const { rerender } = renderListenerWithPrivacy(true);
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    expect(swPostMessage).not.toHaveBeenCalled();
+
+    setChildUnread(true);
+    rerender(listenerTreeWithPrivacy(true));
+
+    expect(swPostMessage).toHaveBeenCalledTimes(1);
+    expect(swPostMessage).toHaveBeenCalledWith({
+      type: 'SHOW_NOTIFICATION',
+      payload: {
+        title: 'Main task · feat/invoices',
+        body: 'Tasks complete',
+        tag: 'chatroom-handoff-child-1',
+        chatroomId: 'child-1',
+      },
+    });
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    expect(swPostMessage).toHaveBeenCalledTimes(1);
   });
 
   it('still notifies for main rooms when the owned-child read fails', () => {

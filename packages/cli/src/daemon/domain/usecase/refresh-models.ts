@@ -51,6 +51,12 @@ export interface HarnessCatalogPort {
   queryModels(harness: string): Promise<string[]>;
 }
 
+/** Gateway model catalog refresh, run before harness discovery on a manual refresh. */
+export interface GatewayModelCatalogPort {
+  /** Re-fetch the gateway catalog and rewrite every harness gateway declaration. Never rejects. */
+  refreshModelCatalog(): Promise<void>;
+}
+
 /** Backend capability operations the refresh cycle reads and writes. */
 export interface ModelCapabilitiesBackendPort {
   /** Re-registers the machine and returns its fresh capability fields. */
@@ -86,6 +92,8 @@ export interface ModelRefreshEnvShape {
   localDiscoveryOnlyHarnesses: ReadonlySet<string>;
   /** Server catalog queries for the catalog-backed harnesses. */
   catalog: HarnessCatalogPort;
+  /** Gateway catalog refresh port; absent when no gateway runtime is wired. */
+  gateway?: GatewayModelCatalogPort | undefined;
   /** Backend capability operations. */
   machine: ModelCapabilitiesBackendPort;
   /** Per-session refresh state. */
@@ -102,6 +110,7 @@ export class ModelRefreshEnv extends Context.Service<ModelRefreshEnv, ModelRefre
  * Discover available models from a single harness.
  * Returns installed=false when the harness is not present on the machine.
  */
+// fallow-ignore-next-line unused-export
 export async function discoverModelsForHarness(
   harness: string,
   service: HarnessModelSource
@@ -130,6 +139,7 @@ export async function discoverModelsForHarness(
  * Discover available models from all installed remote agent services.
  * Non-critical: returns empty record on failure per harness.
  */
+// fallow-ignore-next-line unused-export
 export async function discoverModels(
   agentServices: ReadonlyMap<string, HarnessModelSource>
 ): Promise<Record<string, string[]>> {
@@ -462,6 +472,22 @@ const refreshModelsCycleEffect = (
     const env = yield* ModelRefreshEnv;
 
     const outcome = yield* Effect.gen(function* () {
+      const gateway = env.gateway;
+      if (gateway) {
+        yield* Effect.tryPromise({
+          try: () => gateway.refreshModelCatalog(),
+          catch: (error) => error,
+        }).pipe(
+          Effect.catch((error) =>
+            Effect.sync(() => {
+              console.warn(
+                `[${formatTimestamp()}] ⚠️  AI Gateway model catalog refresh failed: ${getErrorMessage(error)}`
+              );
+            })
+          )
+        );
+      }
+
       const catalog = yield* Effect.promise(() => fetchHarnessCatalog(env.catalog));
       const models = yield* Effect.tryPromise({
         try: async () => discoverModels(env.agentServices),

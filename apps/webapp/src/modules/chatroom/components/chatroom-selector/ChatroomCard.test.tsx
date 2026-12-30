@@ -33,6 +33,10 @@ vi.mock('../../hooks/useChatroomStatus', () => ({
   useChatroomStatus: (chatroomId: string) => ({ status: mockStatuses.get(chatroomId) }),
 }));
 
+vi.mock('../../context/ChatroomListingContext', () => ({
+  useChatroomListing: () => ({ ephemeralChildrenByParentId: new Map() }),
+}));
+
 vi.mock('../LifecycleConfirmDialog', () => ({
   LifecycleConfirmDialog: () => null,
 }));

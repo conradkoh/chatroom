@@ -20,6 +20,7 @@ import {
   getMainChatroomBranch,
 } from '@/modules/chatroom/components/ephemeral/ephemeralRowState';
 import type { ChatroomWithStatus } from '@/modules/chatroom/context/ChatroomListingContext';
+import { usePrivacyModeActive } from '@/modules/chatroom/context/PrivacyModeContext';
 import { useChatroomStatus } from '@/modules/chatroom/hooks/useChatroomStatus';
 import {
   getChatroomActivityIndicatorClasses,
@@ -153,7 +154,8 @@ function ChatroomSwitcherChildItem({
 }) {
   const { child } = row;
   const { status } = useChatroomStatus(child.chatroomId);
-  const model = getEphemeralChildRowModel(child, status?.activityStatus);
+  const privacyModeActive = usePrivacyModeActive();
+  const model = getEphemeralChildRowModel(child, status?.activityStatus, privacyModeActive);
   const name = getEphemeralChildSwitcherName(child);
   const height = getChatroomSwitcherChildRowHeight(child);
 

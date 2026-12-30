@@ -3,9 +3,10 @@ import { fuzzyFilter } from '@/lib/fuzzyMatch';
 import { EPHEMERAL_CHILD_FALLBACK_NAME } from '@/modules/chatroom/components/ephemeral/ephemeralCopy';
 import {
   getEphemeralChildBranch,
-  getEphemeralChildRowModel,
   getMainChatroomBranch,
   getMainChatroomSearchBranch,
+  hasEphemeralChildBranchLine,
+  isEphemeralChildNavigable,
   orderEphemeralChildren,
   splitEphemeralListing,
   type EphemeralBranchLineChild,
@@ -28,12 +29,16 @@ export const CHATROOM_SWITCHER_HEADING_ROW_HEIGHT = 28;
 export const CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT = 46;
 
 export function getChatroomSwitcherChildRowHeight(child: EphemeralBranchLineChild): number {
-  return getEphemeralChildBranch(child) === null
-    ? CHATROOM_SWITCHER_ITEM_ROW_HEIGHT
-    : CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT;
+  return hasEphemeralChildBranchLine(child)
+    ? CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT
+    : CHATROOM_SWITCHER_ITEM_ROW_HEIGHT;
 }
 
-/** A main item row with a branch line is two lines tall; without one it keeps the 32 px item height. */
+/**
+ * A main item row with a branch line is two lines tall; without one it keeps
+ * the 32 px item height. Masking never removes the line, so privacy mode cannot
+ * change the height.
+ */
 export function getChatroomSwitcherItemRowHeight(chatroom: MainChatroomBranchFields): number {
   return getMainChatroomBranch(chatroom) === null
     ? CHATROOM_SWITCHER_ITEM_ROW_HEIGHT
@@ -112,9 +117,19 @@ export function sortChatroomSwitcherChatrooms(
   return current ? [current, ...online, ...offline] : [...online, ...offline];
 }
 
-function scoreEphemeralChildForSearch(child: ListedEphemeralChild, search: string): number {
+/**
+ * A child matches on its chatroom id, its display name, or the branch label
+ * its row shows. The displayed label is the one source: a masked branch
+ * matches only the mask, and a row without a branch line adds no branch term.
+ */
+function scoreEphemeralChildForSearch(
+  child: ListedEphemeralChild,
+  search: string,
+  privacyModeActive: boolean
+): number {
   const name = getEphemeralChildSwitcherName(child);
-  return Math.max(fuzzyFilter(child.chatroomId, search, [name]), fuzzyFilter(name, search));
+  const branch = getEphemeralChildBranch(child, privacyModeActive);
+  return fuzzyFilter(child.chatroomId, search, branch === null ? [name] : [name, branch]);
 }
 
 /** Apply the shared child ordering rule, then keep the listed rows by chatroom id. */
@@ -142,12 +157,13 @@ export function buildChatroomSwitcherRows(
   chatrooms: ChatroomWithStatus[],
   search: string,
   childrenByParentId: ReadonlyMap<string, readonly ListedEphemeralChild[]> = new Map(),
-  onlineChatroomIds: ReadonlySet<string> = EMPTY_CHATROOM_IDS
+  onlineChatroomIds: ReadonlySet<string> = EMPTY_CHATROOM_IDS,
+  privacyModeActive = false
 ): ChatroomSwitcherRow[] {
   const query = search.trim();
   const isSearching = query.length > 0;
   const groups = chatrooms.map((parent) =>
-    childGroup(parent, query, isSearching, childrenByParentId)
+    childGroup(parent, query, isSearching, childrenByParentId, privacyModeActive)
   );
   const visible = selectVisibleGroups(groups, isSearching, onlineChatroomIds);
   const heading: ChatroomSwitcherRow[] =
@@ -196,16 +212,17 @@ function childGroup(
   parent: ChatroomWithStatus,
   query: string,
   isSearching: boolean,
-  childrenByParentId: ReadonlyMap<string, readonly ListedEphemeralChild[]>
+  childrenByParentId: ReadonlyMap<string, readonly ListedEphemeralChild[]>,
+  privacyModeActive: boolean
 ): ChildGroup {
   // `splitEphemeralListing` is the one listing visibility rule and
   // `orderEphemeralChildren` is the one ordering rule.
   const listed = splitEphemeralListing(childrenByParentId.get(parent._id) ?? []).rows.filter(
-    (child) => getEphemeralChildRowModel(child, undefined).navigable
+    isEphemeralChildNavigable
   );
   const children = orderListedEphemeralChildren(listed).map((child) => ({
     child,
-    score: isSearching ? scoreEphemeralChildForSearch(child, query) : 0,
+    score: isSearching ? scoreEphemeralChildForSearch(child, query, privacyModeActive) : 0,
   }));
   const parentScore = isSearching ? scoreChatroomForSearch(parent, query) : 0;
   const childScore = children.reduce((best, entry) => Math.max(best, entry.score), 0);

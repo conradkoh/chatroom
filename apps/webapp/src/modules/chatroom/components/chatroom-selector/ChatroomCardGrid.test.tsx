@@ -9,13 +9,10 @@ import {
   type ListedEphemeralChild,
 } from '../../context/ChatroomListingContext';
 
-const { state, sessionQueryMocks, mockUseQueries } = vi.hoisted(() => ({
-  state: { isDesktop: false },
+const { sessionQueryMocks, mockUseQueries } = vi.hoisted(() => ({
   sessionQueryMocks: {} as Record<string, unknown>,
   mockUseQueries: vi.fn(),
 }));
-
-vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => state.isDesktop }));
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/app',
@@ -119,7 +116,6 @@ function renderGrid(onSelect = vi.fn(), chatrooms = [mainChatroom(PARENT_ID, 'Al
 
 describe('ChatroomCardGrid', () => {
   beforeEach(() => {
-    state.isDesktop = false;
     sessionQueryMocks['chatrooms:listByUser'] = [];
     sessionQueryMocks['chatrooms:listFavoriteIds'] = [];
     sessionQueryMocks['chatrooms:listUnreadStatus'] = [];
@@ -133,12 +129,14 @@ describe('ChatroomCardGrid', () => {
 
     const cell = screen.getByTestId('chatroom-card-cell');
     const grid = cell.parentElement as HTMLElement;
-    expect(grid.className).toContain('grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4');
+    expect(grid.className).toContain(
+      'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4'
+    );
     expect(grid.className).toContain('items-start');
     expect(cell.className).toContain('min-w-0');
   });
 
-  it('nests the parent child group inside the same grid cell below 1024px', () => {
+  it('nests the parent child group inside the same grid cell', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [listedChild('chr_child_a')];
     renderGrid();
 
@@ -162,24 +160,13 @@ describe('ChatroomCardGrid', () => {
     expect(surface).toContainElement(group);
     expect(surface.className).toContain('border-2');
     expect(parentButton.parentElement).toBe(surface);
+    expect(parentButton.nextElementSibling).toBe(group);
     expect(group.parentElement).toBe(surface);
     expect(cell.children).toHaveLength(1);
-    expect(group).toHaveClass(
-      'border-t',
-      'border-chatroom-border',
-      'ml-4',
-      'border-l',
-      'lg:hidden'
-    );
-  });
-
-  it('renders no child group at 1024px and wider', () => {
-    state.isDesktop = true;
-    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [listedChild('chr_child_a')];
-    renderGrid();
-
-    expect(screen.queryByTestId('listing-ephemeral-children')).not.toBeInTheDocument();
-    expect(screen.queryAllByTestId('ephemeral-child-row')).toHaveLength(0);
+    expect(group).toHaveAttribute('data-surface', 'card');
+    expect(group).toHaveClass('border-t', 'border-chatroom-border', 'ml-4', 'border-l');
+    expect(group).not.toHaveClass('lg:hidden');
+    expect(screen.getAllByTestId('ephemeral-child-row')).toHaveLength(1);
   });
 
   it('does not select the parent when a child row is clicked', async () => {

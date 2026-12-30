@@ -14,7 +14,9 @@ import {
   getChatroomSwitcherOpen,
   resetContextManagedDialogsForTests,
 } from '@/modules/chatroom/context/contextManagedDialogsController';
+import { PrivacyModeProvider } from '@/modules/chatroom/context/PrivacyModeContext';
 import { takePendingComposerFocus } from '@/modules/chatroom/utils/pendingComposerFocus';
+import { PrivacyModeToggleProbe } from '@/test/privacyModeHarness';
 
 const mocks = vi.hoisted(() => ({
   push: vi.fn(),
@@ -219,6 +221,17 @@ function renderSwitcher() {
     <CommandDialogProvider>
       <ChatroomSwitcher />
     </CommandDialogProvider>
+  );
+}
+
+function renderSwitcherWithPrivacy() {
+  return render(
+    <PrivacyModeProvider>
+      <PrivacyModeToggleProbe />
+      <CommandDialogProvider>
+        <ChatroomSwitcher />
+      </CommandDialogProvider>
+    </PrivacyModeProvider>
   );
 }
 
@@ -519,6 +532,7 @@ describe('ChatroomSwitcher branch labels', () => {
   let unmount: () => void;
 
   beforeEach(() => {
+    localStorage.clear();
     resetContextManagedDialogsForTests();
     mocks.push.mockClear();
     mocks.currentChatroomId = null;
@@ -536,7 +550,7 @@ describe('ChatroomSwitcher branch labels', () => {
 
   function renderChildren(children: unknown[]) {
     mocks.listing.childrenByParentId = new Map([['chr-parent', children]]);
-    ({ unmount } = renderSwitcher());
+    ({ unmount } = renderSwitcherWithPrivacy());
     cmdK();
   }
 
@@ -654,13 +668,58 @@ describe('ChatroomSwitcher branch labels', () => {
     expect(option.style.height).toBe('46px');
   });
 
-  it('masks an effectively sensitive child on sensitivity alone and keeps the raw branch out of the DOM', () => {
+  it('masks an effectively sensitive child only while privacy mode is on', () => {
     const option = renderChildRow({ branch: 'feat/invoices', effectiveSensitive: true });
 
     expect(within(option).getByTestId('chatroom-switcher-child-branch')).toHaveTextContent(
       MASKED_BRANCH
     );
     expect(option.innerHTML).not.toContain('feat/invoices');
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    const unmasked = optionFor('chr-alpha-2');
+    expect(within(unmasked).getByTestId('chatroom-switcher-child-branch')).toHaveTextContent(
+      'feat/invoices'
+    );
+    expect(unmasked.innerHTML).toContain('feat/invoices');
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    expect(
+      within(optionFor('chr-alpha-2')).getByTestId('chatroom-switcher-child-branch')
+    ).toHaveTextContent(MASKED_BRANCH);
+  });
+
+  it('shows the real branch of a non-sensitive child with privacy mode on and off', () => {
+    expect(
+      within(renderChildRow({ branch: 'feat/invoices', effectiveSensitive: false })).getByTestId(
+        'chatroom-switcher-child-branch'
+      )
+    ).toHaveTextContent('feat/invoices');
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    expect(
+      within(optionFor('chr-alpha-2')).getByTestId('chatroom-switcher-child-branch')
+    ).toHaveTextContent('feat/invoices');
+  });
+
+  it('shows the real branch of a sensitive child when no privacy provider wraps the switcher', () => {
+    mocks.listing.childrenByParentId = new Map([
+      [
+        'chr-parent',
+        [
+          child('chr-alpha-2', 'chr-parent', {
+            branch: 'feat/invoices',
+            effectiveSensitive: true,
+          }),
+        ],
+      ],
+    ]);
+    ({ unmount } = renderSwitcher());
+    cmdK();
+
+    expect(
+      within(optionFor('chr-alpha-2')).getByTestId('chatroom-switcher-child-branch')
+    ).toHaveTextContent('feat/invoices');
   });
 
   it.each([
@@ -718,20 +777,73 @@ describe('ChatroomSwitcher branch labels', () => {
     expect(screen.getByRole('option', { name: 'chr-failed copy Failed' })).toBeInTheDocument();
   });
 
-  it('shows the branch in search mode and does not match on branch text', () => {
+  it('matches a child by its displayed branch, keeps the parent anchor and opens the child', () => {
     renderChildRow({ branch: 'feat/invoices' });
 
     fireEvent.change(commandInput(), { target: { value: 'invoices' } });
-    expect(optionValues()).toEqual([]);
 
-    fireEvent.change(commandInput(), { target: { value: 'alpha-2' } });
     expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-2']);
     const option = optionFor('chr-alpha-2');
     expect(within(option).getByTestId('chatroom-switcher-child-branch')).toHaveTextContent(
       'feat/invoices'
     );
     expect(option.style.height).toBe('46px');
+
+    fireEvent.keyDown(commandInput(), { key: 'ArrowDown' });
+    expect(selectedValues()).toEqual(['chr-alpha-2']);
+    fireEvent.keyDown(commandInput(), { key: 'Enter' });
+
+    expect(mocks.push).toHaveBeenCalledWith('/app/chatroom?id=chr-alpha-2');
+    expect(getChatroomSwitcherOpen()).toBe(false);
+    expect(takePendingComposerFocus()).toBe(true);
   });
+
+  it('does not match a sensitive child by its real branch while privacy mode is on', () => {
+    renderChildren([
+      child('chr-alpha-2', 'chr-parent', {
+        branch: 'feat/invoices',
+        effectiveSensitive: true,
+      }),
+    ]);
+
+    fireEvent.change(commandInput(), { target: { value: 'invoices' } });
+    expect(optionValues()).toEqual([]);
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-2']);
+    expect(
+      within(optionFor('chr-alpha-2')).getByTestId('chatroom-switcher-child-branch')
+    ).toHaveTextContent('feat/invoices');
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    expect(optionValues()).toEqual([]);
+  });
+
+  it('matches a raw HEAD branch on the displayed detached HEAD label', () => {
+    renderChildRow({ branch: 'HEAD' });
+
+    fireEvent.change(commandInput(), { target: { value: 'detached' } });
+
+    expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-2']);
+    expect(
+      within(optionFor('chr-alpha-2')).getByTestId('chatroom-switcher-child-branch')
+    ).toHaveTextContent('detached HEAD');
+  });
+
+  it.each([
+    ['a missing branch', {}],
+    ['a blank branch', { branch: '   ' }],
+    ['a preparing child', { phase: 'preparing', branch: 'feat/invoices' }],
+  ] as [string, Record<string, unknown>][])(
+    'adds no branch search match for %s',
+    (_label, overrides) => {
+      renderChildRow(overrides);
+
+      fireEvent.change(commandInput(), { target: { value: 'invoices' } });
+
+      expect(optionValues()).toEqual([]);
+    }
+  );
 });
 
 describe('ChatroomSwitcher main item branch labels', () => {

@@ -4,11 +4,13 @@ import { ChatroomCard } from './ChatroomCard';
 import type { NewEphemeralChatroomHandler, TabType } from './chatroomSelectorModel';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
 
-import { useIsDesktop } from '@/hooks/useIsDesktop';
-
 /**
  * The one card grid. The Active, recency and Favorites sections all render it,
- * so the columns and the ephemeral-child gate cannot drift between them.
+ * so the columns and the ephemeral-child grouping cannot drift between them.
+ *
+ * 2 columns at 1024px give a 480px cell, 3 at 1280px give 400px, and 4 from
+ * 1536px give 360px. Every desktop cell holds the 28px row triggers and the
+ * stacked name and branch of the listing child row.
  */
 export function ChatroomCardGrid({
   chatrooms,
@@ -21,19 +23,15 @@ export function ChatroomCardGrid({
   activeTab: TabType;
   onNewEphemeralChatroom: NewEphemeralChatroomHandler;
 }) {
-  // One media query for the whole grid, not one per card.
-  const showEphemeralChildren = !useIsDesktop();
-
   return (
     // `items-start` keeps every cell top-aligned when a cell grows.
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
+    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 items-start">
       {chatrooms.map((chatroom) => (
         <ChatroomCard
           key={chatroom._id}
           chatroom={chatroom}
           onSelect={onSelect}
           activeTab={activeTab}
-          showEphemeralChildren={showEphemeralChildren}
           onNewEphemeralChatroom={onNewEphemeralChatroom}
         />
       ))}

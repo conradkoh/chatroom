@@ -114,6 +114,7 @@ vi.mock('../ai-gateway/index.js', async (importOriginal) => {
     createAIGateway: vi.fn(() => ({
       start: mocks.aiGatewayStart,
       stop: mocks.aiGatewayStop,
+      refreshModelCatalog: vi.fn(async () => undefined),
       getRouting: vi.fn(() => ({ baseUrl: 'http://127.0.0.1:49999', token: 'gateway-token' })),
       getPiModelsPath: vi.fn(() => '/tmp/ai-gateway/pi-models.json'),
       getOpencodeModels: vi.fn(() => []),

@@ -497,7 +497,27 @@ describe('EphemeralChatroomsSheet', () => {
     expect(screen.queryByRole('button', { name: 'Chatroom actions' })).toBeNull();
   });
 
-  it('renders the mask for an effectively sensitive child and keeps the raw branch out of the DOM', () => {
+  it('renders the mask for an effectively sensitive child while privacy mode is on', async () => {
+    mockQueryState.value = [
+      {
+        ...child('masked-id', 'ready', 'Masked copy'),
+        branch: 'feat/invoices',
+        sensitive: false,
+        effectiveSensitive: true,
+      },
+    ];
+    renderSheetInChatroom();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(MASKED_BRANCH)
+    );
+    expect(document.body.innerHTML).not.toContain('feat/invoices');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
+  });
+
+  it('shows the real branch of an effectively sensitive child when no privacy provider wraps the sheet', () => {
     mockQueryState.value = [
       {
         ...child('masked-id', 'ready', 'Masked copy'),
@@ -508,11 +528,7 @@ describe('EphemeralChatroomsSheet', () => {
     ];
     renderSheet();
 
-    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(MASKED_BRANCH);
-    expect(document.body.innerHTML).not.toContain('feat/invoices');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
-    expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices');
   });
 
   it('shows the real branch of a non-sensitive sheet child with privacy mode on and off', async () => {
@@ -545,7 +561,7 @@ describe('EphemeralChatroomsSheet', () => {
     expect(screen.getByTestId('ephemeral-child-row').innerHTML).toContain('feat/invoices');
   });
 
-  it('masks a sensitive sheet child with privacy mode on and off', async () => {
+  it('masks a sensitive sheet child only while privacy mode is on', async () => {
     mockQueryState.value = [
       {
         ...child('masked-id', 'ready', 'Masked copy'),
@@ -564,9 +580,9 @@ describe('EphemeralChatroomsSheet', () => {
     fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
     expect(screen.getByTestId('privacy-mode-toggle')).toHaveAttribute('aria-pressed', 'false');
     await waitFor(() =>
-      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(MASKED_BRANCH)
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices')
     );
-    expect(screen.getByTestId('ephemeral-child-row').innerHTML).not.toContain('feat/invoices');
+    expect(screen.getByTestId('ephemeral-child-row').innerHTML).toContain('feat/invoices');
 
     fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
     await waitFor(() =>

@@ -57,8 +57,7 @@ type StartAction = (info: StartInfo) => Promise<void>;
 
 function renderFlow(
   start: StartAction = vi.fn().mockResolvedValue(undefined),
-  onAttemptStart?: () => void,
-  planMode?: 'start' | 'wake'
+  onAttemptStart?: () => void
 ) {
   const phases: StartFlowPhase[] = [];
   const view = renderHook(() => {
@@ -66,7 +65,6 @@ function renderFlow(
       chatroomId: 'room-1',
       start,
       onAttemptStart,
-      planMode,
     });
     phases.push(flow.phase);
     return flow;
@@ -103,26 +101,6 @@ describe('useStartAgentsWithFavorites', () => {
     expect(result.current.phase).toBe('idle');
     expect(result.current.isBusy).toBe(false);
     expect(mocks.query).not.toHaveBeenCalled();
-  });
-
-  it('uses wake mode when requested and start mode by default', async () => {
-    mocks.query.mockResolvedValue(plan([]));
-    const wake = renderFlow(vi.fn().mockResolvedValue(undefined), undefined, 'wake');
-    await act(async () => wake.result.current.requestStart());
-    expect(mocks.query).toHaveBeenLastCalledWith('agents:getAgentFavoritePlan', {
-      sessionId: 'session-1',
-      chatroomId: 'room-1',
-      mode: 'wake',
-    });
-    wake.unmount();
-    mocks.query.mockClear();
-    const start = renderFlow();
-    await act(async () => start.result.current.requestStart());
-    expect(mocks.query).toHaveBeenLastCalledWith('agents:getAgentFavoritePlan', {
-      sessionId: 'session-1',
-      chatroomId: 'room-1',
-      mode: 'start',
-    });
   });
 
   it('renders configure and change offers from the backend plan', async () => {

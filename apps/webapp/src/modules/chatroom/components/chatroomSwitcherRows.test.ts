@@ -15,6 +15,7 @@ import {
   getOnlineChatroomIds,
   sortChatroomSwitcherChatrooms,
 } from './chatroomSwitcherRows';
+import { MASKED_BRANCH } from './ephemeral/ephemeralRowState';
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 import type {
@@ -359,9 +360,16 @@ function makeChild(
 function rowsByParent(
   chatrooms: ChatroomWithStatus[],
   search: string,
-  childrenByParentId: ReadonlyMap<string, readonly ListedEphemeralChild[]>
+  childrenByParentId: ReadonlyMap<string, readonly ListedEphemeralChild[]>,
+  privacyModeActive = false
 ) {
-  return buildChatroomSwitcherRows(chatrooms, search, childrenByParentId);
+  return buildChatroomSwitcherRows(
+    chatrooms,
+    search,
+    childrenByParentId,
+    undefined,
+    privacyModeActive
+  );
 }
 
 describe('buildChatroomSwitcherRows with ephemeral children', () => {
@@ -606,6 +614,117 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
 
     expect(rows).toEqual([]);
   });
+});
+
+describe('buildChatroomSwitcherRows branch search', () => {
+  const chatrooms = [makeChatroom({ _id: 'c1', name: 'Delta' })];
+
+  function rowsForChild(
+    overrides: Partial<ListedEphemeralChild>,
+    search: string,
+    privacyModeActive = false
+  ) {
+    return rowsByParent(
+      chatrooms,
+      search,
+      new Map([['c1', [makeChild('child-a', 'c1', { name: 'copy', ...overrides })]]]),
+      privacyModeActive
+    );
+  }
+
+  it('matches a child by its displayed branch and keeps the parent row as the anchor', () => {
+    const rows = rowsForChild({ branch: 'feat/invoices' }, 'invoices');
+
+    expect(rows.map((row) => row.id)).toEqual(['c1', 'child-a']);
+    expect(rows[0]?.type).toBe('item');
+    expect(rows[1]?.type).toBe('child');
+  });
+
+  it('keeps only the child whose branch matches under the parent anchor', () => {
+    const rows = rowsByParent(
+      chatrooms,
+      'invoices',
+      new Map([
+        [
+          'c1',
+          [
+            makeChild('child-invoices', 'c1', { name: 'copy one', branch: 'feat/invoices' }),
+            makeChild('child-login', 'c1', { name: 'copy two', branch: 'fix/login' }),
+          ],
+        ],
+      ])
+    );
+
+    expect(rows.map((row) => row.id)).toEqual(['c1', 'child-invoices']);
+  });
+
+  it('matches a partial branch query', () => {
+    expect(rowsForChild({ branch: 'feat/invoices' }, 'invo').map((row) => row.id)).toEqual([
+      'c1',
+      'child-a',
+    ]);
+  });
+
+  it('matches a non-sensitive child by its real branch while privacy mode is on', () => {
+    expect(
+      rowsForChild({ branch: 'feat/invoices', effectiveSensitive: false }, 'invoices', true).map(
+        (row) => row.id
+      )
+    ).toEqual(['c1', 'child-a']);
+  });
+
+  it('does not match a sensitive child by its real branch while privacy mode is on', () => {
+    expect(
+      rowsForChild({ branch: 'feat/invoices', effectiveSensitive: true }, 'invoices', true)
+    ).toEqual([]);
+  });
+
+  it('matches a masked child on its displayed mask while privacy mode is on', () => {
+    expect(
+      rowsForChild({ branch: 'feat/invoices', effectiveSensitive: true }, MASKED_BRANCH, true).map(
+        (row) => row.id
+      )
+    ).toEqual(['c1', 'child-a']);
+  });
+
+  it('matches a sensitive child by its real branch when privacy mode is off', () => {
+    expect(
+      rowsForChild({ branch: 'feat/invoices', effectiveSensitive: true }, 'invoices', false).map(
+        (row) => row.id
+      )
+    ).toEqual(['c1', 'child-a']);
+  });
+
+  it('matches a raw HEAD branch on the displayed detached HEAD label', () => {
+    expect(rowsForChild({ branch: 'HEAD' }, 'detached').map((row) => row.id)).toEqual([
+      'c1',
+      'child-a',
+    ]);
+    expect(rowsForChild({ branch: 'HEAD' }, 'HEAD').map((row) => row.id)).toEqual([
+      'c1',
+      'child-a',
+    ]);
+  });
+
+  it('does not match a masked detached HEAD on its raw or displayed label while privacy mode is on', () => {
+    const overrides = { branch: 'HEAD', effectiveSensitive: true };
+
+    expect(rowsForChild(overrides, 'detached', true)).toEqual([]);
+    expect(rowsForChild(overrides, 'HEAD', true)).toEqual([]);
+  });
+
+  it.each([
+    ['a missing branch', {}],
+    ['a blank branch', { branch: '   ' }],
+    ['a preparing child', { phase: 'preparing', branch: 'feat/invoices' }],
+    ['a starting child', { phase: 'starting', branch: 'feat/invoices' }],
+    ['an archived child', { archived: true, branch: 'feat/invoices' }],
+  ] as [string, Partial<ListedEphemeralChild>][])(
+    'adds no branch search term for %s',
+    (_label, overrides) => {
+      expect(rowsForChild(overrides, 'invoices')).toEqual([]);
+    }
+  );
 });
 
 describe('getEphemeralChildSwitcherName', () => {

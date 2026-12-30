@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { daemonSessionToLayers } from './daemon-layers.js';
 import { createDaemonRuntime } from './daemon-runtime.js';
 import type * as InboundRegistryModule from './inbound-registry.js';
 import { startDaemon } from './start-daemon.js';
@@ -25,6 +26,7 @@ const {
   setActiveAIGatewayRouting,
   aiGatewayStart,
   aiGatewayStop,
+  aiGatewayRefreshModelCatalog,
   aiGatewayGetRouting,
   aiGatewayGetPiModelsPath,
   aiGatewayGetOpencodeModels,
@@ -52,6 +54,7 @@ const {
     setActiveAIGatewayRouting: vi.fn(),
     aiGatewayStart: vi.fn(),
     aiGatewayStop: vi.fn(),
+    aiGatewayRefreshModelCatalog: vi.fn(),
     aiGatewayGetRouting: vi.fn(),
     aiGatewayGetPiModelsPath: vi.fn(),
     aiGatewayGetOpencodeModels: vi.fn(),
@@ -203,6 +206,7 @@ describe('startDaemon', () => {
 
     aiGatewayStart.mockResolvedValue(undefined);
     aiGatewayStop.mockResolvedValue(undefined);
+    aiGatewayRefreshModelCatalog.mockResolvedValue(undefined);
     aiGatewayGetRouting.mockReturnValue({
       baseUrl: 'http://127.0.0.1:49999',
       token: 'gateway-token',
@@ -220,6 +224,7 @@ describe('startDaemon', () => {
       ...aiGatewayRuntime,
       start: aiGatewayStart,
       stop: aiGatewayStop,
+      refreshModelCatalog: aiGatewayRefreshModelCatalog,
       getRouting: aiGatewayGetRouting,
       getPiModelsPath: aiGatewayGetPiModelsPath,
       getOpencodeModels: aiGatewayGetOpencodeModels,
@@ -482,6 +487,16 @@ describe('startDaemon', () => {
     expect(aiGatewayStop.mock.invocationCallOrder[0]).toBeLessThan(
       localWebStop.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY
     );
+  });
+
+  it('passes the gateway refresh port to the daemon layers', async () => {
+    await startDaemon();
+
+    const options = vi.mocked(daemonSessionToLayers).mock.calls[0]?.[1];
+    expect(options?.gateway?.refreshModelCatalog).toBeTypeOf('function');
+
+    await options?.gateway?.refreshModelCatalog?.();
+    expect(aiGatewayRefreshModelCatalog).toHaveBeenCalledOnce();
   });
 
   it('keeps the daemon running when the AI gateway fails to start', async () => {

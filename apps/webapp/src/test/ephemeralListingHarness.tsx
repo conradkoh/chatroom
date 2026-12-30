@@ -349,7 +349,7 @@ export function LinkMock({
   );
 }
 
-/** The listing nests ephemeral children below 1024px. */
+/** The listing no longer gates ephemeral children on the viewport; the mock stays for other surfaces. */
 export const useIsDesktopMock = { useIsDesktop: () => false };
 
 export const newChatroomWizardMock = {

@@ -32,9 +32,6 @@ export type ApplyTopFavoriteModelsButtonProps =
       onFeedbackChange: (feedback: ApplyTopFavoritesFeedback | null) => void;
     };
 
-const NO_FAVORITES_REASON =
-  "No favourite models for this team on this machine. Star a model in an agent's model picker first.";
-
 const FEEDBACK_BASE_CLASS = 'break-words text-[10px]';
 
 /**
@@ -89,14 +86,14 @@ export function ApplyTopFavoriteModelsButton(props: ApplyTopFavoriteModelsButton
         ? 'No active workspace'
         : unavailableReason
           ? unavailableReason
-          : topFavorites.length === 0
-            ? NO_FAVORITES_REASON
-            : null;
-  const disabled = disabledReason !== null || isApplying;
+          : null;
+  const noFavorites = disabledReason === null && topFavorites.length === 0;
+  const disabled = disabledReason !== null || noFavorites || isApplying;
   const plan = topFavorites
     .map(({ role, entry }) => `${role} → ${getCompactModelLabel(entry.model)}`)
     .join(', ');
-  const tooltip = disabledReason ?? `Apply top favourite model: ${plan}`;
+  const tooltip =
+    disabledReason ?? (noFavorites ? undefined : `Apply top favourite model: ${plan}`);
 
   const [feedback, setFeedback] = useState<ApplyTopFavoritesFeedback | null>(null);
   const onFeedbackChange = props.variant === 'icon' ? props.onFeedbackChange : undefined;
@@ -109,11 +106,7 @@ export function ApplyTopFavoriteModelsButton(props: ApplyTopFavoriteModelsButton
   // The icon has no room for the labelled variant's visible reason line, so an
   // unavailable plan (including an expected preview limit) is published to the
   // caller's adjacent feedback slot instead of hiding behind a title.
-  const inlineAvailability =
-    unavailableReason ??
-    (!isLoadingDirectory && !isLoading && target && topFavorites.length === 0
-      ? NO_FAVORITES_REASON
-      : null);
+  const inlineAvailability = unavailableReason || null;
   const lastAvailabilityRef = useRef<string | null>(null);
   // fallow-ignore-next-line complexity
   useEffect(() => {
