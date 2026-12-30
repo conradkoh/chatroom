@@ -79,6 +79,38 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
     });
   });
 
+  test('focuses the main composer when a chatroom is opened from the /app listing', async ({
+    authenticatedPage: page,
+  }) => {
+    const { client, sessionId, chatroomId } = await createChatroom(page, 'duo@1', {
+      dismissTrioMigrationPrompt: true,
+    });
+
+    // Seed history so the room is past setup: no setup dialog opens over the
+    // composer and steals focus after the composer mounts.
+    await client.mutation(api.messages.sendMessage, {
+      sessionId,
+      chatroomId,
+      senderRole: 'user',
+      content: 'Seed history so the room opens past setup.',
+      type: 'message',
+    });
+
+    // The listing path never requests pending composer focus (only Cmd+K and
+    // run-in-chatroom do), so this pins mount focus on the composer itself.
+    await page.goto('/app');
+    const card = page.locator(
+      `[data-chatroom-id="${chatroomId}"] [data-testid="chatroom-card-surface"]`
+    );
+    await expect(card).toBeVisible({ timeout: 15_000 });
+    await card.click();
+
+    await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${chatroomId}`), {
+      timeout: 15_000,
+    });
+    await expect(page.getByPlaceholder('Type a message...')).toBeFocused({ timeout: 15_000 });
+  });
+
   test.describe('New Session marker', () => {
     test.use({ viewport: { width: 375, height: 812 } });
 
