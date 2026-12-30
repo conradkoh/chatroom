@@ -111,15 +111,9 @@ export function usePresetEditorSeeds(args: {
       : (pinned?.unavailable?.message ?? null);
 
   return {
-    seeds:
-      pinned && !pinned.unavailable
-        ? pinned.seeds.map((seed) => ({
-            role: seed.role,
-            agentType: seed.agentType === 'custom' ? ('custom' as const) : ('remote' as const),
-            agentHarness: seed.agentHarness,
-            model: seed.model,
-          }))
-        : undefined,
+    // The pinned array is returned as-is: its identity must stay stable for
+    // the open, and the dialog only reads it (row edits copy before writing).
+    seeds: pinned && !pinned.unavailable ? pinned.seeds : undefined,
     preset: pinned?.preset ?? null,
     loadError,
     machineId,

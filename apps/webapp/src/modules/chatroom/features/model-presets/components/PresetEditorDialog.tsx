@@ -50,19 +50,8 @@ export interface PresetEditorDialogProps {
   ) => Promise<WriteAgentModelPresetResult>;
 }
 
-interface RowState {
-  role: string;
-  agentType: 'remote' | 'custom';
-  agentHarness: string;
-  model: string;
-}
-
-const toRowState = (seed: PresetEditorSeedRow): RowState => ({
-  role: seed.role,
-  agentType: seed.agentType === 'custom' ? 'custom' : 'remote',
-  agentHarness: seed.agentHarness,
-  model: seed.model,
-});
+// Editable rows use the seed-row shape directly. Row edits always copy
+// (`{ ...row, ... }`), so sharing the seed objects is safe.
 
 /** Surface 2: the preset editor for create and edit. One broad edit, then per-agent edits, then one save. */
 // fallow-ignore-next-line complexity
@@ -75,8 +64,8 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [rows, setRows] = useState<RowState[]>([]);
-  const [seedRows, setSeedRows] = useState<RowState[]>([]);
+  const [rows, setRows] = useState<PresetEditorSeedRow[]>([]);
+  const [seedRows, setSeedRows] = useState<PresetEditorSeedRow[]>([]);
   const [broadHarness, setBroadHarness] = useState('');
   const [broadModel, setBroadModel] = useState('');
   const [appliedStatus, setAppliedStatus] = useState<string | null>(null);
@@ -109,7 +98,7 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
     setAppliedStatus(null);
     setConfirmingDiscard(false);
     if (props.open && props.seeds) {
-      const seeded = props.seeds.map(toRowState);
+      const seeded = [...props.seeds];
       setRows(seeded);
       setSeedRows(seeded);
       setSeededKey(openKey);
@@ -119,7 +108,7 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
       setSeededKey(null);
     }
   } else if (props.open && props.seeds && seededKey !== openKey) {
-    const seeded = props.seeds.map(toRowState);
+    const seeded = [...props.seeds];
     setRows(seeded);
     setSeedRows(seeded);
     setSeededKey(openKey);
@@ -224,7 +213,7 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
   };
 
   // fallow-ignore-next-line complexity
-  const renderRow = (row: RowState) => (
+  const renderRow = (row: PresetEditorSeedRow) => (
     <div
       key={row.role}
       data-testid={`preset-editor-row-${row.role}`}
