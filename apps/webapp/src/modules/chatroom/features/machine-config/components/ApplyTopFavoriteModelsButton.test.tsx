@@ -147,7 +147,6 @@ describe('ApplyTopFavoriteModelsButton', () => {
     await waitFor(() => expect(mocks.applyFavorites).toHaveBeenCalledTimes(1));
     expect(mocks.applyFavorites).toHaveBeenCalledWith({
       chatroomId: 'room-1',
-      mode: 'apply',
       workspaceId: 'ws-1',
       expectedTeam: ACTIVE_TEAM,
       reviewed: [

@@ -12,7 +12,7 @@ import { hasActiveChatroomAgent } from '@workspace/shared/domain/chatroom-agent-
 import { ConvexError, v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
-import type { Doc, Id } from './_generated/dataModel';
+import type { Doc } from './_generated/dataModel';
 import { internalMutation, mutation, query } from './_generated/server';
 import type { QueryCtx } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
@@ -49,7 +49,6 @@ import {
   applyTopAgentFavorites as applyTopAgentFavoritesUseCase,
   getAgentFavoritePlan as getAgentFavoritePlanUseCase,
 } from '../src/domain/usecase/agent/top-agent-favorites';
-import type { FavoriteApplyModeArgs } from '../src/domain/usecase/agent/top-agent-favorites';
 import { requestBelongsToWorkspace } from '../src/domain/usecase/agent/workspace-match';
 import { getAgentViewStatus } from '../src/domain/usecase/chatroom/get-agent-view-status';
 import { resolveActiveTeam } from '../src/domain/usecase/team/active-team-structure';
@@ -211,48 +210,29 @@ const reviewedFavoriteValidator = v.object({
   expectedRequestId: v.union(v.string(), v.null()),
 });
 
-/**
- * Validate the discriminated mode/workspace pair at the endpoint boundary,
- * before any read or write. The use case repeats the check defensively, but a
- * supplied workspace in start mode must never be silently discarded here.
- */
-function toFavoriteModeArgs(args: {
-  mode: 'start' | 'apply';
-  workspaceId?: Id<'chatroom_workspaces'> | undefined;
-}): FavoriteApplyModeArgs {
-  if (args.mode === 'start') {
-    if (args.workspaceId !== undefined) throw new Error('Start mode does not accept a workspace');
-    return { mode: 'start' };
-  }
-  if (!args.workspaceId) throw new Error('Apply mode requires a workspace');
-  return { mode: 'apply', workspaceId: args.workspaceId };
-}
-
-/** Read-only reviewed-favourite plan for the start dialog and the apply button. */
+/** Read-only reviewed-favourite plan for the Apply Top Favourites button. */
 export const getAgentFavoritePlan = query({
   args: {
     ...SessionIdArg,
     chatroomId: v.id('chatroom_rooms'),
-    mode: v.union(v.literal('start'), v.literal('apply')),
-    workspaceId: v.optional(v.id('chatroom_workspaces')),
+    workspaceId: v.id('chatroom_workspaces'),
   },
   handler: async (ctx, args) => {
     const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     return getAgentFavoritePlanUseCase(ctx, {
       chatroomId: args.chatroomId,
-      ...toFavoriteModeArgs(args),
+      workspaceId: args.workspaceId,
       requestedBy: session.userId,
     });
   },
 });
 
-/** Confirms a reviewed favourite plan (start = save only, apply = save or restart). */
+/** Confirms a reviewed favourite plan (save or restart per row). */
 export const applyTopAgentFavorites = mutation({
   args: {
     ...SessionIdArg,
     chatroomId: v.id('chatroom_rooms'),
-    mode: v.union(v.literal('start'), v.literal('apply')),
-    workspaceId: v.optional(v.id('chatroom_workspaces')),
+    workspaceId: v.id('chatroom_workspaces'),
     expectedTeam: assignmentTokenValidator,
     reviewed: v.array(reviewedFavoriteValidator),
   },
@@ -260,7 +240,7 @@ export const applyTopAgentFavorites = mutation({
     const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     return applyTopAgentFavoritesUseCase(ctx, {
       chatroomId: args.chatroomId,
-      ...toFavoriteModeArgs(args),
+      workspaceId: args.workspaceId,
       expectedTeam: args.expectedTeam,
       reviewed: args.reviewed,
       requestedBy: session.userId,

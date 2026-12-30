@@ -26,7 +26,7 @@ function slotKey(workspaceId: string, role: string): string {
 }
 
 /**
- * Applies each role's top favourite from the backend apply-mode plan for this workspace.
+ * Applies each role's top favourite from the backend plan for this workspace.
  *
  * The plan owns rank order and eligibility; this hook only maps the reviewed offers to the
  * shared apply mutation and keeps the existing result/feedback presentation.
@@ -45,7 +45,6 @@ export function useApplyTopFavoriteModels(target: ApplyTopFavoritesTarget | null
         args: {
           sessionId,
           chatroomId: target.chatroomId as Id<'chatroom_rooms'>,
-          mode: 'apply' as const,
           workspaceId: target.workspaceId as Id<'chatroom_workspaces'>,
         },
       },
@@ -87,7 +86,6 @@ export function useApplyTopFavoriteModels(target: ApplyTopFavoritesTarget | null
       );
       const result = await applyFavourites({
         chatroomId: target.chatroomId as Id<'chatroom_rooms'>,
-        mode: 'apply',
         workspaceId: target.workspaceId as Id<'chatroom_workspaces'>,
         expectedTeam: plan.activeTeam,
         reviewed: offers.map((offer) => ({
