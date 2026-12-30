@@ -10,17 +10,8 @@ import { mapMessageToTimelineEvent } from '../../timeline/mapMessageToTimelineEv
 import type { TimelineEvent } from '../../timeline/types';
 
 const mockUseConversation = vi.fn();
-const mockUseHandoffNotification = vi.fn();
-const { mockComposerPreflightBar, listingState } = vi.hoisted(() => ({
+const { mockComposerPreflightBar } = vi.hoisted(() => ({
   mockComposerPreflightBar: vi.fn(),
-  listingState: {
-    targets: [] as {
-      _id: string;
-      name?: string;
-      teamName?: string;
-      hasUnreadHandoff: boolean;
-    }[],
-  },
 }));
 
 const PREV_NAME = 'Previous session page';
@@ -29,10 +20,6 @@ const NEXT_NAME = 'Next session page';
 
 vi.mock('./hooks/useConversation', () => ({
   useConversation: (...args: unknown[]) => mockUseConversation(...args),
-}));
-
-vi.mock('../../hooks/useHandoffNotification', () => ({
-  useHandoffNotification: (...args: unknown[]) => mockUseHandoffNotification(...args),
 }));
 
 vi.mock('../../components/timeline/ComposerPreflightBar', () => ({
@@ -46,7 +33,7 @@ vi.mock('../../context/ChatroomListingContext', () => ({
   useChatroomListing: () => ({
     chatrooms: [{ _id: 'room-1', name: 'Foo', teamName: 'Duo' }],
     isLoading: false,
-    handoffNotificationTargets: listingState.targets,
+    handoffNotificationTargets: [],
   }),
 }));
 
@@ -145,9 +132,6 @@ function stubFeedScroll(initial: {
 describe('ConversationPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    listingState.targets = [
-      { _id: 'room-1', name: 'Foo', teamName: 'Duo', hasUnreadHandoff: false },
-    ];
     mockUseConversation.mockReturnValue({
       events: [],
       messages: [],
@@ -479,30 +463,6 @@ describe('ConversationPanel', () => {
     } finally {
       restore();
     }
-  });
-
-  it('passes the matching chatroom to useHandoffNotification', () => {
-    render(<ConversationPanel chatroomId="room-1" />);
-
-    expect(mockUseHandoffNotification).toHaveBeenCalledWith(
-      expect.anything(),
-      'room-1',
-      expect.objectContaining({ name: 'Foo' })
-    );
-  });
-
-  it('passes the child name to useHandoffNotification for an ephemeral child', () => {
-    listingState.targets = [
-      { _id: 'room-1', name: 'Foo', teamName: 'Duo', hasUnreadHandoff: false },
-      { _id: 'child-1', name: 'Child task', hasUnreadHandoff: false },
-    ];
-    render(<ConversationPanel chatroomId="child-1" />);
-
-    expect(mockUseHandoffNotification).toHaveBeenCalledWith(
-      expect.anything(),
-      'child-1',
-      expect.objectContaining({ name: 'Child task' })
-    );
   });
 
   it('forwards onRequestComposerFocus to ComposerPreflightBar', () => {

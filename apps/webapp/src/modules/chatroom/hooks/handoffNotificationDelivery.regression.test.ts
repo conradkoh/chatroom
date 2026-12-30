@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useGlobalHandoffNotification } from './useGlobalHandoffNotification';
 import { useHandoffNotification } from './useHandoffNotification';
+import type { HandoffNotificationTarget } from '../context/ChatroomListingContext';
 import { playNotificationSound } from '../utils/playNotificationSound';
 
 // ─── AudioContext spy ────────────────────────────────────────────────────────
@@ -162,25 +163,44 @@ describe('handoff notification delivery regressions', () => {
   });
 
   it('notifies again when a second handoff completes while the previous handoff is still unread', () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+    const pageStartedAt = Date.now();
 
+    const initialTargets: HandoffNotificationTarget[] = [
+      { _id: 'room-1', name: 'Room', hasUnreadHandoff: false },
+    ];
     const { rerender } = renderHook(
-      ({ targets }: { targets: { _id: string; name: string; hasUnreadHandoff: boolean }[] }) =>
+      ({ targets }: { targets: HandoffNotificationTarget[] }) =>
         useGlobalHandoffNotification(targets),
-      { initialProps: { targets: [{ _id: 'room-1', name: 'Room', hasUnreadHandoff: false }] } }
+      { initialProps: { targets: initialTargets } }
     );
 
-    // First handoff completes: false -> true.
-    rerender({ targets: [{ _id: 'room-1', name: 'Room', hasUnreadHandoff: true }] });
+    // First handoff completes: the marker advances past page start.
+    rerender({
+      targets: [
+        { _id: 'room-1', name: 'Room', hasUnreadHandoff: true, handoffEventAt: pageStartedAt + 1 },
+      ],
+    });
     expect(swPostMessage).toHaveBeenCalledTimes(1);
 
-    // Second handoff completes in the same room. The backend suppresses the
-    // write while the room is already unread-handoff, so the target stays true.
+    // Second handoff completes in the same room while the first stays unread.
+    // The backend leaves hasUnreadHandoff true and advances handoffEventAt.
     act(() => {
       vi.advanceTimersByTime(4000);
     });
-    rerender({ targets: [{ _id: 'room-1', name: 'Room', hasUnreadHandoff: true }] });
+    rerender({
+      targets: [
+        {
+          _id: 'room-1',
+          name: 'Room',
+          hasUnreadHandoff: true,
+          handoffEventAt: pageStartedAt + 4001,
+        },
+      ],
+    });
 
     expect(swPostMessage).toHaveBeenCalledTimes(2);
+    expect(oscillatorStarts).toBe(2);
   });
 });
