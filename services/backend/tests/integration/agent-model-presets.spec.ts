@@ -96,13 +96,15 @@ async function editorSeeds(
   seeded: Seeded,
   presetId?: PresetId,
   chatroomId = seeded.chatroomId,
-  workspaceId = seeded.workspaceId
+  workspaceId = seeded.workspaceId,
+  seedFromCurrent = false
 ) {
   return t.query(api.agentModelPresets.getAgentModelPresetEditorSeeds, {
     sessionId: seeded.sessionId as never,
     chatroomId,
     workspaceId,
     ...(presetId === undefined ? {} : { presetId }),
+    ...(seedFromCurrent ? { seedFromCurrent: true } : {}),
   });
 }
 
@@ -863,6 +865,62 @@ describe('agent model presets: editor seeds', () => {
       agentType: 'remote',
       agentHarness: 'opencode-sdk',
       model: 'opencode/stored',
+      optional: false,
+    });
+    expect(byRole.get('specifier')).toEqual({
+      role: 'specifier',
+      agentType: 'remote',
+      agentHarness: '',
+      model: '',
+      optional: false,
+    });
+    expect(byRole.get('builder')).toEqual({
+      role: 'builder',
+      agentType: 'custom',
+      agentHarness: '',
+      model: '',
+      optional: false,
+    });
+  });
+
+  test('shortcut edit seeds live pairs and keeps the preset revision', async () => {
+    const seeded = await seedTrio('preset-editor-seeds-shortcut');
+    await saveSnapshot(seeded, 'coordinator');
+    await saveSnapshot(seeded, 'builder');
+    const written = await writePreset(seeded, 'Deep work');
+    const presetId = (written as { presetId: PresetId }).presetId;
+    const rowBefore = (await presetRows(seeded))[0];
+    if (!rowBefore) throw new Error('missing preset');
+    // Stored entries diverge from the live pairs: coordinator is stored,
+    // specifier is stored with no live snapshot.
+    await t.run(async (ctx) => {
+      const preset = await ctx.db.get('chatroom_agentModelPresets', presetId);
+      if (!preset) throw new Error('missing preset');
+      await ctx.db.patch('chatroom_agentModelPresets', presetId, {
+        entries: [
+          ...preset.entries.map((entry) =>
+            entry.role === 'coordinator' ? { ...entry, model: 'opencode/stored' } : entry
+          ),
+          { role: 'specifier', agentHarness: 'opencode-sdk', model: 'opencode/stored-specifier' },
+        ],
+      });
+    });
+    await saveSnapshot(seeded, 'coordinator', 'opencode/diverged');
+    const builder = await snapshotFor(seeded, 'builder');
+    if (!builder) throw new Error('missing snapshot');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_agentLastSentLaunchRequests', builder._id, { agentType: 'custom' })
+    );
+
+    const result = await editorSeeds(seeded, presetId, seeded.chatroomId, seeded.workspaceId, true);
+
+    expect(result.preset).toEqual({ presetId, name: 'Deep work', updatedAt: rowBefore.updatedAt });
+    const byRole = new Map(result.seeds.map((seed) => [seed.role, seed] as const));
+    expect(byRole.get('coordinator')).toEqual({
+      role: 'coordinator',
+      agentType: 'remote',
+      agentHarness: 'opencode-sdk',
+      model: 'opencode/diverged',
       optional: false,
     });
     expect(byRole.get('specifier')).toEqual({

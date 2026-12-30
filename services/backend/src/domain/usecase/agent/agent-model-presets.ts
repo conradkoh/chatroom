@@ -532,7 +532,12 @@ function completeSeedPair(
 // fallow-ignore-next-line complexity
 async function buildEditorSeeds(
   ctx: QueryCtx,
-  args: { chatroomId: ChatroomId; scope: PresetScope; presetRow: PresetRow | null }
+  args: {
+    chatroomId: ChatroomId;
+    scope: PresetScope;
+    presetRow: PresetRow | null;
+    seedFromCurrent: boolean;
+  }
 ): Promise<AgentModelPresetEditorSeedRow[]> {
   const entryByRoleKey = new Map(
     (args.presetRow?.entries ?? []).map(
@@ -547,10 +552,11 @@ async function buildEditorSeeds(
     });
     const agentType: AgentType =
       snapshot !== null && snapshot.agentType !== 'remote' ? 'custom' : 'remote';
+    const useStoredEntries = args.presetRow !== null && !args.seedFromCurrent;
     const source =
       agentType === 'custom'
         ? null
-        : args.presetRow !== null
+        : useStoredEntries
           ? (entryByRoleKey.get(member.role.trim().toLowerCase()) ?? null)
           : snapshot;
     seeds.push({
@@ -570,6 +576,8 @@ export async function getAgentModelPresetEditorSeeds(
     chatroomId: ChatroomId;
     workspaceId: WorkspaceId;
     presetId?: PresetId | undefined;
+    /** true: edit mode seeds the live configuration instead of stored entries. */
+    seedFromCurrent?: boolean | undefined;
     requestedBy: Id<'users'>;
   }
 ): Promise<AgentModelPresetEditorSeedsResult> {
@@ -603,7 +611,12 @@ export async function getAgentModelPresetEditorSeeds(
     preset: presetRow
       ? { presetId: presetRow._id, name: presetRow.name, updatedAt: presetRow.updatedAt }
       : null,
-    seeds: await buildEditorSeeds(ctx, { chatroomId: args.chatroomId, scope, presetRow }),
+    seeds: await buildEditorSeeds(ctx, {
+      chatroomId: args.chatroomId,
+      scope,
+      presetRow,
+      seedFromCurrent: args.seedFromCurrent === true,
+    }),
   };
 }
 
