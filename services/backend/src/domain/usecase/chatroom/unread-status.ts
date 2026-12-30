@@ -11,7 +11,8 @@
  * - `hasUnread: true, hasUnreadHandoff: true`: completed handoff-to-user; notify now.
  * - `handoffEventAt`: server time of the last done event, including agent work
  *   that empties the work queue with no handoff-to-user message.
- * - `hasUnread: false` with no pending handoff: read; nothing to notify.
+ * - `hasUnread: false` with no pending handoff: read. The flags do not notify;
+ *   a done event marker after page start still notifies.
  *
  * A done event is an agent action that leaves the chatroom with no current task
  * and no queued message (`isWorkQueueEmpty`). An owner action that empties the
@@ -176,12 +177,12 @@ export async function recordDoneEventOnQueueEmpty(
   const room = await ctx.db.get('chatroom_rooms', chatroomId);
   if (room === null) return false;
   const existing = await findUnreadStatus(ctx, chatroomId, room.ownerId);
-  const pending = existing?.hasPendingHandoff === true;
-  if (!pending && cause === 'user') return false;
+  const pendingHandoffRow = existing?.hasPendingHandoff === true ? existing : null;
+  if (pendingHandoffRow === null && cause === 'user') return false;
   const { isWorkQueueEmpty } = await getChatroomQueueState(ctx, chatroomId);
   if (!isWorkQueueEmpty) return false;
-  if (pending && existing !== null) {
-    await writeCompletedHandoffEvent(ctx, existing);
+  if (pendingHandoffRow !== null) {
+    await writeCompletedHandoffEvent(ctx, pendingHandoffRow);
   } else {
     await writeAgentDoneEvent(ctx, chatroomId, room.ownerId, existing);
   }
