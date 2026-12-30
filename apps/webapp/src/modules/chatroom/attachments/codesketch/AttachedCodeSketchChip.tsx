@@ -44,12 +44,14 @@ export function AttachedCodeSketchChip(props: AttachedCodeSketchChipProps) {
         onOpen={() => setIsOpen(true)}
         onRemove={props.mode === 'editable' ? props.onRemove : undefined}
       />
-      <CodeSketchPreviewDialog
-        open={isOpen}
-        onClose={() => setIsOpen(false)}
-        name={props.name}
-        files={files}
-      />
+      {isOpen ? (
+        <CodeSketchPreviewDialog
+          open={isOpen}
+          onClose={() => setIsOpen(false)}
+          name={props.name}
+          files={files}
+        />
+      ) : null}
     </>
   );
 }

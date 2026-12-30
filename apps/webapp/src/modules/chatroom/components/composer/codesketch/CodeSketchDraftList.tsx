@@ -142,9 +142,6 @@ export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
           <div className="flex flex-col items-center gap-2 p-8 text-center">
             <FileCode2 size={24} className="text-chatroom-text-muted" aria-hidden />
             <p className="text-sm text-chatroom-text-primary">No Codesketch drafts yet.</p>
-            <Button className="h-9" disabled={creating} onClick={handleNew}>
-              <FilePlus2 size={14} aria-hidden /> New sketch
-            </Button>
           </div>
         ) : (
           drafts.map((draft) => (
