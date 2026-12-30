@@ -360,7 +360,7 @@ describe('SetupAgentTeamStep ephemeral roles', () => {
     const { sendCommand } = renderSetupStep({ teamRoles: ['planner', 'builder'] });
 
     // Both cards are configured as soon as the model catalog resolves.
-    await waitFor(() => expect(screen.getAllByTitle('Select model')).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByTitle(/^Select model/)).toHaveLength(2));
     await clickStartAgents();
 
     await waitFor(() => expect(startedRoles(sendCommand)).toHaveLength(2));

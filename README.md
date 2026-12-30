@@ -159,6 +159,15 @@ For detailed testing guidance, see [guides/testing/testing.md](guides/testing/te
 - Set the Vercel **root directory** to `apps/webapp`.
 - Set `NEXT_PUBLIC_CONVEX_URL` to your production Convex deployment URL.
 
+The Production Deployment workflow on GitHub Actions is the production deploy
+path here. `build_frontend` builds the Vercel production output exactly once
+and may run in parallel with the backend, but `deploy_frontend` promotes that
+prebuilt output to Vercel production only after `deploy_backend` succeeds and
+the separate `migrate` job succeeds (or both are skipped on a manual run that
+disables the backend deploy). The frontend never lands ahead of the backend
+and migrations it calls. A failed backend deploy blocks the frontend deploy;
+a failed migration also blocks it, and the prebuilt output is not promoted.
+
 ---
 
 ## Why Convex?

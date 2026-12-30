@@ -67,6 +67,7 @@ function seedsResult(overrides: {
         agentHarness: (overrides.harness ??
           'pi-sdk') as AgentModelPresetEditorSeedsResult['seeds'][number]['agentHarness'],
         model: overrides.model ?? 'provider/model-a',
+        optional: false,
       },
     ],
   };

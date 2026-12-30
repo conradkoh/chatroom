@@ -90,6 +90,8 @@ export interface AgentModelPresetEditorSeedRow {
   agentHarness: AgentHarness | '';
   /** Empty string when the role has no complete pair. */
   model: string;
+  /** True for an optional (ephemeral) team role; false for a permanent role. */
+  optional: boolean;
 }
 
 export type AgentModelPresetEditorSeedsResult = {
@@ -551,7 +553,12 @@ async function buildEditorSeeds(
         : args.presetRow !== null
           ? (entryByRoleKey.get(member.role.trim().toLowerCase()) ?? null)
           : snapshot;
-    seeds.push({ role: member.role, agentType, ...completeSeedPair(source) });
+    seeds.push({
+      role: member.role,
+      agentType,
+      ...completeSeedPair(source),
+      optional: member.optional,
+    });
   }
   return seeds;
 }

@@ -1141,7 +1141,34 @@ export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
 
   const sendAction = useSendLocalAction();
 
-  if (validWorkspaces.length === 0) return null;
+  // No valid workspace: keep the bar visible with a connect call to action instead of
+  // vanishing. While the workspace list is still loading, render nothing so the call to
+  // action does not flash before the load settles.
+  if (validWorkspaces.length === 0) {
+    if (isLoading) return null;
+    return (
+      <>
+        <WorkspaceBottomBarShell>
+          <button
+            type="button"
+            data-testid="connect-workspace-action"
+            ref={(element) => {
+              if (isDesktop) desktopTriggerRef.current = element;
+              else mobileTriggerRef.current = element;
+            }}
+            onClick={openSwitch}
+            className="flex flex-1 items-center gap-2 px-3 h-full min-w-0 hover:bg-chatroom-bg-hover/50 transition-colors"
+          >
+            <FolderOpen size={12} className="text-chatroom-text-muted shrink-0" />
+            <span className="text-[11px] font-bold text-chatroom-text-primary uppercase tracking-wider truncate">
+              Connect a workspace
+            </span>
+          </button>
+        </WorkspaceBottomBarShell>
+        {switchOpen && <SwitchWorkspaceDialog onClose={closeSwitch} />}
+      </>
+    );
+  }
 
   const workspaceTriggerLabel = activeWorkspace
     ? `${getWorkspaceName(activeWorkspace.workingDir)}`

@@ -1,5 +1,10 @@
 /**
- * MessageInput — deferred focus after Cmd+K chatroom navigation
+ * MessageInput — composer focus on mount
+ *
+ * A fresh mount focuses the textarea on non-touch devices, with or without a
+ * pending-focus request. The pending flag covers the Cmd+K path, where the
+ * switcher dialog is still closing as the new composer mounts. The sidebar,
+ * listing, and ephemeral paths set no flag and rely on mount focus.
  */
 
 import { render, screen } from '@testing-library/react';
@@ -88,8 +93,8 @@ describe('MessageInput pending composer focus', () => {
     expect(screen.getByRole('textbox')).toHaveFocus();
   });
 
-  it('does not focus on mount when pending flag was not set', () => {
+  it('focuses on mount when pending flag was not set (sidebar/listing open path)', () => {
     renderMessageInput('room-a');
-    expect(screen.getByRole('textbox')).not.toHaveFocus();
+    expect(screen.getByRole('textbox')).toHaveFocus();
   });
 });
