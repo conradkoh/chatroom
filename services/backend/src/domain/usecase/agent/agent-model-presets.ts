@@ -24,7 +24,7 @@ import {
 } from './resolve-workspace-agent-config';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
-import { isAgentHarness, type AgentType } from '../../entities/agent';
+import { isAgentHarness, type AgentHarness, type AgentType } from '../../entities/agent';
 import {
   AGENT_MODEL_PRESET_LIMIT,
   AGENT_MODEL_PRESET_LIMITS,
@@ -86,8 +86,8 @@ export type AgentModelPresetPreviewResult = {
 export interface AgentModelPresetEditorSeedRow {
   role: string;
   agentType: AgentType;
-  /** Empty string when the role has no complete pair. */
-  agentHarness: string;
+  /** A known harness, or empty string when the role has no complete pair. */
+  agentHarness: AgentHarness | '';
   /** Empty string when the role has no complete pair. */
   model: string;
 }
@@ -519,11 +519,8 @@ export async function getAgentModelPresetApplyPlan(
 // ─── Editor seeds ────────────────────────────────────────────────────────────
 
 function completeSeedPair(
-  source:
-    | { agentHarness?: string | null | undefined; model?: string | null | undefined }
-    | null
-    | undefined
-): { agentHarness: string; model: string } {
+  source: { agentHarness: AgentHarness; model: string } | null | undefined
+): { agentHarness: AgentHarness | ''; model: string } {
   if (!source?.agentHarness || !source.model?.trim()) {
     return { agentHarness: '', model: '' };
   }
@@ -659,7 +656,6 @@ async function validateExplicitEntries(
     roles.map((member) => [member.role.trim().toLowerCase(), member.role] as const)
   );
   const availableHarnesses = await readMachineAvailableHarnesses(ctx, args.scope.machine.machineId);
-  const seenRoleKeys = new Set<string>();
   const entryByRoleKey = new Map<string, AgentModelPresetEntry>();
   for (const entry of args.entries) {
     const roleKey = entry.role.trim().toLowerCase();
@@ -667,10 +663,9 @@ async function validateExplicitEntries(
     if (!canonicalRole) {
       return { ok: false, message: `Role "${entry.role.trim()}" is not part of the active team.` };
     }
-    if (seenRoleKeys.has(roleKey)) {
+    if (entryByRoleKey.has(roleKey)) {
       return { ok: false, message: `Role "${canonicalRole}" is listed more than once.` };
     }
-    seenRoleKeys.add(roleKey);
     if (!isAgentHarness(entry.agentHarness)) {
       return { ok: false, message: `Unknown agent harness '${entry.agentHarness}'.` };
     }
@@ -680,7 +675,8 @@ async function validateExplicitEntries(
         message: `Agent harness '${entry.agentHarness}' is not available on this machine.`,
       };
     }
-    if (!entry.model.trim()) {
+    const model = entry.model.trim();
+    if (!model) {
       return { ok: false, message: `Select a model for ${canonicalRole}.` };
     }
     const snapshot = await savedSnapshot(ctx, args.scope, {
@@ -693,10 +689,11 @@ async function validateExplicitEntries(
         message: `Role "${canonicalRole}" runs a custom agent and cannot be included in a preset.`,
       };
     }
+    // Store the trimmed model: boundary normalisation, as apply trims it too.
     entryByRoleKey.set(roleKey, {
       role: canonicalRole,
       agentHarness: entry.agentHarness,
-      model: entry.model,
+      model,
     });
   }
   const entries: AgentModelPresetEntry[] = [];
@@ -732,9 +729,10 @@ async function storePreset(
     nameKey: string;
     entries: AgentModelPresetEntry[];
     existing: PresetRow | null;
+    now: number;
   }
 ): Promise<PresetId> {
-  const now = Date.now();
+  const now = args.now;
   let presetId: PresetId;
   if (args.existing) {
     await ctx.db.patch('chatroom_agentModelPresets', args.existing._id, {
@@ -826,6 +824,7 @@ export async function writeAgentModelPreset(
     nameKey,
   });
 
+  const now = Date.now();
   let target: PresetRow | null;
   let replaced = false;
   if (editRow) {
@@ -834,7 +833,7 @@ export async function writeAgentModelPreset(
       await repointPresetSelections(ctx, {
         replacedId: nameHolder._id,
         replacementId: editRow._id,
-        now: Date.now(),
+        now,
       });
       await ctx.db.delete('chatroom_agentModelPresets', nameHolder._id);
       replaced = true;
@@ -855,13 +854,14 @@ export async function writeAgentModelPreset(
     nameKey,
     entries,
     existing: target,
+    now,
   });
   if (!editRow) {
     await upsertPresetSelection(ctx, {
       chatroomId: args.chatroomId,
       userId: args.requestedBy,
       presetId,
-      now: Date.now(),
+      now,
     });
   }
   return { outcome: 'saved', presetId, name, replaced };
