@@ -452,8 +452,8 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
 
     fireEvent.change(commandInput(), { target: { value: 'alpha-2' } });
 
-    expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-2']);
-    const childOption = screen.getAllByRole('option')[1]!;
+    expect(optionValues()).toEqual(['chr-alpha-2']);
+    const childOption = screen.getAllByRole('option')[0]!;
     expect(childOption.querySelector('svg.lucide-corner-down-right')).toBeNull();
     expect(childOption.querySelector('.ml-4')).toBeNull();
   });
