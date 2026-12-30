@@ -12,7 +12,11 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AttachmentsProvider } from '../attachments';
 import { MessageInput } from './MessageInput';
-import { resetPendingComposerFocusForTests } from '../utils/pendingComposerFocus';
+import {
+  requestComposerFocusAfterNavigation,
+  resetPendingComposerFocusForTests,
+  takePendingComposerFocus,
+} from '../utils/pendingComposerFocus';
 
 const mockSendMessage = vi.fn().mockResolvedValue('msg-id');
 
@@ -98,5 +102,18 @@ describe('MessageInput focus on chatroom open', () => {
       </AttachmentsProvider>
     );
     expect(screen.getByRole('textbox')).not.toHaveFocus();
+  });
+
+  it('does not focus on a touch device even with a pending request, and drains the flag', () => {
+    stubPointer('coarse');
+    requestComposerFocusAfterNavigation();
+    render(
+      <AttachmentsProvider>
+        <MessageInput chatroomId="room-opened-on-touch-with-request" />
+      </AttachmentsProvider>
+    );
+    expect(screen.getByRole('textbox')).not.toHaveFocus();
+    // Mount drained the request, so it cannot leak into a later mount.
+    expect(takePendingComposerFocus()).toBe(false);
   });
 });
