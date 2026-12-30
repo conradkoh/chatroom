@@ -286,4 +286,21 @@ describe('useNotificationBlockedReason', () => {
 
     expect(requestPermission).not.toHaveBeenCalled();
   });
+
+  it('stops requesting permission on a gesture after unmount', async () => {
+    const { requestPermission } = stubNotification('default', vi.fn().mockResolvedValue('default'));
+    stubServiceWorker({ postMessage: vi.fn() });
+    const useNotificationBlockedReason = await loadHook();
+
+    const { unmount } = renderHook(() => useNotificationBlockedReason());
+    await act(async () => {});
+    expect(requestPermission).toHaveBeenCalledTimes(1);
+
+    unmount();
+    act(() => {
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    });
+
+    expect(requestPermission).toHaveBeenCalledTimes(1);
+  });
 });

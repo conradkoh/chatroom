@@ -510,6 +510,28 @@ describe('GlobalNotificationListener', () => {
     expect(oscillatorStart).not.toHaveBeenCalled();
   });
 
+  it('does not notify for a handoff marker equal to page start', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [];
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+      { chatroomId: MAIN_ID, hasUnread: false, hasUnreadHandoff: false },
+    ];
+
+    const { rerender } = renderListener();
+
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+      {
+        chatroomId: MAIN_ID,
+        hasUnread: true,
+        hasUnreadHandoff: true,
+        handoffEventAt: PAGE_STARTED_AT,
+      },
+    ];
+    rerenderListener(rerender);
+
+    expect(swPostMessage).not.toHaveBeenCalled();
+    expect(oscillatorStart).not.toHaveBeenCalled();
+  });
+
   it('notifies and plays the sound on a visible tab, including the open room', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [];
     sessionQueryMocks['chatrooms:listUnreadStatus'] = [
