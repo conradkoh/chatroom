@@ -524,6 +524,7 @@ export default defineSchema({
     runSkipReason: v.optional(ephemeralRunSkipReasonValidator),
     /** The user-authored first message stored with the create call. Cleared on settle. */
     firstMessageContent: v.optional(v.string()),
+    firstMessageCodesketches: v.optional(v.array(codeSketchSnapshotValidator)),
     /**
      * Pending first-message marker. Set with the content on create. Cleared by
      * the one dispatch or the one skip. Independent of `runRequestedAt`.

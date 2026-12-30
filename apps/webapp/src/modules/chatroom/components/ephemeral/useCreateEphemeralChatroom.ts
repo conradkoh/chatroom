@@ -9,6 +9,7 @@ export interface CreateEphemeralChatroomArgs {
   idempotencyKey: string;
   /** The child's first user message. Absent means no first message. */
   firstMessage?: string;
+  attachedCodeSketchDraftIds?: Id<'chatroom_codesketchDrafts'>[];
 }
 
 /**
@@ -54,12 +55,13 @@ export function useCreateEphemeralChatroom({
   create,
   newIdempotencyKey: makeKey = newIdempotencyKey,
 }: UseCreateEphemeralChatroomInput): (
-  firstMessage?: string
+  firstMessage?: string,
+  attachedCodeSketchDraftIds?: Id<'chatroom_codesketchDrafts'>[]
 ) => Promise<CreateEphemeralChatroomOutcome> {
   const pending = useRef(false);
 
   return useCallback(
-    async (firstMessage?: string) => {
+    async (firstMessage, attachedCodeSketchDraftIds) => {
       if (pending.current) return { status: 'dropped' };
       pending.current = true;
       try {
@@ -67,6 +69,7 @@ export function useCreateEphemeralChatroom({
           parentChatroomId,
           idempotencyKey: makeKey(),
           ...(firstMessage === undefined ? {} : { firstMessage }),
+          ...(attachedCodeSketchDraftIds?.length ? { attachedCodeSketchDraftIds } : {}),
         });
         return { status: 'created', chatroomId };
       } catch {

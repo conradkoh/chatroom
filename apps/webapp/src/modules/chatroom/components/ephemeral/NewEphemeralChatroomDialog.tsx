@@ -26,7 +26,9 @@ import {
 import { useChatInputFileDrop } from '../../hooks/useChatInputFileDrop';
 import { formatFileReferenceFinal } from '../../triggers/fileReferenceQuery';
 import { WorkspaceUploadProgressList } from '../../workspace/components/WorkspaceUploadProgressList';
+import { AttachedCodeSketchChip } from '../../attachments/codesketch/AttachedCodeSketchChip';
 import { AttachmentSourcePicker } from '../composer/AttachmentSourcePicker';
+import { CodeSketchDialog } from '../composer/codesketch/CodeSketchDialog';
 import { SketchDialog } from '../composer/SketchDialog';
 import { measureTextareaContentHeightPx } from '../messageInputAutosize';
 import { ComposerAccessoryButton } from '../shared/ComposerAccessoryButton';
@@ -153,6 +155,8 @@ function NewEphemeralChatroomForm({
 }: NewEphemeralChatroomFormProps) {
   const [text, setText] = useState('');
   const [sketchOpen, setSketchOpen] = useState(false);
+  const [codeSketchOpen, setCodeSketchOpen] = useState(false);
+  const [attachedSketches, setAttachedSketches] = useState<{ id: string; name: string; fileCount: number; contentChars: number }[]>([]);
   const { feedback, error: showError, clear: clearFeedback } = useFeedback();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const createEphemeralChatroom = useSessionMutation(api.chatrooms.createEphemeralChatroom);
@@ -213,7 +217,10 @@ function NewEphemeralChatroomForm({
     setBusy(true);
     const trimmed = text.trim();
     // Every create opens the new child at once; the first message arrives when setup is ready.
-    const outcome = await createChild(trimmed === '' ? undefined : trimmed);
+    const outcome = await createChild(
+      trimmed === '' ? undefined : trimmed,
+      attachedSketches.map((s) => s.id as Id<'chatroom_codesketchDrafts'>)
+    );
     if (outcome.status === 'created') {
       onCreated(outcome.chatroomId);
       return;
@@ -223,7 +230,7 @@ function NewEphemeralChatroomForm({
       setBusy(false);
       showError(CREATE_FAILED_COPY);
     }
-  }, [canSubmit, clearFeedback, createChild, onCreated, setBusy, showError, text]);
+  }, [attachedSketches, canSubmit, clearFeedback, createChild, onCreated, setBusy, showError, text]);
 
   /** Dismissing a failed job also removes its reference text, so the message keeps no dead path. */
   const handleDismissUpload = useCallback(
@@ -285,6 +292,21 @@ function NewEphemeralChatroomForm({
           <WorkspaceUploadProgressList jobs={uploadJobs} embedded onDismiss={handleDismissUpload} />
         </div>
 
+        {attachedSketches.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {attachedSketches.map((s) => (
+              <AttachedCodeSketchChip
+                key={s.id}
+                mode="editable"
+                name={s.name}
+                fileCount={s.fileCount}
+                contentChars={s.contentChars}
+                onRemove={() => setAttachedSketches((prev) => prev.filter((x) => x.id !== s.id))}
+              />
+            ))}
+          </div>
+        ) : null}
+
         <div className="flex items-center gap-1.5">
           <input
             ref={fileInputRef}
@@ -299,6 +321,7 @@ function NewEphemeralChatroomForm({
             disabled={busy}
             onPickFile={handleAttachClick}
             onPickSketch={() => setSketchOpen(true)}
+            onPickCodeSketch={() => setCodeSketchOpen(true)}
             trigger={
               <ComposerAccessoryButton
                 aria-label={NEW_EPHEMERAL_CHATROOM_DIALOG.attachAriaLabel}
@@ -314,6 +337,15 @@ function NewEphemeralChatroomForm({
             open={sketchOpen}
             onOpenChange={setSketchOpen}
             onSave={(file) => attachFiles([file])}
+          />
+          <CodeSketchDialog
+            open={codeSketchOpen}
+            onOpenChange={setCodeSketchOpen}
+            onAttach={(d) => {
+              if (attachedSketches.some((s) => s.id === d.id)) return false;
+              setAttachedSketches((prev) => [...prev, d]);
+              return true;
+            }}
           />
         </div>
 
