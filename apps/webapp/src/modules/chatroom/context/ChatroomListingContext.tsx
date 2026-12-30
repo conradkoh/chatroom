@@ -189,7 +189,7 @@ function useMainListingValue(): MainListingValue {
     return new Map(unreadStatus.map((u) => [u.chatroomId, u.hasUnreadHandoff ?? false]));
   }, [unreadStatus]);
 
-  // Last completed handoff event time per chatroom, for the notification targets.
+  // Last done event time per chatroom, for the notification targets.
   const handoffEventAtByChatroomId = useMemo<Map<string, number> | undefined>(() => {
     if (unreadStatus === undefined) return undefined;
     const byId = new Map<string, number>();
