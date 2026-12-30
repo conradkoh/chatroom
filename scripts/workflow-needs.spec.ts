@@ -94,6 +94,58 @@ function repoJobNeeds(file: string, job: string): string[] {
   return normalizeNeeds(asRecord(readRepoWorkflowJobs(file)[job])?.needs);
 }
 
+/** Reads one job record from a checked-in workflow, or an empty record. */
+function repoJobRecord(file: string, job: string): WorkflowRecord {
+  return asRecord(readRepoWorkflowJobs(file)[job]) ?? {};
+}
+
+/** Returns the string-valued `env` entries for one job in one checked-in workflow. */
+function repoJobEnv(file: string, job: string): Record<string, string> {
+  const env = asRecord(repoJobRecord(file, job).env);
+  const result: Record<string, string> = {};
+  if (!env) {
+    return result;
+  }
+  for (const [name, value] of Object.entries(env)) {
+    if (typeof value === 'string') {
+      result[name] = value;
+    }
+  }
+  return result;
+}
+
+/** Returns the `uses` actions of one job's steps, in step order. */
+function repoJobStepUses(file: string, job: string): string[] {
+  const steps = repoJobRecord(file, job).steps;
+  if (!Array.isArray(steps)) {
+    return [];
+  }
+  const uses: string[] = [];
+  for (const step of steps) {
+    const used = asRecord(step)?.uses;
+    if (typeof used === 'string') {
+      uses.push(used);
+    }
+  }
+  return uses;
+}
+
+/** Returns the `run` commands of one job's steps, in step order. */
+function repoJobStepRuns(file: string, job: string): string[] {
+  const steps = repoJobRecord(file, job).steps;
+  if (!Array.isArray(steps)) {
+    return [];
+  }
+  const runs: string[] = [];
+  for (const step of steps) {
+    const run = asRecord(step)?.run;
+    if (typeof run === 'string') {
+      runs.push(run);
+    }
+  }
+  return runs;
+}
+
 describe('normalizeNeeds', () => {
   it('accepts both the string and list forms GitHub allows', () => {
     expect(normalizeNeeds('tests')).toEqual(['tests']);
@@ -170,5 +222,102 @@ describe('deploy-prod workflow wiring', () => {
 
   it('keeps migrate behind a successful deploy_backend', () => {
     expect(repoJobNeeds('deploy-prod.yml', 'migrate')).toEqual(['deploy_backend']);
+  });
+
+  it('builds the webapp in parallel without waiting for any job', () => {
+    // build_frontend has no `needs`, so it never waits on tests or any other job.
+    expect(repoJobNeeds('deploy-prod.yml', 'build_frontend')).toEqual([]);
+    expect(Object.keys(readRepoWorkflowJobs('deploy-prod.yml'))).not.toContain('deploy_webapp');
+  });
+
+  it('deploys the webapp only after build_frontend, deploy_backend, and migrate', () => {
+    // deploy_frontend needs all three. The always() condition below decides
+    // from their results whether the deploy may run.
+    expect(repoJobNeeds('deploy-prod.yml', 'deploy_frontend')).toEqual([
+      'deploy_backend',
+      'migrate',
+      'build_frontend',
+    ]);
+  });
+
+  // The exact `needs` lists above also prove that no deploy or build job needs
+  // `tests`: deploy_backend needs nothing, migrate needs only deploy_backend,
+  // build_frontend needs nothing, and deploy_frontend needs only the three
+  // jobs above.
+
+  it('deploys after a successful migrate, or after migrate and deploy_backend were both skipped', () => {
+    // Truth table for the deploy_frontend `if`:
+    // - push or deploy_backend=true, migrate success ....... deploy runs
+    // - deploy_backend=false (both skipped by operator) ... deploy runs
+    // - deploy_backend failed (migrate skipped) ........... deploy blocked
+    // - migrate failed .................................... deploy blocked
+    // - build_frontend not successful ..................... deploy blocked
+    const jobIf = repoJobRecord('deploy-prod.yml', 'deploy_frontend').if;
+    const normalized = (typeof jobIf === 'string' ? jobIf : '').replace(/\s+/g, ' ').trim();
+    expect(normalized).toBe(
+      "${{ always() && needs.build_frontend.result == 'success' && " +
+        "( needs.migrate.result == 'success' || " +
+        "(needs.deploy_backend.result == 'skipped' && needs.migrate.result == 'skipped') ) }}"
+    );
+  });
+
+  it('passes non-sensitive Vercel values from vars and only the token from secrets to the build job', () => {
+    // A typo here surfaces only as a missing-configuration failure in CI, so
+    // pin the exact names and sources.
+    expect(repoJobEnv('deploy-prod.yml', 'build_frontend')).toEqual({
+      VERCEL_ORG_ID: '${{ vars.VERCEL_TEAM_ID }}',
+      VERCEL_PROJECT_ID: '${{ vars.VERCEL_PROJECT_ID }}',
+      VERCEL_TOKEN: '${{ secrets.VERCEL_TOKEN }}',
+      NEXT_PUBLIC_CONVEX_URL: '${{ vars.NEXT_PUBLIC_CONVEX_URL }}',
+      VERCEL_USER_EMAIL: '${{ vars.VERCEL_USER_EMAIL }}',
+    });
+  });
+
+  it('passes non-sensitive Vercel values from vars and only the token from secrets to the deploy job', () => {
+    expect(repoJobEnv('deploy-prod.yml', 'deploy_frontend')).toEqual({
+      VERCEL_ORG_ID: '${{ vars.VERCEL_TEAM_ID }}',
+      VERCEL_PROJECT_ID: '${{ vars.VERCEL_PROJECT_ID }}',
+      VERCEL_TOKEN: '${{ secrets.VERCEL_TOKEN }}',
+      VERCEL_USER_EMAIL: '${{ vars.VERCEL_USER_EMAIL }}',
+    });
+  });
+
+  it('checks every frontend configuration value before any build step runs', () => {
+    const [firstRun] = repoJobStepRuns('deploy-prod.yml', 'build_frontend');
+    expect(firstRun).toContain('missing+=(VERCEL_TEAM_ID)');
+    expect(firstRun).toContain('missing+=(VERCEL_PROJECT_ID)');
+    expect(firstRun).toContain('missing+=(VERCEL_TOKEN)');
+    expect(firstRun).toContain('missing+=(NEXT_PUBLIC_CONVEX_URL)');
+    expect(firstRun).toContain('missing+=(VERCEL_USER_EMAIL)');
+    expect(firstRun).toContain('exit 1');
+  });
+
+  it('builds prebuilt Vercel artifacts and uploads them for the deploy job', () => {
+    const runs = repoJobStepRuns('deploy-prod.yml', 'build_frontend');
+    expect(runs.some((run) => run.includes('vercel build --prod'))).toBe(true);
+    expect(runs.some((run) => run.includes('--output .vercel/output'))).toBe(true);
+    expect(runs.some((run) => run.includes('vercel-prebuilt.tgz'))).toBe(true);
+    expect(repoJobStepUses('deploy-prod.yml', 'build_frontend')).toContain(
+      'actions/upload-artifact@v4'
+    );
+  });
+
+  it('downloads the prebuilt artifacts and deploys them to Vercel production', () => {
+    expect(repoJobStepUses('deploy-prod.yml', 'deploy_frontend')).toContain(
+      'actions/download-artifact@v4'
+    );
+    const runs = repoJobStepRuns('deploy-prod.yml', 'deploy_frontend');
+    expect(runs.some((run) => run.includes('tar -xzf vercel-prebuilt.tgz'))).toBe(true);
+    expect(runs.some((run) => run.includes('vercel deploy --prebuilt --prod'))).toBe(true);
+    // The old server-side deploy is gone: no plain `vercel deploy --prod` run.
+    expect(runs.some((run) => run.includes('vercel deploy --prod'))).toBe(false);
+  });
+
+  it('rewrites the latest commit author email for Vercel before deploying', () => {
+    // Preserved from upstream's deploy_frontend. The build job already fails
+    // fast when VERCEL_USER_EMAIL is missing, so the rewrite never runs empty.
+    const runs = repoJobStepRuns('deploy-prod.yml', 'deploy_frontend');
+    expect(runs.some((run) => run.includes('git commit --amend'))).toBe(true);
+    expect(runs.some((run) => run.includes('VERCEL_USER_EMAIL'))).toBe(true);
   });
 });
