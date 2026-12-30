@@ -34,12 +34,15 @@ interface ChatroomSwitcherVirtualizedListProps {
   rows: ChatroomSwitcherRow[];
   onSelect: (chatroomId: string) => void;
   scrollResetKey?: string;
+  /** While a search is active, child rows render flush; the child icon and indentation imply a hierarchy the filtered list does not show. */
+  isSearching: boolean;
 }
 
 export function ChatroomSwitcherVirtualizedList({
   rows,
   onSelect,
   scrollResetKey,
+  isSearching,
 }: ChatroomSwitcherVirtualizedListProps) {
   const estimateSize = useCallback((_index: number, row: ChatroomSwitcherRow) => {
     if (row.type === 'heading') return CHATROOM_SWITCHER_HEADING_ROW_HEIGHT;
@@ -62,12 +65,14 @@ export function ChatroomSwitcherVirtualizedList({
         );
       }
       if (row.type === 'child') {
-        return <ChatroomSwitcherChildItem row={row} onSelect={onSelect} />;
+        return (
+          <ChatroomSwitcherChildItem row={row} onSelect={onSelect} isSearching={isSearching} />
+        );
       }
       const chatroom = row.chatroom;
       return <ChatroomSwitcherItem chatroom={chatroom} onSelect={onSelect} />;
     },
-    [onSelect]
+    [onSelect, isSearching]
   );
 
   return (
@@ -149,9 +154,11 @@ function ChatroomSwitcherItem({
 function ChatroomSwitcherChildItem({
   row,
   onSelect,
+  isSearching,
 }: {
   row: Extract<ChatroomSwitcherRow, { type: 'child' }>;
   onSelect: (chatroomId: string) => void;
+  isSearching: boolean;
 }) {
   const { child } = row;
   const { status } = useChatroomStatus(child.chatroomId);
@@ -169,11 +176,7 @@ function ChatroomSwitcherChildItem({
       style={{ height }}
     >
       <span className={model.indicatorClassName} />
-      <CornerDownRight
-        size={12}
-        aria-hidden
-        className="ml-4 size-3 flex-shrink-0 text-chatroom-text-muted"
-      />
+      <ChatroomSwitcherChildPrefix isSearching={isSearching} />
       <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
         <span className="min-w-0 truncate text-xs font-bold uppercase leading-4 tracking-wide text-chatroom-text-primary">
           {name}
@@ -189,6 +192,18 @@ function ChatroomSwitcherChildItem({
       )}
       {child.hasUnread && <span className="w-1.5 h-1.5 bg-chatroom-accent flex-shrink-0" />}
     </CommandItem>
+  );
+}
+
+/** The child glyph and its indentation show only outside a search; a filtered list has no hierarchy to show. */
+function ChatroomSwitcherChildPrefix({ isSearching }: { isSearching: boolean }) {
+  if (isSearching) return null;
+  return (
+    <CornerDownRight
+      size={12}
+      aria-hidden
+      className="ml-4 size-3 flex-shrink-0 text-chatroom-text-muted"
+    />
   );
 }
 

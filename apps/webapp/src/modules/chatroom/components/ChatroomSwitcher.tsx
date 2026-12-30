@@ -228,6 +228,7 @@ export function ChatroomSwitcher() {
                 rows={rows}
                 onSelect={handleSelect}
                 scrollResetKey={searchValue}
+                isSearching={isSearching}
               />
             )}
           </CommandList>
