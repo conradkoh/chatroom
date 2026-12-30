@@ -490,7 +490,9 @@ describe('EphemeralChildRow', () => {
     renderRow({ phase: 'ready' }, { status: status() });
     fireEvent.click(screen.getByRole('button', { name: 'Restart agents' }));
     await waitFor(() =>
-      expect(screen.getByTestId('ephemeral-child-feedback')).toHaveTextContent('Host is offline')
+      expect(screen.getByTestId('ephemeral-child-feedback')).toHaveTextContent(
+        'Failed to restart agents'
+      )
     );
     expect(SESSION_MUTATIONS.requestChatroomAgentOperation).toHaveBeenCalledWith({
       chatroomId: 'child-1',
