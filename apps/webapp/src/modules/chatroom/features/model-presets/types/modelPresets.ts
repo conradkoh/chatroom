@@ -7,6 +7,7 @@
  */
 
 import type { api } from '@workspace/backend/convex/_generated/api';
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import type { FunctionReturnType } from 'convex/server';
 
 export type AgentModelPresetListResult = FunctionReturnType<
@@ -36,3 +37,27 @@ export type AgentModelPresetSlotResult = Extract<
 
 export type AssignmentToken = { teamStructureId: string; updatedAt: number };
 export type AgentModelPresetLimitValues = AgentModelPresetListResult['limits'];
+
+export type AgentModelPresetEditorSeedsResult = FunctionReturnType<
+  typeof api.agentModelPresets.getAgentModelPresetEditorSeeds
+>;
+/** One editor row, seeded per active team role in team order. */
+export interface PresetEditorSeedRow {
+  role: string;
+  agentType: 'remote' | 'custom';
+  agentHarness: string;
+  model: string;
+}
+
+/** One submitted preset entry. Remote rows only, in team role order. */
+export interface PresetEditorEntry {
+  role: string;
+  agentHarness: string;
+  model: string;
+}
+
+/** The pinned edit target: the seeded preset identity and its revision. */
+export type PresetEditTarget = {
+  presetId: Id<'chatroom_agentModelPresets'>;
+  expectedUpdatedAt: number;
+};
