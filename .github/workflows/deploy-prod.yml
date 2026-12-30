@@ -268,12 +268,12 @@ jobs:
       - name: Build Vercel production artifacts
         run: >-
           pnpm exec vercel build --prod --yes --non-interactive
-          --project "$VERCEL_PROJECT_ID" --output .vercel/output
+          --project "$VERCEL_PROJECT_ID"
 
       - name: Package Vercel production artifacts
         run: >-
           tar --exclude=apps/webapp/.next/cache -czf vercel-prebuilt.tgz
-          .vercel/repo.json .vercel/output
+          .vercel/repo.json apps/webapp/.vercel/output
           apps/webapp/.vercel/project.json apps/webapp/.next
 
       - name: Upload Vercel production artifacts

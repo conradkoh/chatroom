@@ -295,7 +295,12 @@ describe('deploy-prod workflow wiring', () => {
   it('builds prebuilt Vercel artifacts and uploads them for the deploy job', () => {
     const runs = repoJobStepRuns('deploy-prod.yml', 'build_frontend');
     expect(runs.some((run) => run.includes('vercel build --prod'))).toBe(true);
-    expect(runs.some((run) => run.includes('--output .vercel/output'))).toBe(true);
+    // No --output override: the CLI default writes apps/webapp/.vercel/output,
+    // which is where `vercel deploy --prebuilt` looks (project root directory).
+    // Token-level check: 'apps/webapp/.vercel/output' contains '.vercel/output'.
+    const tokens = runs.flatMap((run) => run.split(/\s+/));
+    expect(tokens).not.toContain('--output');
+    expect(tokens).toContain('apps/webapp/.vercel/output');
     expect(runs.some((run) => run.includes('vercel-prebuilt.tgz'))).toBe(true);
     expect(repoJobStepUses('deploy-prod.yml', 'build_frontend')).toContain(
       'actions/upload-artifact@v4'
