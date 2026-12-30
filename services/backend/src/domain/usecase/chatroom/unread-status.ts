@@ -6,10 +6,13 @@
  *
  * This eliminates the N+1 message scan pattern in listUnreadStatus.
  *
- * The handoff notification has three states on the owner's row:
- * - `hasUnread: true, hasUnreadHandoff: true`: notify now.
- * - `hasUnread: true, hasPendingHandoff: true`: handoff written, wait for an empty work queue.
- * - `hasUnread: false`: read; nothing to notify.
+ * The owner's row records the handoff notification state:
+ * - `hasPendingHandoff: true`: handoff written with work remaining; wait for an empty work queue.
+ * - `hasUnread: true, hasUnreadHandoff: true`: completed handoff; notify now.
+ * - `hasUnread: false` with no pending handoff: read; nothing to notify.
+ *
+ * A read action clears `hasUnread` and `hasUnreadHandoff` only. It keeps
+ * `hasPendingHandoff`, so a read room still resolves its undelivered handoff.
  *
  * Each completed handoff-to-user also advances `handoffEventAt`, the per-chatroom
  * event marker the client compares with page start. The marker strictly increases
