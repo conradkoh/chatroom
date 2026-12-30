@@ -187,7 +187,9 @@ jobs:
   # production frontend builds no longer depend on Vercel's GitHub
   # integration. build_frontend has no `needs`, so it runs in parallel with
   # tests and deploy_backend and is not gated by tests; deploy_frontend is
-  # the job that waits for the backend sequence before deploying.
+  # the job that waits for the backend sequence before deploying. The
+  # repository variable is named VERCEL_TEAM_ID, but both frontend jobs map
+  # it to VERCEL_ORG_ID because the Vercel CLI reads that env name.
   build_frontend:
     if: github.event_name != 'workflow_dispatch' || inputs.deploy_frontend
     runs-on: ubuntu-latest
