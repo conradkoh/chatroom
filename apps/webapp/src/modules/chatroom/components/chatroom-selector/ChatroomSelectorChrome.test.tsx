@@ -23,6 +23,15 @@ vi.mock('../../features/new-chatroom/NewChatroomWizard', () => ({
   NewChatroomWizard: () => null,
 }));
 
+vi.mock('@/hooks/useConnectedMachines', () => ({
+  useConnectedMachines: () => ({
+    machines: [{ machineId: 'machine-1', hostname: 'desk' }],
+    connectedMachines: [{ machineId: 'machine-1', hostname: 'desk' }],
+    connectedMachineIds: new Set<string>(['machine-1']),
+    isLoading: false,
+  }),
+}));
+
 describe('ChatroomSelectorHeader', () => {
   it('shows only the + New action, with no import entry point', () => {
     render(<ChatroomSelectorHeader onCreate={vi.fn()} />);
