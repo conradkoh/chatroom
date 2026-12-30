@@ -287,6 +287,37 @@ describe('useNotificationBlockedReason', () => {
     expect(requestPermission).not.toHaveBeenCalled();
   });
 
+  it('does not show the earlier outcome when the notice remounts', async () => {
+    stubNotification('default', vi.fn().mockResolvedValue('default'));
+    stubServiceWorker({ postMessage: vi.fn() });
+    const useNotificationBlockedReason = await loadHook();
+
+    const first = renderHook(() => useNotificationBlockedReason());
+    await act(async () => {});
+    await act(async () => {
+      first.result.current.requestPermission();
+    });
+    expect(first.result.current).toEqual({
+      reason: 'permission-default',
+      isRequesting: false,
+      outcome: 'default',
+      requestPermission: expect.any(Function),
+    });
+
+    first.unmount();
+
+    const second = renderHook(() => useNotificationBlockedReason());
+    expect(second.result.current.outcome).toBe('none');
+
+    await act(async () => {});
+    expect(second.result.current).toEqual({
+      reason: 'permission-default',
+      isRequesting: false,
+      outcome: 'none',
+      requestPermission: expect.any(Function),
+    });
+  });
+
   it('stops requesting permission on a gesture after unmount', async () => {
     const { requestPermission } = stubNotification('default', vi.fn().mockResolvedValue('default'));
     stubServiceWorker({ postMessage: vi.fn() });

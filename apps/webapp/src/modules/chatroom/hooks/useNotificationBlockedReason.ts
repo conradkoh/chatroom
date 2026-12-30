@@ -29,6 +29,8 @@ let snapshot: NotificationBlockedState = RESTING_STATE;
 let isRequesting = false;
 let outcome: RequestOutcome = 'none';
 let windowFallbackFailed = false;
+/** Increments when the store tears down, so an in-flight request cannot write back. */
+let storeEpoch = 0;
 let teardown: (() => void) | null = null;
 const listeners = new Set<() => void>();
 
@@ -89,11 +91,13 @@ function requestFromBrowser(finish: (result: RequestOutcome) => void): void {
 function runPermissionRequest(recordOutcome: boolean): void {
   if (!hasNotificationApi() || isRequesting) return;
 
+  const epoch = storeEpoch;
   isRequesting = true;
   if (recordOutcome) outcome = 'none';
   publish();
 
   requestFromBrowser((result) => {
+    if (epoch !== storeEpoch) return;
     isRequesting = false;
     if (recordOutcome) outcome = result;
     publish();
@@ -197,6 +201,14 @@ function startStore(): () => void {
   };
 }
 
+/** Clears the transient state so a later mount does not show a stale outcome. */
+function resetTransientState(): void {
+  storeEpoch += 1;
+  isRequesting = false;
+  outcome = 'none';
+  snapshot = RESTING_STATE;
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   if (teardown === null) {
@@ -208,6 +220,7 @@ function subscribe(listener: () => void): () => void {
     if (listeners.size === 0 && teardown !== null) {
       teardown();
       teardown = null;
+      resetTransientState();
     }
   };
 }
