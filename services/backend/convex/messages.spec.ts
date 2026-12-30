@@ -548,6 +548,60 @@ describe('_sendMessageHandler — queued user message routing', () => {
     }
   });
 
+  test('a user message wake keeps the saved launch models', async () => {
+    vi.useFakeTimers();
+    try {
+      const { sessionId } = await createTestSession('msg-wake-keeps-saved-models');
+      const chatroomId = await createChatroom(sessionId);
+      const machineId = 'msg-wake-keeps-saved-models-machine';
+      await t.mutation(api.machines.register, {
+        sessionId,
+        machineId,
+        hostname: 'test-host',
+        os: 'linux',
+        availableHarnesses: ['opencode-sdk'],
+      });
+      const workspaceId = await registerPrimaryWorkspace(
+        sessionId,
+        chatroomId,
+        machineId,
+        '/tmp/test'
+      );
+      await saveRoleConfig(sessionId, chatroomId, workspaceId, machineId, 'planner');
+      await saveRoleConfig(sessionId, chatroomId, workspaceId, machineId, 'builder');
+
+      await t.mutation(api.messages.sendMessage, {
+        sessionId,
+        chatroomId,
+        senderRole: 'user',
+        content: 'send with current',
+        type: 'message',
+      });
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+      const wakes = await wakeCommands(machineId);
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]?.command).toMatchObject({
+        type: 'agent_wake',
+        chatroomId,
+        workingDir: '/tmp/test',
+      });
+      // The wake never rewrites the saved configuration; the daemon starts from
+      // its applied configuration stream.
+      const launchModels = await t.run(async (ctx) => {
+        const rows = await ctx.db
+          .query('chatroom_agentLastSentLaunchRequests')
+          .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+          .collect();
+        return rows.map((row) => row.model);
+      });
+      expect(launchModels).toHaveLength(2);
+      expect(launchModels.every((model) => model === TEST_MODEL_OPENCODE)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('first user message (no active tasks) → stored in chatroom_messages, task.sourceMessageId set', async () => {
     const { sessionId } = await createTestSession('msg-route-1');
     const chatroomId = await createChatroom(sessionId);
