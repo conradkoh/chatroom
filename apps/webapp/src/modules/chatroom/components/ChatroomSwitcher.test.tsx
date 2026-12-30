@@ -365,6 +365,7 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
 
     const childOption = screen.getAllByRole('option')[1];
     expect(childOption.style.height).toBe('32px');
+    expect(childOption.querySelector('svg.lucide-corner-down-right')).not.toBeNull();
     expect(childOption.querySelector('.ml-4')).not.toBeNull();
     expect(childOption.querySelector('.text-xs')?.textContent).toBe('chr-alpha-2 copy');
   });
@@ -455,6 +456,18 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
     const childOption = screen.getAllByRole('option')[1]!;
     expect(childOption.querySelector('svg.lucide-corner-down-right')).toBeNull();
     expect(childOption.querySelector('.ml-4')).toBeNull();
+  });
+
+  it('shows the child icon and indentation when the search text is only whitespace', () => {
+    ({ unmount } = renderSwitcher());
+    cmdK();
+
+    fireEvent.change(commandInput(), { target: { value: '   ' } });
+
+    expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-2', 'chr-beta']);
+    const childOption = screen.getAllByRole('option')[1]!;
+    expect(childOption.querySelector('svg.lucide-corner-down-right')).not.toBeNull();
+    expect(childOption.querySelector('.ml-4')).not.toBeNull();
   });
 
   it('lists preparing, starting and failed child rows at 32px with the glyph and word', () => {
