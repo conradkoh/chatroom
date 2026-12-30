@@ -5,7 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChatroomSelector } from './ChatroomSelector';
 import type { ChatroomWithStatus } from '../context/ChatroomListingContext';
 
+import type { UseConnectedMachinesResult } from '@/hooks/useConnectedMachines';
 import { getDaemonStartCommand } from '@/lib/environment';
+import type { UserMachine } from '@/modules/chatroom/types/machine';
 
 const mocks = vi.hoisted(() => ({
   push: vi.fn(),
@@ -22,14 +24,37 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-const machinesMock = vi.hoisted(() => ({
-  current: {
-    machines: [{ machineId: 'machine-1', hostname: 'desk' }] as unknown[],
-    connectedMachines: [{ machineId: 'machine-1', hostname: 'desk' }] as unknown[],
-    connectedMachineIds: new Set<string>(['machine-1']),
-    isLoading: false,
-  },
-}));
+const machinesMock = vi.hoisted(() => {
+  const deskMachine: UserMachine = {
+    machineId: 'machine-1',
+    hostname: 'desk',
+    os: 'darwin',
+    registeredAt: 1,
+  };
+  // Derives connectedMachines from machines and connected ids, so fixtures cannot disagree.
+  function buildResult(overrides?: {
+    machines?: UserMachine[];
+    connectedMachineIds?: ReadonlySet<string>;
+    isLoading?: boolean;
+  }): UseConnectedMachinesResult {
+    const machines = overrides?.machines ?? [];
+    const connectedMachineIds = overrides?.connectedMachineIds ?? new Set<string>();
+    return {
+      machines,
+      connectedMachines: machines.filter((machine) => connectedMachineIds.has(machine.machineId)),
+      connectedMachineIds,
+      isLoading: overrides?.isLoading ?? false,
+    };
+  }
+  return {
+    deskMachine,
+    buildResult,
+    current: buildResult({
+      machines: [deskMachine],
+      connectedMachineIds: new Set<string>(['machine-1']),
+    }),
+  };
+});
 
 vi.mock('@/hooks/useConnectedMachines', () => ({
   useConnectedMachines: () => machinesMock.current,
@@ -113,39 +138,22 @@ function chatroom(id: string, name: string): ChatroomWithStatus {
 }
 
 function setConnectedMachine() {
-  machinesMock.current = {
-    machines: [{ machineId: 'machine-1', hostname: 'desk' }] as unknown[],
-    connectedMachines: [{ machineId: 'machine-1', hostname: 'desk' }] as unknown[],
+  machinesMock.current = machinesMock.buildResult({
+    machines: [machinesMock.deskMachine],
     connectedMachineIds: new Set<string>(['machine-1']),
-    isLoading: false,
-  };
+  });
 }
 
 function setNoMachine() {
-  machinesMock.current = {
-    machines: [] as unknown[],
-    connectedMachines: [] as unknown[],
-    connectedMachineIds: new Set<string>(),
-    isLoading: false,
-  };
+  machinesMock.current = machinesMock.buildResult();
 }
 
 function setRegisteredOfflineMachine() {
-  machinesMock.current = {
-    machines: [{ machineId: 'machine-1', hostname: 'desk' }] as unknown[],
-    connectedMachines: [] as unknown[],
-    connectedMachineIds: new Set<string>(),
-    isLoading: false,
-  };
+  machinesMock.current = machinesMock.buildResult({ machines: [machinesMock.deskMachine] });
 }
 
 function setMachinesLoading() {
-  machinesMock.current = {
-    machines: [] as unknown[],
-    connectedMachines: [] as unknown[],
-    connectedMachineIds: new Set<string>(),
-    isLoading: true,
-  };
+  machinesMock.current = machinesMock.buildResult({ isLoading: true });
 }
 
 beforeEach(() => {
@@ -199,8 +207,8 @@ describe('ChatroomSelector browser', () => {
     expect(screen.getByText('A machine is connected.')).toBeTruthy();
     expect(screen.queryByTestId('first-login-step1-command')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
-    const step2 = screen.getByRole('button', { name: 'Create New Chatroom' }) as HTMLButtonElement;
-    expect(step2.disabled).toBe(false);
+    const step2 = screen.getByRole('button', { name: 'Create New Chatroom' });
+    expect(step2).toBeEnabled();
     fireEvent.click(step2);
     expect(mocks.push).toHaveBeenCalledTimes(1);
     expect(mocks.push).toHaveBeenCalledWith('/app?create=true');
@@ -280,8 +288,8 @@ describe('ChatroomSelector first-login onboarding', () => {
       getDaemonStartCommand()
     );
     expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
-    const step2 = screen.getByRole('button', { name: 'Create New Chatroom' }) as HTMLButtonElement;
-    expect(step2.disabled).toBe(true);
+    const step2 = screen.getByRole('button', { name: 'Create New Chatroom' });
+    expect(step2).toBeDisabled();
     expect(screen.getByText('Connect a machine in Step 1 first.')).toBeTruthy();
     fireEvent.click(step2);
     expect(mocks.push).not.toHaveBeenCalled();
@@ -302,8 +310,8 @@ describe('ChatroomSelector first-login onboarding', () => {
     expect(screen.getByTestId('first-login-step1-command').textContent).toBe(
       getDaemonStartCommand()
     );
-    const step2 = screen.getByRole('button', { name: 'Create New Chatroom' }) as HTMLButtonElement;
-    expect(step2.disabled).toBe(true);
+    const step2 = screen.getByRole('button', { name: 'Create New Chatroom' });
+    expect(step2).toBeDisabled();
   });
 
   it('shows loading with no command, no done state, and no enabled Step 2 while machines load', () => {
@@ -314,8 +322,8 @@ describe('ChatroomSelector first-login onboarding', () => {
     expect(screen.getByText('Checking your machines...')).toBeTruthy();
     expect(screen.queryByTestId('first-login-step1-command')).toBeNull();
     expect(screen.queryByText('A machine is connected.')).toBeNull();
-    const step2 = screen.getByRole('button', { name: 'Create New Chatroom' }) as HTMLButtonElement;
-    expect(step2.disabled).toBe(true);
+    const step2 = screen.getByRole('button', { name: 'Create New Chatroom' });
+    expect(step2).toBeDisabled();
     expect(screen.getByText('Available once your machines finish loading.')).toBeTruthy();
     fireEvent.click(step2);
     expect(mocks.push).not.toHaveBeenCalled();
@@ -347,8 +355,8 @@ describe('ChatroomSelector first-login onboarding', () => {
 
     expect(screen.getByText('A machine is connected.')).toBeTruthy();
     expect(screen.queryByTestId('first-login-step1-command')).toBeNull();
-    const step2 = screen.getByRole('button', { name: 'Create New Chatroom' }) as HTMLButtonElement;
-    expect(step2.disabled).toBe(false);
+    const step2 = screen.getByRole('button', { name: 'Create New Chatroom' });
+    expect(step2).toBeEnabled();
   });
 
   it('keeps the Machines tab linking to /app/machines in the empty state', () => {

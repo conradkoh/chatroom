@@ -4,6 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { ChatroomSelectorHeader } from './ChatroomSelectorChrome';
 import { ChatroomSelector } from '../ChatroomSelector';
 
+import type { UseConnectedMachinesResult } from '@/hooks/useConnectedMachines';
+import type { UserMachine } from '@/modules/chatroom/types/machine';
+
 vi.mock('next/navigation', () => ({
   usePathname: () => '/app',
   useRouter: () => ({ push: vi.fn(), prefetch: vi.fn(), back: vi.fn() }),
@@ -24,12 +27,20 @@ vi.mock('../../features/new-chatroom/NewChatroomWizard', () => ({
 }));
 
 vi.mock('@/hooks/useConnectedMachines', () => ({
-  useConnectedMachines: () => ({
-    machines: [{ machineId: 'machine-1', hostname: 'desk' }],
-    connectedMachines: [{ machineId: 'machine-1', hostname: 'desk' }],
-    connectedMachineIds: new Set<string>(['machine-1']),
-    isLoading: false,
-  }),
+  useConnectedMachines: (): UseConnectedMachinesResult => {
+    const deskMachine: UserMachine = {
+      machineId: 'machine-1',
+      hostname: 'desk',
+      os: 'darwin',
+      registeredAt: 1,
+    };
+    return {
+      machines: [deskMachine],
+      connectedMachines: [deskMachine],
+      connectedMachineIds: new Set<string>(['machine-1']),
+      isLoading: false,
+    };
+  },
 }));
 
 describe('ChatroomSelectorHeader', () => {
