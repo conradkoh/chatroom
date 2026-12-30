@@ -95,6 +95,8 @@ export interface CreateAIGatewayOptions {
 export interface AIGatewayRuntime {
   start(): Promise<void>;
   stop(): Promise<void>;
+  /** Re-fetch the OpenCode catalog and rewrite the Pi gateway models file. Never rejects. */
+  refreshModelCatalog(): Promise<void>;
   getStatus(): GatewayStatusView;
   getRouting(): HarnessGatewayRouting | undefined;
   getPiModelsPath(): string;
@@ -595,6 +597,8 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
       abortAllKeyChecks();
       clearActiveRoutingIfOwned();
       token = undefined;
+      catalogPromise = undefined;
+      opencodeModels = [];
       setActiveAIGatewayAvailability({ ready: false, enabled: false });
       setStatus({ state: 'stopped' });
     })();
@@ -620,6 +624,62 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
       keyRotations: keyRotations.getView(),
       keyChecks: [...keyChecks.values()].map(cloneKeyCheck),
     };
+  }
+
+  function readyRuntimeTarget(): { handle: ProxyServerHandle; token: string } | undefined {
+    if (status.state !== 'ready' || !proxyHandle || !token) return undefined;
+    return { handle: proxyHandle, token };
+  }
+
+  function isSameRuntimeTarget(target: { handle: ProxyServerHandle; token: string }): boolean {
+    return status.state === 'ready' && proxyHandle === target.handle && token === target.token;
+  }
+
+  async function loadBundledPiModels(): Promise<PiGatewayModelDefinition[]> {
+    const loader = options.loadPiGatewayModelDefinitions ?? loadPiGatewayModelDefinitions;
+    try {
+      return await loader();
+    } catch (error) {
+      log(`[ai-gateway] Pi gateway model definitions failed: ${errorMessageOf(error)}`);
+      return [];
+    }
+  }
+
+  async function writePiModelsSafely(
+    routing: HarnessGatewayRouting,
+    gatewayModels: readonly PiGatewayModelDefinition[]
+  ): Promise<void> {
+    try {
+      await writePiGatewayModels({
+        userModelsPath: userPiModelsPath,
+        targetPath: piModelsPath,
+        routing,
+        gatewayModels,
+      });
+    } catch (error) {
+      log(`[ai-gateway] Pi gateway models file refresh failed: ${errorMessageOf(error)}`);
+    }
+  }
+
+  async function refreshModelCatalog(): Promise<void> {
+    const target = readyRuntimeTarget();
+    if (!target) return;
+    catalogPromise = undefined;
+    const catalog = await loadCatalog();
+    if (!isSameRuntimeTarget(target)) return;
+    syncActivation();
+    const gatewayModels = buildPiGatewayModelDefinitions({
+      liveModels: catalog.raw,
+      bundled: await loadBundledPiModels(),
+    });
+    if (gatewayModels.length === 0) {
+      log('[ai-gateway] AI Gateway Pi model definitions are unavailable.');
+      return;
+    }
+    await writePiModelsSafely(
+      { baseUrl: `http://127.0.0.1:${target.handle.port}`, token: target.token },
+      gatewayModels
+    );
   }
 
   function loadCatalog(): Promise<CatalogResult> {
@@ -817,6 +877,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
   return {
     start,
     stop,
+    refreshModelCatalog,
     getStatus,
     getRouting,
     getPiModelsPath: () => piModelsPath,
