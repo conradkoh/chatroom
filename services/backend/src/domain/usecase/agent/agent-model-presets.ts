@@ -544,6 +544,7 @@ async function buildEditorSeeds(
       (entry) => [entry.role.trim().toLowerCase(), entry] as const
     )
   );
+  const useStoredEntries = args.presetRow !== null && !args.seedFromCurrent;
   const seeds: AgentModelPresetEditorSeedRow[] = [];
   for (const member of remoteRoles(args.scope)) {
     const snapshot = await savedSnapshot(ctx, args.scope, {
@@ -552,7 +553,6 @@ async function buildEditorSeeds(
     });
     const agentType: AgentType =
       snapshot !== null && snapshot.agentType !== 'remote' ? 'custom' : 'remote';
-    const useStoredEntries = args.presetRow !== null && !args.seedFromCurrent;
     const source =
       agentType === 'custom'
         ? null
