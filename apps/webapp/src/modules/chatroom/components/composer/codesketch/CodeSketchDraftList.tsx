@@ -1,0 +1,213 @@
+'use client';
+
+import { api } from '@workspace/backend/convex/_generated/api';
+import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
+import { FileCode2, FilePlus2, RotateCw } from 'lucide-react';
+import { useState } from 'react';
+
+import { describeError } from '@/lib/errors';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
+
+export type CodeSketchDraftListProps = {
+  onOpen: (draftId: string) => void;
+};
+
+type DraftRow = {
+  _id: string;
+  name: string;
+  fileCount: number;
+  contentChars: number;
+  updatedAt: number;
+};
+
+function formatUpdated(ts: number): string {
+  return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
+  let drafts: DraftRow[] | undefined;
+  let queryError: unknown = null;
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    drafts = useSessionQuery(api.codesketches.listDrafts) as DraftRow[] | undefined;
+  } catch (error) {
+    queryError = error;
+  }
+  const createDraft = useSessionMutation(api.codesketches.createDraft);
+  const copyDraft = useSessionMutation(api.codesketches.copyDraft);
+  const deleteDraft = useSessionMutation(api.codesketches.deleteDraft);
+
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [rowBusy, setRowBusy] = useState<string | null>(null);
+  const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DraftRow | null>(null);
+  const [, setRetryNonce] = useState(0);
+
+  const handleNew = async () => {
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const result = await createDraft({});
+      onOpen(result.draftId);
+    } catch (error) {
+      setCreateError(describeError(error, { fallback: 'Could not create a sketch.' }).message);
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleCopy = async (draft: DraftRow) => {
+    setRowBusy(draft._id);
+    setRowError(null);
+    try {
+      const result = await copyDraft({ draftId: draft._id as Id<'chatroom_codesketchDrafts'> });
+      onOpen(result.draftId);
+    } catch (error) {
+      setRowError({
+        id: draft._id,
+        message: describeError(error, { fallback: 'Could not copy this draft.' }).message,
+      });
+    } finally {
+      setRowBusy(null);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    setRowBusy(target._id);
+    setRowError(null);
+    try {
+      await deleteDraft({ draftId: target._id as Id<'chatroom_codesketchDrafts'> });
+    } catch (error) {
+      setRowError({
+        id: target._id,
+        message: describeError(error, { fallback: 'Could not delete this draft.' }).message,
+      });
+    } finally {
+      setRowBusy(null);
+    }
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center justify-between border-b-2 border-chatroom-border px-4 py-2">
+        <h2 className="text-sm font-bold text-chatroom-text-primary">Your Codesketch drafts</h2>
+      </div>
+      <div className="shrink-0 px-4 py-2">
+        <Button className="h-9" disabled={creating} onClick={handleNew}>
+          <FilePlus2 size={14} aria-hidden /> {creating ? 'Creating…' : 'New sketch'}
+        </Button>
+        {createError ? (
+          <p role="alert" className="mt-2 text-xs text-chatroom-status-error">
+            {createError}
+          </p>
+        ) : null}
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {queryError ? (
+          <div className="flex flex-col items-center gap-2 p-8 text-center">
+            <p className="text-sm text-chatroom-text-primary">Could not load your Codesketch drafts.</p>
+            <p role="alert" className="text-xs text-chatroom-status-error">
+              {describeError(queryError, { fallback: 'Could not load your drafts.' }).message}
+            </p>
+            <Button variant="outline" size="xs" onClick={() => setRetryNonce((n) => n + 1)}>
+              <RotateCw size={12} aria-hidden /> Retry
+            </Button>
+          </div>
+        ) : drafts === undefined ? (
+          <div aria-label="Loading drafts">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="min-h-12 border-b border-chatroom-border px-3 py-2">
+                <div className="h-3 w-32 animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
+                <div className="mt-2 h-3 w-20 animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
+              </div>
+            ))}
+          </div>
+        ) : drafts.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 p-8 text-center">
+            <FileCode2 size={24} className="text-chatroom-text-muted" aria-hidden />
+            <p className="text-sm text-chatroom-text-primary">No Codesketch drafts yet.</p>
+            <Button className="h-9" disabled={creating} onClick={handleNew}>
+              <FilePlus2 size={14} aria-hidden /> New sketch
+            </Button>
+          </div>
+        ) : (
+          drafts.map((draft) => (
+            <div key={draft._id} className="border-b border-chatroom-border px-3 py-2">
+              <div className="flex min-w-0 items-baseline gap-2">
+                <span className="min-w-0 flex-1 truncate text-sm text-chatroom-text-primary">{draft.name}</span>
+                <span className="shrink-0 text-xs text-chatroom-text-muted">
+                  {draft.fileCount} {draft.fileCount === 1 ? 'file' : 'files'} · {draft.contentChars} chars
+                </span>
+              </div>
+              <p className="text-xs text-chatroom-text-muted">Updated {formatUpdated(draft.updatedAt)}</p>
+              {rowError?.id === draft._id ? (
+                <p role="alert" className="mt-1 text-xs text-chatroom-status-error">
+                  {rowError.message}
+                </p>
+              ) : null}
+              <div className="mt-1 flex gap-1">
+                <Button variant="ghost" size="xs" disabled={rowBusy === draft._id} onClick={() => onOpen(draft._id)}>
+                  Open
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  disabled={rowBusy === draft._id}
+                  onClick={() => void handleCopy(draft)}
+                >
+                  {rowBusy === draft._id ? 'Copying…' : 'Copy'}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className="text-chatroom-status-error"
+                  disabled={rowBusy === draft._id}
+                  onClick={() => setDeleteTarget(draft)}
+                >
+                  Delete
+                </Button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      <AlertDialog open={deleteTarget !== null} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {deleteTarget ? `Delete draft "${deleteTarget.name}"?` : 'Delete draft?'}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteTarget
+                ? deleteTarget.fileCount === 0
+                  ? 'This draft has no files. Deleting it removes the draft. Sent messages keep their copy.'
+                  : `This draft has ${deleteTarget.fileCount} ${deleteTarget.fileCount === 1 ? 'file' : 'files'} (${deleteTarget.contentChars} chars). Deleting it removes the draft. Sent messages keep their copy.`
+                : ''}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel autoFocus>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDelete}>Delete</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
