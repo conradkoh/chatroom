@@ -33,6 +33,7 @@ import {
   validateProposedWorkspaceAgentConfig,
   type AgentConfigReason,
   type FavoriteConfig,
+  type ProposedWorkspaceConfig,
   type SavedWorkspaceConfig,
 } from './resolve-workspace-agent-config';
 import { findTeamSwitchStop } from './team-switch-stop';
@@ -206,10 +207,7 @@ interface PlannedWrite {
   workspace: Doc<'chatroom_workspaces'>;
   machine: Doc<'chatroom_machines'>;
   favourite: FavoriteConfig;
-  proposed: Extract<
-    Awaited<ReturnType<typeof validateProposedWorkspaceAgentConfig>>,
-    { usable: true }
-  >;
+  proposed: Extract<ProposedWorkspaceConfig, { usable: true }>;
   target: Awaited<ReturnType<typeof buildAgentConfigTarget>>;
 }
 
