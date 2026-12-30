@@ -81,6 +81,19 @@ function findWorkflowNeedsErrors(root: string): WorkflowNeedsError[] {
   return errors;
 }
 
+/** Reads one checked-in workflow file from this repository. */
+function readRepoWorkflowJobs(file: string): WorkflowRecord {
+  const parsed: unknown = Bun.YAML.parse(
+    readFileSync(join(repoRoot, WORKFLOWS_DIRECTORY_RELATIVE_PATH, file), 'utf8')
+  );
+  return asRecord(asRecord(parsed)?.jobs) ?? {};
+}
+
+/** Returns the normalized `needs` list for one job in one checked-in workflow. */
+function repoJobNeeds(file: string, job: string): string[] {
+  return normalizeNeeds(asRecord(readRepoWorkflowJobs(file)[job])?.needs);
+}
+
 describe('normalizeNeeds', () => {
   it('accepts both the string and list forms GitHub allows', () => {
     expect(normalizeNeeds('tests')).toEqual(['tests']);
@@ -143,5 +156,15 @@ describe('findWorkflowNeedsErrors', () => {
 
   it('every needs reference in this repository resolves to a defined job', () => {
     expect(findWorkflowNeedsErrors(repoRoot)).toEqual([]);
+  });
+});
+
+describe('deploy-prod workflow wiring', () => {
+  it('runs deploy_backend without waiting for the tests job', () => {
+    expect(repoJobNeeds('deploy-prod.yml', 'deploy_backend')).not.toContain('tests');
+  });
+
+  it('keeps migrate behind a successful deploy_backend', () => {
+    expect(repoJobNeeds('deploy-prod.yml', 'migrate')).toEqual(['deploy_backend']);
   });
 });

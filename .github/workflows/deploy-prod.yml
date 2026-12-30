@@ -1,5 +1,9 @@
 name: Production Deployment
 
+# Deploy immediately on push to master. The tests job runs in parallel and
+# does not gate deployment: a test failure marks this run failed so the
+# problem stays visible, but it does not block deploy_backend or migrate.
+
 on:
   push:
     branches:
@@ -80,7 +84,7 @@ jobs:
           fi
 
           if [[ "$workspace_tests" == false && "$script_tests" == false ]]; then
-            echo "::notice::No applicable deployment tests found; test gate will succeed without running tests."
+            echo "::notice::No applicable test files found; the tests job will succeed without running tests."
           fi
 
       - name: Set up pnpm
@@ -108,7 +112,8 @@ jobs:
         run: pnpm test:scripts
 
   deploy_backend:
-    needs: tests
+    # No `needs`: deploy immediately, in parallel with the tests job.
+    # migrate still needs deploy_backend (deploy sequencing, not a test gate).
     if: github.event_name != 'workflow_dispatch' || inputs.deploy_backend
     runs-on: ubuntu-latest
     env:
