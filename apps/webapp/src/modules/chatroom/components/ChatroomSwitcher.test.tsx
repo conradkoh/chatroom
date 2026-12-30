@@ -88,9 +88,14 @@ type ChatroomFixture = {
   hasUnread: boolean;
   hasUnreadHandoff: boolean;
   sensitive: boolean;
+  branch?: string;
 };
 
-function chatroom(id: string, name: string): ChatroomFixture {
+function chatroom(
+  id: string,
+  name: string,
+  overrides: Partial<ChatroomFixture> = {}
+): ChatroomFixture {
   return {
     _id: id,
     _creationTime: 1,
@@ -103,6 +108,7 @@ function chatroom(id: string, name: string): ChatroomFixture {
     hasUnread: false,
     hasUnreadHandoff: false,
     sensitive: false,
+    ...overrides,
   };
 }
 
@@ -725,6 +731,126 @@ describe('ChatroomSwitcher branch labels', () => {
       'feat/invoices'
     );
     expect(option.style.height).toBe('46px');
+  });
+});
+
+describe('ChatroomSwitcher main item branch labels', () => {
+  let unmount: () => void;
+
+  beforeEach(() => {
+    resetContextManagedDialogsForTests();
+    mocks.push.mockClear();
+    mocks.currentChatroomId = null;
+    takePendingComposerFocus();
+    Element.prototype.scrollIntoView = vi.fn();
+    mocks.listing.statuses = new Map();
+    mocks.listing.activeEphemeralParentIds = new Set();
+    mocks.listing.childrenByParentId = new Map();
+  });
+
+  afterEach(() => {
+    unmount?.();
+    resetContextManagedDialogsForTests();
+  });
+
+  function renderItems(rooms: ChatroomFixture[]) {
+    mocks.listing.chatrooms = rooms;
+    ({ unmount } = renderSwitcher());
+    cmdK();
+  }
+
+  it('renders the branch under the main item name and makes the row 46 px', () => {
+    renderItems([chatroom('chr-alpha', 'Alpha', { branch: 'feat/invoices' })]);
+    const option = screen.getByRole('option', { name: 'Alpha' });
+
+    expect(option.style.height).toBe('46px');
+    const branch = within(option).getByTestId('chatroom-switcher-item-branch');
+    expect(branch).toHaveTextContent('feat/invoices');
+    expect(branch).toHaveClass('min-w-0', 'flex-1', 'truncate');
+
+    const line = branch.parentElement!;
+    expect(line).toHaveAttribute('aria-hidden', 'true');
+    expect(line).toHaveClass(
+      'flex',
+      'min-w-0',
+      'items-center',
+      'gap-1',
+      'leading-3',
+      'text-[9px]',
+      'font-mono',
+      'uppercase',
+      'tracking-wider',
+      'text-chatroom-text-secondary'
+    );
+    const stack = line.parentElement!;
+    expect(stack).toHaveClass('flex', 'min-w-0', 'flex-1', 'flex-col', 'justify-center', 'gap-0.5');
+    expect(stack.firstElementChild).toHaveTextContent('Alpha');
+    expect(stack.lastElementChild).toBe(line);
+
+    const icon = option.querySelector('svg.lucide-git-branch');
+    expect(icon).not.toBeNull();
+    expect(icon).toHaveClass('shrink-0', 'text-chatroom-text-muted');
+    expect(icon).toHaveAttribute('width', '10');
+    expect(icon).toHaveAttribute('height', '10');
+  });
+
+  it('keeps the 32 px row and no branch element without a branch', () => {
+    renderItems([chatroom('chr-alpha', 'Alpha')]);
+    const option = screen.getByRole('option', { name: 'Alpha' });
+
+    expect(option.style.height).toBe('32px');
+    expect(within(option).queryByTestId('chatroom-switcher-item-branch')).toBeNull();
+    expect(option.querySelector('svg.lucide-git-branch')).toBeNull();
+  });
+
+  it('masks a sensitive room and keeps the raw branch out of the option HTML', () => {
+    renderItems([chatroom('chr-alpha', 'Alpha', { branch: 'feat/invoices', sensitive: true })]);
+    const option = screen.getByRole('option', { name: 'Alpha' });
+
+    expect(within(option).getByTestId('chatroom-switcher-item-branch')).toHaveTextContent(
+      MASKED_BRANCH
+    );
+    expect(option.innerHTML).not.toContain('feat/invoices');
+  });
+
+  it('renders detached HEAD for a raw HEAD branch', () => {
+    renderItems([chatroom('chr-alpha', 'Alpha', { branch: 'HEAD' })]);
+    const option = screen.getByRole('option', { name: 'Alpha' });
+
+    expect(within(option).getByTestId('chatroom-switcher-item-branch')).toHaveTextContent(
+      'detached HEAD'
+    );
+  });
+
+  it('truncates a 90-character branch on one line and keeps the 46 px row', () => {
+    const long = `feat/${'a'.repeat(85)}`;
+    renderItems([chatroom('chr-alpha', 'Alpha', { branch: long })]);
+    const option = screen.getByRole('option', { name: 'Alpha' });
+
+    const branch = within(option).getByTestId('chatroom-switcher-item-branch');
+    expect(branch).toHaveTextContent(long);
+    expect(branch).toHaveClass('truncate');
+    expect(option.style.height).toBe('46px');
+  });
+
+  it('keeps the option accessible name free of the branch', () => {
+    renderItems([chatroom('chr-alpha', 'Alpha', { branch: 'feat/invoices' })]);
+
+    expect(screen.getByRole('option', { name: 'Alpha' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /invoices/i })).toBeNull();
+  });
+
+  it('finds a non-sensitive room by branch and excludes a sensitive room', () => {
+    renderItems([
+      chatroom('chr-open', 'Open room', { branch: 'feat/invoices' }),
+      chatroom('chr-secret', 'Secret room', { branch: 'feat/invoices', sensitive: true }),
+    ]);
+
+    fireEvent.change(commandInput(), { target: { value: 'invoices' } });
+    expect(optionValues()).toEqual(['chr-open']);
+
+    fireEvent.change(commandInput(), { target: { value: 'secret' } });
+    expect(optionValues()).toEqual(['chr-secret']);
   });
 });
 

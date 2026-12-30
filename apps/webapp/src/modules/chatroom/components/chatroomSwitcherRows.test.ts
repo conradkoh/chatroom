@@ -6,9 +6,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildChatroomSwitcherRows,
-  CHATROOM_SWITCHER_CHILD_BRANCH_ROW_HEIGHT,
+  CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT,
   CHATROOM_SWITCHER_ITEM_ROW_HEIGHT,
   getChatroomSwitcherChildRowHeight,
+  getChatroomSwitcherItemRowHeight,
   getChatroomSwitcherKeywords,
   getEphemeralChildSwitcherName,
   getOnlineChatroomIds,
@@ -178,6 +179,52 @@ describe('getChatroomSwitcherKeywords', () => {
   it('falls back to team name when chatroom has no name', () => {
     const chatroom = makeChatroom({ _id: 'c1', name: undefined, teamName: 'Acme' });
     expect(getChatroomSwitcherKeywords(chatroom)).toEqual(['Acme']);
+  });
+
+  it('appends the branch of a non-sensitive room', () => {
+    const chatroom = makeChatroom({
+      _id: 'c1',
+      name: 'Project Alpha',
+      teamName: 'Team',
+      branch: 'feat/invoices',
+      sensitive: false,
+    });
+    expect(getChatroomSwitcherKeywords(chatroom)).toEqual([
+      'Project Alpha',
+      'Team',
+      'feat/invoices',
+    ]);
+  });
+
+  it('appends detached HEAD for a raw HEAD branch', () => {
+    const chatroom = makeChatroom({
+      _id: 'c1',
+      name: 'Project Alpha',
+      teamName: 'Project Alpha',
+      branch: 'HEAD',
+    });
+    expect(getChatroomSwitcherKeywords(chatroom)).toEqual(['Project Alpha', 'detached HEAD']);
+  });
+
+  it('omits the branch of a sensitive room', () => {
+    const chatroom = makeChatroom({
+      _id: 'c1',
+      name: 'Project Alpha',
+      teamName: 'Project Alpha',
+      branch: 'feat/invoices',
+      sensitive: true,
+    });
+    expect(getChatroomSwitcherKeywords(chatroom)).toEqual(['Project Alpha']);
+  });
+
+  it('omits an unknown branch', () => {
+    const chatroom = makeChatroom({
+      _id: 'c1',
+      name: 'Project Alpha',
+      teamName: 'Project Alpha',
+      branch: '   ',
+    });
+    expect(getChatroomSwitcherKeywords(chatroom)).toEqual(['Project Alpha']);
   });
 });
 
@@ -617,7 +664,28 @@ describe('getChatroomSwitcherChildRowHeight', () => {
   });
 
   it('names the two row heights', () => {
-    expect(CHATROOM_SWITCHER_CHILD_BRANCH_ROW_HEIGHT).toBe(46);
+    expect(CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT).toBe(46);
     expect(CHATROOM_SWITCHER_ITEM_ROW_HEIGHT).toBe(32);
+  });
+});
+
+describe('getChatroomSwitcherItemRowHeight', () => {
+  it('keeps the 32 px item height without a branch', () => {
+    expect(getChatroomSwitcherItemRowHeight(makeChatroom({ _id: 'c1' }))).toBe(
+      CHATROOM_SWITCHER_ITEM_ROW_HEIGHT
+    );
+    expect(getChatroomSwitcherItemRowHeight(makeChatroom({ _id: 'c1', branch: '   ' }))).toBe(32);
+  });
+
+  it('returns the 46 px branch height for a branch, a detached HEAD and a sensitive room', () => {
+    expect(
+      getChatroomSwitcherItemRowHeight(makeChatroom({ _id: 'c1', branch: 'feat/invoices' }))
+    ).toBe(CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT);
+    expect(getChatroomSwitcherItemRowHeight(makeChatroom({ _id: 'c1', branch: 'HEAD' }))).toBe(46);
+    expect(
+      getChatroomSwitcherItemRowHeight(
+        makeChatroom({ _id: 'c1', branch: 'feat/invoices', sensitive: true })
+      )
+    ).toBe(46);
   });
 });

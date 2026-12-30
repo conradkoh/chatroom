@@ -4,9 +4,12 @@ import { EPHEMERAL_CHILD_FALLBACK_NAME } from '@/modules/chatroom/components/eph
 import {
   getEphemeralChildBranch,
   getEphemeralChildRowModel,
+  getMainChatroomBranch,
+  getMainChatroomSearchBranch,
   orderEphemeralChildren,
   splitEphemeralListing,
   type EphemeralBranchLineChild,
+  type MainChatroomBranchFields,
 } from '@/modules/chatroom/components/ephemeral/ephemeralRowState';
 import type {
   ChatroomWithStatus,
@@ -17,16 +20,24 @@ import {
   isChatroomActiveForListing,
 } from '@/modules/chatroom/viewModels/chatroomViewModel';
 
+// fallow-ignore-next-line unused-export
 export const CHATROOM_SWITCHER_ITEM_ROW_HEIGHT = 32;
 export const CHATROOM_SWITCHER_HEADING_ROW_HEIGHT = 28;
-/** A child row with a branch line is two lines tall; without one it keeps the 32 px item height. */
+/** A row with a branch line is two lines tall; without one it keeps the 32 px item height. */
 // fallow-ignore-next-line unused-export
-export const CHATROOM_SWITCHER_CHILD_BRANCH_ROW_HEIGHT = 46;
+export const CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT = 46;
 
 export function getChatroomSwitcherChildRowHeight(child: EphemeralBranchLineChild): number {
   return getEphemeralChildBranch(child) === null
     ? CHATROOM_SWITCHER_ITEM_ROW_HEIGHT
-    : CHATROOM_SWITCHER_CHILD_BRANCH_ROW_HEIGHT;
+    : CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT;
+}
+
+/** A main item row with a branch line is two lines tall; without one it keeps the 32 px item height. */
+export function getChatroomSwitcherItemRowHeight(chatroom: MainChatroomBranchFields): number {
+  return getMainChatroomBranch(chatroom) === null
+    ? CHATROOM_SWITCHER_ITEM_ROW_HEIGHT
+    : CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT;
 }
 
 const EMPTY_CHATROOM_IDS: ReadonlySet<string> = new Set();
@@ -43,13 +54,15 @@ export type ChatroomSwitcherRow =
     };
 
 export function getChatroomSwitcherKeywords(
-  chatroom: Pick<ChatroomWithStatus, 'name' | 'teamName'>
+  chatroom: Pick<ChatroomWithStatus, 'name' | 'teamName' | 'branch' | 'sensitive'>
 ): string[] {
   const displayName = getChatroomDisplayName(chatroom);
-  if (chatroom.teamName && chatroom.teamName !== displayName) {
-    return [displayName, chatroom.teamName];
-  }
-  return [displayName];
+  const keywords =
+    chatroom.teamName && chatroom.teamName !== displayName
+      ? [displayName, chatroom.teamName]
+      : [displayName];
+  const branch = getMainChatroomSearchBranch(chatroom);
+  return branch === null ? keywords : [...keywords, branch];
 }
 
 function scoreChatroomForSearch(chatroom: ChatroomWithStatus, search: string): number {
