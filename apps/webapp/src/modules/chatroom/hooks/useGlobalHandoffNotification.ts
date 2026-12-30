@@ -159,7 +159,7 @@ function processTargets(
 ): void {
   const events = collectNewEvents(targets, pageStartedAt, state);
   for (const target of events) enqueueHandoff(target, state);
-  if (events.length > 0) flushPending(state);
+  if (state.pendingByTag.size > 0) flushPending(state);
 }
 
 function disposeDelivery(state: DeliveryState): void {
