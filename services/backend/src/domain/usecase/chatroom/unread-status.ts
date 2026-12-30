@@ -10,10 +10,15 @@
  * - `hasUnread: true, hasUnreadHandoff: true`: notify now.
  * - `hasUnread: true, hasPendingHandoff: true`: handoff written, wait for an empty work queue.
  * - `hasUnread: false`: read; nothing to notify.
+ *
+ * Each completed handoff-to-user also advances `handoffEventAt`, the per-chatroom
+ * event marker the client compares with page start. The marker strictly increases
+ * and a read action never clears it.
  */
 
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
+import { getChatroomQueueState } from '../task/chatroom-queue-state';
 
 /** Loads the owner's unread row for one chatroom, or null when it is missing. */
 async function findUnreadStatus(
@@ -28,10 +33,31 @@ async function findUnreadStatus(
 }
 
 /**
+ * Returns the next handoff event marker. Strictly increases so two completed
+ * handoffs in one millisecond produce two distinct events.
+ */
+function nextHandoffEventAt(existing: Doc<'chatroom_unreadStatus'> | null): number {
+  return Math.max(Date.now(), (existing?.handoffEventAt ?? 0) + 1);
+}
+
+/** Writes one completed handoff-to-user event: sets the indicator and advances the marker. */
+async function writeCompletedHandoffEvent(
+  ctx: MutationCtx,
+  existing: Doc<'chatroom_unreadStatus'>
+): Promise<void> {
+  await ctx.db.patch('chatroom_unreadStatus', existing._id, {
+    hasUnread: true,
+    hasUnreadHandoff: true,
+    hasPendingHandoff: false,
+    handoffEventAt: nextHandoffEventAt(existing),
+  });
+}
+
+/**
  * Mark a chatroom as having unread messages for its owner.
  * Called when a new displayable message is inserted.
  *
- * @param isHandoff - True if the message is a handoff-to-user message
+ * @param isHandoff - True if the message completes a handoff-to-user event
  */
 export async function markChatroomUnread(
   ctx: MutationCtx,
@@ -42,33 +68,30 @@ export async function markChatroomUnread(
   const existing = await findUnreadStatus(ctx, chatroomId, ownerId);
 
   if (existing) {
-    // Skip write if already in correct state (avoids unnecessary subscription invalidations).
-    // A direct handoff flag also clears a pending handoff, so the pending flag is part of the guard.
-    const isAlreadyMarked =
-      existing.hasUnread &&
-      (!isHandoff || (existing.hasUnreadHandoff && existing.hasPendingHandoff !== true));
-    if (isAlreadyMarked) {
+    if (isHandoff) {
+      // Each handoff-to-user is a new event, also when the row is already unread.
+      await writeCompletedHandoffEvent(ctx, existing);
       return;
     }
-    // A non-handoff message keeps any pending handoff: only read or resolution clears it.
-    const update = isHandoff
-      ? { hasUnread: true, hasUnreadHandoff: true, hasPendingHandoff: false }
-      : { hasUnread: true };
-    await ctx.db.patch('chatroom_unreadStatus', existing._id, update);
-  } else {
-    await ctx.db.insert('chatroom_unreadStatus', {
-      chatroomId,
-      userId: ownerId,
-      hasUnread: true,
-      hasUnreadHandoff: isHandoff,
-      hasPendingHandoff: false,
-    });
+    // Plain messages keep the guard. Only a read or a resolve clears the pending marker.
+    if (existing.hasUnread) return;
+    await ctx.db.patch('chatroom_unreadStatus', existing._id, { hasUnread: true });
+    return;
   }
+
+  await ctx.db.insert('chatroom_unreadStatus', {
+    chatroomId,
+    userId: ownerId,
+    hasUnread: true,
+    hasUnreadHandoff: isHandoff,
+    hasPendingHandoff: false,
+    ...(isHandoff ? { handoffEventAt: Date.now() } : {}),
+  });
 }
 
 /**
  * Record a handoff-to-user that waits for the work queue to empty before it
- * notifies the owner. The completion projection resolves the marker.
+ * notifies the owner. The queue-empty resolve turns the marker into a completed event.
  */
 export async function markPendingHandoffNotification(
   ctx: MutationCtx,
@@ -97,30 +120,39 @@ export async function markPendingHandoffNotification(
   });
 }
 
-/**
- * Resolve a pending handoff notification into an unread handoff flag.
- * Returns true only when the row was unread and held a pending handoff.
- */
-export async function flagUnreadHandoffIfPending(
+/** Loads the owner's unread row with a pending handoff, or null when none is pending. */
+async function findPendingHandoffRow(
   ctx: MutationCtx,
-  chatroomId: Id<'chatroom_rooms'>,
-  ownerId: string
+  chatroomId: Id<'chatroom_rooms'>
+): Promise<Doc<'chatroom_unreadStatus'> | null> {
+  const room = await ctx.db.get('chatroom_rooms', chatroomId);
+  if (room === null) return null;
+  const existing = await findUnreadStatus(ctx, chatroomId, room.ownerId);
+  if (existing?.hasPendingHandoff !== true) return null;
+  return existing;
+}
+
+/**
+ * Resolves the owner's pending handoff-to-user when the work queue is empty.
+ * Call after every write that can empty the work queue. A call without a pending
+ * handoff, or with remaining work, writes nothing.
+ */
+export async function resolvePendingHandoffIfQueueEmpty(
+  ctx: MutationCtx,
+  chatroomId: Id<'chatroom_rooms'>
 ): Promise<boolean> {
-  const existing = await findUnreadStatus(ctx, chatroomId, ownerId);
-
-  if (!existing || !existing.hasUnread || existing.hasPendingHandoff !== true) {
-    return false;
-  }
-
-  await ctx.db.patch('chatroom_unreadStatus', existing._id, {
-    hasUnreadHandoff: true,
-    hasPendingHandoff: false,
-  });
+  const existing = await findPendingHandoffRow(ctx, chatroomId);
+  if (existing === null) return false;
+  const { isWorkQueueEmpty } = await getChatroomQueueState(ctx, chatroomId);
+  if (!isWorkQueueEmpty) return false;
+  await writeCompletedHandoffEvent(ctx, existing);
   return true;
 }
 
 /**
  * Clear unread status for a chatroom when the user marks it as read.
+ * Keeps `hasPendingHandoff` and `handoffEventAt`: a read action never cancels
+ * an undelivered handoff.
  */
 export async function clearChatroomUnread(
   ctx: MutationCtx,
@@ -133,7 +165,6 @@ export async function clearChatroomUnread(
     await ctx.db.patch('chatroom_unreadStatus', existing._id, {
       hasUnread: false,
       hasUnreadHandoff: false,
-      hasPendingHandoff: false,
     });
   }
 }

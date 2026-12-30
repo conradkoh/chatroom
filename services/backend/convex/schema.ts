@@ -1308,6 +1308,12 @@ export default defineSchema({
     hasUnreadHandoff: v.boolean(),
     /** A handoff-to-user waits for the work queue to empty before notifying. */
     hasPendingHandoff: v.optional(v.boolean()),
+    /**
+     * Server time of the last completed handoff-to-user for this owner and
+     * chatroom. Strictly increases on each completed handoff and is never
+     * cleared by a read action. Absent when no handoff has completed.
+     */
+    handoffEventAt: v.optional(v.number()),
   })
     .index('by_userId', ['userId'])
     .index('by_userId_chatroomId', ['userId', 'chatroomId']),

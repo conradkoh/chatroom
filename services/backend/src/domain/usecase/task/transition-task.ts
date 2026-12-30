@@ -42,6 +42,7 @@ import { WorkspaceTaskInboxEventType } from '../../entities/chatroom-workspace-t
 import { TERMINAL_TASK_STATUSES } from '../../entities/task';
 import type { TaskTransitionSource } from '../../entities/task-status-signal';
 import { requestEphemeralAgentRelease } from '../agent/request-ephemeral-agent-release';
+import { resolvePendingHandoffIfQueueEmpty } from '../chatroom/unread-status';
 import { writeWorkspaceTaskInboxEvent } from '../machine/write-workspace-task-inbox-event';
 
 // ============================================================================
@@ -167,6 +168,7 @@ export async function transitionTask(
       if (!options?.skipAutoPromotion) {
         await autoPromoteUnplacedRoom(ctx, task.chatroomId);
       }
+      await resolvePendingHandoffIfQueueEmpty(ctx, task.chatroomId);
     }
   }
 

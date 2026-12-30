@@ -2,12 +2,12 @@
  * Handoff-to-user unread notification — Integration Tests
  *
  * Completion is daemon-owned, so a handoff-to-user writes a pending marker on
- * the owner's unread row while work remains. The task projection writer turns
- * that marker into `hasUnreadHandoff` when a completion empties the work queue.
+ * the owner's unread row while work remains. Every queue-empty path resolves
+ * that marker into a completed handoff event and advances `handoffEventAt`.
  */
 
 import type { SessionId } from 'convex-helpers/server/sessions';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import { api } from '../../convex/_generated/api';
 import type { Id } from '../../convex/_generated/dataModel';
@@ -107,10 +107,13 @@ describe('handoff-to-user unread notification', () => {
       hasUnreadHandoff: false,
       hasPendingHandoff: true,
     });
-    expect(await listUnread(chatroomId, sessionId)).toMatchObject({
+    expect(pendingRow?.handoffEventAt).toBeUndefined();
+    const pendingList = await listUnread(chatroomId, sessionId);
+    expect(pendingList).toMatchObject({
       hasUnread: true,
       hasUnreadHandoff: false,
     });
+    expect(pendingList).not.toHaveProperty('handoffEventAt');
 
     await projectTaskStatus({
       sessionId,
@@ -126,9 +129,11 @@ describe('handoff-to-user unread notification', () => {
       hasUnreadHandoff: true,
       hasPendingHandoff: false,
     });
+    expect(typeof resolvedRow?.handoffEventAt).toBe('number');
     expect(await listUnread(chatroomId, sessionId)).toMatchObject({
       hasUnread: true,
       hasUnreadHandoff: true,
+      handoffEventAt: resolvedRow!.handoffEventAt,
     });
   });
 
@@ -159,6 +164,8 @@ describe('handoff-to-user unread notification', () => {
       hasUnreadHandoff: false,
       hasPendingHandoff: false,
     });
+    expect(row?.handoffEventAt).toBeUndefined();
+    expect(await listUnread(chatroomId, sessionId)).not.toHaveProperty('handoffEventAt');
   });
 
   test('a queued message keeps the pending handoff unresolved after the sender completion', async () => {
@@ -203,19 +210,25 @@ describe('handoff-to-user unread notification', () => {
     });
   });
 
-  test('markAsRead before the emptying completion clears the pending marker', async () => {
+  test('markAsRead before the emptying completion keeps the pending marker, then the completion resolves it', async () => {
     const { sessionId, chatroomId, machineId } = await seedPlacedRoom('read-before-complete');
     const taskId = await seedInProgressTask(sessionId, machineId, chatroomId);
 
     await handoffToUser(sessionId, chatroomId);
-    expect((await readUnreadRow(chatroomId))?.hasPendingHandoff).toBe(true);
+    expect(await readUnreadRow(chatroomId)).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: false,
+      hasPendingHandoff: true,
+    });
 
     await t.mutation(api.chatrooms.markAsRead, { sessionId, chatroomId });
-    expect(await readUnreadRow(chatroomId)).toMatchObject({
+    const afterRead = await readUnreadRow(chatroomId);
+    expect(afterRead).toMatchObject({
       hasUnread: false,
       hasUnreadHandoff: false,
-      hasPendingHandoff: false,
+      hasPendingHandoff: true,
     });
+    expect(afterRead?.handoffEventAt).toBeUndefined();
 
     await projectTaskStatus({
       sessionId,
@@ -225,11 +238,13 @@ describe('handoff-to-user unread notification', () => {
       assignedTo: 'builder',
     });
 
-    expect(await readUnreadRow(chatroomId)).toMatchObject({
-      hasUnread: false,
-      hasUnreadHandoff: false,
+    const afterCompletion = await readUnreadRow(chatroomId);
+    expect(afterCompletion).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: true,
       hasPendingHandoff: false,
     });
+    expect(typeof afterCompletion?.handoffEventAt).toBe('number');
   });
 
   test('a notice, a message send, and markAsUnread between handoff and completion keep the pending marker', async () => {
@@ -328,14 +343,238 @@ describe('handoff-to-user unread notification', () => {
 
     await handoffToUser(sessionId, chatroomId);
 
-    expect(await readUnreadRow(chatroomId)).toMatchObject({
+    const row = await readUnreadRow(chatroomId);
+    expect(row).toMatchObject({
       hasUnread: true,
       hasUnreadHandoff: true,
       hasPendingHandoff: false,
     });
+    expect(typeof row?.handoffEventAt).toBe('number');
     expect(await listUnread(chatroomId, sessionId)).toMatchObject({
       hasUnread: true,
       hasUnreadHandoff: true,
+      handoffEventAt: row!.handoffEventAt,
     });
+  });
+
+  test('a second completed handoff advances the event marker while hasUnreadHandoff stays true', async () => {
+    const { sessionId, chatroomId, machineId } = await seedPlacedRoom('second-handoff');
+    const firstTaskId = await seedInProgressTask(sessionId, machineId, chatroomId, 'First task');
+
+    await handoffToUser(sessionId, chatroomId);
+    await projectTaskStatus({
+      sessionId,
+      machineId,
+      taskId: firstTaskId,
+      status: 'completed',
+      assignedTo: 'builder',
+    });
+
+    const first = await readUnreadRow(chatroomId);
+    expect(first).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: true,
+      hasPendingHandoff: false,
+    });
+    expect(typeof first?.handoffEventAt).toBe('number');
+    expect(await listUnread(chatroomId, sessionId)).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: true,
+      handoffEventAt: first!.handoffEventAt,
+    });
+
+    const secondTaskId = await seedInProgressTask(sessionId, machineId, chatroomId, 'Second task');
+    await handoffToUser(sessionId, chatroomId);
+    await projectTaskStatus({
+      sessionId,
+      machineId,
+      taskId: secondTaskId,
+      status: 'completed',
+      assignedTo: 'builder',
+    });
+
+    const second = await readUnreadRow(chatroomId);
+    expect(second).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: true,
+      hasPendingHandoff: false,
+    });
+    expect(second!.handoffEventAt!).toBeGreaterThan(first!.handoffEventAt!);
+    expect(await listUnread(chatroomId, sessionId)).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: true,
+      handoffEventAt: second!.handoffEventAt,
+    });
+  });
+
+  test('two empty-queue handoffs in one millisecond advance the event marker', async () => {
+    const { sessionId, chatroomId } = await seedPlacedRoom('same-ms-handoffs');
+    const fixedNow = new Date('2026-01-01T00:00:00.000Z').getTime();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(fixedNow);
+
+      await handoffToUser(sessionId, chatroomId);
+      const first = await readUnreadRow(chatroomId);
+      expect(first).toMatchObject({
+        hasUnread: true,
+        hasUnreadHandoff: true,
+        hasPendingHandoff: false,
+      });
+      expect(first?.handoffEventAt).toBe(fixedNow);
+
+      await handoffToUser(sessionId, chatroomId);
+      const second = await readUnreadRow(chatroomId);
+      expect(second).toMatchObject({
+        hasUnread: true,
+        hasUnreadHandoff: true,
+        hasPendingHandoff: false,
+      });
+      expect(second?.handoffEventAt).toBe(fixedNow + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('deleting the last active task resolves the pending handoff', async () => {
+    const { sessionId, chatroomId, machineId } = await seedPlacedRoom('delete-active-task');
+    const taskId = await seedInProgressTask(sessionId, machineId, chatroomId);
+
+    await handoffToUser(sessionId, chatroomId);
+    const pending = await readUnreadRow(chatroomId);
+    expect(pending).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: false,
+      hasPendingHandoff: true,
+    });
+    expect(pending?.handoffEventAt).toBeUndefined();
+
+    await t.mutation(api.messages.deleteUserMessageOrTask, {
+      sessionId,
+      type: 'task',
+      taskId,
+    });
+
+    const resolved = await readUnreadRow(chatroomId);
+    expect(resolved).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: true,
+      hasPendingHandoff: false,
+    });
+    expect(typeof resolved?.handoffEventAt).toBe('number');
+  });
+
+  test('deleting the last queued message resolves the pending handoff', async () => {
+    const { sessionId, chatroomId, machineId } = await seedPlacedRoom('delete-queued-message');
+    const taskId = await seedInProgressTask(sessionId, machineId, chatroomId);
+
+    await t.mutation(api.messages.sendMessage, {
+      sessionId,
+      chatroomId,
+      senderRole: 'user',
+      content: 'Follow-up that must wait.',
+      type: 'message',
+    });
+    const queued = await t.run(async (ctx) =>
+      ctx.db
+        .query('chatroom_messageQueue')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .first()
+    );
+    expect(queued).not.toBeNull();
+
+    await handoffToUser(sessionId, chatroomId);
+    await projectTaskStatus({
+      sessionId,
+      machineId,
+      taskId,
+      status: 'completed',
+      assignedTo: 'builder',
+    });
+
+    const pending = await readUnreadRow(chatroomId);
+    expect(pending).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: false,
+      hasPendingHandoff: true,
+    });
+    expect(pending?.handoffEventAt).toBeUndefined();
+
+    await t.mutation(api.messages.deleteUserMessageOrTask, {
+      sessionId,
+      type: 'message',
+      messageId: queued!._id,
+    });
+
+    const resolved = await readUnreadRow(chatroomId);
+    expect(resolved).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: true,
+      hasPendingHandoff: false,
+    });
+    expect(typeof resolved?.handoffEventAt).toBe('number');
+  });
+
+  test('a direct completion through completeTaskById resolves the pending handoff', async () => {
+    const { sessionId, chatroomId, machineId } = await seedPlacedRoom('direct-completion');
+    const { taskId } = await t.mutation(api.tasks.createTask, {
+      sessionId,
+      chatroomId,
+      content: 'Close the acknowledged task',
+      createdBy: 'user',
+    });
+    await t.run((ctx) => ctx.db.patch('chatroom_tasks', taskId, { assignedTo: 'builder' }));
+    await projectTaskStatus({
+      sessionId,
+      machineId,
+      taskId,
+      status: 'acknowledged',
+      assignedTo: 'builder',
+    });
+
+    await handoffToUser(sessionId, chatroomId);
+    expect(await readUnreadRow(chatroomId)).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: false,
+      hasPendingHandoff: true,
+    });
+
+    await t.mutation(api.tasks.completeTaskById, {
+      sessionId,
+      taskId,
+      force: true,
+      direct: true,
+    });
+
+    const resolved = await readUnreadRow(chatroomId);
+    expect(resolved).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: true,
+      hasPendingHandoff: false,
+    });
+    expect(typeof resolved?.handoffEventAt).toBe('number');
+  });
+
+  test('markAsRead after the completion keeps the event marker', async () => {
+    const { sessionId, chatroomId } = await seedPlacedRoom('read-after-completion');
+
+    await handoffToUser(sessionId, chatroomId);
+    const completed = await readUnreadRow(chatroomId);
+    expect(completed).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: true,
+      hasPendingHandoff: false,
+    });
+    expect(typeof completed?.handoffEventAt).toBe('number');
+
+    await t.mutation(api.chatrooms.markAsRead, { sessionId, chatroomId });
+
+    const read = await readUnreadRow(chatroomId);
+    expect(read).toMatchObject({
+      hasUnread: false,
+      hasUnreadHandoff: false,
+      hasPendingHandoff: false,
+    });
+    expect(read?.handoffEventAt).toBe(completed!.handoffEventAt);
   });
 });
