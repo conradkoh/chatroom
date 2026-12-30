@@ -762,6 +762,41 @@ describe('handoff-to-user unread notification', () => {
     expect((await listUnread(chatroomId, sessionId))?.handoffEventAt).toBeUndefined();
   });
 
+  test('a routed force-complete resolves a pending handoff', async () => {
+    const { sessionId, chatroomId, machineId } = await seedPlacedRoom('user-routed-resolve');
+    const taskId = await seedInProgressTask(sessionId, machineId, chatroomId);
+
+    await handoffToUser(sessionId, chatroomId);
+    const pending = await readUnreadRow(chatroomId);
+    expect(pending).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: false,
+      hasPendingHandoff: true,
+    });
+    expect(pending?.handoffEventAt).toBeUndefined();
+
+    await t.mutation(api.tasks.completeTaskById, {
+      sessionId,
+      taskId,
+      force: true,
+    });
+    await projectTaskStatus({
+      sessionId,
+      machineId,
+      taskId,
+      status: 'completed',
+      assignedTo: 'builder',
+    });
+
+    const resolved = await readUnreadRow(chatroomId);
+    expect(resolved).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: true,
+      hasPendingHandoff: false,
+    });
+    expect(typeof resolved?.handoffEventAt).toBe('number');
+  });
+
   test('deleting the last active task with no pending handoff records no done event', async () => {
     const { sessionId, chatroomId, machineId } = await seedPlacedRoom('delete-no-pending');
     const taskId = await seedInProgressTask(sessionId, machineId, chatroomId);
