@@ -32,6 +32,7 @@ import {
   getChatroomSwitcherOpen,
   subscribeActiveContextManagedDialog,
 } from '@/modules/chatroom/context/contextManagedDialogsController';
+import { usePrivacyModeActive } from '@/modules/chatroom/context/PrivacyModeContext';
 import { useChatroomListingStatuses } from '@/modules/chatroom/hooks/useChatroomListingStatuses';
 import { useCommandDialogShortcut } from '@/modules/chatroom/hooks/useCommandDialogShortcut';
 import { useEscapeToClear } from '@/modules/chatroom/hooks/useEscapeToClear';
@@ -80,6 +81,9 @@ export function ChatroomSwitcher() {
   const activeChatroomId = pathname === '/app/chatroom' ? searchParams.get('id') : null;
   const { chatrooms, statuses, ephemeralChildrenByParentId, activeEphemeralParentIds } =
     useChatroomListingStatuses();
+  // The child row and the search read the same privacy state, so a masked
+  // branch never matches by its real text.
+  const privacyModeActive = usePrivacyModeActive();
   const onlineChatroomIds = useMemo(
     () => getOnlineChatroomIds(chatrooms ?? [], statuses, activeEphemeralParentIds),
     [chatrooms, statuses, activeEphemeralParentIds]
@@ -169,9 +173,16 @@ export function ChatroomSwitcher() {
         displayChatrooms ?? [],
         searchValue,
         ephemeralChildrenByParentId,
-        onlineChatroomIds
+        onlineChatroomIds,
+        privacyModeActive
       ),
-    [displayChatrooms, searchValue, ephemeralChildrenByParentId, onlineChatroomIds]
+    [
+      displayChatrooms,
+      searchValue,
+      ephemeralChildrenByParentId,
+      onlineChatroomIds,
+      privacyModeActive,
+    ]
   );
 
   // Reset search when closing

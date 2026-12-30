@@ -133,7 +133,7 @@ export function hasEphemeralChildBranchLine(child: EphemeralBranchLineChild): bo
  * privacy mode is on, and privacy mode off shows the real branch. A row without
  * a branch line returns null.
  */
-function getEphemeralChildBranch(
+export function getEphemeralChildBranch(
   child: EphemeralBranchLineChild,
   privacyModeActive: boolean
 ): string | null {

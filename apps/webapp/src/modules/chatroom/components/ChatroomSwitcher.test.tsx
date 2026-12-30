@@ -771,20 +771,73 @@ describe('ChatroomSwitcher branch labels', () => {
     expect(screen.getByRole('option', { name: 'chr-failed copy Failed' })).toBeInTheDocument();
   });
 
-  it('shows the branch in search mode and does not match on branch text', () => {
+  it('matches a child by its displayed branch, keeps the parent anchor and opens the child', () => {
     renderChildRow({ branch: 'feat/invoices' });
 
     fireEvent.change(commandInput(), { target: { value: 'invoices' } });
-    expect(optionValues()).toEqual([]);
 
-    fireEvent.change(commandInput(), { target: { value: 'alpha-2' } });
     expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-2']);
     const option = optionFor('chr-alpha-2');
     expect(within(option).getByTestId('chatroom-switcher-child-branch')).toHaveTextContent(
       'feat/invoices'
     );
     expect(option.style.height).toBe('46px');
+
+    fireEvent.keyDown(commandInput(), { key: 'ArrowDown' });
+    expect(selectedValues()).toEqual(['chr-alpha-2']);
+    fireEvent.keyDown(commandInput(), { key: 'Enter' });
+
+    expect(mocks.push).toHaveBeenCalledWith('/app/chatroom?id=chr-alpha-2');
+    expect(getChatroomSwitcherOpen()).toBe(false);
+    expect(takePendingComposerFocus()).toBe(true);
   });
+
+  it('does not match a sensitive child by its real branch while privacy mode is on', () => {
+    renderChildren([
+      child('chr-alpha-2', 'chr-parent', {
+        branch: 'feat/invoices',
+        effectiveSensitive: true,
+      }),
+    ]);
+
+    fireEvent.change(commandInput(), { target: { value: 'invoices' } });
+    expect(optionValues()).toEqual([]);
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-2']);
+    expect(
+      within(optionFor('chr-alpha-2')).getByTestId('chatroom-switcher-child-branch')
+    ).toHaveTextContent('feat/invoices');
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    expect(optionValues()).toEqual([]);
+  });
+
+  it('matches a raw HEAD branch on the displayed detached HEAD label', () => {
+    renderChildRow({ branch: 'HEAD' });
+
+    fireEvent.change(commandInput(), { target: { value: 'detached' } });
+
+    expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-2']);
+    expect(
+      within(optionFor('chr-alpha-2')).getByTestId('chatroom-switcher-child-branch')
+    ).toHaveTextContent('detached HEAD');
+  });
+
+  it.each([
+    ['a missing branch', {}],
+    ['a blank branch', { branch: '   ' }],
+    ['a preparing child', { phase: 'preparing', branch: 'feat/invoices' }],
+  ] as [string, Record<string, unknown>][])(
+    'adds no branch search match for %s',
+    (_label, overrides) => {
+      renderChildRow(overrides);
+
+      fireEvent.change(commandInput(), { target: { value: 'invoices' } });
+
+      expect(optionValues()).toEqual([]);
+    }
+  );
 });
 
 describe('ChatroomSwitcher online-first ordering', () => {
