@@ -193,6 +193,14 @@ A `preparing`, `starting`, `failed`, or `ready` child has a row. `deleting`,
 matches the dialog search, including a search that matches only that child. A
 child row opens the same `/app/chatroom?id=` route as its parent.
 
+The Cmd K dialog matches a child on its chatroom id, its display name, and the
+branch label its row shows. A sensitive child with privacy mode on matches only
+`MASKED_BRANCH`, never its real branch. With privacy mode off, it matches its
+real branch. A detached head matches as `detached HEAD`. A row with no branch
+line adds no branch search term: a missing or blank branch, and a `preparing`,
+`starting`, or archived row. A branch match keeps the parent row as the anchor
+above the matching child row.
+
 A child row with a branch shows the branch under its name in the sidebar's nested
 branch style with a `GitBranch` icon. That row is 46 px tall; a child row without
 a branch stays 32 px. A long branch truncates on one line. The branch is passive
