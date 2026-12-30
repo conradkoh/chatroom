@@ -515,6 +515,41 @@ describe('handoff-to-user unread notification', () => {
     expect(typeof resolved?.handoffEventAt).toBe('number');
   });
 
+  test('a queue-empty delete after a resolved handoff keeps the event marker', async () => {
+    const { sessionId, chatroomId, machineId } = await seedPlacedRoom('resolved-then-delete');
+    const taskId = await seedInProgressTask(sessionId, machineId, chatroomId);
+    await handoffToUser(sessionId, chatroomId);
+    await projectTaskStatus({
+      sessionId,
+      machineId,
+      taskId,
+      status: 'completed',
+      assignedTo: 'builder',
+    });
+    const resolved = await readUnreadRow(chatroomId);
+    expect(typeof resolved?.handoffEventAt).toBe('number');
+
+    const { taskId: nextTaskId } = await t.mutation(api.tasks.createTask, {
+      sessionId,
+      chatroomId,
+      content: 'Task to delete',
+      createdBy: 'user',
+    });
+    await t.mutation(api.messages.deleteUserMessageOrTask, {
+      sessionId,
+      type: 'task',
+      taskId: nextTaskId,
+    });
+
+    const afterDelete = await readUnreadRow(chatroomId);
+    expect(afterDelete).toMatchObject({
+      hasUnread: true,
+      hasUnreadHandoff: true,
+      hasPendingHandoff: false,
+      handoffEventAt: resolved!.handoffEventAt,
+    });
+  });
+
   test('a direct completion through completeTaskById resolves the pending handoff', async () => {
     const { sessionId, chatroomId, machineId } = await seedPlacedRoom('direct-completion');
     const { taskId } = await t.mutation(api.tasks.createTask, {
