@@ -3,6 +3,11 @@ name: Production Deployment
 # Deploy immediately on push to master. The tests job runs in parallel and
 # does not gate deployment: a test failure marks this run failed so the
 # problem stays visible, but it does not block deploy_backend or migrate.
+# The webapp deploys to Vercel production from CI only after migrate succeeds
+# (deploy_webapp needs migrate), so production never runs a webapp ahead of
+# the backend it calls. Vercel Git automatic production deployments must stay
+# off (a manual project setting) so this workflow is the only production
+# deploy path; automatic preview deployments for pull requests stay on.
 
 on:
   push:
@@ -176,3 +181,45 @@ jobs:
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY_PROD }}
         run: pnpm run migrate
+
+  deploy_webapp:
+    # Runs only after migrate succeeds, which itself needs deploy_backend.
+    # When a workflow_dispatch run sets deploy_backend to false, migrate and
+    # this job stay skipped. Deploys the files this run checked out (the
+    # merge commit) with the Vercel CLI; this is not a deploy hook, so it
+    # cannot build a later branch head.
+    runs-on: ubuntu-latest
+    needs: migrate
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+    steps:
+      - name: Check Vercel deploy secrets
+        shell: bash
+        run: |
+          missing=""
+          for name in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            if [[ -z "${!name}" ]]; then
+              missing="${missing} ${name}"
+            fi
+          done
+          if [[ -n "${missing}" ]]; then
+            echo "::error::Missing required GitHub Actions secret(s):${missing}"
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@latest
+
+      - name: Deploy webapp to Vercel production
+        run: vercel deploy --prod
