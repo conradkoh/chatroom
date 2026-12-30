@@ -6,7 +6,9 @@ import { getActiveAIGatewayPiModelsPath, getActiveAIGatewayRouting } from './act
 import { GATEWAY_PROVIDER_ID, GATEWAY_TOKEN_HEADER } from './constants.js';
 import type { HarnessGatewayRouting } from './constants.js';
 import { parseJsonc } from '../../../../../infrastructure/services/workspace/jsonc.js';
+import type { OpencodeProviderModel } from '../services/opencode-sdk/opencode-model-catalog.js';
 import { importBundledPiSdk } from '../services/pi-sdk/pi-sdk-package.js';
+import { PI_THINKING_LEVELS } from '../services/pi-sdk/pure.js';
 
 export interface PiGatewayModelsInput {
   userModelsPath: string;
@@ -76,6 +78,113 @@ export async function loadPiGatewayModelDefinitions(): Promise<PiGatewayModelDef
   );
 }
 
+function isLiveOpenCodeGoChatModel(model: OpencodeProviderModel): boolean {
+  if (model.providerID !== OPENCODE_GO_PROVIDER_ID || model.enabled === false) return false;
+  return model.type === undefined || model.type === 'chat';
+}
+
+function liveBaseModelId(model: OpencodeProviderModel): string {
+  return (model.modelID ?? model.id).trim();
+}
+
+function positiveTokenLimit(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+function firstPositiveLimit(
+  models: readonly OpencodeProviderModel[],
+  key: 'context' | 'output'
+): number | undefined {
+  for (const model of models) {
+    const limit = isRecord(model.limit) ? model.limit[key] : undefined;
+    const value = positiveTokenLimit(limit);
+    if (value !== undefined) return value;
+  }
+  return undefined;
+}
+
+function readLiveLimit(models: readonly OpencodeProviderModel[]): {
+  contextWindow?: number;
+  maxTokens?: number;
+} {
+  const contextWindow = firstPositiveLimit(models, 'context');
+  const maxTokens = firstPositiveLimit(models, 'output');
+  return {
+    ...(contextWindow !== undefined ? { contextWindow } : {}),
+    ...(maxTokens !== undefined ? { maxTokens } : {}),
+  };
+}
+
+function readLiveName(baseModel: string, models: readonly OpencodeProviderModel[]): string {
+  for (const model of models) {
+    const trimmed = typeof model.name === 'string' ? model.name.trim() : '';
+    if (trimmed) return trimmed;
+  }
+  return baseModel;
+}
+
+function collectLiveVariantIds(models: readonly OpencodeProviderModel[]): string[] {
+  const ids = models.flatMap((model) => (model.variants ?? []).map((variant) => variant?.id));
+  const unique = new Set(ids);
+  return [...unique].filter((id): id is string => typeof id === 'string' && id.length > 0);
+}
+
+function buildThinkingLevelMap(
+  variantIds: readonly string[]
+): Record<string, string | null> | undefined {
+  if (!PI_THINKING_LEVELS.some((level) => variantIds.includes(level))) return undefined;
+  const map: Record<string, string | null> = {};
+  for (const level of PI_THINKING_LEVELS) {
+    map[level] = variantIds.includes(level) ? level : null;
+  }
+  return map;
+}
+
+function synthesizePiGatewayModelDefinition(
+  baseModel: string,
+  models: readonly OpencodeProviderModel[]
+): PiGatewayModelDefinition {
+  const thinkingLevelMap = buildThinkingLevelMap(collectLiveVariantIds(models));
+  return {
+    id: baseModel,
+    name: readLiveName(baseModel, models),
+    api: 'openai-completions',
+    reasoning: thinkingLevelMap !== undefined,
+    ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    ...readLiveLimit(models),
+    compat: { supportsStore: false, supportsStrictMode: true, maxTokensField: 'max_tokens' },
+  };
+}
+
+function groupLiveBaseModels(
+  liveModels: readonly OpencodeProviderModel[]
+): Map<string, OpencodeProviderModel[]> {
+  const groups = new Map<string, OpencodeProviderModel[]>();
+  for (const model of liveModels.filter(isLiveOpenCodeGoChatModel)) {
+    const baseModel = liveBaseModelId(model);
+    if (!baseModel) continue;
+    groups.set(baseModel, [...(groups.get(baseModel) ?? []), model]);
+  }
+  return groups;
+}
+
+/** Build Pi gateway definitions with the live catalog as the source of truth. */
+export function buildPiGatewayModelDefinitions(input: {
+  liveModels: readonly OpencodeProviderModel[];
+  bundled: readonly PiGatewayModelDefinition[];
+}): PiGatewayModelDefinition[] {
+  const groups = groupLiveBaseModels(input.liveModels);
+  if (groups.size === 0) {
+    return input.bundled.map((definition) => ({ ...definition }));
+  }
+  const bundledById = new Map(input.bundled.map((definition) => [definition.id, definition]));
+  return [...groups.entries()].map(
+    ([baseModel, models]) =>
+      bundledById.get(baseModel) ?? synthesizePiGatewayModelDefinition(baseModel, models)
+  );
+}
+
 /** Build the Pi custom provider that routes gateway-prefixed models through the local proxy. */
 // fallow-ignore-next-line unused-export
 export function buildPiGatewayProvider(
@@ -100,7 +209,7 @@ export function buildPiGatewayProvider(
 /**
  * Write the daemon-managed Pi models file under the gateway directory.
  * Copies the user's models file when present without modifying it, preserves
- * `providers["opencode-go"]`, and declares the gateway provider from bundled
+ * `providers["opencode-go"]`, and declares the gateway provider from the supplied
  * definitions. Throws when no gateway definitions exist, so a ready gateway
  * always has a declared provider and a user-defined gateway provider stays
  * untouched.

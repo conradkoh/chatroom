@@ -24,6 +24,7 @@ import {
 } from '../../infrastructure/local/harness/gateway-routing/deepseek-routing.js';
 import type { DeepseekGatewayModelDefinition } from '../../infrastructure/local/harness/gateway-routing/deepseek-routing.js';
 import {
+  buildPiGatewayModelDefinitions,
   loadPiGatewayModelDefinitions,
   writePiGatewayModels,
 } from '../../infrastructure/local/harness/gateway-routing/pi-routing.js';
@@ -85,7 +86,7 @@ export interface CreateAIGatewayOptions {
   keyCheckTimeoutMs?: number;
   /** Test seam for the raw opencode-go catalog source. */
   fetchRawModelCatalog?: () => Promise<OpencodeProviderModel[]>;
-  /** Test seam for the bundled Pi gateway model definitions. */
+  /** Test seam for the bundled Pi gateway model definitions; used on an id match and as the empty-live fallback. */
   loadPiGatewayModelDefinitions?: () => Promise<PiGatewayModelDefinition[]>;
   /** Test seam for the gateway-owned DeepSeek model definitions. */
   loadDeepseekGatewayModelDefinitions?: () => Promise<DeepseekGatewayModelDefinition[]>;
@@ -510,7 +511,10 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
         };
         const loadGatewayModels =
           options.loadPiGatewayModelDefinitions ?? loadPiGatewayModelDefinitions;
-        const gatewayModels = await loadGatewayModels();
+        const gatewayModels = buildPiGatewayModelDefinitions({
+          liveModels: opencodeModels,
+          bundled: await loadGatewayModels(),
+        });
         if (gatewayModels.length === 0) {
           throw new Error('AI Gateway Pi model definitions are unavailable');
         }
