@@ -14,6 +14,7 @@ import { useChatroomListingStatuses } from '../hooks/useChatroomListingStatuses'
 import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 import { useConnectedMachines } from '@/hooks/useConnectedMachines';
+import type { UseConnectedMachinesResult } from '@/hooks/useConnectedMachines';
 import { getDaemonStartCommand } from '@/lib/environment';
 
 interface ChatroomSelectorProps {
@@ -33,18 +34,35 @@ function ChatroomLoadingState() {
 
 type FirstLoginStep1State = 'loading' | 'no-machine' | 'registered-offline' | 'done';
 
+type FirstLoginMachineSnapshot = Pick<
+  UseConnectedMachinesResult,
+  'machines' | 'connectedMachineIds' | 'isLoading'
+>;
+
+/** Maps the machine snapshot to one Step 1 state. Loading wins until the registry settles. */
+function resolveFirstLoginStep1State(snapshot: FirstLoginMachineSnapshot): FirstLoginStep1State {
+  if (snapshot.isLoading) return 'loading';
+  if (snapshot.connectedMachineIds.size > 0) return 'done';
+  if (snapshot.machines.length > 0) return 'registered-offline';
+  return 'no-machine';
+}
+
+const STEP1_BODY: Record<FirstLoginStep1State, string> = {
+  loading: 'Checking your machines...',
+  'no-machine':
+    'No machine is connected yet. Start the chatroom daemon on a machine, then this page updates on its own.',
+  'registered-offline':
+    'A machine is registered but not connected. Start the chatroom daemon on that machine, then this page updates on its own.',
+  done: 'A machine is connected.',
+};
+
 /** Shown when the user has no chatrooms yet. */
 function ChatroomEmptyState({ onCreate }: { onCreate: () => void }) {
-  const { machines, connectedMachineIds, isLoading: machinesLoading } = useConnectedMachines();
-  const step1State: FirstLoginStep1State = machinesLoading
-    ? 'loading'
-    : connectedMachineIds.size > 0
-      ? 'done'
-      : machines.length > 0
-        ? 'registered-offline'
-        : 'no-machine';
+  const machinesSnapshot = useConnectedMachines();
+  const step1State = resolveFirstLoginStep1State(machinesSnapshot);
   const daemonStartCommand = getDaemonStartCommand();
   const step2Enabled = step1State === 'done';
+  const showDaemonCommand = step1State === 'no-machine' || step1State === 'registered-offline';
 
   return (
     <div className="chatroom-root min-h-screen bg-chatroom-bg-primary text-chatroom-text-primary p-6">
@@ -79,26 +97,9 @@ function ChatroomEmptyState({ onCreate }: { onCreate: () => void }) {
             </h2>
           </div>
 
-          {step1State === 'loading' && (
-            <p className="mt-2 text-xs text-chatroom-text-muted">Checking your machines...</p>
-          )}
-          {step1State === 'no-machine' && (
-            <p className="mt-2 text-xs text-chatroom-text-muted">
-              No machine is connected yet. Start the chatroom daemon on a machine, then this page
-              updates on its own.
-            </p>
-          )}
-          {step1State === 'registered-offline' && (
-            <p className="mt-2 text-xs text-chatroom-text-muted">
-              A machine is registered but not connected. Start the chatroom daemon on that machine,
-              then this page updates on its own.
-            </p>
-          )}
-          {step1State === 'done' && (
-            <p className="mt-2 text-xs text-chatroom-text-muted">A machine is connected.</p>
-          )}
+          <p className="mt-2 text-xs text-chatroom-text-muted">{STEP1_BODY[step1State]}</p>
 
-          {(step1State === 'no-machine' || step1State === 'registered-offline') && (
+          {showDaemonCommand && (
             <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
               <code
                 data-testid="first-login-step1-command"
@@ -142,26 +143,20 @@ function ChatroomEmptyState({ onCreate }: { onCreate: () => void }) {
             </p>
           )}
 
-          {step2Enabled ? (
-            <button
-              type="button"
-              data-testid="first-login-step2-create"
-              onClick={onCreate}
-              className="mt-3 bg-chatroom-accent px-6 py-3 text-sm font-bold uppercase tracking-widest text-chatroom-bg-primary cursor-pointer transition-all duration-100 hover:bg-chatroom-text-secondary"
-            >
-              Create New Chatroom
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled
-              data-testid="first-login-step2-create"
-              aria-describedby="first-login-step2-reason"
-              className="mt-3 cursor-not-allowed border border-chatroom-border bg-chatroom-bg-tertiary px-6 py-3 text-sm font-bold uppercase tracking-widest text-chatroom-text-muted opacity-60"
-            >
-              Create New Chatroom
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={!step2Enabled}
+            onClick={step2Enabled ? onCreate : undefined}
+            data-testid="first-login-step2-create"
+            aria-describedby={step2Enabled ? undefined : 'first-login-step2-reason'}
+            className={
+              step2Enabled
+                ? 'mt-3 bg-chatroom-accent px-6 py-3 text-sm font-bold uppercase tracking-widest text-chatroom-bg-primary cursor-pointer transition-all duration-100 hover:bg-chatroom-text-secondary'
+                : 'mt-3 cursor-not-allowed border border-chatroom-border bg-chatroom-bg-tertiary px-6 py-3 text-sm font-bold uppercase tracking-widest text-chatroom-text-muted opacity-60'
+            }
+          >
+            Create New Chatroom
+          </button>
         </section>
       </div>
     </div>
