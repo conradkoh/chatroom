@@ -141,7 +141,7 @@ function watchPermissions(
   try {
     if (typeof navigator === 'undefined' || !('permissions' in navigator)) return;
     navigator.permissions
-      .query({ name: 'notifications' as PermissionName })
+      .query({ name: 'notifications' })
       .then((status) => {
         if (isDisposed()) return;
         const onChange = () => publish();
