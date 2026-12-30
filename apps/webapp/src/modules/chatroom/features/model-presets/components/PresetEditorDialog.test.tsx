@@ -57,6 +57,8 @@ const MODELS: Readonly<Record<string, readonly string[]>> = {
   'cursor-sdk': ['cursor/model-c'],
 };
 
+const GATEWAY_MODEL = 'chatroom-local-ai-gateway/deepseek-v4.1-flash';
+
 const remote = (role: string, agentHarness = 'pi-sdk', model = 'provider/model-a') => ({
   role,
   agentType: 'remote' as const,
@@ -88,6 +90,7 @@ async function renderEditor(
   overrides: {
     mode?: 'create' | 'edit';
     seeds?: readonly PresetEditorSeedRow[] | undefined;
+    modelsByHarness?: Readonly<Record<string, readonly string[]>>;
     loadError?: string | null;
     presets?: readonly AgentModelPresetSummary[];
     editingPresetId?: string | null;
@@ -106,7 +109,7 @@ async function renderEditor(
       loadError={overrides.loadError ?? null}
       machineId="machine-1"
       harnesses={HARNESSES}
-      modelsByHarness={MODELS}
+      modelsByHarness={overrides.modelsByHarness ?? MODELS}
       modelsLoading={false}
       limits={LIMITS}
       presets={overrides.presets ?? [DEEP, FAST]}
@@ -481,5 +484,57 @@ describe('PresetEditorDialog', () => {
     await userEvent.click(submitBtn());
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Opener' })).toHaveFocus());
+  });
+});
+
+describe('PresetEditorDialog long provider label', () => {
+  const gatewaySeed: PresetEditorSeedRow[] = [
+    { role: 'coordinator', agentType: 'remote', agentHarness: 'pi-sdk', model: GATEWAY_MODEL },
+  ];
+
+  it('shows the model name first in the row trigger when the model is in the catalog', async () => {
+    await renderEditor({
+      seeds: gatewaySeed,
+      modelsByHarness: { 'pi-sdk': [GATEWAY_MODEL] },
+    });
+
+    const trigger = within(row('coordinator')).getByTitle(
+      'Select model: Chatroom Local AI Gateway / Deepseek V4.1 Flash'
+    );
+    // The trigger truncates from the end (CSS `truncate`). A provider-first
+    // label therefore hides the model name in narrow desktop columns and on
+    // mobile. The visible label must lead with the model name at any width.
+    expect(trigger.textContent?.trim()).toMatch(/^Deepseek V4\.1 Flash\b/);
+  });
+
+  it('shows the model name first in the row trigger for an unresolved saved gateway model', async () => {
+    await renderEditor({
+      seeds: gatewaySeed,
+      modelsByHarness: { 'pi-sdk': ['opencode-go/deepseek-v4.1-flash'] },
+    });
+
+    const trigger = within(row('coordinator')).getByTitle(
+      'Select model: chatroom-local-ai-gateway / Deepseek V4.1 Flash'
+    );
+    expect(trigger.textContent?.trim()).toMatch(/^Deepseek V4\.1 Flash\b/);
+  });
+
+  it('keeps the full provider and model label available on the trigger', async () => {
+    await renderEditor({
+      seeds: gatewaySeed,
+      modelsByHarness: { 'pi-sdk': [GATEWAY_MODEL] },
+    });
+
+    const trigger = within(row('coordinator')).getByTitle(
+      'Select model: Chatroom Local AI Gateway / Deepseek V4.1 Flash'
+    );
+    expect(trigger).toHaveAttribute(
+      'title',
+      'Select model: Chatroom Local AI Gateway / Deepseek V4.1 Flash'
+    );
+    expect(trigger).toHaveAttribute(
+      'aria-label',
+      'Select model: Chatroom Local AI Gateway / Deepseek V4.1 Flash'
+    );
   });
 });
