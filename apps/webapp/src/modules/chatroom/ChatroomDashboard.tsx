@@ -116,6 +116,7 @@ import {
   getSelectionPrefillNotice,
   isMessagesComposerVisible,
 } from './utils/selectionPrefillNotice';
+import { getSetupDecision } from './utils/setupDecision';
 import { isMainSetupMode } from './utils/setupModeGate';
 import {
   shouldAutoOpenSetupChecklist,
@@ -796,6 +797,7 @@ function ChatroomDashboardContent({
 
   // Setup checklist modal state - opened once after the migration offer settles
   const [setupModalOpen, setSetupModalOpen] = useState(false);
+  const [setupAutoOpenApplied, setSetupAutoOpenApplied] = useState(false);
   const setupAutoOpenAppliedRef = useRef(false);
 
   // Saved Command modal state
@@ -1873,6 +1875,7 @@ function ChatroomDashboardContent({
     if (isMainStatusLoading) return;
     if (trioMigration.offerStatus === 'pending') return;
     setupAutoOpenAppliedRef.current = true;
+    setSetupAutoOpenApplied(true);
     if (
       shouldAutoOpenSetupChecklist({
         offerStatus: trioMigration.offerStatus,
@@ -1882,6 +1885,13 @@ function ChatroomDashboardContent({
       setSetupModalOpen(true);
     }
   }, [trioMigration.offerStatus, isSetupMode, isMainStatusLoading]);
+
+  // Publish the settled setup-gate decision for E2E helpers on the root element.
+  const setupDecision = getSetupDecision({
+    autoOpenApplied: setupAutoOpenApplied,
+    isSetupMode,
+    setupModalOpen,
+  });
 
   // Derive display name
   const displayName = chatroom?.name || teamName || 'Chatroom';
@@ -2034,6 +2044,7 @@ function ChatroomDashboardContent({
                 <div
                   className="chatroom-root flex flex-col h-full overflow-hidden bg-chatroom-bg-primary text-chatroom-text-primary font-sans"
                   style={getKeyboardInsetLayoutStyle(keyboardLiftPx)}
+                  data-setup-decision={setupDecision}
                 >
                   <div className="flex flex-1 overflow-hidden relative min-h-0">
                     {/* Activity Bar — VSCode-style icon sidebar (always render, even before workspace loads) */}
