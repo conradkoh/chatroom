@@ -138,9 +138,15 @@ Push a deployment-related change to `master`. The active workflow then:
 1. Deploys Convex and runs pending idempotent migrations.
 
 Vercel's GitHub integration handles the frontend deployment separately. If you
-intentionally enable the optional commented Vercel GitHub Actions path, it also
-builds the Vercel production output exactly once and promotes that prebuilt
-output only after the requested backend deployment and migrations succeed.
+intentionally enable the optional commented Vercel GitHub Actions path, the
+deploy ordering is fixed. `build_frontend` builds the Vercel production output
+exactly once and may run in parallel with the backend, but `deploy_frontend`
+promotes that prebuilt output to Vercel production only after
+`deploy_backend` succeeds (or is skipped on a manual run that disables the
+backend deploy). `deploy_backend` deploys Convex and runs pending migrations
+before it reports success, so the frontend never lands ahead of the backend it
+calls. A failed backend deploy blocks the frontend deploy; the prebuilt output
+is not promoted.
 
 The workflow runs for changes under `apps/webapp`, `packages/shared`, or
 `services/backend`, as well as workspace and deployment configuration files. It
