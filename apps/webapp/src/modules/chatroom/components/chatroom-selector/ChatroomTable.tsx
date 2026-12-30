@@ -26,6 +26,8 @@ import { ListingEphemeralChildren } from './ListingEphemeralChildren';
 import { useChatroomOpening } from './useChatroomOpening';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
 import { getChatroomDisplayName, isChatroomCompleted } from '../../viewModels/chatroomViewModel';
+import { ChatroomBranchLine } from '../ChatroomBranchLine';
+import { getMainChatroomBranch } from '../ephemeral/ephemeralRowState';
 import { LifecycleConfirmDialog } from '../LifecycleConfirmDialog';
 
 import { ChatroomLoader } from '@/components/ui/chatroom-loader';
@@ -76,6 +78,7 @@ function ChatroomTableRow({
   rowRef,
 }: ChatroomTableRowProps) {
   const completed = isChatroomCompleted(chatroom, status?.state);
+  const branch = getMainChatroomBranch(chatroom);
   const { opening, handleSelect } = useChatroomOpening(onSelect, chatroom._id);
 
   return (
@@ -108,12 +111,21 @@ function ChatroomTableRow({
       </StopClickPropagation>
       {/* Name */}
       <div className="flex items-center min-w-0">
-        <span className="text-xs font-bold uppercase tracking-wide text-chatroom-text-primary truncate">
-          {getChatroomDisplayName(chatroom)}
-        </span>
+        {branch === null ? (
+          <span className="text-xs font-bold uppercase tracking-wide text-chatroom-text-primary truncate">
+            {getChatroomDisplayName(chatroom)}
+          </span>
+        ) : (
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="text-xs font-bold uppercase tracking-wide text-chatroom-text-primary truncate">
+              {getChatroomDisplayName(chatroom)}
+            </span>
+            <ChatroomBranchLine branch={branch} testId="chatroom-table-row-branch" />
+          </span>
+        )}
       </div>
       {/* Status */}
-      <div className="flex items-center min-w-[120px]">
+      <div className="flex items-center min-w-0 sm:min-w-[120px]">
         {opening ? (
           <ChatroomLoader size="sm" />
         ) : (

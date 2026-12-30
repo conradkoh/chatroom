@@ -1,7 +1,8 @@
 /**
- * The one pure rule module for the ephemeral child row: dot, word, note,
- * actions, menu and ordering. The sidebar group and the mobile sheet both read
- * it, so the two surfaces cannot diverge.
+ * The one pure rule module for the ephemeral child row and the shared branch
+ * label: dot, word, note, actions, menu, ordering, and the one branch display
+ * rule for child rows and main chatroom rows. The sidebar group, the mobile
+ * sheet, and the listing surfaces all read it, so the surfaces cannot diverge.
  */
 
 import type { ChatroomActivityStatus } from '@workspace/shared/domain/chatroom-activity-status';
@@ -90,6 +91,28 @@ export function formatBranchLabel(branch: string | undefined, masked = false): s
   if (!trimmed) return null;
   if (masked) return MASKED_BRANCH;
   return trimmed === 'HEAD' ? EPHEMERAL_BRANCH_LABELS.detachedHead : trimmed;
+}
+
+/** The main chatroom fields the row branch rule reads: live branch and the room's own sensitive mark. */
+export interface MainChatroomBranchFields {
+  branch?: string;
+  sensitive: boolean;
+}
+
+/**
+ * The main chatroom row branch label: the live branch, the mask on the room's
+ * own sensitive mark, or null when unknown. Privacy mode does not change it.
+ */
+export function getMainChatroomBranch(chatroom: MainChatroomBranchFields): string | null {
+  return formatBranchLabel(chatroom.branch, chatroom.sensitive);
+}
+
+/**
+ * The branch text main chatroom search matches. Only a non-sensitive branch
+ * produces text; a sensitive room never matches on its branch.
+ */
+export function getMainChatroomSearchBranch(chatroom: MainChatroomBranchFields): string | null {
+  return chatroom.sensitive ? null : formatBranchLabel(chatroom.branch);
 }
 
 /**

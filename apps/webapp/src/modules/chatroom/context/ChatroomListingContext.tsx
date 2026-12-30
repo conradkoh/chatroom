@@ -35,6 +35,11 @@ export interface ChatroomListingItem {
   hasUnreadHandoff: boolean;
   /** True when the owner marked this main room sensitive. Absent stored values normalize to false. */
   sensitive: boolean;
+  /**
+   * Live head branch of this main room's primary workspace. Absent when unknown.
+   * Raw `'HEAD'` means detached. Children keep their own `branch`.
+   */
+  branch?: string;
 }
 
 /** @deprecated Use ChatroomListingItem. */

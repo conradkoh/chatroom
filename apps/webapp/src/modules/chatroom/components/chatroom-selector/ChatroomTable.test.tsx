@@ -10,6 +10,7 @@ import type {
   ChatroomWithStatus,
   ListedEphemeralChild,
 } from '../../context/ChatroomListingContext';
+import { MASKED_BRANCH } from '../ephemeral/ephemeralRowState';
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 
@@ -207,6 +208,75 @@ describe('ChatroomTable actions', () => {
     await user.click(screen.getByText('Archive Chat'));
 
     expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
+describe('ChatroomTable branch', () => {
+  it('renders the branch under the name, hidden from assistive technology', () => {
+    renderTable(makeChatroom({ branch: 'feat/invoices' }));
+    const row = screen.getByTestId('chatroom-table-row');
+
+    const branch = within(row).getByTestId('chatroom-table-row-branch');
+    expect(branch).toHaveTextContent('feat/invoices');
+    expect(branch).toHaveClass('min-w-0', 'flex-1', 'truncate');
+
+    const line = branch.parentElement!;
+    expect(line).toHaveAttribute('aria-hidden', 'true');
+    const stack = line.parentElement!;
+    expect(stack).toHaveClass('flex', 'min-w-0', 'flex-1', 'flex-col');
+    expect(stack.firstElementChild).toHaveTextContent('Alpha');
+    expect(stack.lastElementChild).toBe(line);
+    expect(stack.parentElement).toHaveClass('flex', 'items-center', 'min-w-0');
+  });
+
+  it('renders no branch line and no icon for an absent or blank branch', () => {
+    renderTable(makeChatroom());
+    const row = screen.getByTestId('chatroom-table-row');
+    expect(within(row).queryByTestId('chatroom-table-row-branch')).toBeNull();
+    expect(row.querySelector('svg.lucide-git-branch')).toBeNull();
+  });
+
+  it('renders no branch line for a blank branch', () => {
+    renderTable(makeChatroom({ branch: '   ' }));
+    const row = screen.getByTestId('chatroom-table-row');
+    expect(within(row).queryByTestId('chatroom-table-row-branch')).toBeNull();
+    expect(row.querySelector('svg.lucide-git-branch')).toBeNull();
+  });
+
+  it('masks a sensitive room and keeps the raw branch out of the row HTML', () => {
+    renderTable(makeChatroom({ branch: 'feat/invoices', sensitive: true }));
+    const row = screen.getByTestId('chatroom-table-row');
+
+    expect(within(row).getByTestId('chatroom-table-row-branch')).toHaveTextContent(MASKED_BRANCH);
+    expect(row.innerHTML).not.toContain('feat/invoices');
+    expect(row.querySelector('svg.lucide-git-branch')).not.toBeNull();
+  });
+
+  it('renders detached HEAD for a raw HEAD branch', () => {
+    renderTable(makeChatroom({ branch: 'HEAD' }));
+    const row = screen.getByTestId('chatroom-table-row');
+
+    expect(within(row).getByTestId('chatroom-table-row-branch')).toHaveTextContent('detached HEAD');
+  });
+
+  it('keeps a 90-character branch in one truncate span', () => {
+    const long = `feat/${'a'.repeat(85)}`;
+    renderTable(makeChatroom({ branch: long }));
+    const row = screen.getByTestId('chatroom-table-row');
+
+    const branch = within(row).getByTestId('chatroom-table-row-branch');
+    expect(branch).toHaveTextContent(long);
+    expect(branch).toHaveClass('truncate');
+  });
+
+  it('keeps the row buttons and the status cell responsive classes', () => {
+    renderTable(makeChatroom({ branch: 'feat/invoices' }));
+    const row = screen.getByTestId('chatroom-table-row');
+
+    expect(within(row).getAllByRole('button')).toHaveLength(2);
+    const statusCell = within(row).getByLabelText('Agents are waiting for tasks').parentElement!;
+    expect(statusCell).toHaveClass('min-w-0', 'sm:min-w-[120px]');
+    expect(screen.getByText('Name').parentElement).toHaveClass('grid-cols-[32px_1fr_auto_40px]');
   });
 });
 

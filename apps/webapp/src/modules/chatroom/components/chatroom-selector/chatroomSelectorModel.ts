@@ -2,6 +2,7 @@ import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
 import { isChatroomCompleted } from '../../viewModels/chatroomViewModel';
+import { getMainChatroomSearchBranch } from '../ephemeral/ephemeralRowState';
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 
@@ -19,7 +20,7 @@ export type NewEphemeralChatroomHandler = (
 
 /**
  * Filters chatrooms by a search query.
- * Matches against chatroom name, team name, and ID (case-insensitive).
+ * Matches against chatroom name, team name, ID, and non-sensitive branch (case-insensitive).
  */
 export function filterChatrooms(
   chatrooms: ChatroomWithStatus[],
@@ -29,7 +30,9 @@ export function filterChatrooms(
   if (!lower) return chatrooms;
 
   return chatrooms.filter((c) =>
-    [c.name, c.teamName, c._id].some((field) => (field ?? '').toLowerCase().includes(lower))
+    [c.name, c.teamName, c._id, getMainChatroomSearchBranch(c)].some((field) =>
+      (field ?? '').toLowerCase().includes(lower)
+    )
   );
 }
 

@@ -57,7 +57,11 @@ export function makeStatus(
   };
 }
 
-function mainRow(id: string, name: string) {
+function mainRow(
+  id: string,
+  name: string,
+  overrides: { branch?: string; sensitive?: boolean } = {}
+) {
   return {
     _id: id,
     _creationTime: 1_000,
@@ -69,6 +73,7 @@ function mainRow(id: string, name: string) {
     teamRoles: [],
     lastActivityAt: Date.now(),
     sensitive: false,
+    ...overrides,
   };
 }
 
