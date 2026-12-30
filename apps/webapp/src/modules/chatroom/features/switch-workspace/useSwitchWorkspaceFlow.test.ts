@@ -81,11 +81,14 @@ describe('useSwitchWorkspaceFlow', () => {
 
     startAcknowledgedReview(result);
     expect(result.current.stage).toBe('review');
-    expect(result.current.from).toEqual({
-      registryId: 'ws_1',
-      machineId: 'm1',
-      machineLabel: 'laptop',
-      workingDir: '/code/app',
+    expect(result.current.frozenFrom).toEqual({
+      kind: 'switch',
+      from: {
+        registryId: 'ws_1',
+        machineId: 'm1',
+        machineLabel: 'laptop',
+        workingDir: '/code/app',
+      },
     });
 
     let submitDone: Promise<void> | undefined;
@@ -182,7 +185,7 @@ describe('useSwitchWorkspaceFlow', () => {
     act(() => result.current.startReview(TARGET));
     expect(result.current.stage).toBe('review');
     expect(result.current.mode).toBe('connect');
-    expect(result.current.from).toBeNull();
+    expect(result.current.frozenFrom).toEqual({ kind: 'connect' });
 
     act(() => result.current.setAcknowledged(true));
     await act(async () => {
@@ -222,6 +225,6 @@ describe('useSwitchWorkspaceFlow', () => {
 
     expect(result.current.stage).toBe('choose');
     expect(result.current.target).toBeNull();
-    expect(result.current.from).toBeNull();
+    expect(result.current.frozenFrom).toBeNull();
   });
 });

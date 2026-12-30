@@ -27,7 +27,7 @@ no From row, and no stop/remove consequences; its confirm reads "Connect workspa
 
 ## Conflict rule
 
-At Review, the flow freezes the current workspace registry id in `from.registryId`. `submit()` reads
+At Review, the flow freezes the current workspace in `frozenFrom` (`{ kind: 'switch', from }`). `submit()` reads
 the live id from the context and refuses to call the mutation when they differ; the Review stage
 then shows the conflict panel (`switch-conflict`). In connect mode Review freezes the absence of a
 workspace instead, so a workspace appearing while the connect review is open is the same conflict. `WORKSPACE_SWITCH_CONFLICT` and

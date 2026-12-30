@@ -97,10 +97,6 @@ function ChooseForm({
     chosenMachineId !== null &&
     isSameWorkspace(current, { machineId: chosenMachineId, workingDir: path });
   const canReview = chosenMachineId !== null && path.trim() !== '' && !sameAsCurrent;
-  const currentLabel = current ? getWorkspaceDisplayHostname(current) : '';
-  const folderName = current
-    ? (current.workingDir.split('/').filter(Boolean).pop() ?? current.workingDir)
-    : '';
 
   const selectMachine = (machineId: string) => {
     setChosenMachineId(machineId);
@@ -151,26 +147,7 @@ function ChooseForm({
       <h3 ref={headingRef} tabIndex={-1} className="sr-only outline-none">
         Choose a target
       </h3>
-      {current && (
-        <section
-          data-testid="switch-current-summary"
-          className="space-y-1 border border-chatroom-border bg-chatroom-bg-surface p-3"
-        >
-          <h3 className="text-xs font-bold uppercase tracking-widest text-chatroom-text-muted">
-            Current workspace
-          </h3>
-          <p className="flex min-w-0 items-center gap-2 text-sm font-bold text-chatroom-text-primary">
-            <FolderOpen size={14} className="shrink-0 text-chatroom-text-muted" />
-            <span className="truncate">{folderName}</span>
-            <span className="truncate text-xs font-normal text-chatroom-text-muted">
-              {currentLabel}
-            </span>
-          </p>
-          <p className="break-all font-mono text-xs text-chatroom-text-muted">
-            {current.workingDir}
-          </p>
-        </section>
-      )}
+      {current && <CurrentWorkspaceSummary current={current} />}
       <SetupMachineSection
         machines={machines}
         connectedMachineIds={connectedMachineIds}
@@ -217,5 +194,28 @@ function ChooseForm({
         }
       />
     </SetupStepLayout>
+  );
+}
+
+/** The current-workspace summary. Rendered only when a current workspace exists. */
+function CurrentWorkspaceSummary({ current }: { current: Workspace }) {
+  const folderName = current.workingDir.split('/').filter(Boolean).pop() ?? current.workingDir;
+  return (
+    <section
+      data-testid="switch-current-summary"
+      className="space-y-1 border border-chatroom-border bg-chatroom-bg-surface p-3"
+    >
+      <h3 className="text-xs font-bold uppercase tracking-widest text-chatroom-text-muted">
+        Current workspace
+      </h3>
+      <p className="flex min-w-0 items-center gap-2 text-sm font-bold text-chatroom-text-primary">
+        <FolderOpen size={14} className="shrink-0 text-chatroom-text-muted" />
+        <span className="truncate">{folderName}</span>
+        <span className="truncate text-xs font-normal text-chatroom-text-muted">
+          {getWorkspaceDisplayHostname(current)}
+        </span>
+      </p>
+      <p className="break-all font-mono text-xs text-chatroom-text-muted">{current.workingDir}</p>
+    </section>
   );
 }

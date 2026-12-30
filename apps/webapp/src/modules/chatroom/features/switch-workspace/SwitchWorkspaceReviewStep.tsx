@@ -44,7 +44,7 @@ export function SwitchWorkspaceReviewStep({ flow }: { flow: SwitchWorkspaceFlow 
   const { chatroomId } = useChatroomWorkspace();
   const { configs } = useAgentConfigs(chatroomId, { enabled: true });
   const target = flow.target;
-  const from = flow.from;
+  const frozenFrom = flow.frozenFrom;
   const {
     availableHarnesses,
     reported,
@@ -52,8 +52,9 @@ export function SwitchWorkspaceReviewStep({ flow }: { flow: SwitchWorkspaceFlow 
   } = useMachineCapabilities(target?.machineId ?? null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useFocusOnMount(headingRef);
-  const connect = flow.mode === 'connect';
-  if (!target || (!connect && !from)) return null;
+  if (!target || !frozenFrom) return null;
+  const connect = frozenFrom.kind === 'connect';
+  const from = frozenFrom.kind === 'switch' ? frozenFrom.from : null;
 
   // Unknown target data (still loading, or never reported) is null: the preview judges nothing.
   // Connect mode has no previous workspace, so there is nothing to carry over.
