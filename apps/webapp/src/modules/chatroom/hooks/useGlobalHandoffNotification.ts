@@ -11,7 +11,7 @@ import { showNotification } from '../utils/showNotification';
 const NOTIFICATION_THROTTLE_MS = 3000;
 
 interface DeliveryState {
-  /** Last completed handoff event marker handled for each chatroom. */
+  /** Last done event marker handled for each chatroom. */
   lastEventAtByChatroom: Map<string, number>;
   /** Last `hasUnreadHandoff` value seen for each chatroom. */
   lastUnreadHandoffByChatroom: Map<string, boolean>;
@@ -40,7 +40,7 @@ function createDeliveryState(): DeliveryState {
 
 /**
  * The later of page start and the last handled marker is the baseline for a
- * new completed handoff event.
+ * new done event.
  */
 function markerBaseline(chatroomId: string, pageStartedAt: number, state: DeliveryState): number {
   const handled = state.lastEventAtByChatroom.get(chatroomId);
@@ -168,42 +168,50 @@ function disposeDelivery(state: DeliveryState): void {
 }
 
 /**
- * Single delivery owner for completed handoff-to-user notifications and the
- * notification sound.
+ * Single delivery owner for done event notifications and the notification
+ * sound.
+ *
+ * A chatroom is done when it has no current task (`pending`, `acknowledged`,
+ * `in_progress`) and no queued message. Agent work records one done event when
+ * it moves the chatroom into the done state: a daemon task completion that
+ * empties the work queue, and a handoff-to-user with an empty queue. A pending
+ * handoff resolved by the same completion is one event. An owner action that
+ * empties the work queue (delete, force-complete, or close all acknowledged)
+ * records no done event; a pending handoff it resolves still notifies.
  *
  * Monitors every owned chatroom, main and ephemeral, through the listing
  * context's combined target list. Mount it once in the app shell
  * (`GlobalNotificationListener`). This hook is the only delivery owner for
- * completed handoff-to-user notifications and sound. The per-chatroom message
- * watcher (`useHandoffNotification`) is deleted, and `ConversationPanel` does
- * not deliver a notification or a sound.
+ * done event notifications and sound. The per-chatroom message watcher
+ * (`useHandoffNotification`) is deleted, and `ConversationPanel` does not
+ * deliver a notification or a sound.
  *
  * Rules:
  *
  * 1. **Visible tabs notify.** Tab visibility never suppresses a notification.
- *    A handoff in the open visible chatroom notifies here.
- * 2. **One notification per completed handoff.** `handoffEventAt` is the event
- *    identity. Each completed handoff advances the marker, so a repeat handoff
- *    in a chatroom that is still unread notifies again. A target without a
- *    marker (a pre-marker row or the listing fallback) keeps one notification
- *    per unread period.
+ *    A done event in the open visible chatroom notifies here.
+ * 2. **One notification per done event.** `handoffEventAt` is the done event
+ *    marker. Each done event advances the marker, so a repeat event in a
+ *    chatroom that is still unread notifies again. A target without a marker
+ *    (a pre-marker row or the listing fallback) keeps one notification per
+ *    unread period.
  * 3. **Page-start baseline.** The mount time of this hook is page start. A
  *    marker at or before page start does not notify. A marker after page start
  *    notifies once, also before the first defined target list arrives.
  * 4. **Throttle delays; it never discards.** A per-tag window of 3000 ms
  *    delays a notification and keeps it queued until the window elapses.
- * 5. **Mark-as-read keeps the handoff.** A read action clears the unread flag
- *    only. The backend keeps `handoffEventAt` and a pending handoff, so the
- *    queue-empty resolve advances the marker and this hook notifies.
+ * 5. **Mark-as-read keeps the done event.** A read action clears the unread
+ *    flag only. The backend keeps `handoffEventAt` and a pending handoff, so
+ *    the queue-empty resolve advances the marker and this hook notifies.
  * 6. **Blocked browser notifications.** `showNotification` checks
  *    `Notification.permission`, uses the window `Notification` fallback when no
  *    service worker controller exists, and always plays the sound. The
  *    blocked-notification notice reports the state; `useNotificationBlockedReason`
  *    is the only owner of `Notification.requestPermission()`.
  *
- * Handoff-only filtering: only handoff-to-user completions trigger a
- * notification, not general chatroom activity. The title comes from
- * `buildHandoffNotificationContent` and the body stays `Tasks complete`.
+ * Done-event filtering: only a done event triggers a notification, not general
+ * chatroom activity. The title comes from `buildHandoffNotificationContent`
+ * and the body stays `Tasks complete`.
  *
  * Limitation: delivery relies on the client-side Convex subscription. Offline
  * push notifications need a server-side Web Push implementation.

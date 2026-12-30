@@ -911,7 +911,7 @@ export type UnreadStatusRow = {
   chatroomId: string;
   hasUnread: boolean;
   hasUnreadHandoff: boolean;
-  /** Server time of the last completed handoff-to-user. Absent when none. */
+  /** Server time of the last done event. Absent when none. */
   handoffEventAt?: number;
 };
 

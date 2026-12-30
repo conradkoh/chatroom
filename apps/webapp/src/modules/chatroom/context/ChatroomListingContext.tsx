@@ -46,7 +46,7 @@ export interface HandoffNotificationTarget {
   name?: string;
   teamName?: string;
   hasUnreadHandoff: boolean;
-  /** Server time of the last completed handoff-to-user. Absent when none. */
+  /** Server time of the last done event. Absent when none. */
   handoffEventAt?: number;
   /** Ephemeral child targets only. Parent display name; absent when the parent has no name. */
   parentName?: string;
@@ -69,7 +69,7 @@ interface MainListingValue {
   isLoading: boolean;
   /** Internal join input from listUnreadStatus. */
   unreadHandoffByChatroomId: ReadonlyMap<string, boolean> | undefined;
-  /** Internal join input from listUnreadStatus: chatroom id to last handoff event time. */
+  /** Internal join input from listUnreadStatus: chatroom id to last done event time. */
   handoffEventAtByChatroomId: ReadonlyMap<string, number> | undefined;
 }
 
