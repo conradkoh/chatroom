@@ -12,16 +12,39 @@ export interface CodeSketchTreeRow {
 export type CodeSketchTreeError = 'empty_name' | 'invalid_name' | 'duplicate_name';
 
 export type CodeSketchTreeResult =
-  | { ok: true; entries: CodeSketchEntry[] }
-  | { ok: false; error: CodeSketchTreeError };
+  { ok: true; entries: CodeSketchEntry[] } | { ok: false; error: CodeSketchTreeError };
 
-function parentOf(path: string): string | null {
+export function parentPathOf(path: string): string | null {
   const idx = path.lastIndexOf('/');
   return idx === -1 ? null : path.slice(0, idx);
 }
-function nameOf(path: string): string {
+function entryNameOf(path: string): string {
   const idx = path.lastIndexOf('/');
   return idx === -1 ? path : path.slice(idx + 1);
+}
+/** Join a parent folder path (or null for root) with one path segment. */
+export function joinEntryPath(parentPath: string | null, name: string): string {
+  return parentPath ? `${parentPath}/${name}` : name;
+}
+/** True when `path` is `ancestor` itself or lives inside it. */
+export function isPathInside(path: string, ancestor: string): boolean {
+  return path === ancestor || path.startsWith(ancestor + '/');
+}
+/** Path an entry gets when its last segment is renamed to `newName`. */
+export function renamedEntryPath(path: string, newName: string): string {
+  return joinEntryPath(parentPathOf(path), newName.trim());
+}
+/**
+ * Selection after a rename: the renamed entry and selections inside it
+ * follow the new path; any other selection stays unchanged.
+ */
+export function remapSelectionAfterRename(
+  selectedPath: string | null,
+  oldPath: string,
+  newPath: string
+): string | null {
+  if (selectedPath === null || !isPathInside(selectedPath, oldPath)) return selectedPath;
+  return newPath + selectedPath.slice(oldPath.length);
 }
 function validateSegmentName(name: string): CodeSketchTreeError | null {
   if (name.trim().length === 0) return 'empty_name';
@@ -29,45 +52,83 @@ function validateSegmentName(name: string): CodeSketchTreeError | null {
   if (trimmed.length > 64 || !isValidAttachmentFilename(trimmed)) return 'invalid_name';
   return null;
 }
-function hasDuplicateSibling(entries: readonly CodeSketchEntry[], parentPath: string | null, name: string, excludePath?: string): boolean {
-  return entries.some((e) => e.path !== excludePath && parentOf(e.path) === parentPath && nameOf(e.path) === name);
+function hasDuplicateSibling(
+  entries: readonly CodeSketchEntry[],
+  parentPath: string | null,
+  name: string,
+  excludePath?: string
+): boolean {
+  return entries.some(
+    (e) =>
+      e.path !== excludePath && parentPathOf(e.path) === parentPath && entryNameOf(e.path) === name
+  );
+}
+
+function indexEntriesByParent(
+  entries: readonly CodeSketchEntry[]
+): Map<string | null, CodeSketchEntry[]> {
+  const childrenByParent = new Map<string | null, CodeSketchEntry[]>();
+  const addChild = (entry: CodeSketchEntry) => {
+    const parent = parentPathOf(entry.path);
+    const list = childrenByParent.get(parent) ?? [];
+    list.push(entry);
+    childrenByParent.set(parent, list);
+  };
+  entries.forEach(addChild);
+  // Also include implicit folders that may not have explicit entries.
+  const seen = new Set(entries.map((e) => e.path));
+  const addAncestors = (entry: CodeSketchEntry) => {
+    let parent = parentPathOf(entry.path);
+    while (parent) {
+      if (!seen.has(parent)) {
+        seen.add(parent);
+        addChild({ kind: 'folder', path: parent });
+      }
+      parent = parentPathOf(parent);
+    }
+  };
+  entries.forEach(addAncestors);
+  return childrenByParent;
+}
+
+function compareEntries(a: CodeSketchEntry, b: CodeSketchEntry): number {
+  if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
+  return entryNameOf(a.path).localeCompare(entryNameOf(b.path));
 }
 
 export function buildTreeRows(entries: readonly CodeSketchEntry[]): CodeSketchTreeRow[] {
   const rows: CodeSketchTreeRow[] = [];
-  const childrenByParent = new Map<string | null, CodeSketchEntry[]>();
-  for (const e of entries) {
-    const parent = parentOf(e.path);
-    const list = childrenByParent.get(parent) ?? [];
-    list.push(e);
-    childrenByParent.set(parent, list);
-  }
-  // Also include implicit folders that may not have explicit entries
-  const seen = new Set(entries.map((e) => e.path));
-  for (const e of entries) {
-    let parent = parentOf(e.path);
-    while (parent) {
-      if (!seen.has(parent)) {
-        seen.add(parent);
-        const list = childrenByParent.get(parentOf(parent)) ?? [];
-        if (!list.some((c) => c.path === parent)) list.push({ kind: 'folder', path: parent });
-        childrenByParent.set(parentOf(parent), list);
-      }
-      parent = parentOf(parent);
-    }
-  }
+  const childrenByParent = indexEntriesByParent(entries);
   const visit = (parent: string | null, depth: number) => {
-    const children = (childrenByParent.get(parent) ?? []).slice().sort((a, b) => {
-      if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
-      return nameOf(a.path).localeCompare(nameOf(b.path));
-    });
+    const children = (childrenByParent.get(parent) ?? []).slice().sort(compareEntries);
     for (const child of children) {
-      rows.push({ path: child.path, name: nameOf(child.path), kind: child.kind, depth, parentPath: parent });
+      rows.push({
+        path: child.path,
+        name: entryNameOf(child.path),
+        kind: child.kind,
+        depth,
+        parentPath: parent,
+      });
       if (child.kind === 'folder') visit(child.path, depth + 1);
     }
   };
   visit(null, 0);
   return rows;
+}
+
+/** Copy of `entries` with every ancestor folder of `parentPath` present. */
+function withParentChain(
+  entries: readonly CodeSketchEntry[],
+  parentPath: string | null
+): CodeSketchEntry[] {
+  const next: CodeSketchEntry[] = [...entries];
+  if (!parentPath) return next;
+  const parts = parentPath.split('/');
+  for (let i = 1; i <= parts.length; i++) {
+    const ancestor = parts.slice(0, i).join('/');
+    if (!next.some((e) => e.path === ancestor)) next.push({ kind: 'folder', path: ancestor });
+  }
+  return next;
 }
 
 export function addEntry(
@@ -79,19 +140,25 @@ export function addEntry(
   const err = validateSegmentName(name);
   if (err) return { ok: false, error: err };
   const trimmed = name.trim();
-  if (hasDuplicateSibling(entries, parentPath, trimmed)) return { ok: false, error: 'duplicate_name' };
-  const path = parentPath ? `${parentPath}/${trimmed}` : trimmed;
-  const next: CodeSketchEntry[] = [...entries];
-  // Ensure parent folder chain exists as entries
-  if (parentPath) {
-    const parts = parentPath.split('/');
-    for (let i = 1; i <= parts.length; i++) {
-      const p = parts.slice(0, i).join('/');
-      if (!next.some((e) => e.path === p)) next.push({ kind: 'folder', path: p });
-    }
-  }
+  if (hasDuplicateSibling(entries, parentPath, trimmed))
+    return { ok: false, error: 'duplicate_name' };
+  const path = joinEntryPath(parentPath, trimmed);
+  const next = withParentChain(entries, parentPath);
   next.push(kind === 'file' ? { kind: 'file', path, content: '' } : { kind: 'folder', path });
   return { ok: true, entries: next };
+}
+
+/** Rewrite one entry's path after its ancestor (or itself) is renamed. */
+function rewriteRenamedEntry(
+  entry: CodeSketchEntry,
+  oldPath: string,
+  newPath: string
+): CodeSketchEntry {
+  if (!isPathInside(entry.path, oldPath)) return entry;
+  const rewritten = newPath + entry.path.slice(oldPath.length);
+  return entry.kind === 'file'
+    ? { kind: 'file', path: rewritten, content: entry.content }
+    : { kind: 'folder', path: rewritten };
 }
 
 export function renameEntry(
@@ -102,25 +169,12 @@ export function renameEntry(
   const err = validateSegmentName(newName);
   if (err) return { ok: false, error: err };
   const trimmed = newName.trim();
-  const parent = parentOf(path);
-  if (hasDuplicateSibling(entries, parent, trimmed, path)) return { ok: false, error: 'duplicate_name' };
-  const newPath = parent ? `${parent}/${trimmed}` : trimmed;
+  const parent = parentPathOf(path);
+  if (hasDuplicateSibling(entries, parent, trimmed, path))
+    return { ok: false, error: 'duplicate_name' };
+  const newPath = renamedEntryPath(path, trimmed);
   if (newPath === path) return { ok: true, entries: [...entries] };
-  const next = entries.map((e) => {
-    if (e.path === path) {
-      return e.kind === 'file'
-        ? { kind: 'file' as const, path: newPath, content: e.content }
-        : { kind: 'folder' as const, path: newPath };
-    }
-    if (e.path.startsWith(path + '/')) {
-      const rest = e.path.slice(path.length);
-      const rewritten = newPath + rest;
-      return e.kind === 'file'
-        ? { kind: 'file' as const, path: rewritten, content: e.content }
-        : { kind: 'folder' as const, path: rewritten };
-    }
-    return e;
-  });
+  const next = entries.map((e) => rewriteRenamedEntry(e, path, newPath));
   return { ok: true, entries: next };
 }
 
@@ -128,20 +182,27 @@ export function deleteEntry(entries: readonly CodeSketchEntry[], path: string): 
   return entries.filter((e) => e.path !== path && !e.path.startsWith(path + '/'));
 }
 
+function untitledCandidate(kind: 'file' | 'folder', attempt: number): string {
+  if (kind === 'file') return attempt === 1 ? 'untitled.ts' : `untitled-${attempt}.ts`;
+  return attempt === 1 ? 'Untitled folder' : `Untitled folder ${attempt}`;
+}
+
 export function nextUntitledName(
   entries: readonly CodeSketchEntry[],
   parentPath: string | null,
   kind: 'file' | 'folder'
 ): string {
-  const base = kind === 'file' ? 'untitled.ts' : 'Untitled folder';
-  if (!hasDuplicateSibling(entries, parentPath, base)) return base;
-  for (let i = 2; ; i++) {
-    const candidate = kind === 'file' ? `untitled-${i}.ts` : `Untitled folder ${i}`;
+  for (let i = 1; ; i++) {
+    const candidate = untitledCandidate(kind, i);
     if (!hasDuplicateSibling(entries, parentPath, candidate)) return candidate;
   }
 }
 
-export function countFilesInside(entries: readonly CodeSketchEntry[], path: string, kind: 'file' | 'folder'): number {
+export function countFilesInside(
+  entries: readonly CodeSketchEntry[],
+  path: string,
+  kind: 'file' | 'folder'
+): number {
   if (kind === 'file') return 1;
   return entries.filter((e) => e.kind === 'file' && e.path.startsWith(path + '/')).length;
 }

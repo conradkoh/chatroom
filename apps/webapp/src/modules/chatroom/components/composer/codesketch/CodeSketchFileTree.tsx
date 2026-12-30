@@ -14,7 +14,13 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
-import { buildTreeRows, countFilesInside, nextUntitledName, type CodeSketchTreeError } from './codesketchTree';
+import {
+  buildTreeRows,
+  countFilesInside,
+  nextUntitledName,
+  parentPathOf,
+  type CodeSketchTreeError,
+} from './codesketchTree';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -29,7 +35,11 @@ export type CodeSketchFileTreeProps = {
   entries: readonly CodeSketchEntry[];
   selectedPath: string | null;
   onSelect: (path: string) => void;
-  onCreate: (parentPath: string | null, kind: 'file' | 'folder', name: string) => CodeSketchTreeError | null;
+  onCreate: (
+    parentPath: string | null,
+    kind: 'file' | 'folder',
+    name: string
+  ) => CodeSketchTreeError | null;
   onRename: (path: string, name: string) => CodeSketchTreeError | null;
   onDeleteRequest: (path: string, kind: 'file' | 'folder', fileCountInside: number) => void;
 };
@@ -42,8 +52,15 @@ const ERROR_MESSAGES: Record<CodeSketchTreeError, string> = {
 
 type EditingState =
   | { type: 'rename'; path: string; text: string; error: CodeSketchTreeError | null }
-  | { type: 'create'; parentPath: string | null; kind: 'file' | 'folder'; text: string; error: CodeSketchTreeError | null };
+  | {
+      type: 'create';
+      parentPath: string | null;
+      kind: 'file' | 'folder';
+      text: string;
+      error: CodeSketchTreeError | null;
+    };
 
+// fallow-ignore-next-line complexity
 export function CodeSketchFileTree({
   entries,
   selectedPath,
@@ -72,8 +89,7 @@ export function CodeSketchFileTree({
     let parent = row.parentPath;
     while (parent) {
       if (collapsed.has(parent)) return false;
-      const idx = parent.lastIndexOf('/');
-      parent = idx === -1 ? null : parent.slice(0, idx);
+      parent = parentPathOf(parent);
     }
     return true;
   });
@@ -90,11 +106,10 @@ export function CodeSketchFileTree({
       // Expand ancestors
       setCollapsed((prev) => {
         const next = new Set(prev);
-        let p: string | null = parentPath;
-        while (p) {
-          next.delete(p);
-          const idx = p.lastIndexOf('/');
-          p = idx === -1 ? null : p.slice(0, idx);
+        let ancestor: string | null = parentPath;
+        while (ancestor) {
+          next.delete(ancestor);
+          ancestor = parentPathOf(ancestor);
         }
         return next;
       });
@@ -103,21 +118,16 @@ export function CodeSketchFileTree({
 
   const commitEditing = () => {
     if (!editing) return;
-    if (editing.type === 'rename') {
-      const error = onRename(editing.path, editing.text);
-      if (error) setEditing({ ...editing, error });
-      else setEditing(null);
-    } else {
-      const error = onCreate(editing.parentPath, editing.kind, editing.text);
-      if (error) setEditing({ ...editing, error });
-      else setEditing(null);
-    }
+    const error = applyEditing(editing, onCreate, onRename);
+    setEditing(error ? { ...editing, error } : null);
   };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-10 shrink-0 items-center gap-1 border-b border-chatroom-border px-2">
-        <span className="mr-1 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">Files</span>
+        <span className="mr-1 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
+          Files
+        </span>
         <Button variant="ghost" size="xs" onClick={() => startCreate(null, 'file')}>
           <FilePlus2 size={12} aria-hidden /> New file
         </Button>
@@ -128,27 +138,14 @@ export function CodeSketchFileTree({
 
       {editing?.type === 'create' ? (
         <div className="border-b border-chatroom-border px-2 py-1">
-          <Input
-            aria-label={editing.kind === 'file' ? 'New file name' : 'New folder name'}
-            autoFocus
+          <EditingInput
+            label={editing.kind === 'file' ? 'New file name' : 'New folder name'}
             value={editing.text}
-            onChange={(e) => setEditing({ ...editing, text: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') commitEditing();
-              if (e.key === 'Escape') setEditing(null);
-            }}
-            onBlur={() => {
-              // Blur commits when valid; onCreate validates and returns error, input stays via editing state if error.
-              // To avoid losing error on blur when invalid, only commit here and keep editing on error (commitEditing does).
-              commitEditing();
-            }}
-            className="h-7 text-xs"
+            error={editing.error}
+            onChange={(text) => setEditing({ ...editing, text })}
+            onCommit={commitEditing}
+            onCancel={() => setEditing(null)}
           />
-          {editing.error ? (
-            <p role="alert" className="mt-1 text-[10px] text-chatroom-status-error">
-              {ERROR_MESSAGES[editing.error]}
-            </p>
-          ) : null}
         </div>
       ) : null}
 
@@ -156,6 +153,7 @@ export function CodeSketchFileTree({
         {entries.length === 0 && !editing ? (
           <p className="px-2 py-3 text-xs text-chatroom-text-muted">No files yet.</p>
         ) : null}
+        {/* fallow-ignore-next-line complexity */}
         {visibleRows.map((row) => {
           const isEditingThis = editing?.type === 'rename' && editing.path === row.path;
           return (
@@ -169,7 +167,12 @@ export function CodeSketchFileTree({
               style={{ paddingLeft: `${8 + row.depth * 16}px` }}
             >
               {row.kind === 'folder' ? (
-                <button type="button" aria-label={`Toggle ${row.name}`} onClick={() => toggle(row.path)} className="shrink-0 text-chatroom-text-muted">
+                <button
+                  type="button"
+                  aria-label={`Toggle ${row.name}`}
+                  onClick={() => toggle(row.path)}
+                  className="shrink-0 text-chatroom-text-muted"
+                >
                   {expanded(row.path) ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                 </button>
               ) : (
@@ -177,24 +180,15 @@ export function CodeSketchFileTree({
               )}
               {isEditingThis ? (
                 <div className="min-w-0 flex-1">
-                  <Input
-                    aria-label={`Rename ${row.name}`}
-                    autoFocus
+                  <EditingInput
+                    label={`Rename ${row.name}`}
                     value={editing.text}
-                    onChange={(e) => setEditing({ ...editing, text: e.target.value })}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') commitEditing();
-                      if (e.key === 'Escape') { e.stopPropagation(); setEditing(null); }
-                    }}
-                    onBlur={() => commitEditing()}
-                    onFocus={(e) => e.target.select()}
-                    className="h-7 text-xs"
+                    error={editing.error}
+                    selectOnFocus
+                    onChange={(text) => setEditing({ ...editing, text })}
+                    onCommit={commitEditing}
+                    onCancel={() => setEditing(null)}
                   />
-                  {editing.error ? (
-                    <p role="alert" className="mt-0.5 text-[10px] text-chatroom-status-error">
-                      {ERROR_MESSAGES[editing.error]}
-                    </p>
-                  ) : null}
                 </div>
               ) : (
                 <>
@@ -219,7 +213,9 @@ export function CodeSketchFileTree({
                       variant="ghost"
                       size="icon-xs"
                       aria-label={`Rename ${row.name}`}
-                      onClick={() => setEditing({ type: 'rename', path: row.path, text: row.name, error: null })}
+                      onClick={() =>
+                        setEditing({ type: 'rename', path: row.path, text: row.name, error: null })
+                      }
                     >
                       <Pencil size={12} />
                     </Button>
@@ -227,7 +223,13 @@ export function CodeSketchFileTree({
                       variant="ghost"
                       size="icon-xs"
                       aria-label={`Delete ${row.name}`}
-                      onClick={() => onDeleteRequest(row.path, row.kind, countFilesInside(entries, row.path, row.kind))}
+                      onClick={() =>
+                        onDeleteRequest(
+                          row.path,
+                          row.kind,
+                          countFilesInside(entries, row.path, row.kind)
+                        )
+                      }
                     >
                       <Trash2 size={12} />
                     </Button>
@@ -254,12 +256,25 @@ export function CodeSketchFileTree({
                           </>
                         ) : null}
                         <DropdownMenuItem
-                          onClick={() => setEditing({ type: 'rename', path: row.path, text: row.name, error: null })}
+                          onClick={() =>
+                            setEditing({
+                              type: 'rename',
+                              path: row.path,
+                              text: row.name,
+                              error: null,
+                            })
+                          }
                         >
                           <Pencil size={12} aria-hidden /> Rename
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={() => onDeleteRequest(row.path, row.kind, countFilesInside(entries, row.path, row.kind))}
+                          onClick={() =>
+                            onDeleteRequest(
+                              row.path,
+                              row.kind,
+                              countFilesInside(entries, row.path, row.kind)
+                            )
+                          }
                           className="text-chatroom-status-error"
                         >
                           <Trash2 size={12} aria-hidden /> Delete
@@ -291,3 +306,61 @@ export function CodeSketchFileTree({
   );
 }
 
+/** Run the pending create or rename; return its inline error, if any. */
+function applyEditing(
+  editing: EditingState,
+  onCreate: CodeSketchFileTreeProps['onCreate'],
+  onRename: CodeSketchFileTreeProps['onRename']
+): CodeSketchTreeError | null {
+  return editing.type === 'rename'
+    ? onRename(editing.path, editing.text)
+    : onCreate(editing.parentPath, editing.kind, editing.text);
+}
+
+/**
+ * Inline name editor for create and rename. Enter or blur commits;
+ * Escape cancels. Validation errors stay visible under the input.
+ */
+function EditingInput({
+  label,
+  value,
+  error,
+  selectOnFocus = false,
+  onChange,
+  onCommit,
+  onCancel,
+}: {
+  label: string;
+  value: string;
+  error: CodeSketchTreeError | null;
+  selectOnFocus?: boolean;
+  onChange: (text: string) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <>
+      <Input
+        aria-label={label}
+        autoFocus
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') onCommit();
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            onCancel();
+          }
+        }}
+        onBlur={onCommit}
+        onFocus={selectOnFocus ? (e) => e.target.select() : undefined}
+        className="h-7 text-xs"
+      />
+      {error ? (
+        <p role="alert" className="mt-1 text-[10px] text-chatroom-status-error">
+          {ERROR_MESSAGES[error]}
+        </p>
+      ) : null}
+    </>
+  );
+}

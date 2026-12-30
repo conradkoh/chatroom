@@ -1,7 +1,17 @@
 import { validateCodeSketchEntries } from '@workspace/shared/domain/codesketch';
 import { describe, expect, test } from 'vitest';
 
-import { addEntry, buildTreeRows, deleteEntry, renameEntry } from './codesketchTree';
+import {
+  addEntry,
+  buildTreeRows,
+  deleteEntry,
+  isPathInside,
+  joinEntryPath,
+  parentPathOf,
+  remapSelectionAfterRename,
+  renamedEntryPath,
+  renameEntry,
+} from './codesketchTree';
 
 describe('codesketchTree', () => {
   test('create nested file', () => {
@@ -56,5 +66,29 @@ describe('codesketchTree', () => {
 
   test('invalid name rejected', () => {
     expect(addEntry([], null, 'file', 'a/b')).toEqual({ ok: false, error: 'invalid_name' });
+  });
+
+  test('path helpers split and join segments', () => {
+    expect(parentPathOf('src/auth/login.ts')).toBe('src/auth');
+    expect(parentPathOf('login.ts')).toBeNull();
+    expect(joinEntryPath(null, 'a.ts')).toBe('a.ts');
+    expect(joinEntryPath('src', 'a.ts')).toBe('src/a.ts');
+    expect(renamedEntryPath('src/auth.ts', ' main.ts ')).toBe('src/main.ts');
+    expect(renamedEntryPath('auth.ts', 'main.ts')).toBe('main.ts');
+  });
+
+  test('isPathInside matches self and descendants only', () => {
+    expect(isPathInside('src/a.ts', 'src')).toBe(true);
+    expect(isPathInside('src', 'src')).toBe(true);
+    expect(isPathInside('src2/a.ts', 'src')).toBe(false);
+    expect(isPathInside('other.ts', 'src')).toBe(false);
+  });
+
+  test('selection follows a renamed entry and its descendants', () => {
+    expect(remapSelectionAfterRename('src/auth.ts', 'src', 'app')).toBe('app/auth.ts');
+    expect(remapSelectionAfterRename('src', 'src', 'app')).toBe('app');
+    expect(remapSelectionAfterRename('other.ts', 'src', 'app')).toBe('other.ts');
+    expect(remapSelectionAfterRename(null, 'src', 'app')).toBeNull();
+    expect(remapSelectionAfterRename('src2/a.ts', 'src', 'app')).toBe('src2/a.ts');
   });
 });

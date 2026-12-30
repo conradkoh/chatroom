@@ -1,6 +1,10 @@
 'use client';
 
-import { codeSketchFiles, validateCodeSketchName } from '@workspace/shared/domain/codesketch';
+import {
+  codeSketchContentChars,
+  codeSketchFiles,
+  validateCodeSketchName,
+} from '@workspace/shared/domain/codesketch';
 import { AlertTriangle, ArrowLeft, RotateCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -9,10 +13,14 @@ import { CodeSketchFileTree } from './CodeSketchFileTree';
 import {
   addEntry,
   deleteEntry,
+  isPathInside,
+  joinEntryPath,
+  remapSelectionAfterRename,
+  renamedEntryPath,
   renameEntry,
   type CodeSketchTreeError,
 } from './codesketchTree';
-import { useCodeSketchDraft } from './useCodeSketchDraft';
+import { useCodeSketchDraft, type CodeSketchSaveState } from './useCodeSketchDraft';
 
 import { InlineFeedback, type Feedback } from '@/components/inline-feedback';
 import {
@@ -26,18 +34,25 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
 export type CodeSketchEditorProps = {
   draftId: string;
   onBack: () => void;
   onDismiss: () => void;
-  onAttach: (draft: { id: string; name: string; fileCount: number; contentChars: number }) => boolean;
+  onAttach: (draft: {
+    id: string;
+    name: string;
+    fileCount: number;
+    contentChars: number;
+  }) => boolean;
   attachError?: string | null;
   registerRequestDismiss?: (requestDismiss: () => void) => void;
 };
 
 type DeleteTarget = { path: string; kind: 'file' | 'folder'; fileCountInside: number };
 
+// fallow-ignore-next-line complexity
 export function CodeSketchEditor({
   draftId,
   onBack,
@@ -68,29 +83,30 @@ export function CodeSketchEditor({
   const entries = useMemo(() => draft?.entries ?? [], [draft]);
   const files = useMemo(() => codeSketchFiles(entries), [entries]);
   const fileCount = files.length;
-  const contentChars = files.reduce((sum, f) => sum + f.content.length, 0);
+  const contentChars = codeSketchContentChars(files);
   const sketchName = draft?.name ?? '';
   const nameValid = validateCodeSketchName(sketchName).ok;
 
   // Keep selection valid when entries change (rename/delete).
   useEffect(() => {
-    if (selectedPath && !files.some((f) => f.path === selectedPath)) {
-      // If a folder was renamed, selection may be stale; clear to first file when in file screen? Keep null.
-      const stillExists = entries.some((e) => e.path === selectedPath);
-      if (!stillExists) setSelectedPath(null);
+    if (selectedPath && !entries.some((e) => e.path === selectedPath)) {
+      setSelectedPath(null);
     }
-  }, [entries, files, selectedPath]);
+  }, [entries, selectedPath]);
 
   const selectedFile = files.find((f) => f.path === selectedPath) ?? files[0] ?? null;
 
   const handleCreate = useCallback(
-    (parentPath: string | null, kind: 'file' | 'folder', name: string): CodeSketchTreeError | null => {
+    (
+      parentPath: string | null,
+      kind: 'file' | 'folder',
+      name: string
+    ): CodeSketchTreeError | null => {
       const result = addEntry(entries, parentPath, kind, name);
       if (!result.ok) return result.error;
       setEntries(result.entries);
       if (kind === 'file') {
-        const newPath = parentPath ? `${parentPath}/${name.trim()}` : name.trim();
-        setSelectedPath(newPath);
+        setSelectedPath(joinEntryPath(parentPath, name.trim()));
       }
       return null;
     },
@@ -102,14 +118,9 @@ export function CodeSketchEditor({
       const result = renameEntry(entries, path, newName);
       if (!result.ok) return result.error;
       setEntries(result.entries);
-      if (selectedPath === path) {
-        const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : null;
-        setSelectedPath(parent ? `${parent}/${newName.trim()}` : newName.trim());
-      } else if (selectedPath?.startsWith(path + '/')) {
-        const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : null;
-        const newPath = parent ? `${parent}/${newName.trim()}` : newName.trim();
-        setSelectedPath(newPath + selectedPath.slice(path.length));
-      }
+      setSelectedPath(
+        remapSelectionAfterRename(selectedPath, path, renamedEntryPath(path, newName))
+      );
       return null;
     },
     [entries, setEntries, selectedPath]
@@ -118,7 +129,7 @@ export function CodeSketchEditor({
   const handleDeleteConfirm = () => {
     if (!deleteTarget) return;
     setEntries(deleteEntry(entries, deleteTarget.path));
-    if (selectedPath === deleteTarget.path || selectedPath?.startsWith(deleteTarget.path + '/')) {
+    if (selectedPath && isPathInside(selectedPath, deleteTarget.path)) {
       setSelectedPath(null);
     }
     setMobileScreen('structure');
@@ -139,12 +150,7 @@ export function CodeSketchEditor({
 
   const attachLabel = attaching ? 'Attaching…' : 'Attach to chat';
 
-  const helpText = (() => {
-    if (saveState === 'error') return 'Fix the save error before you attach this sketch.';
-    if (!nameValid && status === 'ready') return 'Enter a sketch name before you attach this sketch.';
-    if (fileCount === 0 && status === 'ready') return 'Add at least one file to attach this sketch.';
-    return null;
-  })();
+  const helpText = editorHelpText(saveState, nameValid, fileCount, status);
 
   const handleContentChange = (value: string) => {
     const target = selectedFile;
@@ -174,29 +180,24 @@ export function CodeSketchEditor({
     }
   };
 
+  // fallow-ignore-next-line complexity
   const requestDismiss = useCallback(async () => {
-    if (saveState === 'pending' || saveState === 'saving') {
-      const ok = await flush();
-      if (ok) onDismiss();
-      else setCloseConfirmOpen(true);
-      return;
-    }
-    if (saveState === 'error') {
-      setCloseConfirmOpen(true);
-      return;
-    }
-    onDismiss();
+    const mustSaveFirst = saveState === 'pending' || saveState === 'saving';
+    if (saveState !== 'error' && !mustSaveFirst) return onDismiss();
+    if (mustSaveFirst && (await flush())) return onDismiss();
+    setCloseConfirmOpen(true);
   }, [flush, onDismiss, saveState]);
 
   useEffect(() => {
     registerRequestDismiss?.(requestDismiss);
   }, [registerRequestDismiss, requestDismiss]);
 
-  const footerFeedback: Feedback | null = saveState === 'error' && saveError
-    ? { id: 1, tone: 'error', message: `Could not save. ${saveError}` }
-    : attachError
-      ? { id: 2, tone: 'error', message: attachError }
-      : null;
+  const footerFeedback: Feedback | null =
+    saveState === 'error' && saveError
+      ? { id: 1, tone: 'error', message: `Could not save. ${saveError}` }
+      : attachError
+        ? { id: 2, tone: 'error', message: attachError }
+        : null;
 
   const treeProps = {
     entries,
@@ -226,28 +227,37 @@ export function CodeSketchEditor({
             >
               <ArrowLeft size={12} aria-hidden /> Back to drafts
             </button>
-            <input
+            <Input
               aria-label="Sketch name"
               value={sketchName}
               onChange={(e) => setName(e.target.value)}
-              className="min-w-0 flex-1 bg-transparent text-sm font-bold text-chatroom-text-primary outline-none"
+              className="h-auto min-w-0 flex-1 border-0 bg-transparent px-0 py-0 text-sm font-bold shadow-none"
             />
             <span className="shrink-0 text-xs text-chatroom-text-muted">{saveLabel}</span>
-            <Button className="hidden h-9 lg:inline-flex" disabled={!canAttach} onClick={() => void handleAttach()}>
+            <Button
+              className="hidden h-9 lg:inline-flex"
+              disabled={!canAttach}
+              onClick={() => void handleAttach()}
+            >
               {attachLabel}
             </Button>
           </>
         ) : (
           <>
             <span className="text-sm font-bold text-chatroom-text-primary">Codesketch</span>
-            <span className="text-xs text-chatroom-text-muted">{status === 'loading' ? 'Loading…' : ''}</span>
+            <span className="text-xs text-chatroom-text-muted">
+              {status === 'loading' ? 'Loading…' : ''}
+            </span>
           </>
         )}
       </div>
 
       {/* Body */}
       {status === 'loading' ? (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8" aria-label="Loading draft">
+        <div
+          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8"
+          aria-label="Loading draft"
+        >
           <div className="h-3 w-40 animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
           <div className="h-3 w-32 animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
           <div className="h-3 w-36 animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
@@ -310,7 +320,9 @@ export function CodeSketchEditor({
                   >
                     <ArrowLeft size={12} aria-hidden /> Files
                   </button>
-                  <span className="min-w-0 flex-1 truncate text-xs text-chatroom-text-primary">{mobileFilePath}</span>
+                  <span className="min-w-0 flex-1 truncate text-xs text-chatroom-text-primary">
+                    {mobileFilePath}
+                  </span>
                   <span className="text-xs text-chatroom-text-muted">{saveLabel}</span>
                 </div>
                 <CodeSketchCodeEditor
@@ -346,63 +358,118 @@ export function CodeSketchEditor({
         </div>
         {status === 'ready' ? (
           <>
-            <Button variant="outline" className="hidden h-9 lg:inline-flex" onClick={() => void requestDismiss()}>
+            <Button
+              variant="outline"
+              className="hidden h-9 lg:inline-flex"
+              onClick={() => void requestDismiss()}
+            >
               Close
             </Button>
-            <Button className="h-9 lg:hidden" disabled={!canAttach} onClick={() => void handleAttach()}>
+            <Button
+              className="h-9 lg:hidden"
+              disabled={!canAttach}
+              onClick={() => void handleAttach()}
+            >
               {attachLabel}
             </Button>
           </>
         ) : null}
       </div>
 
-      {/* Delete confirmation */}
-      <AlertDialog open={deleteTarget !== null} onOpenChange={(open) => !open && setDeleteTarget(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {deleteTarget?.kind === 'folder'
-                ? `Delete folder "${deleteTarget.path}"?`
-                : `Delete "${deleteTarget?.path ?? ''}"?`}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {deleteTarget?.kind === 'folder'
-                ? deleteTarget.fileCountInside === 0
-                  ? 'This folder is empty. Deleting it removes the folder.'
-                  : `${deleteTarget.fileCountInside} ${deleteTarget.fileCountInside === 1 ? 'file' : 'files'} inside it will be removed from the draft.`
-                : 'This file will be removed from the draft.'}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel autoFocus>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeleteConfirm}>Delete</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* Close with unsaved change */}
-      <AlertDialog open={closeConfirmOpen} onOpenChange={setCloseConfirmOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Close with an unsaved change?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The last save failed. Your edits stay in this draft on this device only until a save succeeds.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep editing</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                setCloseConfirmOpen(false);
-                onDismiss();
-              }}
-            >
-              Close anyway
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <DeleteEntryDialog
+        target={deleteTarget}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleDeleteConfirm}
+      />
+      <CloseUnsavedDialog
+        open={closeConfirmOpen}
+        onOpenChange={setCloseConfirmOpen}
+        onConfirmClose={() => {
+          setCloseConfirmOpen(false);
+          onDismiss();
+        }}
+      />
     </div>
   );
 }
 
+// fallow-ignore-next-line complexity
+function DeleteEntryDialog({
+  target,
+  onCancel,
+  onConfirm,
+}: {
+  target: DeleteTarget | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  if (!target) return null;
+  const description =
+    target.kind === 'folder'
+      ? target.fileCountInside === 0
+        ? 'This folder is empty. Deleting it removes the folder.'
+        : `${target.fileCountInside} ${target.fileCountInside === 1 ? 'file' : 'files'} inside it will be removed from the draft.`
+      : 'This file will be removed from the draft.';
+  return (
+    <AlertDialog open onOpenChange={(open) => !open && onCancel()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {target.kind === 'folder'
+              ? `Delete folder "${target.path}"?`
+              : `Delete "${target.path}"?`}
+          </AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel autoFocus>Cancel</AlertDialogCancel>
+          <AlertDialogAction onClick={onConfirm}>Delete</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+function CloseUnsavedDialog({
+  open,
+  onOpenChange,
+  onConfirmClose,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onConfirmClose: () => void;
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Close with an unsaved change?</AlertDialogTitle>
+          <AlertDialogDescription>
+            The last save failed. Your edits stay in this draft on this device only until a save
+            succeeds.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep editing</AlertDialogCancel>
+          <AlertDialogAction onClick={onConfirmClose}>Close anyway</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** Footer guidance for the next blocking attach precondition, if any. */
+// fallow-ignore-next-line complexity
+function editorHelpText(
+  saveState: CodeSketchSaveState,
+  nameValid: boolean,
+  fileCount: number,
+  status: 'loading' | 'ready' | 'error'
+): string | null {
+  const blockers: readonly (readonly [boolean, string])[] = [
+    [saveState === 'error', 'Fix the save error before you attach this sketch.'],
+    [status === 'ready' && !nameValid, 'Enter a sketch name before you attach this sketch.'],
+    [status === 'ready' && fileCount === 0, 'Add at least one file to attach this sketch.'],
+  ];
+  return blockers.find(([blocked]) => blocked)?.[1] ?? null;
+}
