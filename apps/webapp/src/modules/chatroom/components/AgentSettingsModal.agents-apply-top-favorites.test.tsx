@@ -144,9 +144,6 @@ const activeWorkspace = {
   fileTreeSyncEnabled: false,
 };
 
-const NO_FAVORITES_REASON =
-  "No favourite models for this team on this machine. Star a model in an agent's model picker first.";
-
 const ACTIVE_TEAM = { teamStructureId: 'duo', updatedAt: 4 };
 
 function seedTeam(
@@ -261,13 +258,16 @@ describe('AgentSettingsModal agents apply top favourites', () => {
     expect(feedback).toHaveAttribute('role', 'status');
   });
 
-  it('disables the button and shows the empty reason when no role has a favourite', () => {
+  it('disables the button and shows the default hint when no role has a favourite', () => {
     seedTeam('duo', {});
 
     renderAgentsTab(mocks.onClose);
 
     expect(screen.getByRole('button', { name: 'Apply top favourites' })).toBeDisabled();
-    expect(screen.getByText(NO_FAVORITES_REASON)).toBeInTheDocument();
+    expect(
+      screen.getByText('Sets each agent to its top favourite model on this machine.')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/No favourite models/)).toBeNull();
   });
 
   it('re-keys to the solo team after a team switch', async () => {

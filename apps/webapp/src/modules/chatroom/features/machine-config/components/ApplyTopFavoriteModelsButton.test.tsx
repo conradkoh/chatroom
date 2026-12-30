@@ -67,8 +67,6 @@ const workspaceContext = {
   removeWorkspace: vi.fn(),
 };
 
-const NO_FAVORITES_REASON =
-  "No favourite models for this team on this machine. Star a model in an agent's model picker first.";
 const ACTIVE_TEAM = { teamStructureId: 'duo', updatedAt: 4 };
 
 /** Seeds the apply-mode plan for the team from each role's top favourite. */
@@ -222,20 +220,37 @@ describe('ApplyTopFavoriteModelsButton', () => {
     ).toBeInTheDocument();
   });
 
-  it('is disabled with a visible reason when no role has a favourite', () => {
+  it('disables the labelled button with the default hint when no role has a favourite', () => {
     seedTeam('duo', {});
 
-    render(<ApplyTopFavoriteModelsButton variant="labelled" />);
+    const { container } = render(<ApplyTopFavoriteModelsButton variant="labelled" />);
 
     const button = screen.getByRole('button', { name: 'Apply top favourites' });
     expect(button).toBeDisabled();
-    expect(screen.getByText(NO_FAVORITES_REASON)).toBeInTheDocument();
+    expect(
+      screen.getByText('Sets each agent to its top favourite model on this machine.')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/No favourite models/)).toBeNull();
+    expect(container.querySelector('[title]')).toBeNull();
 
     fireEvent.click(button);
 
     expect(mocks.applyFavorites).not.toHaveBeenCalled();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('disables the icon button and publishes no error when no role has a favourite', () => {
+    seedTeam('duo', {});
+    const onFeedbackChange = vi.fn();
+
+    const { container } = render(
+      <ApplyTopFavoriteModelsButton variant="icon" onFeedbackChange={onFeedbackChange} />
+    );
+
+    expect(screen.getByRole('button', { name: 'Apply top favourite models' })).toBeDisabled();
+    expect(container.querySelector('[title]')).toBeNull();
+    expect(onFeedbackChange).not.toHaveBeenCalled();
   });
 
   it('shows the applying state and ignores a second click until the save resolves', async () => {
@@ -333,7 +348,7 @@ describe('ApplyTopFavoriteModelsButton', () => {
     expect(
       screen.getByText('The requested workspace is not active in this chatroom')
     ).toBeInTheDocument();
-    expect(screen.queryByText(NO_FAVORITES_REASON)).toBeNull();
+    expect(screen.queryByText(/No favourite models/)).toBeNull();
   });
 
   it('clears the previous outcome when the next apply starts', async () => {
