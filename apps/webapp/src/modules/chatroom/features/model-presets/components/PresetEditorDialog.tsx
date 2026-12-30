@@ -133,6 +133,7 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
     const isPartial = (row.agentHarness !== '') !== (row.model !== '');
     return isPartial || !row.optional;
   });
+  const blockingRoleList = blockingRows.map((row) => row.role).join(', ');
   const isLoading = props.seeds === undefined && props.loadError === null;
   const canSubmit =
     validation.ok &&
@@ -463,8 +464,7 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
                     data-testid="preset-editor-incomplete-hint"
                     className="text-[10px] leading-4 text-chatroom-status-warning"
                   >
-                    Select a harness and model for: {blockingRows.map((row) => row.role).join(', ')}
-                    .
+                    Select a harness and model for: {blockingRoleList}.
                   </p>
                 ) : null}
               </div>

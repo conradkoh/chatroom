@@ -432,7 +432,7 @@ describe('PresetEditorDialog', () => {
 
     expect(submitBtn()).toBeDisabled();
     const hint = screen.getByTestId('preset-editor-incomplete-hint');
-    expect(hint).toHaveTextContent('builder');
+    expect(hint).toHaveTextContent('Select a harness and model for: builder.');
     expect(hint).not.toHaveTextContent('architect');
   });
 
