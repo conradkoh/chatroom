@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronDown, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState, type RefObject } from 'react';
 
 import {
@@ -27,6 +27,7 @@ export interface AgentModelPresetPickerProps {
   triggerRef: RefObject<HTMLButtonElement | null>;
   onSaveNew: () => void;
   onSelect: (preset: AgentModelPresetSummary) => void;
+  onEdit: (preset: AgentModelPresetSummary) => void;
   onRequestDelete: (preset: AgentModelPresetSummary) => void;
 }
 
@@ -110,6 +111,19 @@ export function AgentModelPresetPicker(props: AgentModelPresetPickerProps) {
                 }
                 trailingActions={
                   <div className="flex shrink-0 items-center self-center pr-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleOpenChange(false);
+                        props.onEdit(preset);
+                      }}
+                      aria-label={`Edit preset ${preset.name}`}
+                      title="Edit preset"
+                      data-testid={`preset-edit-${preset.name}`}
+                      className="inline-flex h-8 w-8 items-center justify-center text-chatroom-text-muted transition-colors hover:text-chatroom-text-primary"
+                    >
+                      <Pencil size={12} aria-hidden="true" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => {

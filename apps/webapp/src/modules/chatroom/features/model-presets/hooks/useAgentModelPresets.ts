@@ -14,6 +14,8 @@ import type {
   AgentModelPresetSummary,
   AssignmentToken,
   DeleteAgentModelPresetResult,
+  PresetEditTarget,
+  PresetEditorEntry,
   WriteAgentModelPresetResult,
 } from '../types/modelPresets';
 
@@ -30,7 +32,11 @@ export interface UseAgentModelPresetsResult {
   hasSavedConfiguration: boolean;
   unavailableReason: string | null;
   isLoading: boolean;
-  write: (name: string) => Promise<WriteAgentModelPresetResult>;
+  write: (
+    name: string,
+    entries?: readonly PresetEditorEntry[] | undefined,
+    edit?: PresetEditTarget | undefined
+  ) => Promise<WriteAgentModelPresetResult>;
   remove: (presetId: Id<'chatroom_agentModelPresets'>) => Promise<DeleteAgentModelPresetResult>;
 }
 
@@ -86,12 +92,14 @@ export function useAgentModelPresets(
     hasSavedConfiguration: list?.hasSavedConfiguration ?? false,
     unavailableReason,
     isLoading,
-    write: async (name) => {
+    write: async (name, entries, edit) => {
       if (!target) throw new Error(NO_WORKSPACE_REASON);
       return writeMutation({
         chatroomId: target.chatroomId,
         workspaceId: target.workspaceId,
         name,
+        ...(entries === undefined ? {} : { entries: entries.map((entry) => ({ ...entry })) }),
+        ...(edit === undefined ? {} : { edit }),
       });
     },
     remove: async (presetId) => {

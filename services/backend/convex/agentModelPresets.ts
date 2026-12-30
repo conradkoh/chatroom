@@ -1,7 +1,7 @@
 /**
  * Agent model preset public API.
  *
- * Five thin handlers over the use cases in
+ * Six thin handlers over the use cases in
  * `services/backend/src/domain/usecase/agent/`. Every handler authenticates the
  * session and requires chatroom access; the use cases own scope, ownership and
  * the reviewed apply. Listing and previewing never read the status read model.
@@ -15,10 +15,22 @@ import { requireChatroomAccess } from './auth/chatroomAccess';
 import {
   deleteAgentModelPreset as deleteAgentModelPresetUseCase,
   getAgentModelPresetApplyPlan as getAgentModelPresetApplyPlanUseCase,
+  getAgentModelPresetEditorSeeds as getAgentModelPresetEditorSeedsUseCase,
   listAgentModelPresets as listAgentModelPresetsUseCase,
   writeAgentModelPreset as writeAgentModelPresetUseCase,
 } from '../src/domain/usecase/agent/agent-model-presets';
 import { applyAgentModelPreset as applyAgentModelPresetUseCase } from '../src/domain/usecase/agent/apply-agent-model-preset';
+
+const agentModelPresetEntryInputValidator = v.object({
+  role: v.string(),
+  agentHarness: v.string(),
+  model: v.string(),
+});
+
+const agentModelPresetEditTargetValidator = v.object({
+  presetId: v.id('chatroom_agentModelPresets'),
+  expectedUpdatedAt: v.number(),
+});
 
 const assignmentTokenValidator = v.object({
   teamStructureId: v.string(),
@@ -59,12 +71,32 @@ export const getAgentModelPresetApplyPlan = query({
   },
 });
 
+export const getAgentModelPresetEditorSeeds = query({
+  args: {
+    ...SessionIdArg,
+    chatroomId: v.id('chatroom_rooms'),
+    workspaceId: v.id('chatroom_workspaces'),
+    presetId: v.optional(v.id('chatroom_agentModelPresets')),
+  },
+  handler: async (ctx, args) => {
+    const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    return getAgentModelPresetEditorSeedsUseCase(ctx, {
+      chatroomId: args.chatroomId,
+      workspaceId: args.workspaceId,
+      ...(args.presetId === undefined ? {} : { presetId: args.presetId }),
+      requestedBy: session.userId,
+    });
+  },
+});
+
 export const writeAgentModelPreset = mutation({
   args: {
     ...SessionIdArg,
     chatroomId: v.id('chatroom_rooms'),
     workspaceId: v.id('chatroom_workspaces'),
     name: v.string(),
+    entries: v.optional(v.array(agentModelPresetEntryInputValidator)),
+    edit: v.optional(agentModelPresetEditTargetValidator),
   },
   handler: async (ctx, args) => {
     const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
@@ -72,6 +104,8 @@ export const writeAgentModelPreset = mutation({
       chatroomId: args.chatroomId,
       workspaceId: args.workspaceId,
       name: args.name,
+      entries: args.entries,
+      edit: args.edit,
       requestedBy: session.userId,
     });
   },

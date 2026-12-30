@@ -43,7 +43,8 @@ export type AgentConfigReasonCode =
   | 'configuration_changed'
   | 'workspace_machine_unavailable'
   | 'start_pending'
-  | 'team_stop_pending';
+  | 'team_stop_pending'
+  | 'preset_not_found';
 
 /** A typed, backend-owned explanation the UI can render verbatim. */
 export interface AgentConfigReason {

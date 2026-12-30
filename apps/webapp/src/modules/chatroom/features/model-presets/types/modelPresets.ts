@@ -7,7 +7,7 @@
  */
 
 import type { api } from '@workspace/backend/convex/_generated/api';
-import type { FunctionReturnType } from 'convex/server';
+import type { FunctionArgs, FunctionReturnType } from 'convex/server';
 
 export type AgentModelPresetListResult = FunctionReturnType<
   typeof api.agentModelPresets.listAgentModelPresets
@@ -36,3 +36,27 @@ export type AgentModelPresetSlotResult = Extract<
 
 export type AssignmentToken = { teamStructureId: string; updatedAt: number };
 export type AgentModelPresetLimitValues = AgentModelPresetListResult['limits'];
+
+export type AgentModelPresetEditorSeedsResult = FunctionReturnType<
+  typeof api.agentModelPresets.getAgentModelPresetEditorSeeds
+>;
+/**
+ * One editor row, seeded per active team role in team order. The backend
+ * seed narrows `agentHarness` to its known harness union; the editor widens
+ * it to a plain string because the harness picker also offers machine-
+ * reported harnesses. The write mutation re-validates the value.
+ */
+export interface PresetEditorSeedRow {
+  role: string;
+  agentType: 'remote' | 'custom';
+  agentHarness: string;
+  model: string;
+}
+
+type WriteAgentModelPresetArgs = FunctionArgs<typeof api.agentModelPresets.writeAgentModelPreset>;
+
+/** One submitted preset entry. Remote rows only, in team role order. */
+export type PresetEditorEntry = NonNullable<WriteAgentModelPresetArgs['entries']>[number];
+
+/** The pinned edit target: the seeded preset identity and its revision. */
+export type PresetEditTarget = NonNullable<WriteAgentModelPresetArgs['edit']>;

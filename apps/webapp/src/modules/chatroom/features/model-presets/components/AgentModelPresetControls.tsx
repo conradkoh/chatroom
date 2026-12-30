@@ -8,7 +8,7 @@ import { AgentModelPresetPicker } from './AgentModelPresetPicker';
 import { DeletePresetDialog } from './DeletePresetDialog';
 import { PresetApplyDialog } from './PresetApplyDialog';
 import { PresetApplySummary } from './PresetApplySummary';
-import { SavePresetDialog } from './SavePresetDialog';
+import { PresetEditorDialog } from './PresetEditorDialog';
 import { SidebarSection } from '../../../components/sidebar/SidebarSection';
 import { useChatroomWorkspace } from '../../../context/ChatroomWorkspaceContext';
 import { getWorkspaceDisplayHostname } from '../../../types/workspace';
@@ -17,8 +17,9 @@ import { ApplyToMachinePicker } from '../../apply-to-machine/components/ApplyToM
 import { ApplyToMachineRunPanel } from '../../apply-to-machine/components/ApplyToMachineRunPanel';
 import { useApplyToMachine } from '../../apply-to-machine/hooks/useApplyToMachine';
 import { useAgentModelPresets } from '../hooks/useAgentModelPresets';
+import { usePresetEditorSeeds } from '../hooks/usePresetEditorSeeds';
 import type { PresetApplySummaryModel } from '../lib/presetCopy';
-import type { AgentModelPresetSummary } from '../types/modelPresets';
+import type { AgentModelPresetSummary, PresetEditorEntry } from '../types/modelPresets';
 
 import { InlineFeedback } from '@/components/inline-feedback';
 
@@ -29,7 +30,10 @@ export interface AgentModelPresetControlsProps {
 
 const SAVE_DISABLED_REASON = 'No agent on this workspace has a saved harness and model.';
 
-type SaveDialogState = { initialName: string; from: 'trigger' | 'shortcut' } | null;
+type PresetEditorState =
+  | { kind: 'create'; from: 'trigger' }
+  | { kind: 'edit'; preset: AgentModelPresetSummary; from: 'trigger' | 'shortcut' }
+  | null;
 
 /**
  * The preset row composite.
@@ -48,12 +52,17 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
     [chatroomId, workspaceId]
   );
   const presets = useAgentModelPresets(target);
+  const [editor, setEditor] = useState<PresetEditorState>(null);
+  const editorSeeds = usePresetEditorSeeds({
+    target,
+    mode: editor?.kind ?? null,
+    presetId: editor?.kind === 'edit' ? editor.preset.presetId : null,
+  });
   const applyToMachine = useApplyToMachine(target);
 
   const triggerRef = useRef<HTMLButtonElement>(null);
   const applyTriggerRef = useRef<HTMLButtonElement>(null);
   const saveShortcutRef = useRef<HTMLButtonElement>(null);
-  const [saveDialog, setSaveDialog] = useState<SaveDialogState>(null);
   const [deletePreset, setDeletePreset] = useState<AgentModelPresetSummary | null>(null);
   const [applyPreset, setApplyPreset] = useState<AgentModelPresetSummary | null>(null);
   const [summary, setSummary] = useState<PresetApplySummaryModel | null>(null);
@@ -96,7 +105,8 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
               canSave={canSave}
               saveDisabledReason={SAVE_DISABLED_REASON}
               disabled={disabled}
-              onSaveNew={() => setSaveDialog({ initialName: '', from: 'trigger' })}
+              onSaveNew={() => setEditor({ kind: 'create', from: 'trigger' })}
+              onEdit={(preset) => setEditor({ kind: 'edit', preset, from: 'trigger' })}
               onSelect={setApplyPreset}
               onRequestDelete={setDeletePreset}
             />
@@ -111,9 +121,11 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
           <button
             ref={saveShortcutRef}
             type="button"
-            onClick={() =>
-              setSaveDialog({ initialName: presets.activePreset?.name ?? '', from: 'shortcut' })
-            }
+            onClick={() => {
+              if (presets.activePreset) {
+                setEditor({ kind: 'edit', preset: presets.activePreset, from: 'shortcut' });
+              }
+            }}
             disabled={!canSave || disabled}
             title={
               disabled
@@ -150,14 +162,36 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
 
       {summary ? <PresetApplySummary summary={summary} onDismiss={() => setSummary(null)} /> : null}
 
-      <SavePresetDialog
-        open={saveDialog !== null}
-        initialName={saveDialog?.initialName ?? ''}
+      <PresetEditorDialog
+        open={editor !== null}
+        mode={editor?.kind === 'edit' ? 'edit' : 'create'}
+        seeds={editorSeeds.seeds}
+        loadError={editorSeeds.loadError}
+        machineId={editorSeeds.machineId}
+        harnesses={editorSeeds.harnesses}
+        modelsByHarness={editorSeeds.modelsByHarness}
+        modelsLoading={editorSeeds.modelsLoading}
         limits={presets.limits}
         presets={presets.presets}
-        finalFocusRef={saveDialog?.from === 'shortcut' ? saveShortcutRef : triggerRef}
-        onClose={() => setSaveDialog(null)}
-        onSubmit={presets.write}
+        editingPresetId={editor?.kind === 'edit' ? editor.preset.presetId : null}
+        finalFocusRef={editor?.from === 'shortcut' ? saveShortcutRef : triggerRef}
+        onClose={() => setEditor(null)}
+        onSubmit={(name, entries: readonly PresetEditorEntry[]) => {
+          if (editor?.kind === 'edit') {
+            // An edit must carry its pinned revision. Without it the write
+            // would silently fall back to a create/replace and skip the
+            // stale-preset check, so fail closed instead. The dialog shows
+            // this as its generic save error and stays open.
+            if (!editorSeeds.preset) {
+              throw new Error('This preset is no longer available.');
+            }
+            return presets.write(name, entries, {
+              presetId: editorSeeds.preset.presetId,
+              expectedUpdatedAt: editorSeeds.preset.updatedAt,
+            });
+          }
+          return presets.write(name, entries);
+        }}
       />
 
       <DeletePresetDialog
