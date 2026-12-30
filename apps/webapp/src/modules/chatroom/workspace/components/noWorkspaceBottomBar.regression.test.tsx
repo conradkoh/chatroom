@@ -68,9 +68,8 @@ describe('WorkspaceBottomBar with no workspace connected', () => {
     render(<WorkspaceBottomBar />);
 
     expect(screen.getByTestId('workspace-bottom-bar')).toBeInTheDocument();
-    const cta = screen.getByRole('button', {
-      name: /connect|select a machine|choose a machine|link/i,
-    });
+    const cta = screen.getByTestId('connect-workspace-action');
+    expect(cta).toHaveTextContent('Connect a workspace');
     await user.click(cta);
     expect(screen.getByTestId('switch-dialog-stub')).toBeInTheDocument();
   });
