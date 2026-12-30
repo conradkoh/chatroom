@@ -177,14 +177,20 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
         finalFocusRef={editor?.from === 'shortcut' ? saveShortcutRef : triggerRef}
         onClose={() => setEditor(null)}
         onSubmit={(name, entries: readonly PresetEditorEntry[]) => {
-          const edit =
-            editor?.kind === 'edit' && editorSeeds.preset
-              ? {
-                  presetId: editorSeeds.preset.presetId,
-                  expectedUpdatedAt: editorSeeds.preset.updatedAt,
-                }
-              : undefined;
-          return presets.write(name, entries, edit);
+          if (editor?.kind === 'edit') {
+            // An edit must carry its pinned revision. Without it the write
+            // would silently fall back to a create/replace and skip the
+            // stale-preset check, so fail closed instead. The dialog shows
+            // this as its generic save error and stays open.
+            if (!editorSeeds.preset) {
+              throw new Error('This preset is no longer available.');
+            }
+            return presets.write(name, entries, {
+              presetId: editorSeeds.preset.presetId,
+              expectedUpdatedAt: editorSeeds.preset.updatedAt,
+            });
+          }
+          return presets.write(name, entries);
         }}
       />
 
