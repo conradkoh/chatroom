@@ -81,12 +81,22 @@ function findWorkflowNeedsErrors(root: string): WorkflowNeedsError[] {
   return errors;
 }
 
-/** Reads one checked-in workflow file from this repository. */
-function readRepoWorkflowJobs(file: string): WorkflowRecord {
+/** Reads one checked-in workflow file from this repository as a record. */
+function readRepoWorkflow(file: string): WorkflowRecord {
   const parsed: unknown = Bun.YAML.parse(
     readFileSync(join(repoRoot, WORKFLOWS_DIRECTORY_RELATIVE_PATH, file), 'utf8')
   );
-  return asRecord(asRecord(parsed)?.jobs) ?? {};
+  return asRecord(parsed) ?? {};
+}
+
+/** Reads the jobs map of one checked-in workflow file from this repository. */
+function readRepoWorkflowJobs(file: string): WorkflowRecord {
+  return asRecord(readRepoWorkflow(file).jobs) ?? {};
+}
+
+/** Returns one job definition from a checked-in workflow file. */
+function repoJobDefinition(file: string, job: string): WorkflowRecord {
+  return asRecord(readRepoWorkflowJobs(file)[job]) ?? {};
 }
 
 /** Returns the normalized `needs` list for one job in one checked-in workflow. */
@@ -170,5 +180,69 @@ describe('deploy-prod workflow wiring', () => {
 
   it('keeps migrate behind a successful deploy_backend', () => {
     expect(repoJobNeeds('deploy-prod.yml', 'migrate')).toEqual(['deploy_backend']);
+  });
+
+  it('never makes any job wait for the tests job', () => {
+    for (const job of Object.keys(readRepoWorkflowJobs('deploy-prod.yml'))) {
+      expect(repoJobNeeds('deploy-prod.yml', job)).not.toContain('tests');
+    }
+  });
+
+  it('builds the frontend in parallel, without waiting for any job', () => {
+    expect(repoJobNeeds('deploy-prod.yml', 'build_frontend')).toEqual([]);
+  });
+
+  it('deploys the frontend only after the backend, the build, and migrations', () => {
+    expect(repoJobNeeds('deploy-prod.yml', 'deploy_frontend')).toEqual([
+      'deploy_backend',
+      'build_frontend',
+      'migrate',
+    ]);
+  });
+
+  it('defaults both workflow_dispatch deploy inputs to true', () => {
+    const inputs =
+      asRecord(asRecord(readRepoWorkflow('deploy-prod.yml').on)?.workflow_dispatch)?.inputs ?? {};
+
+    expect(asRecord(inputs.deploy_backend)?.default).toBe(true);
+    expect(asRecord(inputs.deploy_frontend)?.default).toBe(true);
+  });
+
+  it('skips the frontend build when a dispatch sets deploy_frontend to false', () => {
+    expect(repoJobDefinition('deploy-prod.yml', 'build_frontend').if).toBe(
+      "github.event_name != 'workflow_dispatch' || inputs.deploy_frontend"
+    );
+  });
+
+  it('deploys the frontend only on a successful build and a settled backend sequence', () => {
+    const condition = String(repoJobDefinition('deploy-prod.yml', 'deploy_frontend').if ?? '');
+
+    expect(condition).toContain("needs.build_frontend.result == 'success'");
+    expect(condition).toContain("needs.deploy_backend.result == 'skipped'");
+    expect(condition).toContain("needs.migrate.result == 'success'");
+    expect(condition).toContain("needs.migrate.result == 'skipped'");
+  });
+
+  it('names every required frontend configuration entry in the build fail-fast check', () => {
+    const buildFrontend = repoJobDefinition('deploy-prod.yml', 'build_frontend');
+    const steps = Array.isArray(buildFrontend.steps) ? buildFrontend.steps : [];
+    const stepRuns = steps
+      .map((step) => asRecord(step)?.run)
+      .filter((run): run is string => typeof run === 'string')
+      .join('\n');
+
+    for (const name of [
+      'VERCEL_TEAM_ID',
+      'VERCEL_PROJECT_ID',
+      'VERCEL_TOKEN',
+      'NEXT_PUBLIC_CONVEX_URL',
+      'VERCEL_USER_EMAIL',
+    ]) {
+      expect(stepRuns).toContain(name);
+    }
+
+    const env = asRecord(buildFrontend.env) ?? {};
+    expect(env.VERCEL_ORG_ID).toBe('${{ vars.VERCEL_TEAM_ID }}');
+    expect(env.NEXT_PUBLIC_CONVEX_URL).toBe('${{ vars.NEXT_PUBLIC_CONVEX_URL }}');
   });
 });
