@@ -922,6 +922,42 @@ describe('createAIGateway Pi catalog refresh', () => {
     ).toEqual(['deepseek-v4.1-flash', 'muse-ember-1.1']);
   });
 
+  it('ignores a refresh that finishes after stop', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    let releaseRefresh: ((models: OpencodeProviderModel[]) => void) | undefined;
+    let fetchCount = 0;
+    const runtime = trackRuntime(
+      createAIGateway({
+        machineId: 'machine-pi-refresh-stop-race',
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: () => undefined,
+        fetchRawModelCatalog: () => {
+          fetchCount += 1;
+          if (fetchCount === 1) return Promise.resolve([RAW_DEEPSEEK]);
+          return new Promise<OpencodeProviderModel[]>((resolve) => {
+            releaseRefresh = resolve;
+          });
+        },
+        loadPiGatewayModelDefinitions: async () => BUNDLED_WITHOUT_MUSE,
+      })
+    );
+    await runtime.start();
+    const piModelsPath = runtime.getPiModelsPath();
+    const before = await fs.readFile(piModelsPath, 'utf8');
+
+    const refresh = runtime.refreshModelCatalog();
+    expect(releaseRefresh).toBeTypeOf('function');
+    await runtime.stop();
+    releaseRefresh?.([RAW_DEEPSEEK, RAW_MUSE]);
+    await expect(refresh).resolves.toBeUndefined();
+
+    expect(runtime.getOpencodeModels()).toEqual([]);
+    expect(await fs.readFile(piModelsPath, 'utf8')).toBe(before);
+  });
+
   it('logs and keeps the previous file when refresh has no definitions', async () => {
     const home = await tempHome();
     const fixture = await startFixture();
