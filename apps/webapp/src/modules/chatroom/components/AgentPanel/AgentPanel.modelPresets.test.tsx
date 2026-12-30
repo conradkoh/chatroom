@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   list: undefined as unknown,
   plan: undefined as unknown,
   seeds: undefined as unknown,
+  seedsArgs: undefined as Record<string, unknown> | undefined,
   mutation: vi.fn(),
   workspaceId: 'ws-1',
 }));
@@ -25,7 +26,10 @@ vi.mock('convex/react', async (importOriginal) => {
   const actual = await importOriginal<typeof ConvexReact>();
   return {
     ...actual,
-    useQueries: (queries: Record<string, { query?: unknown } | undefined>) => {
+    useQueries: (
+      queries: Record<string, { query?: unknown; args?: Record<string, unknown> } | undefined>
+    ) => {
+      if (queries.seeds) mocks.seedsArgs = queries.seeds.args;
       const result: Record<string, unknown> = {};
       for (const [key, entry] of Object.entries(queries)) {
         if (!entry) continue;
@@ -181,6 +185,7 @@ describe('AgentPanel model presets', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.workspaceId = 'ws-1';
+    mocks.seedsArgs = undefined;
   });
 
   it('renders the preset row between the team toolbar and the agent rows', () => {
@@ -255,5 +260,33 @@ describe('AgentPanel model presets', () => {
     view.rerender(<AgentPanel {...baseProps} agentConfigs={[]} />);
 
     await waitFor(() => expect(screen.queryByTestId('preset-apply-summary')).toBeNull());
+  });
+
+  it('seeds the shortcut editor from the current configuration and the pencil from the preset', async () => {
+    mocks.list = listResult({ activePreset: { ...PRESET, modified: true } });
+    mocks.seeds = {
+      machineId: 'machine-1',
+      preset: { presetId: 'preset-deep', name: 'Deep work', updatedAt: 9 },
+      seeds: [
+        {
+          role: 'planner',
+          agentType: 'remote',
+          agentHarness: 'opencode-sdk',
+          model: 'claude-opus-4-8',
+          optional: false,
+        },
+      ],
+    };
+    render(<AgentPanel {...baseProps} />);
+
+    await userEvent.click(screen.getByTestId('preset-save-changes'));
+    await waitFor(() =>
+      expect(mocks.seedsArgs).toMatchObject({ presetId: 'preset-deep', seedFromCurrent: true })
+    );
+    await userEvent.click(screen.getByTestId('preset-save-cancel'));
+
+    await userEvent.click(screen.getByTestId('preset-trigger'));
+    await userEvent.click(await screen.findByTestId('preset-edit-Deep work'));
+    await waitFor(() => expect(mocks.seedsArgs).not.toHaveProperty('seedFromCurrent'));
   });
 });
