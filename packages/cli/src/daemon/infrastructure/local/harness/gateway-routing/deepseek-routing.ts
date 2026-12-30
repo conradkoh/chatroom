@@ -91,7 +91,7 @@ function liveReasoningEfforts(
 }
 
 function positiveInteger(value: number | undefined): number | undefined {
-  return value !== undefined && Number.isInteger(value) ? value : undefined;
+  return value !== undefined && Number.isInteger(value) && value > 0 ? value : undefined;
 }
 
 function synthesizeDeepseekGatewayModelDefinition(
