@@ -1,12 +1,14 @@
 import type { CodeSketchFile } from '@workspace/shared/domain/codesketch';
 import { strToU8, zipSync } from 'fflate';
 
+// fallow-ignore-next-line unused-export
 export function buildCodeSketchZip(files: readonly CodeSketchFile[]): Uint8Array {
   const archive: Record<string, Uint8Array> = {};
   for (const file of files) archive[file.path] = strToU8(file.content);
   return zipSync(archive, { level: 6 });
 }
 
+// fallow-ignore-next-line unused-export
 export function codeSketchDownloadName(name: string): string {
   const trimmed = name.trim().replace(/[\\/:*?"<>|]/g, '-');
   return `${trimmed || 'codesketch'}.codesketch`;

@@ -36,10 +36,14 @@ export { AttachedBacklogItemChip } from './backlog/AttachedBacklogItemChip';
 export { AttachedMessageChip } from './message/AttachedMessageChip';
 export { AttachedSnippetChip } from './snippet/AttachedSnippetChip';
 export { AttachedCodeSketchChip } from './codesketch/AttachedCodeSketchChip';
+// fallow-ignore-next-line unused-export
 export { CodeSketchPreviewDialog } from './codesketch/CodeSketchPreviewDialog';
 export {
+  // fallow-ignore-next-line unused-export
   buildCodeSketchZip,
+  // fallow-ignore-next-line unused-export
   codeSketchDownloadName,
+  // fallow-ignore-next-line unused-export
   downloadCodeSketch,
 } from './codesketch/buildCodeSketchFile';
 

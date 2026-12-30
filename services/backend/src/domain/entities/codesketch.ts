@@ -3,6 +3,7 @@ import { v } from 'convex/values';
 
 import type { BackendErrorCode } from '../../../config/errorCodes';
 
+// fallow-ignore-next-line unused-export
 export const codeSketchFileValidator = v.object({ path: v.string(), content: v.string() });
 export const codeSketchEntryValidator = v.union(
   v.object({ kind: v.literal('file'), path: v.string(), content: v.string() }),

@@ -20,7 +20,6 @@ export type AttachedBacklogItem = NonNullable<DomainMessage['attachedBacklogItem
 export type AttachedMessage = NonNullable<DomainMessage['attachedMessages']>[number];
 // fallow-ignore-next-line unused-type
 export type AttachedSnippet = NonNullable<DomainMessage['attachedSnippets']>[number];
-export type AttachedCodeSketch = NonNullable<DomainMessage['attachedCodesketches']>[number];
 export type AttachedTask = Omit<
   NonNullable<DomainMessage['attachedTasks']>[number],
   'backlogStatus'
