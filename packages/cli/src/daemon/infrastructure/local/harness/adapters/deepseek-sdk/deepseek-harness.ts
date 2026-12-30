@@ -109,7 +109,7 @@ export class DeepseekSdkHarness implements BoundHarness {
     const route = resolveDeepseekRoute(config.model);
     // A persisted harness session id also names the runtime session, so resume reuses it.
     const opencodeSessionId = (config.harnessSessionId ?? randomUUID()) as OpenCodeSessionId;
-    const client = await this.spawnRouteProcess(route);
+    const client = await this.spawnRouteProcess(route, opencodeSessionId);
     const session = new DeepseekSdkSession({
       opencodeSessionId,
       sessionTitle: config.title ?? '',
@@ -139,7 +139,7 @@ export class DeepseekSdkHarness implements BoundHarness {
     }
     assertGatewayModelSelection(model, 'deepseek-sdk');
     const route = resolveDeepseekRoute(model);
-    const client = await this.spawnRouteProcess(route);
+    const client = await this.spawnRouteProcess(route, sessionId);
     try {
       await client.sessionResume({
         sessionId,
@@ -183,7 +183,10 @@ export class DeepseekSdkHarness implements BoundHarness {
     this.sessions.clear();
   }
 
-  private async spawnRouteProcess(route: DeepseekRoute): Promise<DeepseekRpcClient> {
+  private async spawnRouteProcess(
+    route: DeepseekRoute,
+    sessionId: string
+  ): Promise<DeepseekRpcClient> {
     const routing = getActiveAIGatewayRouting();
     const models = getActiveAIGatewayDeepseekModels();
     const patchPath = getActiveAIGatewayDeepseekPatchPath();
@@ -204,6 +207,7 @@ export class DeepseekSdkHarness implements BoundHarness {
       gatewayRouting: gatewayActive ? routing : undefined,
       gatewayPatchPath: gatewayActive ? patchPath : undefined,
       gatewayModelsActive: gatewayActive,
+      gatewaySessionId: gatewayActive ? sessionId : undefined,
       permissionMode: this.options.permissionMode,
     });
     const args = [
