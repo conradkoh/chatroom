@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import {
   buildTreeRows,
@@ -50,6 +51,21 @@ const ERROR_MESSAGES: Record<CodeSketchTreeError, string> = {
   invalid_name: 'Use a valid file or folder name.',
 };
 
+/** Right-click target: a folder row, a file row, or empty tree space. */
+type ContextMenuTarget =
+  { kind: 'folder'; path: string } | { kind: 'file'; path: string } | { kind: 'empty' };
+
+type ContextMenuState = { x: number; y: number; target: ContextMenuTarget };
+
+/** Right-click menus are a desktop affordance; ignore coarse pointers. */
+function hasFinePointer(): boolean {
+  return (
+    typeof window === 'undefined' ||
+    typeof window.matchMedia !== 'function' ||
+    window.matchMedia('(hover: hover) and (pointer: fine)').matches
+  );
+}
+
 type EditingState =
   | { type: 'rename'; path: string; text: string; error: CodeSketchTreeError | null }
   | {
@@ -71,6 +87,19 @@ export function CodeSketchFileTree({
 }: CodeSketchFileTreeProps) {
   const rows = useMemo(() => buildTreeRows(entries), [entries]);
   const [editing, setEditing] = useState<EditingState | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+
+  const openContextMenu = (event: React.MouseEvent, target: ContextMenuTarget) => {
+    if (!hasFinePointer()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setContextMenu({ x: event.clientX, y: event.clientY, target });
+  };
+
+  const runContextAction = (action: () => void) => () => {
+    setContextMenu(null);
+    action();
+  };
 
   // All folders start expanded; collapsed holds toggled-closed folders.
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -149,7 +178,12 @@ export function CodeSketchFileTree({
         </div>
       ) : null}
 
-      <div role="tree" aria-label="Sketch files" className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        role="tree"
+        aria-label="Sketch files"
+        className="min-h-0 flex-1 overflow-y-auto"
+        onContextMenu={(event) => openContextMenu(event, { kind: 'empty' })}
+      >
         {entries.length === 0 && !editing ? (
           <p className="px-2 py-3 text-xs text-chatroom-text-muted">No files yet.</p>
         ) : null}
@@ -159,10 +193,12 @@ export function CodeSketchFileTree({
           return (
             <div
               key={row.path}
+              data-codesketch-tree-row={row.path}
+              onContextMenu={(event) => openContextMenu(event, { kind: row.kind, path: row.path })}
               className={
                 row.path === selectedPath
-                  ? 'group flex min-h-10 items-center gap-1 bg-chatroom-bg-hover px-2'
-                  : 'group flex min-h-10 items-center gap-1 px-2'
+                  ? 'group flex h-10 items-center gap-1 bg-chatroom-bg-hover px-2 lg:h-6'
+                  : 'group flex h-10 items-center gap-1 px-2 lg:h-6'
               }
               style={{ paddingLeft: `${8 + row.depth * 16}px` }}
             >
@@ -302,7 +338,108 @@ export function CodeSketchFileTree({
           );
         })}
       </div>
+      {contextMenu && typeof document !== 'undefined'
+        ? createPortal(
+            <FileTreeContextMenu
+              state={contextMenu}
+              onClose={() => setContextMenu(null)}
+              onNewFile={runContextAction(() =>
+                startCreate(
+                  contextMenu.target.kind === 'empty' ? null : contextMenu.target.path,
+                  'file'
+                )
+              )}
+              onNewFolder={runContextAction(() =>
+                startCreate(
+                  contextMenu.target.kind === 'empty' ? null : contextMenu.target.path,
+                  'folder'
+                )
+              )}
+              onRename={runContextAction(() => {
+                if (contextMenu.target.kind === 'empty') return;
+                const path = contextMenu.target.path;
+                setEditing({
+                  type: 'rename',
+                  path,
+                  text: path.split('/').pop() ?? path,
+                  error: null,
+                });
+              })}
+              onDelete={runContextAction(() => {
+                if (contextMenu.target.kind === 'empty') return;
+                onDeleteRequest(
+                  contextMenu.target.path,
+                  contextMenu.target.kind,
+                  countFilesInside(entries, contextMenu.target.path, contextMenu.target.kind)
+                );
+              })}
+            />,
+            document.body
+          )
+        : null}
     </div>
+  );
+}
+
+/** VSCode-style right-click menu, anchored at the pointer (desktop only). */
+function FileTreeContextMenu({
+  state,
+  onClose,
+  onNewFile,
+  onNewFolder,
+  onRename,
+  onDelete,
+}: {
+  state: ContextMenuState;
+  onClose: () => void;
+  onNewFile: () => void;
+  onNewFolder: () => void;
+  onRename: () => void;
+  onDelete: () => void;
+}) {
+  const { target } = state;
+  const showCreate = target.kind !== 'file';
+  return (
+    <DropdownMenu open onOpenChange={(open) => !open && onClose()} modal={false}>
+      <DropdownMenuTrigger
+        nativeButton={false}
+        render={
+          <span
+            aria-hidden
+            style={{
+              position: 'fixed',
+              left: state.x,
+              top: state.y,
+              width: 1,
+              height: 1,
+              pointerEvents: 'none',
+            }}
+          />
+        }
+      />
+      <DropdownMenuContent>
+        {showCreate ? (
+          <>
+            <DropdownMenuItem onClick={onNewFile}>
+              <FilePlus2 size={12} aria-hidden /> New File
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={onNewFolder}>
+              <FolderPlus size={12} aria-hidden /> New Folder
+            </DropdownMenuItem>
+          </>
+        ) : null}
+        {target.kind !== 'empty' ? (
+          <>
+            <DropdownMenuItem onClick={onRename}>
+              <Pencil size={12} aria-hidden /> Rename
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={onDelete} className="text-chatroom-status-error">
+              <Trash2 size={12} aria-hidden /> Delete
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
