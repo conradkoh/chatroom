@@ -6,7 +6,7 @@ import { validateCodeSketchName } from '@workspace/shared/domain/codesketch';
 import type { FunctionReturnType } from 'convex/server';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
 import { FileCode2, FilePlus2, RotateCw } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 
 import { codesketchAttachRefusalMessage, type CodeSketchAttachDraft } from './CodeSketchEditor';
@@ -54,6 +54,7 @@ export function CodeSketchDraftList({ onOpen, onAttach, onAttached }: CodeSketch
   const [rowError, setRowError] = useState<{ id: DraftId; message: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DraftRow | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
+  const listRootRef = useRef<HTMLDivElement>(null);
 
   const handleNew = async () => {
     setCreating(true);
@@ -108,7 +109,9 @@ export function CodeSketchDraftList({ onOpen, onAttach, onAttached }: CodeSketch
       setRowError({ id: draft._id, message: codesketchAttachRefusalMessage });
       // The busy render disabled the focused button, which drops focus.
       // Restore focus to the same attach button after refusal.
-      document.querySelector<HTMLButtonElement>(`[data-codesketch-attach="${draft._id}"]`)?.focus();
+      listRootRef.current
+        ?.querySelector<HTMLButtonElement>(`[data-codesketch-attach="${draft._id}"]`)
+        ?.focus();
     }
   };
 
@@ -131,7 +134,7 @@ export function CodeSketchDraftList({ onOpen, onAttach, onAttached }: CodeSketch
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={listRootRef} className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-[48px] shrink-0 items-center justify-between border-b-2 border-chatroom-border px-4">
         <h2 className="text-sm font-bold text-chatroom-text-primary">Your codesketch drafts</h2>
       </div>
