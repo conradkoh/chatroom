@@ -4,6 +4,7 @@ import type { EphemeralEligibility } from '@workspace/backend/src/domain/usecase
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatroomActionsMenu, type ChatroomActionsMenuProps } from './ChatroomActionsMenu';
+import type { MarkAsCurrentOutcome } from './useMarkAsCurrent';
 
 const mocks = vi.hoisted(() => ({
   eligibilityByChatroom: new Map<string, EphemeralEligibility | undefined>(),
@@ -62,7 +63,7 @@ function withoutGeneratedId(element: HTMLElement): HTMLElement {
 function renderMenu(overrides: Partial<ChatroomActionsMenuProps> = {}) {
   const onArchive = vi.fn();
   const onNewEphemeralChatroom = vi.fn();
-  const onMarkAsCurrent = vi.fn(async () => false);
+  const onMarkAsCurrent = vi.fn(async (): Promise<MarkAsCurrentOutcome> => 'failed');
   const focusListingFallback = vi.fn();
   const onAncestorClick = vi.fn();
   const tree = (extra: Partial<ChatroomActionsMenuProps> = {}) => (
@@ -345,8 +346,8 @@ describe('ChatroomActionsMenu', () => {
   });
 
   it('disables Mark as Current while pending, holds the menu open, and ignores a second activation', async () => {
-    let resolveWrite!: (restored: boolean) => void;
-    const write = new Promise<boolean>((resolve) => {
+    let resolveWrite!: (outcome: MarkAsCurrentOutcome) => void;
+    const write = new Promise<MarkAsCurrentOutcome>((resolve) => {
       resolveWrite = resolve;
     });
     const onMarkAsCurrent = vi.fn(() => write);
@@ -372,13 +373,13 @@ describe('ChatroomActionsMenu', () => {
     expect(onMarkAsCurrent).toHaveBeenCalledTimes(1);
     expect(onAncestorClick).not.toHaveBeenCalled();
 
-    resolveWrite(false);
+    resolveWrite('failed');
     await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
     expect(screen.queryByTestId('listing-mark-as-current')).toBeNull();
   });
 
   it('closes on failure and returns focus to the trigger', async () => {
-    const onMarkAsCurrent = vi.fn(async () => false);
+    const onMarkAsCurrent = vi.fn(async (): Promise<MarkAsCurrentOutcome> => 'failed');
     const { onAncestorClick } = renderMenu({
       canArchive: false,
       canMarkAsCurrent: true,
@@ -396,7 +397,7 @@ describe('ChatroomActionsMenu', () => {
   });
 
   it('moves focus through the fallback after success', async () => {
-    const onMarkAsCurrent = vi.fn(async () => true);
+    const onMarkAsCurrent = vi.fn(async (): Promise<MarkAsCurrentOutcome> => 'restored');
     const focusListingFallback = vi.fn();
     renderMenu({
       canArchive: false,

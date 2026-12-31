@@ -9,6 +9,7 @@ import type React from 'react';
 import { useRef, useState } from 'react';
 
 import type { NewEphemeralChatroomHandler } from './chatroomSelectorModel';
+import type { MarkAsCurrentOutcome } from './useMarkAsCurrent';
 import { CHATROOM_MENU } from '../chatroomMenuCopy';
 import { NEW_EPHEMERAL_CHATROOM_LABEL } from '../ephemeral/ephemeralCopy';
 import { listingNewEphemeralEntryState } from '../ephemeral/newEphemeralEntry';
@@ -33,7 +34,7 @@ export interface ChatroomActionsMenuProps {
   /** Per-surface trigger hover colour: the grid card and the table row use different tokens. */
   triggerHoverClassName: string;
   onArchive: (e: React.MouseEvent) => void;
-  onMarkAsCurrent: (e: React.MouseEvent) => Promise<boolean>;
+  onMarkAsCurrent: () => Promise<MarkAsCurrentOutcome>;
   onNewEphemeralChatroom: NewEphemeralChatroomHandler;
   /**
    * Focus target outside the card or row for a successful mark-as-current.
@@ -79,9 +80,11 @@ export function ChatroomActionsMenu({
       e.preventDefault();
       return;
     }
-    const restored = await onMarkAsCurrent(e);
+    const outcome = await onMarkAsCurrent();
+    // A write is already running: keep the open, disabled pending item as it is.
+    if (outcome === 'already-in-progress') return;
     setMenuOpen(false);
-    if (restored) {
+    if (outcome === 'restored') {
       setTimeout(() => {
         const active = document.activeElement;
         if (active === document.body || active === triggerRef.current) {

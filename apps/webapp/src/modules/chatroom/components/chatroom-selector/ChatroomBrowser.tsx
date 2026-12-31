@@ -58,16 +58,16 @@ export function ChatroomBrowser({
   );
   const newEphemeralTriggerRef = useRef<HTMLButtonElement | null>(null);
 
-  const handleClearSearch = useCallback(() => {
-    setSearchQuery('');
-    searchInputRef.current?.focus();
-  }, []);
-
   // A successful mark-as-current unmounts its card or row. Focus the search
   // input, which lives outside the list, instead of losing focus to the body.
   const focusSearchInput = useCallback(() => {
     searchInputRef.current?.focus();
   }, []);
+
+  const handleClearSearch = useCallback(() => {
+    setSearchQuery('');
+    focusSearchInput();
+  }, [focusSearchInput]);
 
   const handleNewEphemeralChatroom = useCallback<NewEphemeralChatroomHandler>(
     (chatroomId, trigger) => {
@@ -83,9 +83,9 @@ export function ChatroomBrowser({
     newEphemeralTriggerRef.current = null;
     setTimeout(() => {
       if (trigger?.isConnected) trigger.focus();
-      else searchInputRef.current?.focus();
+      else focusSearchInput();
     }, 0);
-  }, []);
+  }, [focusSearchInput]);
 
   // The search reads the same privacy state as the row labels, so a masked
   // branch never matches by its real text.
