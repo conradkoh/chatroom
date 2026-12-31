@@ -7,6 +7,11 @@ import { ModelPickerField } from '../../../components/model-selection/ModelPicke
 import { HarnessHarnessSelect } from '../../../direct-harness/components/harness-selectors/HarnessHarnessSelect';
 import type { HarnessOption } from '../../../direct-harness/hooks/useHarnessConfig';
 import { findPresetByName, validatePresetName } from '../lib/presetCopy';
+import {
+  filterRowsByRoleSearch,
+  normalizeAgentRoleSearch,
+  sectionRowsForSidebarOrder,
+} from '../lib/presetEditorRows';
 import type {
   AgentModelPresetLimitValues,
   AgentModelPresetSummary,
@@ -66,6 +71,7 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [rows, setRows] = useState<PresetEditorSeedRow[]>([]);
   const [seedRows, setSeedRows] = useState<PresetEditorSeedRow[]>([]);
+  const [agentSearch, setAgentSearch] = useState('');
   const [broadHarness, setBroadHarness] = useState('');
   const [broadModel, setBroadModel] = useState('');
   const [appliedStatus, setAppliedStatus] = useState<string | null>(null);
@@ -95,6 +101,7 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
     setActionError(null);
     setBroadHarness('');
     setBroadModel('');
+    setAgentSearch('');
     setAppliedStatus(null);
     setConfirmingDiscard(false);
     if (props.open && props.seeds) {
@@ -125,6 +132,10 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
   const showValidation = touched && !validation.ok;
 
   const remoteRows = rows.filter((row) => row.agentType === 'remote');
+  // Filtering only narrows the presented rows; `rows` keeps every value.
+  const searchQuery = normalizeAgentRoleSearch(agentSearch);
+  const visibleRows = filterRowsByRoleSearch(rows, searchQuery);
+  const { permanentRows, ephemeralRows } = sectionRowsForSidebarOrder(visibleRows);
   const isComplete = (row: PresetEditorSeedRow) => row.agentHarness !== '' && row.model !== '';
   const completeRows = remoteRows.filter(isComplete);
   // A permanent row must be complete. An optional row blocks only when partial.
@@ -433,6 +444,27 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
           </div>
         </div>
 
+        {props.seeds !== undefined && props.seeds.length > 0 && !props.loadError ? (
+          <div className="shrink-0 space-y-1">
+            <label
+              htmlFor="preset-agent-search-input"
+              className="block text-[10px] font-bold uppercase tracking-wider text-chatroom-text-secondary"
+            >
+              Search agents
+            </label>
+            <Input
+              id="preset-agent-search-input"
+              type="search"
+              value={agentSearch}
+              onChange={(event) => setAgentSearch(event.target.value)}
+              disabled={saving}
+              placeholder="Search agents..."
+              data-testid="preset-editor-agent-search"
+              className="h-9 w-full border border-chatroom-border bg-chatroom-bg-secondary px-2 text-xs font-bold text-chatroom-text-primary rounded-none outline-none placeholder:font-normal placeholder:text-chatroom-text-muted focus-visible:ring-0 focus-visible:border-chatroom-border-strong disabled:opacity-50"
+            />
+          </div>
+        ) : null}
+
         <DialogScrollBody data-testid="preset-editor-scroll-body" className="space-y-4">
           {props.loadError ? (
             <p
@@ -458,10 +490,34 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
             <>
               {broadControls}
               <div className="space-y-2">
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-chatroom-text-secondary">
-                  Agents
-                </span>
-                {rows.map(renderRow)}
+                {permanentRows.length > 0 ? (
+                  <>
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-chatroom-text-secondary">
+                      Agents
+                    </span>
+                    {permanentRows.map(renderRow)}
+                  </>
+                ) : null}
+                {ephemeralRows.length > 0 ? (
+                  <>
+                    <div
+                      data-testid="preset-editor-ephemeral-header"
+                      className="border-t border-chatroom-border py-2 text-[10px] font-bold uppercase tracking-wide text-chatroom-text-muted"
+                    >
+                      Ephemeral ({ephemeralRows.length})
+                    </div>
+                    {ephemeralRows.map(renderRow)}
+                  </>
+                ) : null}
+                {visibleRows.length === 0 && searchQuery ? (
+                  <p
+                    role="status"
+                    data-testid="preset-editor-no-matches"
+                    className="text-xs text-chatroom-text-muted"
+                  >
+                    {`No agents match \u201c${agentSearch.trim()}\u201d.`}
+                  </p>
+                ) : null}
                 {blockingRows.length > 0 ? (
                   <p
                     data-testid="preset-editor-incomplete-hint"
