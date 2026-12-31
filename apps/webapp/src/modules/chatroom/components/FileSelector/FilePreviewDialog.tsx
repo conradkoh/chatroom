@@ -79,6 +79,8 @@ interface FilePreviewDialogProps {
   onOpenInExplorer?: (filePath: string) => void;
   /** Called when user wants to open the file on the remote machine */
   onOpenFileOnRemote?: (filePath: string) => void;
+  /** Called when the user wants to reveal the file on the workspace machine. */
+  onRevealFile?: (filePath: string) => void;
   /** Feedback from the last open-on-remote attempt. The caller clears it on the next attempt and when the dialog closes. */
   openOnRemoteFeedback?: Feedback | null;
 }
@@ -505,6 +507,7 @@ export const FilePreviewDialog = memo(function FilePreviewDialog({
   onSelectFile,
   onOpenInExplorer,
   onOpenFileOnRemote,
+  onRevealFile,
   openOnRemoteFeedback,
 }: FilePreviewDialogProps) {
   // While the file selector picker is open, suppress the preview so a
@@ -573,6 +576,7 @@ export const FilePreviewDialog = memo(function FilePreviewDialog({
       onOpenFileOnRemote: onOpenFileOnRemote
         ? () => void onOpenFileOnRemote(effectiveFilePath ?? '')
         : undefined,
+      onRevealFile: onRevealFile ? () => onRevealFile(effectiveFilePath ?? '') : undefined,
       onCopyError: showCopyError,
       onCopied: copySucceeded,
       onDownloadStart: clearCopyFeedback,
@@ -588,6 +592,7 @@ export const FilePreviewDialog = memo(function FilePreviewDialog({
       onOpenInExplorer,
       onClose,
       onOpenFileOnRemote,
+      onRevealFile,
       showCopyError,
       copySucceeded,
       clearCopyFeedback,

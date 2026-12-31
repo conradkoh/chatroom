@@ -26,6 +26,7 @@ export interface WorkspaceFileCopyInfo {
 export interface WorkspaceFileMenuHandlers {
   onOpenInExplorer?: () => void;
   onOpenFileOnRemote?: () => void;
+  onRevealInFinder?: () => void;
   onRename?: () => void;
   onDelete?: () => void;
   onCloseOthers?: () => void;
@@ -56,6 +57,10 @@ export interface WorkspaceFileMenuVisibility {
   closeOthersDisabled?: boolean;
   newFile?: boolean;
   newFolder?: boolean;
+  /** Hides the Download section only when explicitly false. */
+  download?: boolean;
+  /** Shows the On Machine section only when true and a handler exists. */
+  revealInFinder?: boolean;
 }
 
 export interface WorkspaceFileMenuProps {

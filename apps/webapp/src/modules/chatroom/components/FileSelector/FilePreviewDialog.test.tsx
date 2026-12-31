@@ -354,6 +354,31 @@ describe('FilePreviewDialog open-on-remote feedback', () => {
     expect(screen.queryByTestId('file-preview-open-on-remote-feedback')).toBeNull();
   });
 
+  it('calls onRevealFile with the previewed path from the menu', async () => {
+    const onRevealFile = vi.fn();
+    render(<FilePreviewDialog {...defaultProps} onRevealFile={onRevealFile} />);
+
+    await findCopyContentButton();
+    fireEvent.click(screen.getByRole('button', { name: 'More copy options' }));
+
+    expect(await screen.findByText('On Machine')).toBeInTheDocument();
+    const item = await screen.findByRole('menuitem', { name: /reveal in finder/i });
+    fireEvent.click(item);
+
+    expect(onRevealFile).toHaveBeenCalledWith('src/foo.ts');
+  });
+
+  it('omits Reveal in Finder when onRevealFile is not provided', async () => {
+    render(<FilePreviewDialog {...defaultProps} />);
+
+    await findCopyContentButton();
+    fireEvent.click(screen.getByRole('button', { name: 'More copy options' }));
+
+    expect(await screen.findByText('Copy File Name')).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /reveal in finder/i })).toBeNull();
+    expect(screen.queryByText('On Machine')).not.toBeInTheDocument();
+  });
+
   it('calls onOpenFileOnRemote with the previewed path from the menu', async () => {
     const onOpenFileOnRemote = vi.fn();
     render(<FilePreviewDialog {...defaultProps} onOpenFileOnRemote={onOpenFileOnRemote} />);

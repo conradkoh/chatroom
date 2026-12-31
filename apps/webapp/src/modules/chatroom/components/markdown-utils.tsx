@@ -18,6 +18,8 @@ import {
   markdownSurfaceInlineEventProseClassNames,
   markdownSurfaceTaskOverlayProseClassNames,
 } from './markdown-surface';
+import type { WorkspaceFileMenuVisibility } from '../workspace/file-menu/types';
+import { useWorkspaceFileContextMenu } from '../workspace/file-menu/useWorkspaceFileContextMenu';
 import { fenceLangToSyntheticPath } from '../workspace/file-renderers/language-detection';
 import { SyntaxHighlighter } from '../workspace/file-renderers/SyntaxHighlighter';
 import { parseFileLocation, serializeFileLocationHref } from '../workspace/utils/fileLocation';
@@ -153,6 +155,22 @@ function useInsideMarkdownWorkspaceLink(): boolean {
 /**
  * Opens workspace file paths in the explorer when a provider is present.
  */
+const WORKSPACE_FILE_LINK_MENU_VISIBILITY: WorkspaceFileMenuVisibility = {
+  copyFileName: false,
+  copyRelativePath: false,
+  copyFullPath: false,
+  copyFileContent: false,
+  openInExplorer: false,
+  openFileOnRemote: false,
+  rename: false,
+  delete: false,
+  closeOthers: false,
+  newFile: false,
+  newFolder: false,
+  download: false,
+  revealInFinder: true,
+};
+
 function WorkspaceFileLinkButton({
   href,
   children,
@@ -163,7 +181,8 @@ function WorkspaceFileLinkButton({
   /** Explicit copy target for link kinds whose target differs from the href serialization. */
   linkTarget?: string;
 }) {
-  const { onOpenFile } = useWorkspaceFileLink();
+  const { onOpenFile, onRevealFile } = useWorkspaceFileLink();
+  const linkMenu = useWorkspaceFileContextMenu();
   if (!onOpenFile) {
     return <span>{children}</span>;
   }
@@ -174,7 +193,17 @@ function WorkspaceFileLinkButton({
         className={workspaceFileLinkButtonClassNames}
         data-rich-text-link="workspace"
         data-rich-text-link-target={linkTarget ?? resolveWorkspaceLinkTarget(href)}
-        onContextMenu={handleRichTextContextMenu}
+        onContextMenu={(event) => {
+          handleRichTextContextMenu(event);
+          if (!onRevealFile) return;
+          const location = parseFileLocation(href);
+          if (!location) return;
+          linkMenu.openAtPointer(event, {
+            state: { relativePath: location.filePath, workingDir: null, nodeType: 'file' },
+            handlers: { onRevealInFinder: () => onRevealFile(location) },
+            visibility: WORKSPACE_FILE_LINK_MENU_VISIBILITY,
+          });
+        }}
         onClick={(event) => {
           if (event.button !== 0) return;
           if (shouldBlockRichTextLinkActivation(event)) return;
@@ -184,6 +213,7 @@ function WorkspaceFileLinkButton({
       >
         {children}
       </button>
+      {linkMenu.contextMenu}
     </MarkdownWorkspaceLinkScope>
   );
 }

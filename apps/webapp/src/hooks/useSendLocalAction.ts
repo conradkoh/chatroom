@@ -18,7 +18,7 @@ import { useSessionMutation } from 'convex-helpers/react/sessions';
 import { useCallback } from 'react';
 
 export type { LocalActionType };
-export type SendLocalActionOptions = { chatroomId?: string };
+export type SendLocalActionOptions = { chatroomId?: string; filePath?: string };
 
 // Extended type that includes additional git actions
 // The actual type in Convex will be updated when the backend is deployed
@@ -41,6 +41,22 @@ export type ExtendedLocalActionType =
  * </button>
  * ```
  */
+// fallow-ignore-next-line complexity
+function buildSendLocalActionArgs(
+  machineId: string,
+  action: LocalActionType,
+  workingDir: string,
+  options?: SendLocalActionOptions
+) {
+  return {
+    machineId,
+    action,
+    workingDir,
+    ...(options?.chatroomId !== undefined ? { chatroomId: options.chatroomId } : {}),
+    ...(options?.filePath !== undefined ? { filePath: options.filePath } : {}),
+  };
+}
+
 export function useSendLocalAction() {
   const mutation = useSessionMutation(api.machines.sendLocalAction);
 
@@ -52,12 +68,7 @@ export function useSendLocalAction() {
       options?: SendLocalActionOptions
     ) => {
       try {
-        await mutation({
-          machineId,
-          action,
-          workingDir,
-          ...(options?.chatroomId !== undefined ? { chatroomId: options.chatroomId } : {}),
-        });
+        await mutation(buildSendLocalActionArgs(machineId, action, workingDir, options));
       } catch (err) {
         console.warn(`[sendLocalAction] ${action} failed:`, err);
       }
