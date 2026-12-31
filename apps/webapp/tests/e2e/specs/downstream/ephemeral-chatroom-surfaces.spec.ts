@@ -1976,6 +1976,52 @@ test.describe('ephemeral chatroom /app listing', { tag: [TAG_DOWNSTREAM] }, () =
     }
   );
 
+  test('marks a completed chatroom as current from the Complete tab at 268px', async ({
+    authenticatedPage: page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const room = await createChatroom(page);
+    const cell = page.locator(
+      `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.chatroomId}"]`
+    );
+
+    // Complete the chatroom through its card menu.
+    await page.goto('/app');
+    await expect(cell).toBeVisible({ timeout: 15_000 });
+    await cell.getByRole('button', { name: 'Chatroom actions' }).click();
+    await page.getByRole('menuitem', { name: 'Mark as Complete' }).click();
+    await expect(
+      page.getByText(
+        'This chat will be moved to the Completed tab. You can still view its history.'
+      )
+    ).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Mark as Complete', exact: true }).click();
+    await expect(cell).toHaveCount(0, { timeout: 15_000 });
+
+    // At 268px the completed card menu holds only Mark as Current, inside the viewport.
+    await page.setViewportSize({ width: 268, height: 1000 });
+    await page.getByRole('button', { name: 'Complete', exact: true }).click();
+    await expect(cell).toBeVisible({ timeout: 15_000 });
+    await cell.getByRole('button', { name: 'Chatroom actions' }).click();
+    const menu = page.getByRole('menu');
+    await expect(menu).toBeVisible();
+    await expect(page.getByRole('menuitem')).toHaveCount(1);
+    await expect(page.getByRole('menuitem', { name: 'Mark as Current' })).toBeVisible();
+    const menuBox = await menu.boundingBox();
+    expect(menuBox).not.toBeNull();
+    expect(menuBox!.x).toBeGreaterThanOrEqual(0);
+    expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(268);
+    await expectNoHorizontalScroll(page);
+
+    // Choosing it moves the chatroom back to the Current tab, with no dialog.
+    await page.getByRole('menuitem', { name: 'Mark as Current' }).click();
+    await expect(cell).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Current', exact: true }).click();
+    await expect(cell).toBeVisible({ timeout: 15_000 });
+    await expectNoHorizontalScroll(page);
+  });
+
   test(
     'opens preparing, starting and failed listing rows from card and table',
     { tag: [TAG_MAIN] },
