@@ -276,19 +276,18 @@ function hasAttachedItems(args: SendFlowArgs): boolean {
 }
 
 function completeSuccessfulSend(args: SendFlowArgs): void {
-  const notifyMessageSent = () => args.onMessageSent?.();
   // One-time use: the new-session toggle applies only to the message just sent.
   // Reset it only after the send succeeded, so a failed send keeps it on for the retry.
   if (args.startInNewSession) args.setStartInNewSession(false);
   args.setMessage('');
   args.setSendError(null);
   localStorage.removeItem(args.draftKey);
-  // Preserve the pre-refactor sequence exactly: notify, clear, focus, notify again.
-  notifyMessageSent();
   if (hasAttachedItems(args)) args.clearAll();
   if (args.textareaRef.current) args.textareaRef.current.style.height = 'auto';
   setTimeout(() => args.textareaRef.current?.focus(), 0);
-  notifyMessageSent();
+  // Notify once, after the composer state settles, so the parent scrolls to the
+  // latest page and pins the feed to its bottom for the message just sent.
+  args.onMessageSent?.();
 }
 
 function sendErrorMessage(error: unknown): string {
