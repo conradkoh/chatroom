@@ -378,6 +378,33 @@ describe('ChatroomActionsMenu', () => {
     expect(screen.queryByTestId('listing-mark-as-current')).toBeNull();
   });
 
+  it('closes on Escape during the pending write and writes only once', async () => {
+    let resolveWrite!: (outcome: MarkAsCurrentOutcome) => void;
+    const write = new Promise<MarkAsCurrentOutcome>((resolve) => {
+      resolveWrite = resolve;
+    });
+    const onMarkAsCurrent = vi.fn(() => write);
+    const { rerenderMenu } = renderMenu({
+      canArchive: false,
+      canMarkAsCurrent: true,
+      allowNewEphemeral: false,
+      onMarkAsCurrent,
+    });
+    const { user, trigger } = await openMenu();
+
+    fireEvent.click(screen.getByTestId('listing-mark-as-current'));
+    expect(onMarkAsCurrent).toHaveBeenCalledTimes(1);
+    rerenderMenu({ markAsCurrentPending: true });
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+    expect(onMarkAsCurrent).toHaveBeenCalledTimes(1);
+
+    resolveWrite('failed');
+    await waitFor(() => expect(screen.queryByTestId('listing-mark-as-current')).toBeNull());
+    expect(onMarkAsCurrent).toHaveBeenCalledTimes(1);
+  });
+
   it('closes on failure and returns focus to the trigger', async () => {
     const onMarkAsCurrent = vi.fn(async (): Promise<MarkAsCurrentOutcome> => 'failed');
     const { onAncestorClick } = renderMenu({
