@@ -19,6 +19,9 @@ export function computeNextRunAt(
 ): number {
   switch (schedule.scheduleKind) {
     case 'interval': {
+      if (schedule.intervalMinutes <= 0) {
+        throw new Error('Invariant: interval schedule requires intervalMinutes > 0');
+      }
       const intervalMs = schedule.intervalMinutes * 60_000;
       if (previousScheduledAt === undefined) {
         return fromMs + intervalMs;

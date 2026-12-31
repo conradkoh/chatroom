@@ -52,6 +52,12 @@ describe('computeNextRunAt', () => {
     ).toBe(240_000);
   });
 
+  test('interval 0 with an anchor fails instead of looping forever', () => {
+    expect(() =>
+      computeNextRunAt({ scheduleKind: 'interval', intervalMinutes: 0 }, 120_000, 60_000)
+    ).toThrow('Invariant: interval schedule requires intervalMinutes > 0');
+  });
+
   test('interval without anchor still uses fromMs + interval', () => {
     expect(computeNextRunAt({ scheduleKind: 'interval', intervalMinutes: 1 }, 50_000)).toBe(
       110_000
