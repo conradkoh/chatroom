@@ -130,6 +130,7 @@ async function renderEditor(
 }
 
 const nameInput = () => screen.getByTestId('preset-name-input') as HTMLInputElement;
+const searchInput = () => screen.getByTestId('preset-editor-agent-search') as HTMLInputElement;
 const submitBtn = () => screen.getByTestId('preset-save-submit');
 const applyBtn = () => screen.getByTestId('preset-editor-apply-team');
 const row = (role: string) => screen.getByTestId(`preset-editor-row-${role}`);
@@ -280,6 +281,128 @@ describe('PresetEditorDialog', () => {
 
     expect(screen.queryByTestId('preset-editor-ephemeral-header')).toBeNull();
     expect(screen.getByText('Agents')).toBeInTheDocument();
+  });
+
+  it('filters rows by a case-insensitive role search and restores them when cleared', async () => {
+    await renderEditor();
+
+    const search = screen.getByLabelText('Search agents');
+    expect(search).toBe(searchInput());
+    expect(nameInput()).toHaveFocus();
+
+    await userEvent.type(search, 'PRIM');
+
+    expect(row('prime')).toBeInTheDocument();
+    expect(screen.queryByTestId('preset-editor-row-coordinator')).toBeNull();
+    expect(screen.queryByTestId('preset-editor-row-billing-specialist')).toBeNull();
+    expect(screen.getByText('Agents')).toBeInTheDocument();
+
+    await userEvent.clear(search);
+
+    expect(row('coordinator')).toBeInTheDocument();
+    expect(row('prime')).toBeInTheDocument();
+    expect(row('billing-specialist')).toBeInTheDocument();
+    expect(screen.queryByTestId('preset-editor-no-matches')).toBeNull();
+  });
+
+  it('shows a no-match message and keeps name, broad controls, and footer usable', async () => {
+    await renderEditor();
+
+    await userEvent.type(nameInput(), 'Deep work');
+    await userEvent.type(searchInput(), 'zzz');
+
+    expect(screen.getByTestId('preset-editor-no-matches')).toHaveTextContent(
+      'No agents match \u201czzz\u201d.'
+    );
+    expect(screen.queryByTestId('preset-editor-row-coordinator')).toBeNull();
+    expect(screen.queryByTestId('preset-editor-row-prime')).toBeNull();
+    expect(screen.queryByText('Agents')).toBeNull();
+    expect(screen.queryByTestId('preset-editor-ephemeral-header')).toBeNull();
+    expect(nameInput()).toHaveValue('Deep work');
+    expect(broad()).toBeInTheDocument();
+    expect(screen.getByTestId('preset-save-cancel')).toBeEnabled();
+    expect(submitBtn()).toBeEnabled();
+  });
+
+  it('saves every complete row when the filter hides an edited row, without resetting it', async () => {
+    const onSubmit = vi.fn<SubmitFn>(async () => savedResult());
+    const { onClose } = await renderEditor({ onSubmit });
+
+    await userEvent.type(nameInput(), 'Deep work');
+    await pickModel(row('prime'), /Model B/);
+    await userEvent.type(searchInput(), 'coordinator');
+    expect(screen.queryByTestId('preset-editor-row-prime')).toBeNull();
+
+    await userEvent.clear(searchInput());
+    expect(within(row('prime')).getByTitle('Select model: Provider / Model B')).toBeInTheDocument();
+
+    await userEvent.type(searchInput(), 'coordinator');
+    await userEvent.click(submitBtn());
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(onSubmit).toHaveBeenCalledWith('Deep work', [
+      { role: 'coordinator', agentHarness: 'pi-sdk', model: 'provider/model-a' },
+      { role: 'prime', agentHarness: 'pi-sdk', model: 'provider/model-b' },
+    ]);
+  });
+
+  it('shows only the matching section under a filter and recounts its header', async () => {
+    await renderEditor({
+      seeds: [
+        remote('coordinator'),
+        remote('architect', 'pi-sdk', 'provider/model-a', true),
+        remote('researcher', 'pi-sdk', 'provider/model-a', true),
+      ],
+    });
+
+    await userEvent.type(searchInput(), 'architect');
+
+    expect(row('architect')).toBeInTheDocument();
+    expect(screen.queryByTestId('preset-editor-row-coordinator')).toBeNull();
+    expect(screen.queryByTestId('preset-editor-row-researcher')).toBeNull();
+    expect(screen.getByTestId('preset-editor-ephemeral-header')).toHaveTextContent('Ephemeral (1)');
+    expect(screen.queryByText('Agents')).toBeNull();
+  });
+
+  it('resets the agent search when the dialog reopens', async () => {
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      const openerRef = useRef<HTMLButtonElement>(null);
+      return (
+        <>
+          <button ref={openerRef} type="button" onClick={() => setOpen(true)}>
+            Opener
+          </button>
+          <PresetEditorDialog
+            open={open}
+            mode="create"
+            seeds={COMPLETE_SEEDS}
+            loadError={null}
+            machineId="machine-1"
+            harnesses={HARNESSES}
+            modelsByHarness={MODELS}
+            modelsLoading={false}
+            limits={LIMITS}
+            presets={[DEEP, FAST]}
+            editingPresetId={null}
+            finalFocusRef={openerRef}
+            onClose={() => setOpen(false)}
+            onSubmit={async () => savedResult()}
+          />
+        </>
+      );
+    }
+    render(<Harness />);
+
+    await userEvent.type(searchInput(), 'prime');
+    expect(screen.queryByTestId('preset-editor-row-coordinator')).toBeNull();
+
+    await userEvent.click(screen.getByTestId('preset-save-cancel'));
+    await userEvent.click(screen.getByRole('button', { name: 'Opener' }));
+
+    expect(searchInput()).toHaveValue('');
+    expect(row('coordinator')).toBeInTheDocument();
+    expect(nameInput()).toHaveFocus();
   });
 
   it('shows the custom row read-only with no controls', async () => {
