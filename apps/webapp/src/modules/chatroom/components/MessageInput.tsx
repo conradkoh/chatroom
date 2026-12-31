@@ -212,82 +212,96 @@ interface SendFlowArgs {
   onMessageSent?: () => void;
 }
 
-async function runSendFlow({
-  codeSketchAttachments = [],
-  text,
-  sending,
-  chatroomId,
-  startInNewSession,
-  setStartInNewSession,
-  snippetAttachments,
-  attachedTasks,
-  attachedBacklogItems,
-  attachedMessages,
-  sendMessage,
-  setSending,
-  setMessage,
-  setSendError,
-  draftKey,
-  clearAll,
-  textareaRef,
-  onMessageSent,
-}: SendFlowArgs): Promise<void> {
-  if (!text.trim() || sending) return;
-  setSending(true);
+function canSendMessage(args: Pick<SendFlowArgs, 'text' | 'sending'>): boolean {
+  return args.text.trim().length > 0 && !args.sending;
+}
+
+function snippetPayloads(args: Pick<SendFlowArgs, 'snippetAttachments'>) {
+  return args.snippetAttachments.map((s) => ({
+    reference: s.id,
+    fileSource: s.fileSource,
+    selectedContent: s.selectedContent,
+  }));
+}
+
+function attachedSnippetField(
+  args: Pick<SendFlowArgs, 'snippetAttachments'>
+): Record<string, unknown> {
+  const snippets = snippetPayloads(args);
+  return snippets.length > 0 ? { attachedSnippets: snippets } : {};
+}
+
+function attachedIdsField(
+  items: readonly { id: string }[],
+  field: string
+): Record<string, unknown> {
+  return items.length > 0 ? { [field]: items.map((item) => item.id) } : {};
+}
+
+function taskEnvelopeFor(startInNewSession: boolean) {
+  return createTaskEnvelope({ sessionPolicy: startInNewSession ? 'new' : 'continue' });
+}
+
+function buildSendMessageArgs(args: SendFlowArgs): Record<string, unknown> {
+  return {
+    chatroomId: args.chatroomId as Id<'chatroom_rooms'>,
+    senderRole: 'user',
+    content: args.text.trim(),
+    taskEnvelope: taskEnvelopeFor(args.startInNewSession),
+    type: 'message',
+    ...attachedSnippetField(args),
+    ...attachedIdsField(args.codeSketchAttachments ?? [], 'attachedCodeSketchDraftIds'),
+    ...attachedIdsField(args.attachedTasks, 'attachedTaskIds'),
+    ...attachedIdsField(args.attachedBacklogItems, 'attachedBacklogItemIds'),
+    ...attachedIdsField(args.attachedMessages, 'attachedMessageIds'),
+  };
+}
+
+function hasAttachedItems(args: SendFlowArgs): boolean {
+  const codeSketchCount = args.codeSketchAttachments?.length ?? 0;
+  return (
+    args.attachedTasks.length +
+      args.attachedBacklogItems.length +
+      args.attachedMessages.length +
+      args.snippetAttachments.length +
+      codeSketchCount >
+    0
+  );
+}
+
+function completeSuccessfulSend(args: SendFlowArgs): void {
+  const notifyMessageSent = () => args.onMessageSent?.();
+  // One-time use: the new-session toggle applies only to the message just sent.
+  // Reset it only after the send succeeded, so a failed send keeps it on for the retry.
+  if (args.startInNewSession) args.setStartInNewSession(false);
+  args.setMessage('');
+  args.setSendError(null);
+  localStorage.removeItem(args.draftKey);
+  // Preserve the pre-refactor sequence exactly: notify, clear, focus, notify again.
+  notifyMessageSent();
+  if (hasAttachedItems(args)) args.clearAll();
+  if (args.textareaRef.current) args.textareaRef.current.style.height = 'auto';
+  setTimeout(() => args.textareaRef.current?.focus(), 0);
+  notifyMessageSent();
+}
+
+function sendErrorMessage(error: unknown): string {
+  return error instanceof Error && error.message
+    ? `Failed to send: ${error.message}`
+    : 'Failed to send message. Please try again.';
+}
+
+async function runSendFlow(args: SendFlowArgs): Promise<void> {
+  if (!canSendMessage(args)) return;
+  args.setSending(true);
   try {
-    const snippets = snippetAttachments.map((s) => ({
-      reference: s.id,
-      fileSource: s.fileSource,
-      selectedContent: s.selectedContent,
-    }));
-    const taskEnvelope = createTaskEnvelope({
-      sessionPolicy: startInNewSession ? 'new' : 'continue',
-    });
-    await (sendMessage as (args: Record<string, unknown>) => Promise<unknown>)({
-      chatroomId: chatroomId as Id<'chatroom_rooms'>,
-      senderRole: 'user',
-      content: text.trim(),
-      taskEnvelope,
-      type: 'message',
-      ...(snippets.length > 0 && { attachedSnippets: snippets }),
-      ...(codeSketchAttachments.length > 0 && {
-        attachedCodeSketchDraftIds: codeSketchAttachments.map((s) => s.id),
-      }),
-      ...(attachedTasks.length > 0 && { attachedTaskIds: attachedTasks.map((task) => task.id) }),
-      ...(attachedBacklogItems.length > 0 && {
-        attachedBacklogItemIds: attachedBacklogItems.map((item) => item.id),
-      }),
-      ...(attachedMessages.length > 0 && {
-        attachedMessageIds: attachedMessages.map((msg) => msg.id),
-      }),
-    });
-    // One-time use: the new-session toggle applies only to the message just sent.
-    // Reset it only after the send succeeded, so a failed send keeps it on for the retry.
-    if (startInNewSession) setStartInNewSession(false);
-    setMessage('');
-    setSendError(null);
-    localStorage.removeItem(draftKey);
-    onMessageSent?.();
-    if (
-      attachedTasks.length ||
-      attachedBacklogItems.length ||
-      attachedMessages.length ||
-      snippetAttachments.length ||
-      codeSketchAttachments.length
-    )
-      clearAll();
-    if (textareaRef.current) textareaRef.current.style.height = 'auto';
-    setTimeout(() => textareaRef.current?.focus(), 0);
-    onMessageSent?.();
+    await args.sendMessage(buildSendMessageArgs(args));
+    completeSuccessfulSend(args);
   } catch (error) {
     console.error('Failed to send message:', error);
-    setSendError(
-      error instanceof Error && error.message
-        ? `Failed to send: ${error.message}`
-        : 'Failed to send message. Please try again.'
-    );
+    args.setSendError(sendErrorMessage(error));
   } finally {
-    setSending(false);
+    args.setSending(false);
   }
 }
 
