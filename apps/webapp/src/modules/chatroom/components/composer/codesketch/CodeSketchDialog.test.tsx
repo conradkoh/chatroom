@@ -104,6 +104,25 @@ function findEditorHeader(from: HTMLElement): HTMLElement {
   return el;
 }
 
+function expectFloatingNameError(alert: HTMLElement) {
+  const alertClasses = alert.className.split(/\s+/);
+  expect(alertClasses).toContain('absolute');
+  expect(alertClasses).toContain('left-0');
+  expect(alertClasses).toContain('top-full');
+  expect(alertClasses).toContain('z-10');
+  expect(alertClasses).toContain('w-full');
+  expect(alertClasses).toContain('pointer-events-none');
+  expect(alertClasses).toContain('bg-chatroom-bg-primary');
+  expect(alertClasses).toContain('px-1');
+  expect(alertClasses).toContain('py-0.5');
+  expect(alertClasses).toContain('text-[11px]');
+  expect(alertClasses).toContain('leading-4');
+  expect(alertClasses).toContain('text-chatroom-status-error');
+  expect(alertClasses).not.toContain('min-h-4');
+  expect(alertClasses).not.toContain('truncate');
+  expect(alertClasses).not.toContain('whitespace-nowrap');
+}
+
 describe('CodeSketchDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -645,24 +664,20 @@ describe('CodeSketchDialog', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it('header is min-h-[48px] with an empty reserved slot under the title in display mode', async () => {
+  it('header is min-h-[48px] and the title column is centred in display mode', async () => {
     await openDraftEditor();
     const editButton = screen.getByRole('button', { name: 'Edit codesketch name' });
     const header = findEditorHeader(editButton);
     expect(header.className.split(/\s+/)).toContain('min-h-[48px]');
     const column = editButton.parentElement;
     expect(column).not.toBeNull();
+    expect(column!.className.split(/\s+/)).toContain('relative');
     expect(column!.className.split(/\s+/)).not.toContain('pt-4');
-    const slot = column!.querySelector('span[aria-hidden="true"]');
-    expect(slot).not.toBeNull();
-    expect(slot!.className.split(/\s+/)).toContain('min-h-4');
-    expect(slot!.textContent).toBe('');
-    expect(
-      editButton.compareDocumentPosition(slot!) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
+    expect(column!.querySelector('span[aria-hidden="true"]')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('header still contains min-h-[48px] with the invalid error shown', async () => {
+  it('header still contains min-h-[48px] with the invalid error floating out of flow', async () => {
     await openDraftEditor();
     const nameInput = await startNameEdit();
     fireEvent.change(nameInput, { target: { value: '   ' } });
@@ -670,8 +685,32 @@ describe('CodeSketchDialog', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Enter a codesketch name.');
     const header = findEditorHeader(nameInput);
     expect(header.className.split(/\s+/)).toContain('min-h-[48px]');
-    const alert = screen.getByRole('alert');
-    expect(alert.className.split(/\s+/)).toContain('min-h-4');
+    expectFloatingNameError(screen.getByRole('alert'));
+  });
+
+  it('regression: title has no in-flow reserved slot and the name error floats out of flow', async () => {
+    const editButton = await openDraftEditor();
+    const header = findEditorHeader(editButton);
+    const column = editButton.parentElement!;
+    // No-error state: no reserved in-flow slot pushes the title off the row centre line.
+    expect(column.querySelector('span[aria-hidden="true"]')).toBeNull();
+    expect(column.className.split(/\s+/)).toContain('relative');
+    expect(header.className.split(/\s+/)).toContain('min-h-[48px]');
+    // Error state: the alert paints out of flow relative to the title anchor.
+    const nameInput = await startNameEdit();
+    fireEvent.change(nameInput, { target: { value: '   ' } });
+    const alert = await screen.findByRole('alert');
+    expect(alert.parentElement).toBe(column);
+    expectFloatingNameError(alert);
+  });
+
+  it('longest name error floats at column width with wrapping classes', async () => {
+    await openDraftEditor();
+    const nameInput = await startNameEdit();
+    fireEvent.change(nameInput, { target: { value: 'a/b' } });
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe('That name has characters a codesketch name cannot use.');
+    expectFloatingNameError(alert);
   });
 
   it('Enter on the focused title button starts editing with the caret at the end', async () => {
