@@ -148,9 +148,7 @@ describe.each(ENTRY_POINT_FIXTURES)(
           : `Send the work to \`uiux-engineer\` for a design before any ${implementer} UI work.`
       );
       expect(guidance).toContain('Do not start UI implementation without that design');
-      expect(guidance).toContain(
-        'Exclude a request that only creates or changes asset files.'
-      );
+      expect(guidance).toContain('Exclude a request that only creates or changes asset files.');
       expect(guidance).toContain(
         'Exclude work that follows an existing design or pattern and needs no new choice.'
       );
@@ -164,13 +162,13 @@ describe.each(ENTRY_POINT_FIXTURES)(
       const productManagerIndex = guidance.indexOf(
         '2. **Feature or existing-UI change with undecided or ambiguous scope:** goes to `product-manager` first'
       );
-      const uiuxIndex = guidance.indexOf('Send the work to `uiux-engineer` for a design before any');
+      const uiuxIndex = guidance.indexOf(
+        'Send the work to `uiux-engineer` for a design before any'
+      );
       const implementationIndex = guidance.indexOf(
         'Do not start UI implementation without that design'
       );
-      const residualIndex = guidance.indexOf(
-        '7. **Existing UI work with no UI design decision:**'
-      );
+      const residualIndex = guidance.indexOf('7. **Existing UI work with no UI design decision:**');
       for (const index of [
         entryPointIndex,
         triageIndex,
@@ -195,6 +193,18 @@ describe.each(ENTRY_POINT_FIXTURES)(
       expect(guidance).toContain(
         'Apply this rule only when the work follows an existing design or pattern exactly.'
       );
+      expect(guidance).toContain(
+        'Examples include user-supplied wording, a specified value or token change, and wiring to an existing component.'
+      );
+      expect(guidance).toContain(
+        'Examples also include a refactor or test change with no visible change.'
+      );
+    });
+
+    test('does not contain the superseded UI routing titles or gate label', () => {
+      expect(guidance).not.toContain('New feature with a UI surface and agreed scope');
+      expect(guidance).not.toContain('Existing UI with no new surface and no design decision');
+      expect(guidance).not.toContain('(the new-UI-feature routing rule)');
     });
 
     test('asset files are never routed to product-manager or uiux-engineer', () => {
@@ -605,6 +615,26 @@ describe('product manager UI and UX review reminder', () => {
       'remind `coordinator` that it must get a `uiux-engineer` design before any UI work on this new feature'
     );
     expect(guidance).toContain('Never design layout yourself');
+  });
+});
+
+describe('trio v2 coordinator routes UI design work to uiux-engineer before prime', () => {
+  const guidance = renderPresetEntryPoint('trio-v2');
+
+  test('sends design-decision work to uiux-engineer before any prime UI work', () => {
+    expect(guidance).toContain(
+      'Send the work to `uiux-engineer` for a design before any `prime` UI work.'
+    );
+    expect(guidance).toContain(
+      "Do not start UI implementation without that design, and cite the design's message id when you delegate."
+    );
+    expect(guidance).toContain('Exclude a request that only creates or changes asset files.');
+  });
+
+  test('sends existing UI work with no design decision straight to prime', () => {
+    expect(guidance).toContain('Send the work straight to `prime`, with no `uiux-engineer`.');
+    expect(guidance).not.toContain('New feature with a UI surface and agreed scope');
+    expect(guidance).not.toContain('Existing UI with no new surface and no design decision');
   });
 });
 

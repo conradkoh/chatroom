@@ -103,6 +103,9 @@ describe('trio role guidance', () => {
     expect(guidance).toContain(
       'Use no optional specialist unless a routing rule above sends the task to one.'
     );
+    expect(guidance).not.toContain(
+      'Use no optional specialist: no `product-manager`, `architect`, `researcher`, `prompt-engineer`, `uiux-engineer`, or `triage`.'
+    );
     expect(guidance).not.toContain('Use no ephemeral specialist');
     expect(guidance).not.toContain('before delivery when its criteria apply');
     expect(guidance).toContain('Send blocking findings back as a rework package.');
