@@ -65,8 +65,8 @@ const HIGHLIGHT_DEBOUNCE_MS = 300;
  * the text change and no plain-text frame paints. For large files the
  * cost grows linearly, so they keep the 300 ms debounced path below.
  *
- * Assumption: sketch files stay small, short-lived design proposals,
- * not production files. Nobody pastes a production file into a sketch
+ * Assumption: codesketch files stay small, short-lived design proposals,
+ * not production files. Nobody pastes a production file into a codesketch
  * and types in it for hours.
  *
  * Cost bought: one full re-highlight per keystroke, on the main thread,
@@ -76,8 +76,8 @@ const HIGHLIGHT_DEBOUNCE_MS = 300;
  * ~45 ms at 8,000. 2,000 chars is the largest round size whose p90
  * (~14 ms) stays under one 16.7 ms frame; 4,000 already exceeds it.
  *
- * Removal condition: challenge the assumption above — sketches grow
- * (large pasted files), typing stutters, or sketches become a primary
+ * Removal condition: challenge the assumption above — codesketches grow
+ * (large pasted files), typing stutters, or codesketches become a primary
  * editing surface — and delete this branch: this comment block,
  * `SYNC_HIGHLIGHT_MAX_CHARS`, `isWithinSyncHighlightLimit`, the
  * `syncHtml` memo, the `syncHtml !== null` guard in the highlight

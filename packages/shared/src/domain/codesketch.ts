@@ -7,15 +7,14 @@ export const CODESKETCH_MAX_CONTENT_CHARS = 131_072;
 export const CODESKETCH_MAX_MESSAGE_CHARS = 262_144;
 export const CODESKETCH_MAX_PER_MESSAGE = 10;
 export const CODESKETCH_MAX_DRAFTS_PER_OWNER = 50;
-export const CODESKETCH_DEFAULT_NAME = 'Untitled Codesketch';
+export const CODESKETCH_DEFAULT_NAME = 'Untitled codesketch';
 
 export interface CodeSketchFile {
   path: string;
   content: string;
 }
 export type CodeSketchEntry =
-  | { kind: 'file'; path: string; content: string }
-  | { kind: 'folder'; path: string };
+  { kind: 'file'; path: string; content: string } | { kind: 'folder'; path: string };
 export interface CodeSketchSnapshot {
   name: string;
   files: CodeSketchFile[];

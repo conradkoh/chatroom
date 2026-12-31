@@ -61,23 +61,23 @@ describe('AttachedCodeSketchChip editable preview', () => {
       updatedAt: 1,
     };
     renderChip();
-    await userEvent.click(screen.getByRole('button', { name: 'View attached Codesketch' }));
+    await userEvent.click(screen.getByRole('button', { name: 'View attached codesketch' }));
     expect(await screen.findByText(/export function login/)).toBeInTheDocument();
     expect(screen.getAllByText('src/auth/login.ts').length).toBeGreaterThan(0);
   });
 
   it('shows a loading state while the draft loads', async () => {
     renderChip();
-    await userEvent.click(screen.getByRole('button', { name: 'View attached Codesketch' }));
-    expect(await screen.findByText(/Loading sketch files/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'View attached codesketch' }));
+    expect(await screen.findByText(/Loading codesketch files/)).toBeInTheDocument();
   });
 
   it('shows an inline error when the draft cannot load', async () => {
     mocks.queryError = true;
     renderChip();
-    await userEvent.click(screen.getByRole('button', { name: 'View attached Codesketch' }));
+    await userEvent.click(screen.getByRole('button', { name: 'View attached codesketch' }));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent?.length).toBeGreaterThan(0);
-    expect(screen.queryByText(/This sketch has no files/)).toBeNull();
+    expect(screen.queryByText(/This codesketch has no files/)).toBeNull();
   });
 });

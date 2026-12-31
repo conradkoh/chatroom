@@ -1,12 +1,17 @@
 import { describe, expect, test } from 'vitest';
 
 import {
+  CODESKETCH_DEFAULT_NAME,
   codeSketchCopyName,
   codeSketchEntriesFromFiles,
   codeSketchFiles,
   validateCodeSketchEntries,
   validateCodeSketchName,
 } from './codesketch';
+
+test('default name is the lowercase single-word term', () => {
+  expect(CODESKETCH_DEFAULT_NAME).toBe('Untitled codesketch');
+});
 
 describe('validateCodeSketchName', () => {
   test('empty', () => {

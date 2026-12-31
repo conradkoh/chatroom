@@ -1,5 +1,5 @@
 /**
- * Pure Enter-key indentation for the Codesketch editor.
+ * Pure Enter-key indentation for the codesketch editor.
  *
  * On Enter the new line carries the current line indentation. A line that
  * ends in an open brace, bracket, or parenthesis adds one level. A Python

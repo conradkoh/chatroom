@@ -58,7 +58,7 @@ export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
       const result = await createDraft({});
       onOpen(result.draftId);
     } catch (error) {
-      setCreateError(describeError(error, { fallback: 'Could not create a sketch.' }).message);
+      setCreateError(describeError(error, { fallback: 'Could not create a codesketch.' }).message);
     } finally {
       setCreating(false);
     }
@@ -101,11 +101,11 @@ export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center justify-between border-b-2 border-chatroom-border px-4 py-2">
-        <h2 className="text-sm font-bold text-chatroom-text-primary">Your Codesketch drafts</h2>
+        <h2 className="text-sm font-bold text-chatroom-text-primary">Your codesketch drafts</h2>
       </div>
       <div className="shrink-0 px-4 py-2">
         <Button className="h-9" disabled={creating} onClick={handleNew}>
-          <FilePlus2 size={14} aria-hidden /> {creating ? 'Creating…' : 'New sketch'}
+          <FilePlus2 size={14} aria-hidden /> {creating ? 'Creating…' : 'New codesketch'}
         </Button>
         {createError ? (
           <p role="alert" className="mt-2 text-xs text-chatroom-status-error">
@@ -180,7 +180,7 @@ function DraftListBody({
       {queryError ? (
         <div className="flex flex-col items-center gap-2 p-8 text-center">
           <p className="text-sm text-chatroom-text-primary">
-            Could not load your Codesketch drafts.
+            Could not load your codesketch drafts.
           </p>
           <p role="alert" className="text-xs text-chatroom-status-error">
             {describeError(queryError, { fallback: 'Could not load your drafts.' }).message}
@@ -201,7 +201,7 @@ function DraftListBody({
       ) : drafts.length === 0 ? (
         <div className="flex flex-col items-center gap-2 p-8 text-center">
           <FileCode2 size={24} className="text-chatroom-text-muted" aria-hidden />
-          <p className="text-sm text-chatroom-text-primary">No Codesketch drafts yet.</p>
+          <p className="text-sm text-chatroom-text-primary">No codesketch drafts yet.</p>
         </div>
       ) : (
         drafts.map((draft) => (

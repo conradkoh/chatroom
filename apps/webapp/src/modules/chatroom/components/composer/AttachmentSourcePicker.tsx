@@ -47,7 +47,7 @@ export function AttachmentSourcePicker({
         onSelect={() => selectSource(onPickCodeSketch)}
         endAdornment={<FileCode2 size={14} aria-hidden />}
       >
-        Codesketch
+        codesketch
       </PickerOptionRow>
     </ResponsivePickerShell>
   );

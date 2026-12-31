@@ -47,7 +47,7 @@ export function AttachedCodeSketchChip(props: AttachedCodeSketchChipProps) {
   return (
     <>
       <AttachmentChipShell
-        ariaLabel="View attached Codesketch"
+        ariaLabel="View attached codesketch"
         icon={<FileCode2 size={12} className="text-chatroom-text-muted flex-shrink-0" />}
         displayText={displayText}
         firstLine={displayText}
@@ -97,7 +97,7 @@ function AttachedCodeSketchPreview({
         name={name}
         files={[]}
         loadState="error"
-        loadError="Could not load this sketch preview."
+        loadError="Could not load this codesketch preview."
       />
     );
   }
@@ -155,7 +155,7 @@ function draftPreviewState(
     return {
       files: [],
       loadState: 'error',
-      loadError: describeError(queryError, { fallback: 'Could not load this sketch.' }).message,
+      loadError: describeError(queryError, { fallback: 'Could not load this codesketch.' }).message,
     };
   }
   if (!draft) return { files: [], loadState: 'loading', loadError: null };

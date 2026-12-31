@@ -16,16 +16,16 @@ export interface UseCodeSketchNameEditorParams {
 function nameErrorMessage(reason: CodeSketchInvalidReason): string {
   switch (reason) {
     case 'empty_name':
-      return 'Enter a sketch name.';
+      return 'Enter a codesketch name.';
     case 'name_too_long':
       return `Use ${CODESKETCH_MAX_NAME_LENGTH} characters or fewer.`;
     default:
-      return 'That name has characters a sketch name cannot use.';
+      return 'That name has characters a codesketch name cannot use.';
   }
 }
 
 /**
- * Mirrors useChatroomTitleEditor for the Codesketch draft model.
+ * Mirrors useChatroomTitleEditor for the codesketch draft model.
  * The edited value stays local until save. Save commits the trimmed value
  * through setName and flushes it. An invalid name keeps editing open with
  * an inline error instead of committing or closing silently.

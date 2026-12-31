@@ -1,5 +1,5 @@
 /**
- * Bounded undo history for the Codesketch editor.
+ * Bounded undo history for the codesketch editor.
  *
  * `record` stores the snapshot taken before an edit. Consecutive edits
  * that carry the same non-null group coalesce into the snapshot already

@@ -47,7 +47,7 @@ import { cn } from '@/lib/utils';
 const sketchNameDisplayClassName = cn(inlineEditableTitleDisplayClassName, 'text-sm min-w-0');
 const sketchNameInputClassName = cn(inlineEditableTitleInputClassName, 'text-sm w-full min-w-0');
 
-/** Draft passed to the attach callback when the user attaches a sketch. */
+/** Draft passed to the attach callback when the user attaches a codesketch. */
 export type CodeSketchAttachDraft = {
   id: Id<'chatroom_codesketchDrafts'>;
   name: string;
@@ -268,10 +268,10 @@ export function CodeSketchEditor({
                 onSave={() => void handleSave()}
                 isPending={isNamePending}
                 placeholder="Enter name..."
-                editButtonTitle="Edit sketch name"
+                editButtonTitle="Edit codesketch name"
                 saveButtonTitle="Save name"
                 cancelButtonTitle="Cancel"
-                inputAriaLabel="Sketch name"
+                inputAriaLabel="codesketch name"
                 clickableDisplay
                 inputSelection="caret-end"
                 displayClassName={sketchNameDisplayClassName}
@@ -304,7 +304,7 @@ export function CodeSketchEditor({
           </>
         ) : (
           <>
-            <span className="text-sm font-bold text-chatroom-text-primary">Codesketch</span>
+            <span className="text-sm font-bold text-chatroom-text-primary">codesketch</span>
             <span className="text-xs text-chatroom-text-muted">
               {status === 'loading' ? 'Loading…' : ''}
             </span>
@@ -558,9 +558,12 @@ function editorHelpText(
   status: 'loading' | 'ready' | 'error'
 ): string | null {
   const blockers: readonly (readonly [boolean, string])[] = [
-    [saveState === 'error', 'Fix the save error before you attach this sketch.'],
-    [status === 'ready' && !nameValid, 'Enter a sketch name before you attach this sketch.'],
-    [status === 'ready' && fileCount === 0, 'Add at least one file to attach this sketch.'],
+    [saveState === 'error', 'Fix the save error before you attach this codesketch.'],
+    [
+      status === 'ready' && !nameValid,
+      'Enter a codesketch name before you attach this codesketch.',
+    ],
+    [status === 'ready' && fileCount === 0, 'Add at least one file to attach this codesketch.'],
   ];
   return blockers.find(([blocked]) => blocked)?.[1] ?? null;
 }

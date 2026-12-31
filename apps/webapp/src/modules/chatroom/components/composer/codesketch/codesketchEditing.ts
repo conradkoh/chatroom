@@ -1,5 +1,5 @@
 /**
- * Pure text transformations for Codesketch keyboard editing.
+ * Pure text transformations for codesketch keyboard editing.
  *
  * Each function takes the document text and a TextSelection and returns
  * the new text plus the new selection, or null when the operation does

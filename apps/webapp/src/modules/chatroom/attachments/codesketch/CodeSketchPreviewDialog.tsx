@@ -75,7 +75,7 @@ export function CodeSketchPreviewDialog({
       });
       setCopied(true);
     } catch (e) {
-      setError(describeError(e, { fallback: 'Could not copy this sketch.' }).message);
+      setError(describeError(e, { fallback: 'Could not copy this codesketch.' }).message);
     } finally {
       setCopying(false);
     }
@@ -86,7 +86,7 @@ export function CodeSketchPreviewDialog({
     try {
       downloadCodeSketch(name, files);
     } catch (e) {
-      setError(describeError(e, { fallback: 'Could not download this sketch.' }).message);
+      setError(describeError(e, { fallback: 'Could not download this codesketch.' }).message);
     }
   };
 
@@ -163,8 +163,8 @@ function PreviewBody({
 }: PreviewBodyProps) {
   if (loadState === 'loading') {
     return (
-      <div className="p-4 text-xs text-chatroom-text-muted" aria-label="Loading sketch files">
-        Loading sketch files…
+      <div className="p-4 text-xs text-chatroom-text-muted" aria-label="Loading codesketch files">
+        Loading codesketch files…
       </div>
     );
   }
@@ -172,13 +172,15 @@ function PreviewBody({
     return (
       <div className="p-4">
         <p role="alert" className="text-xs text-chatroom-status-error">
-          {loadError ?? 'Could not load this sketch.'}
+          {loadError ?? 'Could not load this codesketch.'}
         </p>
       </div>
     );
   }
   if (!hasFiles) {
-    return <div className="p-4 text-xs text-chatroom-text-muted">This sketch has no files.</div>;
+    return (
+      <div className="p-4 text-xs text-chatroom-text-muted">This codesketch has no files.</div>
+    );
   }
   return (
     <div className="flex min-h-0 flex-col lg:flex-row">
@@ -186,7 +188,7 @@ function PreviewBody({
       <div
         className="flex h-10 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-chatroom-border px-2 lg:hidden"
         role="group"
-        aria-label="Sketch files"
+        aria-label="codesketch files"
       >
         {files.map((f) => (
           <Button
@@ -203,7 +205,7 @@ function PreviewBody({
       <div
         className="hidden w-60 shrink-0 overflow-y-auto border-r-2 border-chatroom-border lg:block"
         role="tree"
-        aria-label="Sketch files"
+        aria-label="codesketch files"
       >
         {entries.map((e) => (
           <button
@@ -229,7 +231,7 @@ function PreviewBody({
             <SyntaxHighlighter code={selectedFile.content} path={selectedFile.path} />
           )
         ) : (
-          <p className="text-xs text-chatroom-text-muted">This sketch has no files.</p>
+          <p className="text-xs text-chatroom-text-muted">This codesketch has no files.</p>
         )}
       </div>
     </div>

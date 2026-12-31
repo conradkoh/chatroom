@@ -198,7 +198,7 @@ export function CodeSketchFileTree({
 
       <div
         role="tree"
-        aria-label="Sketch files"
+        aria-label="codesketch files"
         className="min-h-0 flex-1 overflow-y-auto"
         onContextMenu={(event) => openContextMenu(event, { kind: 'empty' })}
       >

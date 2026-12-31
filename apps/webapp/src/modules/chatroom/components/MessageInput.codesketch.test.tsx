@@ -49,7 +49,7 @@ vi.mock('./composer/codesketch/CodeSketchDialog', () => ({
           onAttach({ id: 'draft-1', name: 'Auth redesign', fileCount: 2, contentChars: 42 })
         }
       >
-        Stub attach sketch
+        Stub attach codesketch
       </button>
     ) : null,
 }));
@@ -72,8 +72,8 @@ beforeAll(() => {
 
 async function attachViaPicker() {
   await userEvent.click(screen.getByRole('button', { name: 'Add attachment' }));
-  await userEvent.click(screen.getByText('Codesketch'));
-  await userEvent.click(screen.getByRole('button', { name: 'Stub attach sketch' }));
+  await userEvent.click(screen.getByText('codesketch'));
+  await userEvent.click(screen.getByRole('button', { name: 'Stub attach codesketch' }));
 }
 
 describe('MessageInput codesketch wiring', () => {

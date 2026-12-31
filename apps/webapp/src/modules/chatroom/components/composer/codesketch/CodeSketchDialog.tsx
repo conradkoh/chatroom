@@ -49,7 +49,7 @@ export function CodeSketchDialog({ open, onOpenChange, onAttach }: CodeSketchDia
     (draft: CodeSketchAttachDraft): boolean => {
       const ok = onAttach(draft);
       if (!ok) {
-        setAttachError('This sketch is already attached, or the attachment limit was reached.');
+        setAttachError('This codesketch is already attached, or the attachment limit was reached.');
         return false;
       }
       setAttachError(null);
