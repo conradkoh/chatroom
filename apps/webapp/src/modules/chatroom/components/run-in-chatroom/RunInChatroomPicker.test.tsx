@@ -392,7 +392,7 @@ describe('RunInChatroomPicker target scope', () => {
       expect(screen.queryByRole('radio', { name: new RegExp(name) })).not.toBeInTheDocument();
     }
     expect(screen.getByTestId('run-picker-hidden')).toHaveTextContent(
-      'Failed, deleting, and archived ephemeral chatrooms are not listed.'
+      'Failed, deleting, and completed ephemeral chatrooms are not listed.'
     );
   });
 

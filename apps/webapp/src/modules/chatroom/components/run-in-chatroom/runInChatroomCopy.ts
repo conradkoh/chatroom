@@ -42,7 +42,7 @@ export const PICKER_COPY = {
   existingEmptyTitle: 'No existing ephemeral chatrooms',
   existingEmptyBody: 'Start a new ephemeral chatroom to run this item.',
   childReadyLabel: 'Ready',
-  hiddenTargets: 'Failed, deleting, and archived ephemeral chatrooms are not listed.',
+  hiddenTargets: 'Failed, deleting, and completed ephemeral chatrooms are not listed.',
   loadingLabel: 'Loading existing ephemeral chatrooms',
   listErrorTitle: 'Could not load existing ephemeral chatrooms',
   listErrorBody: 'Check your connection and try again.',

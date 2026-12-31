@@ -183,7 +183,7 @@ describe('EphemeralChildRow', () => {
             data-testid="ephemeral-child-dot"
           />
           <div
-            aria-label="Alpha copy, Archived"
+            aria-label="Alpha copy, Completed"
             class="flex min-w-0 flex-1 items-center gap-2 cursor-pointer"
             role="button"
             tabindex="0"
@@ -197,7 +197,7 @@ describe('EphemeralChildRow', () => {
               class="flex-shrink-0 text-[9px] font-bold uppercase tracking-wide text-chatroom-text-muted"
               data-testid="ephemeral-child-state"
             >
-              Archived
+              Completed
             </span>
           </div>
           <span
@@ -239,7 +239,7 @@ describe('EphemeralChildRow', () => {
             data-testid="ephemeral-child-dot"
           />
           <div
-            aria-label="Alpha copy, Archived"
+            aria-label="Alpha copy, Completed"
             class="flex min-w-0 flex-1 items-center gap-2 cursor-pointer"
             role="button"
             tabindex="0"
@@ -253,7 +253,7 @@ describe('EphemeralChildRow', () => {
               class="shrink-0 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted"
               data-testid="ephemeral-child-state"
             >
-              Archived
+              Completed
             </span>
           </div>
           <span
@@ -868,12 +868,12 @@ describe('EphemeralChildRow', () => {
   it('keeps an archived row navigable and without agent controls', () => {
     const { onOpen } = renderRow({ archived: true }, { status: status() });
 
-    const region = screen.getByRole('button', { name: 'Alpha copy, Archived' });
+    const region = screen.getByRole('button', { name: 'Alpha copy, Completed' });
     expect(region).toHaveAttribute('tabindex', '0');
     expect(region).not.toHaveAttribute('aria-haspopup');
     fireEvent.keyDown(region, { key: 'Enter' });
     expect(onOpen).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('ephemeral-child-state')).toHaveTextContent('Archived');
+    expect(screen.queryByTestId('ephemeral-child-state')).toHaveTextContent('Completed');
     expect(screen.queryByRole('button', { name: 'Stop agents and command runs' })).toBeNull();
   });
 

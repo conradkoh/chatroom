@@ -95,7 +95,7 @@ export const EPHEMERAL_STATE_LABELS = {
   'delete-failed': 'Delete failed',
 } as const;
 
-export const EPHEMERAL_ARCHIVED_LABEL = 'Archived';
+export const EPHEMERAL_ARCHIVED_LABEL = 'Completed';
 
 /** Host failure codes only. The row never renders raw host text. */
 const DELETE_FAILED_LABELS = {

@@ -86,7 +86,7 @@ describe('ephemeralCopy', () => {
       deleting: 'Deleting',
       'delete-failed': 'Delete failed',
     });
-    expect(EPHEMERAL_ARCHIVED_LABEL).toBe('Archived');
+    expect(EPHEMERAL_ARCHIVED_LABEL).toBe('Completed');
     expect(EPHEMERAL_STATE_LABELS).not.toHaveProperty('ready');
   });
 
