@@ -116,10 +116,13 @@ export const SyntaxHighlighter = memo(function SyntaxHighlighter({
   if (lineNumbers) {
     // The escaped-text fallback from `useHighlighter` has no shiki `<pre>`
     // and no `.line` spans, so the gutter counter cannot number its lines.
-    // Keep the separate column for that rare path; wrapped lines there may
-    // drift from their numbers.
+    // Render the plain gutter rows for that rare path instead, so wrapped
+    // lines keep their numbers beside the first visual row.
     const hasShikiPre = html.includes('<pre');
-    if (wrapLines && hasShikiPre) {
+    if (wrapLines && !hasShikiPre) {
+      return <PlainTextWithLineNumbers code={code} className={wrapperClassName} wrapLines />;
+    }
+    if (wrapLines) {
       return (
         <div
           className={`${wrapperClassName} ${WRAPPED_LINE_NUMBER_CLASS_NAME}`}

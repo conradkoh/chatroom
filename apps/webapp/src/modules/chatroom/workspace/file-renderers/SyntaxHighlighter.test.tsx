@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react';
+import { act, render, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { detectLanguage } from './language-detection';
@@ -112,6 +112,26 @@ describe('SyntaxHighlighter', () => {
     expect(rows[1].textContent).toContain('2');
     expect(rows[2].textContent).toContain('3');
     expect(rows[2].textContent).toContain('beta-unbroken-token');
+  });
+
+  it('keeps gutter rows when highlighted output is the escaped-text fallback', async () => {
+    // `useHighlighter` returns escaped code (no shiki `<pre>`, no `.line`)
+    // for files it cannot highlight. Wrap mode must keep the per-line
+    // gutter rows so numbers cannot drift from wrapped lines.
+    mockHighlight.mockResolvedValueOnce('alpha\nbeta-unbroken-token');
+    const { container } = render(
+      <SyntaxHighlighter code={'alpha\nbeta-unbroken-token'} path="file.ts" wrapLines lineNumbers />
+    );
+
+    await waitFor(() => {
+      expect(mockHighlight).toHaveBeenCalled();
+    });
+    await act(async () => {});
+
+    expect(container.querySelector('.sticky')).toBeNull();
+    const rows = container.querySelectorAll('pre code > span');
+    expect(rows).toHaveLength(2);
+    expect(rows[1].textContent).toContain('beta-unbroken-token');
   });
 
   it('keeps the separate number column for plain fallback without wrapLines', () => {
