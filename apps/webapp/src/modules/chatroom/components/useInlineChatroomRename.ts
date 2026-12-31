@@ -29,13 +29,17 @@ function planRenameSave(editedName: string, initialName: string): RenameSavePlan
   return { kind: 'send', name: trimmed };
 }
 
+function isPointerInsideEditor(editor: HTMLDivElement | null, target: EventTarget | null): boolean {
+  return editor !== null && target instanceof Node && editor.contains(target);
+}
+
 function shouldReturnFocus(editor: HTMLDivElement | null): boolean {
   const active = document.activeElement;
   return active === document.body || (active !== null && editor?.contains(active) === true);
 }
 
 export function useInlineChatroomRename(args: {
-  chatroomId: string;
+  chatroomId: Id<'chatroom_rooms'>;
   returnFocusRef: RefObject<HTMLElement | null>;
   onError: (message: string) => void;
   onClearError: () => void;
@@ -83,10 +87,7 @@ export function useInlineChatroomRename(args: {
       pendingRef.current = true;
       setIsPending(true);
       try {
-        await renameChatroom({
-          chatroomId: chatroomId as Id<'chatroom_rooms'>,
-          name,
-        });
+        await renameChatroom({ chatroomId, name });
         finishEditing(true);
       } catch (error) {
         onError(describeError(error, { fallback: CHATROOM_RENAME_FEEDBACK.failed }).message);
@@ -116,8 +117,7 @@ export function useInlineChatroomRename(args: {
     if (!isEditing) return;
     const handlePointerDown = (event: PointerEvent) => {
       if (pendingRef.current) return;
-      const editor = editorRef.current;
-      if (editor !== null && editor.contains(event.target as Node)) return;
+      if (isPointerInsideEditor(editorRef.current, event.target)) return;
       finishEditing(false);
     };
     document.addEventListener('pointerdown', handlePointerDown);

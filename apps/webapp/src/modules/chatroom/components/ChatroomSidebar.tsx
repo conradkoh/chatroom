@@ -264,15 +264,12 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
   const { status: chatroomStatus } = useChatroomStatus(chatroom._id);
   const { feedback, report, clear, show } = useReportFeedback();
   const rename = useInlineChatroomRename({
-    chatroomId: chatroom._id,
+    // The listing item carries the id as a string; the mutation needs the branded id.
+    chatroomId: chatroom._id as Id<'chatroom_rooms'>,
     returnFocusRef: triggerRef,
     onError: (message) => show('error', message),
     onClearError: clear,
   });
-  const handleRename = useCallback(() => {
-    rename.startEdit(displayName);
-  }, [displayName, rename]);
-
   const handleArchive = useCallback(() => {
     setArchiveDialogOpen(true);
   }, []);
@@ -330,7 +327,7 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
           isCompleted={isCompleted}
           hasUnread={chatroom.hasUnread}
           sensitive={chatroom.sensitive}
-          onRename={handleRename}
+          onRename={() => rename.startEdit(displayName)}
           onToggleReadStatus={handleToggleReadStatus}
           onToggleSensitive={handleToggleSensitive}
           onArchive={handleArchive}
