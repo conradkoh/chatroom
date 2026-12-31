@@ -163,6 +163,58 @@ describe('CodeSketchDialog', () => {
     expect(screen.queryByLabelText('Sketch name')).not.toBeInTheDocument();
   });
 
+  it('shows a Draft tag per row in mocked newest-first order', async () => {
+    mocks.drafts = [
+      { _id: 'd2', name: 'Newer sketch', fileCount: 1, contentChars: 10, updatedAt: 200 },
+      { _id: 'd1', name: 'Older sketch', fileCount: 3, contentChars: 30, updatedAt: 100 },
+    ];
+    renderDialog();
+    expect(await screen.findAllByText('Draft')).toHaveLength(2);
+    const newer = await screen.findByText('Newer sketch');
+    const older = screen.getByText('Older sketch');
+    expect(newer.compareDocumentPosition(older) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('clicking a draft row body opens that draft', async () => {
+    mocks.drafts = [
+      { _id: 'd1', name: 'Auth redesign', fileCount: 1, contentChars: 42, updatedAt: 1 },
+    ];
+    mocks.draftById['d1'] = {
+      _id: 'd1',
+      name: 'Auth redesign',
+      entries: [{ kind: 'file', path: 'a.ts', content: 'x' }],
+      fileCount: 1,
+      contentChars: 1,
+      updatedAt: 1,
+    };
+    renderDialog();
+    await userEvent.click(await screen.findByText('Auth redesign'));
+    expect(await screen.findByLabelText('Sketch name')).toBeInTheDocument();
+  });
+
+  it('Copy does not open the row draft, and a busy row does not open', async () => {
+    mocks.drafts = [
+      { _id: 'd1', name: 'Auth redesign', fileCount: 1, contentChars: 42, updatedAt: 1 },
+    ];
+    mocks.copyDraft.mockImplementation(() => new Promise(() => {}));
+    renderDialog();
+    await userEvent.click(await screen.findByRole('button', { name: 'Copy' }));
+    expect(mocks.copyDraft).toHaveBeenCalledWith({ draftId: 'd1' });
+    await userEvent.click(screen.getByText('Auth redesign'));
+    expect(screen.queryByLabelText('Sketch name')).not.toBeInTheDocument();
+  });
+
+  it('Delete asks for confirmation without opening the row draft', async () => {
+    mocks.drafts = [
+      { _id: 'd1', name: 'Auth redesign', fileCount: 1, contentChars: 42, updatedAt: 1 },
+    ];
+    renderDialog();
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Delete draft "Auth redesign"?')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Sketch name')).not.toBeInTheDocument();
+    expect(mocks.deleteDraft).not.toHaveBeenCalled();
+  });
+
   it('opens an existing draft from the list', async () => {
     mocks.drafts = [
       { _id: 'd1', name: 'Auth redesign', fileCount: 2, contentChars: 42, updatedAt: 1 },

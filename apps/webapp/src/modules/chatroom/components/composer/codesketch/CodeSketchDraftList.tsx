@@ -4,7 +4,7 @@ import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
 import { FileCode2, FilePlus2, RotateCw } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import {
   AlertDialog,
@@ -203,15 +203,22 @@ function DraftRowView({
   onCopy: () => void;
   onDeleteRequest: () => void;
 }) {
+  const openRow = () => {
+    if (!busy) onOpen();
+  };
   return (
-    <div className="border-b border-chatroom-border px-3 py-2">
+    <div
+      onClick={openRow}
+      className="cursor-pointer border-b border-chatroom-border px-3 py-2 hover:bg-chatroom-bg-hover"
+    >
       <div className="flex min-w-0 items-baseline gap-2">
         <span className="min-w-0 flex-1 truncate text-sm text-chatroom-text-primary">
           {draft.name}
         </span>
-        <span className="shrink-0 text-xs text-chatroom-text-muted">
-          {draft.fileCount} {draft.fileCount === 1 ? 'file' : 'files'} · {draft.contentChars} chars
+        <span className="shrink-0 rounded-full border border-chatroom-border bg-chatroom-bg-hover px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-chatroom-text-secondary uppercase">
+          Draft
         </span>
+        <span className="shrink-0 text-xs text-chatroom-text-muted">{draftMeta(draft)}</span>
       </div>
       <p className="text-xs text-chatroom-text-muted">Updated {formatUpdated(draft.updatedAt)}</p>
       {error ? (
@@ -220,22 +227,53 @@ function DraftRowView({
         </p>
       ) : null}
       <div className="mt-1 flex gap-1">
-        <Button variant="ghost" size="xs" disabled={busy} onClick={onOpen}>
+        <DraftRowButton disabled={busy} onPress={onOpen}>
           Open
-        </Button>
-        <Button variant="ghost" size="xs" disabled={busy} onClick={onCopy}>
+        </DraftRowButton>
+        <DraftRowButton disabled={busy} onPress={onCopy}>
           {busy ? 'Copying…' : 'Copy'}
-        </Button>
-        <Button
-          variant="ghost"
-          size="xs"
-          className="text-chatroom-status-error"
+        </DraftRowButton>
+        <DraftRowButton
           disabled={busy}
-          onClick={onDeleteRequest}
+          className="text-chatroom-status-error"
+          onPress={onDeleteRequest}
         >
           Delete
-        </Button>
+        </DraftRowButton>
       </div>
     </div>
+  );
+}
+
+function draftMeta(draft: DraftRow): string {
+  const unit = draft.fileCount === 1 ? 'file' : 'files';
+  return `${draft.fileCount} ${unit} · ${draft.contentChars} chars`;
+}
+
+/** Row actions stop propagation so they never trigger the whole-row open. */
+function DraftRowButton({
+  disabled,
+  className,
+  onPress,
+  children,
+}: {
+  disabled: boolean;
+  className?: string;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="xs"
+      className={className}
+      disabled={disabled}
+      onClick={(event) => {
+        event.stopPropagation();
+        onPress();
+      }}
+    >
+      {children}
+    </Button>
   );
 }
