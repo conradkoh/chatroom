@@ -114,43 +114,63 @@ export const SyntaxHighlighter = memo(function SyntaxHighlighter({
   }
 
   if (lineNumbers) {
-    // The escaped-text fallback from `useHighlighter` has no shiki `<pre>`
-    // and no `.line` spans, so the gutter counter cannot number its lines.
-    // Render the plain gutter rows for that rare path instead, so wrapped
-    // lines keep their numbers beside the first visual row.
-    const hasShikiPre = html.includes('<pre');
-    if (wrapLines && !hasShikiPre) {
-      return <PlainTextWithLineNumbers code={code} className={wrapperClassName} wrapLines />;
-    }
-    if (wrapLines) {
-      return (
-        <div
-          className={`${wrapperClassName} ${WRAPPED_LINE_NUMBER_CLASS_NAME}`}
-          dangerouslySetInnerHTML={{ __html: html }}
-        />
-      );
-    }
-    const codeLines = code.split('\n');
     return (
-      <>
-        <div className="sticky left-0 select-none border-r border-chatroom-border bg-chatroom-bg-primary py-4 pr-3 pl-2 text-right w-[3.5rem] shrink-0">
-          {codeLines.map((_, i) => (
-            <div
-              key={i}
-              className="text-[10px] font-mono text-chatroom-text-muted leading-relaxed"
-              style={{ lineHeight: '1.625' }}
-            >
-              {i + 1}
-            </div>
-          ))}
-        </div>
-        <div className={wrapperClassName} dangerouslySetInnerHTML={{ __html: html }} />
-      </>
+      <HighlightedWithLineNumbers
+        code={code}
+        html={html}
+        className={wrapperClassName}
+        wrapLines={wrapLines}
+      />
     );
   }
 
   return <div className={wrapperClassName} dangerouslySetInnerHTML={{ __html: html }} />;
 });
+
+function HighlightedWithLineNumbers({
+  code,
+  html,
+  className,
+  wrapLines,
+}: {
+  code: string;
+  html: string;
+  className: string;
+  wrapLines: boolean;
+}) {
+  // The escaped-text fallback from `useHighlighter` has no shiki `<pre>`
+  // and no `.line` spans, so the gutter counter cannot number its lines.
+  // Render the plain gutter rows for that rare path instead, so wrapped
+  // lines keep their numbers beside the first visual row.
+  const hasShikiPre = html.includes('<pre');
+  if (wrapLines && !hasShikiPre) {
+    return <PlainTextWithLineNumbers code={code} className={className} wrapLines />;
+  }
+  if (wrapLines) {
+    return (
+      <div
+        className={`${className} ${WRAPPED_LINE_NUMBER_CLASS_NAME}`}
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+    );
+  }
+  return (
+    <>
+      <div className="sticky left-0 select-none border-r border-chatroom-border bg-chatroom-bg-primary py-4 pr-3 pl-2 text-right w-[3.5rem] shrink-0">
+        {code.split('\n').map((_, i) => (
+          <div
+            key={i}
+            className="text-[10px] font-mono text-chatroom-text-muted leading-relaxed"
+            style={{ lineHeight: '1.625' }}
+          >
+            {i + 1}
+          </div>
+        ))}
+      </div>
+      <div className={className} dangerouslySetInnerHTML={{ __html: html }} />
+    </>
+  );
+}
 
 function PlainTextWithLineNumbers({
   code,
