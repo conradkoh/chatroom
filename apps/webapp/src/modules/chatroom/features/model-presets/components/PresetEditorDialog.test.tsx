@@ -225,6 +225,63 @@ describe('PresetEditorDialog', () => {
     expect(within(row('prime')).getByTitle('Select harness')).toHaveTextContent('Pi (SDK)');
   });
 
+  it('orders rows like the team sidebar: permanent authored order, then ephemeral by class', async () => {
+    await renderEditor({
+      seeds: [
+        remote('prompt-engineer', 'pi-sdk', 'provider/model-a', true),
+        remote('prime'),
+        remote('reviewer', 'pi-sdk', 'provider/model-a', true),
+        remote('coordinator'),
+        remote('architect', 'pi-sdk', 'provider/model-a', true),
+        remote('researcher', 'pi-sdk', 'provider/model-a', true),
+      ],
+    });
+
+    const header = screen.getByTestId('preset-editor-ephemeral-header');
+    expect(header).toHaveTextContent('Ephemeral (4)');
+    expect(header).toHaveClass(
+      'border-t',
+      'border-chatroom-border',
+      'text-[10px]',
+      'font-bold',
+      'uppercase',
+      'tracking-wide',
+      'text-chatroom-text-muted'
+    );
+    expect(screen.getByText('Agents')).toBeInTheDocument();
+
+    const followedBy = (first: HTMLElement, second: HTMLElement) =>
+      first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING;
+    // Permanent rows keep their seed (authored team) relative order.
+    expect(followedBy(row('prime'), row('coordinator'))).toBeTruthy();
+    expect(followedBy(row('coordinator'), header)).toBeTruthy();
+    // Ephemeral rows follow the sidebar class order: planning, exploration,
+    // review, work.
+    expect(followedBy(header, row('architect'))).toBeTruthy();
+    expect(followedBy(row('architect'), row('researcher'))).toBeTruthy();
+    expect(followedBy(row('researcher'), row('reviewer'))).toBeTruthy();
+    expect(followedBy(row('reviewer'), row('prompt-engineer'))).toBeTruthy();
+  });
+
+  it('shows no section header for a section with no rows', async () => {
+    await renderEditor({
+      seeds: [
+        remote('architect', 'pi-sdk', 'provider/model-a', true),
+        remote('reviewer', 'pi-sdk', 'provider/model-a', true),
+      ],
+    });
+
+    expect(screen.getByTestId('preset-editor-ephemeral-header')).toHaveTextContent('Ephemeral (2)');
+    expect(screen.queryByText('Agents')).toBeNull();
+  });
+
+  it('shows no Ephemeral header when no ephemeral rows exist', async () => {
+    await renderEditor();
+
+    expect(screen.queryByTestId('preset-editor-ephemeral-header')).toBeNull();
+    expect(screen.getByText('Agents')).toBeInTheDocument();
+  });
+
   it('shows the custom row read-only with no controls', async () => {
     await renderEditor();
 

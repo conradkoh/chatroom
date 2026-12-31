@@ -1,5 +1,6 @@
 'use client';
 
+import { sortAgentRolesByClass } from '@workspace/shared/domain/agent-role';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 
@@ -52,6 +53,27 @@ export interface PresetEditorDialogProps {
 
 // Editable rows use the seed-row shape directly. Row edits always copy
 // (`{ ...row, ... }`), so sharing the seed objects is safe.
+
+/**
+ * Splits rows into the team sidebar's sections: permanent rows keep seed
+ * (authored team) order, then ephemeral rows follow `sortAgentRolesByClass`,
+ * mirroring `getWorkspaceAgentRoles`. A seed row's `optional` flag marks an
+ * ephemeral lifecycle role: `getTeamStructure` sets `optional` exactly when
+ * the lifecycle is ephemeral, which is the split the sidebar renders.
+ */
+function sectionRowsForSidebarOrder(rows: readonly PresetEditorSeedRow[]): {
+  permanentRows: PresetEditorSeedRow[];
+  ephemeralRows: PresetEditorSeedRow[];
+} {
+  const permanentRows = rows.filter((row) => !row.optional);
+  const ephemeralByRole = new Map(
+    rows.filter((row) => row.optional).map((row) => [row.role, row] as const)
+  );
+  const ephemeralRows = sortAgentRolesByClass([...ephemeralByRole.keys()])
+    .map((role) => ephemeralByRole.get(role))
+    .filter((row): row is PresetEditorSeedRow => row !== undefined);
+  return { permanentRows, ephemeralRows };
+}
 
 /** Surface 2: the preset editor for create and edit. One broad edit, then per-agent edits, then one save. */
 // fallow-ignore-next-line complexity
@@ -125,6 +147,7 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
   const showValidation = touched && !validation.ok;
 
   const remoteRows = rows.filter((row) => row.agentType === 'remote');
+  const { permanentRows, ephemeralRows } = sectionRowsForSidebarOrder(rows);
   const isComplete = (row: PresetEditorSeedRow) => row.agentHarness !== '' && row.model !== '';
   const completeRows = remoteRows.filter(isComplete);
   // A permanent row must be complete. An optional row blocks only when partial.
@@ -458,10 +481,25 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
             <>
               {broadControls}
               <div className="space-y-2">
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-chatroom-text-secondary">
-                  Agents
-                </span>
-                {rows.map(renderRow)}
+                {permanentRows.length > 0 ? (
+                  <>
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-chatroom-text-secondary">
+                      Agents
+                    </span>
+                    {permanentRows.map(renderRow)}
+                  </>
+                ) : null}
+                {ephemeralRows.length > 0 ? (
+                  <>
+                    <div
+                      data-testid="preset-editor-ephemeral-header"
+                      className="border-t border-chatroom-border py-2 text-[10px] font-bold uppercase tracking-wide text-chatroom-text-muted"
+                    >
+                      Ephemeral ({ephemeralRows.length})
+                    </div>
+                    {ephemeralRows.map(renderRow)}
+                  </>
+                ) : null}
                 {blockingRows.length > 0 ? (
                   <p
                     data-testid="preset-editor-incomplete-hint"
