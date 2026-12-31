@@ -1988,7 +1988,7 @@ test.describe('ephemeral chatroom /app listing', { tag: [TAG_DOWNSTREAM] }, () =
     // Complete the chatroom through its card menu.
     await page.goto('/app');
     await expect(cell).toBeVisible({ timeout: 15_000 });
-    await cell.getByRole('button', { name: 'Chatroom actions' }).click();
+    await cell.getByRole('button', { name: 'Chatroom actions', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Mark as Complete' }).click();
     await expect(
       page.getByText(
@@ -2002,7 +2002,7 @@ test.describe('ephemeral chatroom /app listing', { tag: [TAG_DOWNSTREAM] }, () =
     await page.setViewportSize({ width: 268, height: 1000 });
     await page.getByRole('button', { name: 'Complete', exact: true }).click();
     await expect(cell).toBeVisible({ timeout: 15_000 });
-    await cell.getByRole('button', { name: 'Chatroom actions' }).click();
+    await cell.getByRole('button', { name: 'Chatroom actions', exact: true }).click();
     const menu = page.getByRole('menu');
     await expect(menu).toBeVisible();
     await expect(page.getByRole('menuitem')).toHaveCount(1);
