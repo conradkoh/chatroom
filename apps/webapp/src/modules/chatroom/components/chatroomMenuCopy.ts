@@ -8,6 +8,7 @@ export const CHATROOM_MENU = {
   markAsRead: 'Mark as Read',
   markAsUnread: 'Mark as Unread',
   archive: 'Mark as Complete',
+  markAsCurrent: 'Mark as Current',
   markSensitive: 'Mark as Sensitive',
   clearSensitive: 'Clear Sensitive Mark',
 } as const;
@@ -15,4 +16,9 @@ export const CHATROOM_MENU = {
 /** The one inline failure line for a failed sensitive-mark write. Both row surfaces read it. */
 export const CHATROOM_SENSITIVE_FEEDBACK = {
   failed: 'Could not update the sensitive mark. Try again.',
+} as const;
+
+/** The one inline failure line for a failed mark-as-current write. Both listing surfaces read it. */
+export const CHATROOM_MARK_AS_CURRENT_FEEDBACK = {
+  failed: 'Could not mark this chatroom as current. Try again.',
 } as const;

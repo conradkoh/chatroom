@@ -10,11 +10,13 @@ import { MASKED_BRANCH } from '../ephemeral/ephemeralRowState';
 
 const mocks = vi.hoisted(() => ({
   eligibility: undefined as EphemeralEligibility | undefined,
+  updateStatus: vi.fn(async () => undefined),
 }));
 
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionId: () => ['session-1'],
-  useSessionMutation: () => vi.fn(),
+  useSessionMutation: (ref: { name?: string }) =>
+    ref?.name === 'chatrooms:updateStatus' ? mocks.updateStatus : vi.fn(async () => undefined),
   useSessionQuery: (_ref: unknown, args: unknown) =>
     args === 'skip' ? undefined : mocks.eligibility,
 }));
@@ -23,6 +25,7 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
     chatrooms: {
       toggleFavorite: { name: 'toggleFavorite' },
+      updateStatus: { name: 'chatrooms:updateStatus' },
       getEphemeralEligibility: { name: 'chatrooms:getEphemeralEligibility' },
     },
   },
@@ -62,17 +65,27 @@ function makeChatroom(overrides: Partial<ChatroomWithStatus> = {}): ChatroomWith
 function renderCard(chatroom: ChatroomWithStatus) {
   const onSelect = vi.fn();
   const onNewEphemeralChatroom = vi.fn();
-  render(
+  const tree = (c: ChatroomWithStatus, activeTab: 'complete' | 'current') => (
     <PrivacyModeProvider>
       <ChatroomCard
-        chatroom={chatroom}
+        chatroom={c}
         onSelect={onSelect}
-        activeTab={chatroom.status === 'completed' ? 'complete' : 'current'}
+        activeTab={activeTab}
         onNewEphemeralChatroom={onNewEphemeralChatroom}
       />
     </PrivacyModeProvider>
   );
-  return { onSelect, onNewEphemeralChatroom };
+  const { rerender } = render(
+    tree(chatroom, chatroom.status === 'completed' ? 'complete' : 'current')
+  );
+  return {
+    onSelect,
+    onNewEphemeralChatroom,
+    rerenderCard: (
+      next: ChatroomWithStatus,
+      activeTab: 'complete' | 'current' = next.status === 'completed' ? 'complete' : 'current'
+    ) => rerender(tree(next, activeTab)),
+  };
 }
 
 const ELIGIBLE: EphemeralEligibility = {
@@ -95,6 +108,8 @@ describe('ChatroomCard actions', () => {
   beforeEach(() => {
     mockStatuses.clear();
     mocks.eligibility = undefined;
+    mocks.updateStatus.mockReset();
+    mocks.updateStatus.mockResolvedValue(undefined);
   });
 
   it('shows Mark as Complete in the actions menu for an active chatroom and no export item', async () => {
@@ -106,11 +121,58 @@ describe('ChatroomCard actions', () => {
     expect(screen.queryByTestId('chatroom-action-export')).not.toBeInTheDocument();
   });
 
-  it('renders no actions trigger for a completed chatroom', () => {
+  it('shows only Mark as Current for a completed chatroom', async () => {
     mockStatuses.set('chr-1', { state: 'completed' });
     renderCard(makeChatroom({ status: 'completed', name: 'Done room' }));
 
-    expect(screen.queryByRole('button', { name: 'Chatroom actions' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Chatroom actions' })).toBeInTheDocument();
+    await openMenu();
+
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Mark as Current',
+    ]);
+    expect(screen.queryByText('Mark as Complete')).toBeNull();
+    expect(screen.queryByTestId('listing-new-ephemeral-chatroom')).toBeNull();
+    expect(screen.queryByRole('separator')).toBeNull();
+  });
+
+  it('shows an inline alert below the card and keeps the card after a failed Mark as Current', async () => {
+    mockStatuses.set('chr-1', { state: 'completed' });
+    mocks.updateStatus.mockRejectedValue(new Error('secret internals'));
+    const { onSelect } = renderCard(makeChatroom({ status: 'completed', name: 'Done room' }));
+    const user = await openMenu();
+
+    await user.click(screen.getByTestId('listing-mark-as-current'));
+
+    const alert = await screen.findByTestId('mark-as-current-error');
+    expect(alert).toHaveAttribute('role', 'alert');
+    expect(alert).toHaveTextContent('Could not mark this chatroom as current. Try again.');
+    expect(alert).not.toHaveTextContent('secret');
+    expect(alert).toHaveClass('mt-2');
+    const surface = screen.getByTestId('chatroom-card-surface');
+    expect(surface.nextElementSibling).toBe(alert);
+    expect(screen.getByTestId('chatroom-card-cell')).toBeInTheDocument();
+    expect(mocks.updateStatus).toHaveBeenCalledWith({ chatroomId: 'chr-1', status: 'active' });
+    expect(onSelect).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByTestId('mark-as-current-error')).toBeNull();
+  });
+
+  it('removes the card cell after a successful Mark as Current', async () => {
+    mockStatuses.set('chr-1', { state: 'completed' });
+    const { onSelect, rerenderCard } = renderCard(
+      makeChatroom({ status: 'completed', name: 'Done room' })
+    );
+    const user = await openMenu();
+
+    await user.click(screen.getByTestId('listing-mark-as-current'));
+
+    expect(mocks.updateStatus).toHaveBeenCalledWith({ chatroomId: 'chr-1', status: 'active' });
+    expect(onSelect).not.toHaveBeenCalled();
+    mockStatuses.set('chr-1', { state: 'active' });
+    rerenderCard(makeChatroom({ status: 'active', name: 'Done room' }), 'complete');
+    expect(screen.queryByTestId('chatroom-card-cell')).toBeNull();
   });
 
   it('opening Archive does not select the card', async () => {
@@ -136,12 +198,18 @@ describe('ChatroomCard actions', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it('renders no actions trigger for a completed card even when eligibility reads eligible', () => {
+  it('shows only Mark as Current for a completed card even when eligibility reads eligible', async () => {
     mockStatuses.set('chr-1', { state: 'completed' });
     mocks.eligibility = ELIGIBLE;
     renderCard(makeChatroom({ status: 'completed', name: 'Done room' }));
 
-    expect(screen.queryByRole('button', { name: 'Chatroom actions' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Chatroom actions' })).toBeInTheDocument();
+    await openMenu();
+
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Mark as Current',
+    ]);
+    expect(screen.queryByTestId('listing-new-ephemeral-chatroom')).toBeNull();
   });
 });
 

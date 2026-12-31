@@ -830,7 +830,8 @@ is queued or claimed; the delete path owns that cleanup.
 
 A repeated archive returns success and repeats no destructive work. A delete on
 an archived child is refused. Archive never cascades: archiving a parent leaves
-every child active.
+every child active. Marking a chatroom as current is refused for an ephemeral
+child with `CONFLICT`; restoring a parent never revives its children.
 
 ## Parent delete
 
