@@ -52,6 +52,7 @@ function makeProps(overrides: Partial<Parameters<typeof AgentModelPresetPicker>[
     onSaveNew: vi.fn(),
     onSelect: vi.fn(),
     onEdit: vi.fn(),
+    onUpdateFromCurrent: vi.fn(),
     onRequestDelete: vi.fn(),
     ...overrides,
   };
@@ -185,6 +186,38 @@ describe('AgentModelPresetPicker', () => {
       expect(props.onEdit).toHaveBeenCalledWith(FAST);
       expect(props.onSelect).not.toHaveBeenCalled();
       expect(screen.queryByPlaceholderText('Search presets...')).toBeNull();
+    });
+
+    it('updates a preset from the current configuration from the blue icon action', async () => {
+      const { props } = renderPicker();
+      await openPicker();
+
+      const updateButtons = screen.getAllByTestId(/^preset-update-from-current-/);
+      expect(updateButtons).toHaveLength(2);
+      const updateButton = screen.getByTestId('preset-update-from-current-Fast');
+      expect(updateButton).toHaveAttribute(
+        'aria-label',
+        'Update preset Fast from current configuration'
+      );
+      expect(updateButton).toHaveClass('text-chatroom-status-info');
+      expect(updateButton.querySelector('svg')).toHaveClass('lucide-refresh-cw');
+      await userEvent.click(updateButton);
+      expect(props.onUpdateFromCurrent).toHaveBeenCalledTimes(1);
+      expect(props.onUpdateFromCurrent).toHaveBeenCalledWith(FAST);
+      expect(props.onSelect).not.toHaveBeenCalled();
+      expect(props.onEdit).not.toHaveBeenCalled();
+      expect(screen.queryByPlaceholderText('Search presets...')).toBeNull();
+    });
+
+    it('disables the update-from-current action when no current configuration can be saved', async () => {
+      const { props } = renderPicker({ canSave: false });
+      await openPicker();
+
+      const updateButton = screen.getByTestId('preset-update-from-current-Fast');
+      expect(updateButton).toBeDisabled();
+      expect(updateButton).toHaveAttribute('title', SAVE_REASON);
+      await userEvent.click(updateButton);
+      expect(props.onUpdateFromCurrent).not.toHaveBeenCalled();
     });
 
     it('offers the save action from the footer', async () => {

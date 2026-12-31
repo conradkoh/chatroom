@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronDown, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useState, type RefObject } from 'react';
 
 import {
@@ -28,7 +28,72 @@ export interface AgentModelPresetPickerProps {
   onSaveNew: () => void;
   onSelect: (preset: AgentModelPresetSummary) => void;
   onEdit: (preset: AgentModelPresetSummary) => void;
+  onUpdateFromCurrent: (preset: AgentModelPresetSummary) => void;
   onRequestDelete: (preset: AgentModelPresetSummary) => void;
+}
+
+interface PresetRowActionsProps {
+  preset: AgentModelPresetSummary;
+  canSave: boolean;
+  saveDisabledReason: string;
+  disabled?: boolean;
+  onClosePicker: () => void;
+  onEdit: (preset: AgentModelPresetSummary) => void;
+  onUpdateFromCurrent: (preset: AgentModelPresetSummary) => void;
+  onRequestDelete: (preset: AgentModelPresetSummary) => void;
+}
+
+/**
+ * The trailing row actions: update from the current configuration (blue),
+ * edit the stored preset, and delete. Each action closes the picker first.
+ */
+function PresetRowActions(props: PresetRowActionsProps) {
+  const { preset } = props;
+  const updateTitle = props.disabled
+    ? 'Wait for the team switch to finish'
+    : props.canSave
+      ? 'Update preset from current configuration'
+      : props.saveDisabledReason;
+  // Every row action closes the picker before it calls its callback.
+  const run = (action: (preset: AgentModelPresetSummary) => void) => () => {
+    props.onClosePicker();
+    action(preset);
+  };
+  return (
+    <div className="flex shrink-0 items-center self-center pr-2">
+      <button
+        type="button"
+        onClick={run(props.onUpdateFromCurrent)}
+        disabled={!props.canSave || props.disabled}
+        aria-label={`Update preset ${preset.name} from current configuration`}
+        title={updateTitle}
+        data-testid={`preset-update-from-current-${preset.name}`}
+        className="inline-flex h-8 w-8 items-center justify-center text-chatroom-status-info transition-opacity enabled:hover:opacity-70 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <RefreshCw size={12} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        onClick={run(props.onEdit)}
+        aria-label={`Edit preset ${preset.name}`}
+        title="Edit preset"
+        data-testid={`preset-edit-${preset.name}`}
+        className="inline-flex h-8 w-8 items-center justify-center text-chatroom-text-muted transition-colors hover:text-chatroom-text-primary"
+      >
+        <Pencil size={12} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        onClick={run(props.onRequestDelete)}
+        aria-label={`Delete preset ${preset.name}`}
+        title="Delete preset"
+        data-testid={`preset-delete-${preset.name}`}
+        className="inline-flex h-8 w-8 items-center justify-center text-chatroom-text-muted transition-colors hover:text-chatroom-status-error"
+      >
+        <Trash2 size={12} aria-hidden="true" />
+      </button>
+    </div>
+  );
 }
 
 /** Surface 1: the preset trigger and the picker panel. */
@@ -110,34 +175,16 @@ export function AgentModelPresetPicker(props: AgentModelPresetPickerProps) {
                   ) : undefined
                 }
                 trailingActions={
-                  <div className="flex shrink-0 items-center self-center pr-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleOpenChange(false);
-                        props.onEdit(preset);
-                      }}
-                      aria-label={`Edit preset ${preset.name}`}
-                      title="Edit preset"
-                      data-testid={`preset-edit-${preset.name}`}
-                      className="inline-flex h-8 w-8 items-center justify-center text-chatroom-text-muted transition-colors hover:text-chatroom-text-primary"
-                    >
-                      <Pencil size={12} aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleOpenChange(false);
-                        props.onRequestDelete(preset);
-                      }}
-                      aria-label={`Delete preset ${preset.name}`}
-                      title="Delete preset"
-                      data-testid={`preset-delete-${preset.name}`}
-                      className="inline-flex h-8 w-8 items-center justify-center text-chatroom-text-muted transition-colors hover:text-chatroom-status-error"
-                    >
-                      <Trash2 size={12} aria-hidden="true" />
-                    </button>
-                  </div>
+                  <PresetRowActions
+                    preset={preset}
+                    canSave={props.canSave}
+                    saveDisabledReason={props.saveDisabledReason}
+                    disabled={props.disabled}
+                    onClosePicker={() => handleOpenChange(false)}
+                    onEdit={props.onEdit}
+                    onUpdateFromCurrent={props.onUpdateFromCurrent}
+                    onRequestDelete={props.onRequestDelete}
+                  />
                 }
               >
                 <span className="block max-w-[9rem] truncate text-[11px] font-bold text-chatroom-text-primary">

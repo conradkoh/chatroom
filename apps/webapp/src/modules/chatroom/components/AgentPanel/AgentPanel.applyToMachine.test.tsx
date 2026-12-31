@@ -231,19 +231,19 @@ describe('AgentPanel apply to machine', () => {
     mocks.mutation.mockResolvedValue({ outcome: 'started', runId: 'run-1' });
   });
 
-  it('places the trigger immediately after the preset trigger and before Save changes', () => {
+  it('places the trigger immediately after the preset trigger and before Apply preset', () => {
     mocks.list = listResult({ activePreset: { ...PRESET, modified: true } });
     render(<AgentPanel {...baseProps} />);
 
     const presetTrigger = screen.getByTestId('preset-trigger');
     const trigger = applyTrigger();
-    const saveChanges = screen.getByTestId('preset-save-changes');
+    const applyActive = screen.getByTestId('preset-apply-active');
 
     expect(
       presetTrigger.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     expect(
-      trigger.compareDocumentPosition(saveChanges) & Node.DOCUMENT_POSITION_FOLLOWING
+      trigger.compareDocumentPosition(applyActive) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
 
     const row = trigger.closest('.flex-wrap');
