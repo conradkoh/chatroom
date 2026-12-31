@@ -50,6 +50,8 @@ authCommand
   .command('login')
   .description('Authenticate the CLI via browser')
   .option('-f, --force', 'Re-authenticate even if already logged in')
+  // Required here, unlike on `machine daemon start`. Login is interactive
+  // and saves a new credential, so a hard gate is cheap at this point.
   .requiredOption('--owner-user-id <userId>', 'Backend user ID that must own the credential')
   .action(async (options: { force?: boolean | undefined; ownerUserId: string }) => {
     const { authLogin } = await import('./commands/auth-login/index.js');

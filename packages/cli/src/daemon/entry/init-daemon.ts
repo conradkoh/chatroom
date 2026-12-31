@@ -21,6 +21,7 @@ import { formatIdentityRotationNotice } from '../../commands/machine/identity-ch
 import { acquireLockWithRetry, releaseLock } from '../../commands/machine/pid.js';
 import {
   checkSessionOwner,
+  formatBackendCredentialOwnerLines,
   formatOwnerMismatchLines,
 } from '../../infrastructure/auth/owner-check.js';
 import { getSessionId, getOtherSessionUrls } from '../../infrastructure/auth/storage.js';
@@ -87,7 +88,7 @@ const waitForAuthenticationEffect = (
 
 const validateAuthenticationEffect = (
   convexUrl: string,
-  ownerUserId: string,
+  ownerUserId: string | undefined,
   startupProgress: DaemonStartupProgress | undefined
 ): Effect.Effect<string, unknown, never> =>
   Effect.gen(function* () {
@@ -112,7 +113,9 @@ const validateAuthenticationEffect = (
       }
     }
 
-    console.error(`\nRun: ${formatAuthLoginCommand(convexUrl, sanitizeForTerminal(ownerUserId))}`);
+    console.error(
+      `\nRun: ${formatAuthLoginCommand(convexUrl, sanitizeForTerminal(ownerUserId ?? '<userId>'))}`
+    );
     console.log(`\n⏳ Waiting for authentication (timeout: 5 minutes)...`);
     return yield* waitForAuthenticationEffect(convexUrl, startupProgress);
   });
@@ -121,7 +124,7 @@ const validateSessionEffect = (
   client: ConvexHttpClient,
   sessionId: SessionId,
   convexUrl: string,
-  ownerUserId: string,
+  ownerUserId: string | undefined,
   startupProgress: DaemonStartupProgress | undefined
 ): Effect.Effect<SessionId, unknown, never> =>
   Effect.gen(function* () {
@@ -132,10 +135,22 @@ const validateSessionEffect = (
         catch: (e) => e,
       }).pipe(Effect.map((validation) => checkSessionOwner(validation, ownerUserId)));
 
-    const loginCommand = formatAuthLoginCommand(convexUrl, sanitizeForTerminal(ownerUserId));
+    const loginCommand = formatAuthLoginCommand(
+      convexUrl,
+      sanitizeForTerminal(ownerUserId ?? '<userId>')
+    );
+
+    const printBackendOwnerWhenAbsent = (check: {
+      readonly userId: string;
+      readonly userName?: string | undefined;
+    }) => {
+      if (ownerUserId !== undefined) return;
+      for (const line of formatBackendCredentialOwnerLines(check)) console.log(line);
+    };
 
     const first = yield* queryValidation(sessionId);
     if (first.ok) {
+      printBackendOwnerWhenAbsent(first);
       return sessionId;
     }
 
@@ -154,6 +169,7 @@ const validateSessionEffect = (
 
     const second = yield* queryValidation(typedNewSession);
     if (second.ok) {
+      printBackendOwnerWhenAbsent(second);
       return typedNewSession;
     }
 
@@ -347,7 +363,7 @@ const connectOnceEffect = (
   client: ConvexHttpClient,
   sessionId: string,
   convexUrl: string,
-  ownerUserId: string,
+  ownerUserId: string | undefined,
   rotationUsed: Ref.Ref<boolean>,
   startupProgress: DaemonStartupProgress | undefined
 ): Effect.Effect<ConnectOnceResult, unknown, never> =>
@@ -475,7 +491,7 @@ const connectWithRetryEffect = (
   client: ConvexHttpClient,
   sessionId: string,
   convexUrl: string,
-  ownerUserId: string,
+  ownerUserId: string | undefined,
   startupProgress: DaemonStartupProgress | undefined
 ): Effect.Effect<ConnectResult, never, never> =>
   Effect.gen(function* () {
@@ -644,7 +660,7 @@ export const initDaemonEffect = (
 
 /** Thin wrapper — daemon-start/index.ts and tests still import this. */
 export type InitDaemonOptions = {
-  ownerUserId: string;
+  ownerUserId?: string | undefined;
   logSink?: AgentLogSink | undefined;
   logEvent?: ((event: Record<string, unknown>) => Promise<void>) | undefined;
   startupProgress?: DaemonStartupProgress | undefined;

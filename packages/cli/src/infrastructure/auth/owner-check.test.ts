@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   checkSessionOwner,
+  formatBackendCredentialOwnerLines,
   formatOwnerMismatchLines,
   type SessionValidation,
 } from './owner-check.js';
@@ -51,6 +52,23 @@ describe('checkSessionOwner', () => {
       expectedUserId: 'user-1',
       actualUserId: 'user-2',
       actualUserName: undefined,
+    });
+  });
+
+  it('accepts a valid session when no expected owner is supplied', () => {
+    expect(
+      checkSessionOwner(
+        { valid: true, userId: 'user-9' as Id<'users'>, userName: 'Ada' },
+        undefined
+      )
+    ).toEqual({ ok: true, userId: 'user-9' as Id<'users'>, userName: 'Ada' });
+  });
+
+  it('reports an invalid session when no expected owner is supplied', () => {
+    expect(checkSessionOwner({ valid: false, reason: 'Session expired' }, undefined)).toEqual({
+      ok: false,
+      kind: 'invalid-session',
+      reason: 'Session expired',
     });
   });
 
@@ -112,5 +130,24 @@ describe('formatOwnerMismatchLines', () => {
       '   Backend credential owner: user-2 (Bob)',
       '   Expected owner: user-1',
     ]);
+  });
+});
+
+describe('formatBackendCredentialOwnerLines', () => {
+  it('names the backend owner with its user name when present', () => {
+    expect(formatBackendCredentialOwnerLines({ userId: 'user-9', userName: 'Ada' })).toEqual([
+      '⚠️  No --owner-user-id supplied to daemon start. Using the stored credential.',
+      '   Backend credential owner: user-9 (Ada)',
+      '   Pass --owner-user-id user-9 to enforce this owner on daemon start.',
+    ]);
+  });
+
+  it('strips terminal escape sequences from every printed value', () => {
+    const lines = formatBackendCredentialOwnerLines({
+      userId: 'user-9\u001B[31m',
+      userName: '\u001B]8;;https://evil.example\u0007Ada\u0007',
+    });
+    expect(lines[1]).toBe('   Backend credential owner: user-9 (Ada)');
+    expect(lines[2]).toBe('   Pass --owner-user-id user-9 to enforce this owner on daemon start.');
   });
 });

@@ -324,6 +324,27 @@ describe('initDaemon', () => {
     expect(exitSpy).not.toHaveBeenCalled();
   });
 
+  it('starts without an owner and prints the backend credential owner prominently', async () => {
+    const mockClient = await getMockClient();
+    mockClient.query.mockResolvedValueOnce({
+      valid: true,
+      userId: 'user-9',
+      userName: 'Stored Owner',
+    });
+
+    const ctx = await initDaemon({});
+
+    expect(ctx).toBeDefined();
+    expect(ctx.sessionId).toBe('session-123');
+    expect(logSpy).toHaveBeenCalledWith(
+      expect.stringContaining('No --owner-user-id supplied to daemon start')
+    );
+    expect(logSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Backend credential owner: user-9 (Stored Owner)')
+    );
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
   it('waits on owner mismatch and continues when a matching session appears', async () => {
     const mockClient = await getMockClient();
     mockClient.query

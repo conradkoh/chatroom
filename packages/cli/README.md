@@ -26,6 +26,11 @@ Pass your Convex user ID from the web app as `<userId>`. The CLI opens your brow
 authentication. Confirm in the browser to complete the login. The CLI checks the credential
 owner with the backend and fails when the stored credential belongs to another user.
 
+`--owner-user-id` stays required on `auth login`. It is optional on
+`chatroom machine daemon start`: when supplied there, daemon start enforces it the same way;
+when omitted, daemon start uses the stored credential and prints the backend-recorded
+credential owner at startup. Webapp-generated setup commands always include the flag.
+
 ### 4. Create a Chatroom
 
 In the web app, click **+ New** and select a team:

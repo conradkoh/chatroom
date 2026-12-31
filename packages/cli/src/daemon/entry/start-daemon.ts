@@ -54,8 +54,12 @@ function errorMessageOf(error: unknown): string {
 }
 
 export interface StartDaemonOptions {
-  /** Backend user ID that must own the stored credential. */
-  ownerUserId: string;
+  /**
+   * Backend user ID that must own the stored credential.
+   * Omit it to start with the stored credential. Startup then prints the
+   * backend-recorded credential owner.
+   */
+  ownerUserId?: string | undefined;
   /** External workspace host process and clock ports used by the host daemon. */
   fleetOwnership?: Pick<
     FleetOwnershipOptions,

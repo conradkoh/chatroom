@@ -7,7 +7,11 @@ export const MACHINE_DAEMON_START_COMMAND = 'chatroom machine daemon start';
 /** The local machine identity reset command, spelled exactly as `src/index.ts` parses it. */
 export const MACHINE_RESET_COMMAND = 'chatroom machine reset';
 
-/** Daemon start command with the required owner option, shown as a hint when no owner is known. */
+/**
+ * Daemon start command with the owner option, shown as a hint when no owner
+ * is known. The flag is optional on daemon start, but hints still name it so
+ * callers enforce the credential owner explicitly.
+ */
 export const MACHINE_DAEMON_START_HINT = 'chatroom machine daemon start --owner-user-id <userId>';
 
 /** Auth login command with the required owner option, shown as a hint when no owner is known. */

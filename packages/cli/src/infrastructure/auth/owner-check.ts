@@ -28,12 +28,14 @@ export type OwnerCheckResult =
 
 export function checkSessionOwner(
   validation: SessionValidation,
-  expectedUserId: string
+  expectedUserId: string | undefined
 ): OwnerCheckResult {
   if (!validation.valid) {
     return { ok: false, kind: 'invalid-session', reason: validation.reason };
   }
-  if (validation.userId !== expectedUserId) {
+  // Daemon start may omit the expected owner. A valid session then passes,
+  // and the caller prints the backend-recorded owner from the ok result.
+  if (expectedUserId !== undefined && validation.userId !== expectedUserId) {
     return {
       ok: false,
       kind: 'owner-mismatch',
@@ -43,6 +45,23 @@ export function checkSessionOwner(
     };
   }
   return { ok: true, userId: validation.userId, userName: validation.userName };
+}
+
+/**
+ * Format the prominent startup lines for a daemon start with no expected
+ * owner. The backend supplies both values. Sanitize every value here.
+ */
+export function formatBackendCredentialOwnerLines(owner: {
+  readonly userId: string;
+  readonly userName?: string | undefined;
+}): string[] {
+  const userId = sanitizeForTerminal(owner.userId);
+  const actual = owner.userName ? `${userId} (${sanitizeForTerminal(owner.userName)})` : userId;
+  return [
+    '⚠️  No --owner-user-id supplied to daemon start. Using the stored credential.',
+    `   Backend credential owner: ${actual}`,
+    `   Pass --owner-user-id ${userId} to enforce this owner on daemon start.`,
+  ];
 }
 
 /** The mismatch facts that `formatOwnerMismatchLines` prints. */
