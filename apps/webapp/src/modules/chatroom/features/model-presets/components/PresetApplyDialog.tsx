@@ -1,11 +1,11 @@
 'use client';
 
-import { ArrowRight, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { useRef, useState, type RefObject } from 'react';
 
 import { useAgentModelPresetApply } from '../hooks/useAgentModelPresetApply';
 import type { AgentModelPresetTarget } from '../hooks/useAgentModelPresets';
-import { describePresetPlanLead } from '../lib/presetCopy';
+import { describePresetPlanLead, describePresetPlanSlotStatus } from '../lib/presetCopy';
 import type {
   AgentModelPresetPreviewSlot,
   AgentModelPresetSlotResult,
@@ -38,43 +38,54 @@ export interface PresetApplyDialogProps {
   onApplied: (name: string, slots: readonly AgentModelPresetSlotResult[]) => void;
 }
 
-function DropdownModel({ entry }: { entry: AgentModelPresetPreviewSlot['entry'] }) {
+function ModelText({
+  entry,
+  className,
+}: {
+  // The previous-slot shape: harness and model only, no role.
+  entry: NonNullable<AgentModelPresetPreviewSlot['previous']>;
+  className: string;
+}) {
   return (
-    <span className="font-mono text-chatroom-text-primary">
+    <span className={cn('font-mono', className)}>
       {entry.agentHarness} · {entry.model}
     </span>
   );
 }
 
+const PLAN_TABLE_HEADERS = ['Agent', 'Current', 'New', 'Status'] as const;
+
 // fallow-ignore-next-line complexity
 function PresetApplySlotRow({ slot }: { slot: AgentModelPresetPreviewSlot }) {
+  const status = describePresetPlanSlotStatus(slot);
+  const current = slot.previous ?? (slot.kind === 'unchanged' ? slot.entry : null);
+  const actionable = slot.kind === 'change' || slot.kind === 'configure';
   return (
-    <li data-testid="preset-apply-slot" className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-      <span className="font-bold uppercase tracking-wide text-chatroom-text-primary">
+    <tr
+      data-testid="preset-apply-slot"
+      data-kind={slot.kind}
+      className="border-b border-chatroom-border last:border-b-0"
+    >
+      <td className="px-2 py-1.5 align-top font-bold uppercase tracking-wide text-chatroom-text-primary">
         {slot.role}
-      </span>
-      {slot.kind === 'unchanged' ? (
-        <span className="text-chatroom-text-muted">already the same</span>
-      ) : null}
-      {slot.kind === 'change' && slot.previous ? (
-        <>
-          <span className="font-mono text-chatroom-text-muted">
-            {slot.previous.agentHarness} · {slot.previous.model}
-          </span>
-          <ArrowRight size={12} aria-hidden className="shrink-0 text-chatroom-text-muted" />
-          <DropdownModel entry={slot.entry} />
-        </>
-      ) : null}
-      {slot.kind === 'configure' ? (
-        <>
-          <span className="text-chatroom-text-muted">will be configured: </span>
-          <DropdownModel entry={slot.entry} />
-        </>
-      ) : null}
-      {slot.kind === 'failed' ? (
-        <span className="text-chatroom-status-error">{slot.reason?.message}</span>
-      ) : null}
-    </li>
+      </td>
+      <td className="px-2 py-1.5 align-top">
+        {current ? (
+          <ModelText entry={current} className="text-chatroom-text-muted" />
+        ) : (
+          <span className="text-chatroom-text-muted">—</span>
+        )}
+      </td>
+      <td className="px-2 py-1.5 align-top">
+        <ModelText
+          entry={slot.entry}
+          className={actionable ? 'text-chatroom-text-primary' : 'text-chatroom-text-muted'}
+        />
+      </td>
+      <td className="px-2 py-1.5 align-top">
+        <span className={cn('font-semibold', status.className)}>{status.label}</span>
+      </td>
+    </tr>
   );
 }
 
@@ -180,14 +191,32 @@ export function PresetApplyDialog(props: PresetApplyDialogProps) {
           {plan && plan.slots.length > 0 && phase === 'idle' && !isLoading ? (
             <>
               <p>{describePresetPlanLead(plan.slots)}</p>
-              <ul
+              <div
                 data-testid="preset-apply-slots"
-                className="max-h-[32dvh] space-y-1.5 overflow-y-auto border border-chatroom-border bg-chatroom-bg-tertiary p-3 text-xs sm:max-h-[40dvh]"
+                className="max-h-[32dvh] overflow-auto border border-chatroom-border bg-chatroom-bg-tertiary text-xs sm:max-h-[40dvh]"
               >
-                {plan.slots.map((slot) => (
-                  <PresetApplySlotRow key={slot.role} slot={slot} />
-                ))}
-              </ul>
+                <table className="w-full border-collapse">
+                  <caption className="sr-only">Preset plan by agent role</caption>
+                  <thead>
+                    <tr className="border-b-2 border-chatroom-border">
+                      {PLAN_TABLE_HEADERS.map((header) => (
+                        <th
+                          key={header}
+                          scope="col"
+                          className="sticky top-0 bg-chatroom-bg-tertiary px-2 py-1.5 text-left text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted"
+                        >
+                          {header}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {plan.slots.map((slot) => (
+                      <PresetApplySlotRow key={slot.role} slot={slot} />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               <p className="text-xs text-chatroom-text-muted">
                 Apply targets the active workspace. Only agents whose harness or model changes
                 restart.

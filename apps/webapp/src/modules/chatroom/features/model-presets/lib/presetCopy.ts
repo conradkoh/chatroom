@@ -71,6 +71,41 @@ export function describePresetPlanLead(
   return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}.`;
 }
 
+export interface PresetPlanSlotStatus {
+  label: string;
+  className: string;
+}
+
+const PRESET_PLAN_STATUS_LABEL: Record<AgentModelPresetPreviewSlot['kind'], string> = {
+  change: 'Will change',
+  configure: 'Will be configured',
+  unchanged: 'Already the same',
+  failed: 'Cannot be applied',
+};
+
+const PRESET_PLAN_STATUS_CLASS: Record<AgentModelPresetPreviewSlot['kind'], string> = {
+  change: 'text-chatroom-status-warning',
+  configure: 'text-chatroom-status-info',
+  unchanged: 'text-chatroom-text-muted',
+  failed: 'text-chatroom-status-error',
+};
+
+/**
+ * The status label and text colour for one plan slot. A failed slot renders
+ * the backend reason verbatim instead of the generic label.
+ */
+export function describePresetPlanSlotStatus(
+  slot: Pick<AgentModelPresetPreviewSlot, 'kind' | 'reason'>
+): PresetPlanSlotStatus {
+  if (slot.kind === 'failed' && slot.reason?.message) {
+    return { label: slot.reason.message, className: PRESET_PLAN_STATUS_CLASS.failed };
+  }
+  return {
+    label: PRESET_PLAN_STATUS_LABEL[slot.kind],
+    className: PRESET_PLAN_STATUS_CLASS[slot.kind],
+  };
+}
+
 const PRESET_OUTCOME_LABEL: Record<AgentModelPresetSlotResult['outcome'], string> = {
   requested: 'REQUESTED',
   saved: 'SAVED',

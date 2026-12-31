@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type * as ConvexReact from 'convex/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -156,7 +156,7 @@ describe('PresetApplyDialog', () => {
     expect(screen.getByTestId('preset-apply-confirm')).toBeDisabled();
   });
 
-  it('renders every slot kind and the lead sentence', () => {
+  it('renders every slot kind in an aligned table with status colours', () => {
     renderDialog();
 
     expect(
@@ -166,10 +166,63 @@ describe('PresetApplyDialog', () => {
     ).toBeInTheDocument();
 
     const slots = screen.getByTestId('preset-apply-slots');
-    expect(slots).toHaveTextContent('coordinatorpi-sdk · gpt-5.6opencode-sdk · claude-opus-4-8');
-    expect(slots).toHaveTextContent('primewill be configured: opencode-sdk · claude-opus-4-8');
-    expect(slots).toHaveTextContent('refinealready the same');
-    expect(slots).toHaveTextContent('reviewerModel unavailable on this machine');
+    const table = within(slots).getByRole('table');
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((header) => header.textContent)
+    ).toEqual(['Agent', 'Current', 'New', 'Status']);
+
+    const rows = within(table).getAllByTestId('preset-apply-slot');
+    expect(rows).toHaveLength(4);
+    for (const row of rows) {
+      expect(within(row).getAllByRole('cell')).toHaveLength(4);
+    }
+
+    const cellsOf = (row: HTMLElement) =>
+      within(row)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent);
+
+    expect(rows[0]).toHaveAttribute('data-kind', 'change');
+    expect(cellsOf(rows[0])).toEqual([
+      'coordinator',
+      'pi-sdk · gpt-5.6',
+      'opencode-sdk · claude-opus-4-8',
+      'Will change',
+    ]);
+    expect(within(rows[0]).getByText('Will change')).toHaveClass('text-chatroom-status-warning');
+
+    expect(rows[1]).toHaveAttribute('data-kind', 'configure');
+    expect(cellsOf(rows[1])).toEqual([
+      'prime',
+      '—',
+      'opencode-sdk · claude-opus-4-8',
+      'Will be configured',
+    ]);
+    expect(within(rows[1]).getByText('Will be configured')).toHaveClass(
+      'text-chatroom-status-info'
+    );
+
+    expect(rows[2]).toHaveAttribute('data-kind', 'unchanged');
+    expect(cellsOf(rows[2])).toEqual([
+      'refine',
+      'opencode-sdk · claude-opus-4-8',
+      'opencode-sdk · claude-opus-4-8',
+      'Already the same',
+    ]);
+    expect(within(rows[2]).getByText('Already the same')).toHaveClass('text-chatroom-text-muted');
+
+    expect(rows[3]).toHaveAttribute('data-kind', 'failed');
+    expect(cellsOf(rows[3])).toEqual([
+      'reviewer',
+      '—',
+      'opencode-sdk · claude-opus-4-8',
+      'Model unavailable on this machine',
+    ]);
+    expect(within(rows[3]).getByText('Model unavailable on this machine')).toHaveClass(
+      'text-chatroom-status-error'
+    );
   });
 
   it('sends the reviewed team token and preset revision, then reports the result', async () => {
