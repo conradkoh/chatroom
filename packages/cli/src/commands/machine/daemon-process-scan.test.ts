@@ -17,6 +17,11 @@ describe('daemon-process-scan', () => {
       )
     ).toBe(true);
     expect(commandLooksLikeDaemonStart('sh -c pnpm exec chatroom machine daemon start')).toBe(true);
+    expect(
+      commandLooksLikeDaemonStart(
+        'sh -c pnpm exec chatroom machine daemon start --owner-user-id user-1'
+      )
+    ).toBe(true);
     expect(commandLooksLikeDaemonStart('chatroom machine daemon status')).toBe(false);
     expect(commandLooksLikeDaemonStart('chatroom machine daemon stop')).toBe(false);
   });

@@ -50,7 +50,8 @@ authCommand
   .command('login')
   .description('Authenticate the CLI via browser')
   .option('-f, --force', 'Re-authenticate even if already logged in')
-  .action(async (options: { force?: boolean | undefined }) => {
+  .requiredOption('--owner-user-id <userId>', 'Backend user ID that must own the credential')
+  .action(async (options: { force?: boolean | undefined; ownerUserId: string }) => {
     const { authLogin } = await import('./commands/auth-login/index.js');
     await authLogin(options);
   });

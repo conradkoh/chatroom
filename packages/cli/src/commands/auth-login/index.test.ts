@@ -6,6 +6,7 @@
  * so the tests run without network calls or browser launches.
  */
 
+import { getFunctionName } from 'convex/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ---------------------------------------------------------------------------
@@ -14,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AuthLoginDeps } from './deps.js';
 import { authLogin } from './index.js';
+import { api } from '../../api.js';
 import { getConvexUrl } from '../../infrastructure/convex/client.js';
 
 // ---------------------------------------------------------------------------
@@ -36,9 +38,14 @@ function createMockDeps(overrides?: Partial<AuthLoginDeps>): AuthLoginDeps {
         requestId: 'req-abc-123',
         expiresAt: Date.now() + 60_000,
       }),
-      query: vi.fn().mockResolvedValue({
-        status: 'approved',
-        sessionId: 'session-xyz',
+      query: vi.fn().mockImplementation((endpoint: unknown) => {
+        if (
+          getFunctionName(endpoint as never) ===
+          getFunctionName(api.cliAuth.validateSession as never)
+        ) {
+          return Promise.resolve({ valid: true, userId: 'user-1' });
+        }
+        return Promise.resolve({ status: 'approved', sessionId: 'session-xyz' });
       }),
     },
     auth: {
@@ -111,7 +118,7 @@ describe('authLogin', () => {
       },
     });
 
-    await authLogin({ force: false }, deps);
+    await authLogin({ force: false, ownerUserId: 'user-1' }, deps);
 
     expect(getAllLogOutput()).toContain('Already authenticated');
     expect(deps.backend.mutation).not.toHaveBeenCalled();
@@ -133,11 +140,12 @@ describe('authLogin', () => {
         query: vi
           .fn()
           .mockResolvedValueOnce({ valid: false, reason: 'Session expired' }) // validateSession
-          .mockResolvedValueOnce({ status: 'approved', sessionId: 'session-new' }), // poll
+          .mockResolvedValueOnce({ status: 'approved', sessionId: 'session-new' }) // poll
+          .mockResolvedValueOnce({ valid: true, userId: 'user-1' }), // post-approval owner check
       },
     });
 
-    await authLogin({ force: false }, deps);
+    await authLogin({ force: false, ownerUserId: 'user-1' }, deps);
 
     // Should warn about expiry then proceed to full login
     expect(getAllLogOutput()).toContain('session has expired');
@@ -147,7 +155,7 @@ describe('authLogin', () => {
     );
   });
 
-  it('trusts local auth file when backend is unreachable', async () => {
+  it('fails closed when backend is unreachable on the stored-session path', async () => {
     const deps = createMockDeps({
       auth: {
         ...createMockDeps().auth,
@@ -160,11 +168,36 @@ describe('authLogin', () => {
       },
     });
 
-    await authLogin({ force: false }, deps);
+    await authLogin({ force: false, ownerUserId: 'user-1' }, deps);
 
-    expect(getAllLogOutput()).toContain('Already authenticated');
-    expect(getAllLogOutput()).toContain('could not verify with backend');
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(getAllLogOutput()).not.toContain('Already authenticated');
+    expect(getAllErrorOutput()).toContain('chatroom auth login --owner-user-id user-1');
     expect(deps.backend.mutation).not.toHaveBeenCalled();
+    expect(deps.auth.saveAuthData).not.toHaveBeenCalled();
+  });
+
+  it('blocks a stored session owned by another user without changing credentials', async () => {
+    const deps = createMockDeps({
+      auth: {
+        ...createMockDeps().auth,
+        isAuthenticated: vi.fn().mockResolvedValue(true),
+        getSessionId: vi.fn().mockResolvedValue('existing-session-id'),
+      },
+      backend: {
+        mutation: vi.fn(),
+        query: vi.fn().mockResolvedValue({ valid: true, userId: 'user-2', userName: 'Bob' }),
+      },
+    });
+
+    await authLogin({ force: false, ownerUserId: 'user-1' }, deps);
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(getAllErrorOutput()).toContain('Credential owner mismatch');
+    expect(getAllErrorOutput()).toContain('user-2 (Bob)');
+    expect(getAllErrorOutput()).toContain('chatroom auth logout');
+    expect(deps.backend.mutation).not.toHaveBeenCalled();
+    expect(deps.auth.saveAuthData).not.toHaveBeenCalled();
   });
 
   it('proceeds when already authenticated but force is true', async () => {
@@ -178,11 +211,14 @@ describe('authLogin', () => {
           requestId: 'req-abc-123',
           expiresAt: Date.now() + 60_000,
         }),
-        query: vi.fn().mockResolvedValue({ status: 'approved', sessionId: 'session-forced' }),
+        query: vi
+          .fn()
+          .mockResolvedValueOnce({ status: 'approved', sessionId: 'session-forced' })
+          .mockResolvedValueOnce({ valid: true, userId: 'user-1' }),
       },
     });
 
-    await authLogin({ force: true }, deps);
+    await authLogin({ force: true, ownerUserId: 'user-1' }, deps);
 
     // Should proceed to create an auth request (no validateSession call when force=true)
     expect(deps.backend.mutation).toHaveBeenCalled();
@@ -191,7 +227,7 @@ describe('authLogin', () => {
   it('proceeds when not authenticated', async () => {
     const deps = createMockDeps();
 
-    await authLogin({}, deps);
+    await authLogin({ ownerUserId: 'user-1' }, deps);
 
     expect(deps.backend.mutation).toHaveBeenCalled();
   });
@@ -201,7 +237,7 @@ describe('authLogin', () => {
   it('creates auth request, opens browser, and polls for approval', async () => {
     const deps = createMockDeps();
 
-    await authLogin({}, deps);
+    await authLogin({ ownerUserId: 'user-1' }, deps);
 
     // 1. Created auth request
     expect(deps.backend.mutation).toHaveBeenCalledTimes(1);
@@ -211,8 +247,8 @@ describe('authLogin', () => {
     const browserUrl = vi.mocked(deps.browser.open).mock.calls[0]?.[0];
     expect(browserUrl).toContain('/cli-auth?request=req-abc-123');
 
-    // 3. Polled for status
-    expect(deps.backend.query).toHaveBeenCalledTimes(1);
+    // 3. Polled for status, then validated the approved session owner
+    expect(deps.backend.query).toHaveBeenCalledTimes(2);
 
     // 4. Saved auth data
     expect(deps.auth.saveAuthData).toHaveBeenCalledTimes(1);
@@ -234,11 +270,12 @@ describe('authLogin', () => {
     vi.mocked(deps.backend.query)
       .mockResolvedValueOnce({ status: 'pending' })
       .mockResolvedValueOnce({ status: 'pending' })
-      .mockResolvedValueOnce({ status: 'approved', sessionId: 'session-delayed' });
+      .mockResolvedValueOnce({ status: 'approved', sessionId: 'session-delayed' })
+      .mockResolvedValueOnce({ valid: true, userId: 'user-1' });
 
-    await authLogin({}, deps);
+    await authLogin({ ownerUserId: 'user-1' }, deps);
 
-    expect(deps.backend.query).toHaveBeenCalledTimes(3);
+    expect(deps.backend.query).toHaveBeenCalledTimes(4);
     expect(deps.clock.delay).toHaveBeenCalledTimes(2); // 2 delays between 3 polls
     expect(deps.auth.saveAuthData).toHaveBeenCalledWith(
       expect.objectContaining({ sessionId: 'session-delayed' })
@@ -249,7 +286,7 @@ describe('authLogin', () => {
     const deps = createMockDeps();
     vi.mocked(deps.backend.query).mockResolvedValueOnce({ status: 'denied' });
 
-    await authLogin({}, deps);
+    await authLogin({ ownerUserId: 'user-1' }, deps);
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(getAllLogOutput()).toContain('Authorization denied');
@@ -260,7 +297,7 @@ describe('authLogin', () => {
     const deps = createMockDeps();
     vi.mocked(deps.backend.query).mockResolvedValueOnce({ status: 'expired' });
 
-    await authLogin({}, deps);
+    await authLogin({ ownerUserId: 'user-1' }, deps);
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(getAllLogOutput()).toContain('Authorization request expired');
@@ -271,7 +308,7 @@ describe('authLogin', () => {
     const deps = createMockDeps();
     vi.mocked(deps.backend.query).mockResolvedValueOnce({ status: 'not_found' });
 
-    await authLogin({}, deps);
+    await authLogin({ ownerUserId: 'user-1' }, deps);
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(getAllLogOutput()).toContain('Authorization request expired');
@@ -289,7 +326,7 @@ describe('authLogin', () => {
     // Always return pending
     vi.mocked(deps.backend.query).mockResolvedValue({ status: 'pending' });
 
-    await authLogin({}, deps);
+    await authLogin({ ownerUserId: 'user-1' }, deps);
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(getAllLogOutput()).toContain('Authorization request expired');
@@ -300,11 +337,12 @@ describe('authLogin', () => {
     // First poll throws, second succeeds
     vi.mocked(deps.backend.query)
       .mockRejectedValueOnce(new Error('Network timeout'))
-      .mockResolvedValueOnce({ status: 'approved', sessionId: 'session-retry' });
+      .mockResolvedValueOnce({ status: 'approved', sessionId: 'session-retry' })
+      .mockResolvedValueOnce({ valid: true, userId: 'user-1' });
 
-    await authLogin({}, deps);
+    await authLogin({ ownerUserId: 'user-1' }, deps);
 
-    expect(deps.backend.query).toHaveBeenCalledTimes(2);
+    expect(deps.backend.query).toHaveBeenCalledTimes(3);
     expect(deps.auth.saveAuthData).toHaveBeenCalledWith(
       expect.objectContaining({ sessionId: 'session-retry' })
     );
@@ -314,7 +352,7 @@ describe('authLogin', () => {
   it('logs device info and CLI version', async () => {
     const deps = createMockDeps();
 
-    await authLogin({}, deps);
+    await authLogin({ ownerUserId: 'user-1' }, deps);
 
     const logs = getAllLogOutput();
     expect(logs).toContain('test-host (darwin)');
@@ -324,7 +362,7 @@ describe('authLogin', () => {
   it('shows custom environment info for non-production URL', async () => {
     const deps = createMockDeps();
 
-    await authLogin({}, deps);
+    await authLogin({ ownerUserId: 'user-1' }, deps);
 
     const logs = getAllLogOutput();
     expect(logs).toContain('Environment: Custom');
@@ -335,7 +373,7 @@ describe('authLogin', () => {
     vi.mocked(getConvexUrl).mockReturnValue('https://chatroom-cloud.duskfare.com');
     const deps = createMockDeps();
 
-    await authLogin({}, deps);
+    await authLogin({ ownerUserId: 'user-1' }, deps);
 
     const logs = getAllLogOutput();
     expect(logs).not.toContain('Environment: Custom');

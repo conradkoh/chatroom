@@ -240,7 +240,7 @@ afterEach(() => {
 
 describe('initDaemon machine identity rotation', () => {
   it('rotates a foreign-owned id, writes it to machine.json, and comes online with it', async () => {
-    const ctx = await initDaemon();
+    const ctx = await initDaemon({ ownerUserId: 'user-1' });
 
     const file = readMachineConfig();
     const newId = file.machines[CONVEX_URL]?.machineId;
@@ -280,7 +280,7 @@ describe('initDaemon machine identity rotation', () => {
   it('logs the old id, the new id, the reason, and the abandoned-state consequence', async () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
-    await initDaemon();
+    await initDaemon({ ownerUserId: 'user-1' });
 
     const newId = readMachineConfig().machines[CONVEX_URL]?.machineId;
     const text = logSpy.mock.calls.map((call) => call.join(' ')).join('\n');
@@ -299,14 +299,14 @@ describe('initDaemon machine identity rotation', () => {
   });
 
   it('leaves machine.json unchanged on a second start after a rotation', async () => {
-    await initDaemon();
+    await initDaemon({ ownerUserId: 'user-1' });
     const firstId = readMachineConfig().machines[CONVEX_URL]?.machineId;
     expect(firstId).toBeDefined();
     expect(firstId).not.toBe(OLD_ID);
     expect(rotateMachineIdentitySpy).toHaveBeenCalledTimes(1);
     const firstStartRegisters = registerCalls().length;
 
-    const ctx = await initDaemon();
+    const ctx = await initDaemon({ ownerUserId: 'user-1' });
 
     expect(readMachineConfig().machines[CONVEX_URL]?.machineId).toBe(firstId);
     expect(registerCalls()).toHaveLength(firstStartRegisters + 1);
@@ -340,7 +340,7 @@ describe('initDaemon machine identity rotation', () => {
       return Promise.resolve(undefined);
     });
 
-    const initPromise = initDaemon();
+    const initPromise = initDaemon({ ownerUserId: 'user-1' });
     await vi.advanceTimersByTimeAsync(10_000);
     const ctx = await initPromise;
 

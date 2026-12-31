@@ -14,14 +14,18 @@ export function registerMachineCommands(parent: Command): void {
   daemon
     .command('start')
     .description('Start the machine daemon to listen for remote commands')
-    .action(async () => {
+    .requiredOption(
+      '--owner-user-id <userId>',
+      'Backend user ID that must own the stored credential'
+    )
+    .action(async (options: { ownerUserId: string }) => {
       // NOTE: do NOT call maybeRequireAuth() here.
       // initDaemon() inside daemonStart() already handles local auth validation
       // (validateAuthentication) and the init retry loop handles backend connectivity.
       // Pre-flight requireAuth() makes a network call and exits on failure, which
       // causes pm2 to restart the daemon in a tight loop when the backend is down.
       const { daemonStart } = await import('./index.js');
-      await daemonStart();
+      await daemonStart({ ownerUserId: options.ownerUserId });
     });
 
   daemon
