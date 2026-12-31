@@ -119,6 +119,14 @@ describe('toScheduledPromptSchedule', () => {
     ).toEqual({ scheduleKind: 'daily', hourUTC: 14, minuteUTC: 30 });
   });
 
+  test('daily without hour and minute reads as 0', () => {
+    expect(toScheduledPromptSchedule({ scheduleKind: 'daily' })).toEqual({
+      scheduleKind: 'daily',
+      hourUTC: 0,
+      minuteUTC: 0,
+    });
+  });
+
   test('once with runAt keeps runAt', () => {
     expect(toScheduledPromptSchedule({ scheduleKind: 'once', runAt: 1_800_000 })).toEqual({
       scheduleKind: 'once',

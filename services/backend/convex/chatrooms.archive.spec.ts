@@ -7,7 +7,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { t } from '../test.setup';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 
 async function createTestSession(id: string) {
@@ -222,6 +222,7 @@ describe('mark as current', () => {
       (reason: unknown) => reason
     );
     expect(error).toBeInstanceOf(ConvexError);
+    // The instanceof check above proves the shape. TypeScript cannot narrow through expect().
     return error as { data: { code: string; message: string } };
   }
 
@@ -380,7 +381,7 @@ describe('mark as current', () => {
     expect(row.nextRunAt).toBeUndefined();
     expect(row.updatedAt).toBe(T1);
 
-    await t.mutation(api.scheduledPrompts.runDue as any, {});
+    await t.mutation(internal.scheduledPrompts.runDue, {});
     const messages = await t.run(async (ctx) =>
       ctx.db
         .query('chatroom_messages')
@@ -413,6 +414,35 @@ describe('mark as current', () => {
     expect(row.disabledReason).toBeUndefined();
     expect(row.isRunnable).toBe(true);
     expect(row.nextRunAt).toBe(newRunAt);
+  });
+
+  test('a once prompt due exactly at restore time lands user-disabled', async () => {
+    const { sessionId, userId } = await createTestSession('current-once-due-now');
+    const chatroomId = await createChatroom(sessionId);
+
+    await seedPrompt(chatroomId, userId, {
+      prompt: 'due once prompt',
+      scheduleKind: 'once',
+      runAt: T1,
+      isRunnable: true,
+      nextRunAt: T1,
+      createdAt: T0,
+      updatedAt: T0,
+    });
+
+    await t.mutation(api.chatrooms.archive, { sessionId, chatroomId });
+    vi.setSystemTime(T1);
+    await t.mutation(api.chatrooms.updateStatus, {
+      sessionId,
+      chatroomId,
+      status: 'active',
+    });
+
+    const row = await promptByText(chatroomId, 'due once prompt');
+    expect(row.disabledReason).toBe('user');
+    expect(row.isRunnable).toBe(false);
+    expect(row.nextRunAt).toBeUndefined();
+    expect(row.updatedAt).toBe(T1);
   });
 
   test('an ephemeral child rejects with CONFLICT and stays unchanged', async () => {
@@ -535,6 +565,34 @@ describe('mark as current', () => {
     const before = await promptsOf(chatroomId);
 
     vi.setSystemTime(T1 + 60 * MINUTE);
+    await t.mutation(api.chatrooms.updateStatus, {
+      sessionId,
+      chatroomId,
+      status: 'active',
+    });
+
+    expect(await promptsOf(chatroomId)).toEqual(before);
+    const room = await t.run(async (ctx) => ctx.db.get('chatroom_rooms', chatroomId));
+    expect(room!.status).toBe('active');
+  });
+
+  test('an already active room changes nothing, even with an archive-disabled prompt', async () => {
+    const { sessionId, userId } = await createTestSession('current-already-active');
+    const chatroomId = await createChatroom(sessionId);
+    const sentinel = T0 - 1000;
+
+    await seedPrompt(chatroomId, userId, {
+      prompt: 'stray archived prompt',
+      scheduleKind: 'interval',
+      intervalMinutes: 10,
+      disabledReason: 'archive',
+      isRunnable: false,
+      createdAt: sentinel,
+      updatedAt: sentinel,
+    });
+    const before = await promptsOf(chatroomId);
+
+    vi.setSystemTime(T1);
     await t.mutation(api.chatrooms.updateStatus, {
       sessionId,
       chatroomId,
