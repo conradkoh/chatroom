@@ -12,7 +12,7 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 import {
@@ -453,6 +453,9 @@ export function CodeSketchFileTree({
         ? createPortal(
             <FileTreeContextMenu
               state={contextMenu}
+              treeFocusRef={treeScrollRef}
+              // Fallback landing for dismissal; the menu final-focus step
+              // above is the primary path in a real browser.
               onClose={() => {
                 setContextMenu(null);
                 setPendingFocus({ kind: 'tree' });
@@ -495,6 +498,7 @@ export function CodeSketchFileTree({
 /** VSCode-style right-click menu, anchored at the pointer (desktop only). */
 function FileTreeContextMenu({
   state,
+  treeFocusRef,
   onClose,
   onNewFile,
   onNewFolder,
@@ -502,6 +506,7 @@ function FileTreeContextMenu({
   onDelete,
 }: {
   state: ContextMenuState;
+  treeFocusRef: RefObject<HTMLDivElement | null>;
   onClose: () => void;
   onNewFile: () => void;
   onNewFolder: () => void;
@@ -510,6 +515,14 @@ function FileTreeContextMenu({
 }) {
   const { target } = state;
   const showCreate = target.kind !== 'file';
+  // Dismissal (Escape or click-outside) lands focus on the tree container
+  // through the menu's own final-focus step; an item action leaves focus
+  // to the editor or dialog that the action opens.
+  const actionTakenRef = useRef(false);
+  const withAction = (fn: () => void) => () => {
+    actionTakenRef.current = true;
+    fn();
+  };
   return (
     <DropdownMenu open onOpenChange={(open) => !open && onClose()} modal={false}>
       <DropdownMenuTrigger
@@ -528,23 +541,25 @@ function FileTreeContextMenu({
           />
         }
       />
-      <DropdownMenuContent>
+      <DropdownMenuContent
+        finalFocus={() => (actionTakenRef.current ? false : treeFocusRef.current)}
+      >
         {showCreate ? (
           <>
-            <DropdownMenuItem onClick={onNewFile}>
+            <DropdownMenuItem onClick={withAction(onNewFile)}>
               <FilePlus2 size={12} aria-hidden /> New File
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={onNewFolder}>
+            <DropdownMenuItem onClick={withAction(onNewFolder)}>
               <FolderPlus size={12} aria-hidden /> New Folder
             </DropdownMenuItem>
           </>
         ) : null}
         {target.kind !== 'empty' ? (
           <>
-            <DropdownMenuItem onClick={onRename}>
+            <DropdownMenuItem onClick={withAction(onRename)}>
               <Pencil size={12} aria-hidden /> Rename
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={onDelete} className="text-chatroom-status-error">
+            <DropdownMenuItem onClick={withAction(onDelete)} className="text-chatroom-status-error">
               <Trash2 size={12} aria-hidden /> Delete
             </DropdownMenuItem>
           </>
