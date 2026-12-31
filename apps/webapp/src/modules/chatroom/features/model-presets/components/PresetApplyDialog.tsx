@@ -203,7 +203,7 @@ export function PresetApplyDialog(props: PresetApplyDialogProps) {
                         <th
                           key={header}
                           scope="col"
-                          className="px-2 py-1.5 text-left text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted"
+                          className="sticky top-0 bg-chatroom-bg-tertiary px-2 py-1.5 text-left text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted"
                         >
                           {header}
                         </th>
