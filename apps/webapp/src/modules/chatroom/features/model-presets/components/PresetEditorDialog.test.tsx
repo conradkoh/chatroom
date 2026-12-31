@@ -314,6 +314,7 @@ describe('PresetEditorDialog', () => {
     expect(screen.getByTestId('preset-editor-no-matches')).toHaveTextContent(
       'No agents match \u201czzz\u201d.'
     );
+    expect(screen.getByTestId('preset-editor-no-matches')).toHaveAttribute('role', 'status');
     expect(screen.queryByTestId('preset-editor-row-coordinator')).toBeNull();
     expect(screen.queryByTestId('preset-editor-row-prime')).toBeNull();
     expect(screen.queryByText('Agents')).toBeNull();
@@ -322,6 +323,21 @@ describe('PresetEditorDialog', () => {
     expect(broad()).toBeInTheDocument();
     expect(screen.getByTestId('preset-save-cancel')).toBeEnabled();
     expect(submitBtn()).toBeEnabled();
+  });
+
+  it('treats a whitespace-only search as no filter and trims a padded query', async () => {
+    await renderEditor();
+
+    await userEvent.type(searchInput(), '   ');
+    expect(row('coordinator')).toBeInTheDocument();
+    expect(row('prime')).toBeInTheDocument();
+    expect(screen.queryByTestId('preset-editor-no-matches')).toBeNull();
+
+    await userEvent.clear(searchInput());
+    await userEvent.type(searchInput(), ' prime ');
+    expect(row('prime')).toBeInTheDocument();
+    expect(screen.queryByTestId('preset-editor-row-coordinator')).toBeNull();
+    expect(screen.queryByTestId('preset-editor-no-matches')).toBeNull();
   });
 
   it('saves every complete row when the filter hides an edited row, without resetting it', async () => {

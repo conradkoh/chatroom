@@ -511,6 +511,7 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
                 ) : null}
                 {visibleRows.length === 0 && searchQuery ? (
                   <p
+                    role="status"
                     data-testid="preset-editor-no-matches"
                     className="text-xs text-chatroom-text-muted"
                   >
