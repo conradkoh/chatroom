@@ -2,9 +2,14 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import { validateCodeSketchName } from '@workspace/shared/domain/codesketch';
+import type { FunctionReturnType } from 'convex/server';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
 import { FileCode2, FilePlus2, RotateCw } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+
+import { codesketchAttachRefusalMessage, type CodeSketchAttachDraft } from './CodeSketchEditor';
 
 import {
   AlertDialog,
@@ -20,26 +25,25 @@ import { Button } from '@/components/ui/button';
 import { describeError } from '@/lib/errors';
 
 export type CodeSketchDraftListProps = {
-  onOpen: (draftId: Id<'chatroom_codesketchDrafts'>) => void;
+  onOpen: (draftId: DraftId) => void;
+  onAttach: (draft: CodeSketchAttachDraft) => boolean;
+  onAttached: () => void;
 };
 
-type DraftRow = {
-  _id: Id<'chatroom_codesketchDrafts'>;
-  name: string;
-  fileCount: number;
-  contentChars: number;
-  updatedAt: number;
-};
+type DraftId = Id<'chatroom_codesketchDrafts'>;
+
+// Derived from the listDrafts query projection so the row type cannot drift from the backend.
+type DraftRow = FunctionReturnType<typeof api.codesketches.listDrafts>[number];
 
 function formatUpdated(ts: number): string {
   return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-type RowBusyAction = 'copy' | 'delete';
-type RowBusy = { id: string; action: RowBusyAction } | null;
+type RowBusyAction = 'copy' | 'delete' | 'attach';
+type RowBusy = { id: DraftId; action: RowBusyAction } | null;
 
 // fallow-ignore-next-line complexity
-export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
+export function CodeSketchDraftList({ onOpen, onAttach, onAttached }: CodeSketchDraftListProps) {
   const createDraft = useSessionMutation(api.codesketches.createDraft);
   const copyDraft = useSessionMutation(api.codesketches.copyDraft);
   const deleteDraft = useSessionMutation(api.codesketches.deleteDraft);
@@ -47,9 +51,10 @@ export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [rowBusy, setRowBusy] = useState<RowBusy>(null);
-  const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
+  const [rowError, setRowError] = useState<{ id: DraftId; message: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DraftRow | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
+  const listRootRef = useRef<HTMLDivElement>(null);
 
   const handleNew = async () => {
     setCreating(true);
@@ -80,6 +85,36 @@ export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
     }
   };
 
+  const handleAttach = (draft: DraftRow) => {
+    // The parent attach call is synchronous, so flush the busy render first.
+    // Without the flush, the busy label and cross-row disabled state never paint.
+    flushSync(() => {
+      setRowBusy({ id: draft._id, action: 'attach' });
+      setRowError(null);
+    });
+    let ok = false;
+    try {
+      ok = onAttach({
+        id: draft._id,
+        name: draft.name.trim(),
+        fileCount: draft.fileCount,
+        contentChars: draft.contentChars,
+      });
+    } finally {
+      flushSync(() => setRowBusy(null));
+    }
+    if (ok) {
+      onAttached();
+    } else {
+      setRowError({ id: draft._id, message: codesketchAttachRefusalMessage });
+      // The busy render disabled the focused button, which drops focus.
+      // Restore focus to the same attach button after refusal.
+      listRootRef.current
+        ?.querySelector<HTMLButtonElement>(`[data-codesketch-attach="${draft._id}"]`)
+        ?.focus();
+    }
+  };
+
   const handleDelete = async () => {
     if (!deleteTarget) return;
     const target = deleteTarget;
@@ -99,8 +134,8 @@ export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center justify-between border-b-2 border-chatroom-border px-4 py-2">
+    <div ref={listRootRef} className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-[48px] shrink-0 items-center justify-between border-b-2 border-chatroom-border px-4">
         <h2 className="text-sm font-bold text-chatroom-text-primary">Your codesketch drafts</h2>
       </div>
       <div className="shrink-0 px-4 py-2">
@@ -122,6 +157,8 @@ export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
         onOpen={onOpen}
         onCopy={(draft) => void handleCopy(draft)}
         onDeleteRequest={setDeleteTarget}
+        onAttach={handleAttach}
+        anyAttachBusy={rowBusy?.action === 'attach'}
       />
 
       <AlertDialog
@@ -159,13 +196,17 @@ function DraftListBody({
   onOpen,
   onCopy,
   onDeleteRequest,
+  onAttach,
+  anyAttachBusy,
 }: {
   onRetry: () => void;
-  busyActionFor: (draftId: string) => RowBusyAction | null;
-  errorFor: (draftId: string) => string | null;
-  onOpen: (draftId: DraftRow['_id']) => void;
+  busyActionFor: (draftId: DraftId) => RowBusyAction | null;
+  errorFor: (draftId: DraftId) => string | null;
+  onOpen: (draftId: DraftId) => void;
   onCopy: (draft: DraftRow) => void;
   onDeleteRequest: (draft: DraftRow) => void;
+  onAttach: (draft: DraftRow) => void;
+  anyAttachBusy: boolean;
 }) {
   let drafts: DraftRow[] | undefined;
   let queryError: unknown = null;
@@ -213,6 +254,8 @@ function DraftListBody({
             onOpen={() => onOpen(draft._id)}
             onCopy={() => onCopy(draft)}
             onDeleteRequest={() => onDeleteRequest(draft)}
+            onAttach={() => onAttach(draft)}
+            anyAttachBusy={anyAttachBusy}
           />
         ))
       )}
@@ -227,6 +270,8 @@ function DraftRowView({
   onOpen,
   onCopy,
   onDeleteRequest,
+  onAttach,
+  anyAttachBusy,
 }: {
   draft: DraftRow;
   busyAction: RowBusyAction | null;
@@ -234,8 +279,11 @@ function DraftRowView({
   onOpen: () => void;
   onCopy: () => void;
   onDeleteRequest: () => void;
+  onAttach: () => void;
+  anyAttachBusy: boolean;
 }) {
   const busy = busyAction !== null;
+  const attachDisabled = isAttachDisabled(draft, busy, anyAttachBusy);
   return (
     <div className="border-b border-chatroom-border">
       <button
@@ -264,6 +312,9 @@ function DraftRowView({
           </p>
         ) : null}
         <div className="mt-1 flex gap-1">
+          <DraftRowButton disabled={attachDisabled} onPress={onAttach} attachDraftId={draft._id}>
+            {attachButtonLabel(busyAction)}
+          </DraftRowButton>
           <DraftRowButton disabled={busy} onPress={onOpen}>
             Open
           </DraftRowButton>
@@ -283,6 +334,14 @@ function DraftRowView({
   );
 }
 
+function isAttachDisabled(draft: DraftRow, busy: boolean, anyAttachBusy: boolean): boolean {
+  return busy || anyAttachBusy || draft.fileCount === 0 || !validateCodeSketchName(draft.name).ok;
+}
+
+function attachButtonLabel(busyAction: RowBusyAction | null): string {
+  return busyAction === 'attach' ? 'Attaching…' : 'Attach to chat';
+}
+
 function draftMeta(draft: DraftRow): string {
   const unit = draft.fileCount === 1 ? 'file' : 'files';
   return `${draft.fileCount} ${unit} · ${draft.contentChars} chars`;
@@ -294,11 +353,13 @@ function DraftRowButton({
   className,
   onPress,
   children,
+  attachDraftId,
 }: {
   disabled: boolean;
   className?: string;
   onPress: () => void;
   children: ReactNode;
+  attachDraftId?: DraftId;
 }) {
   return (
     <Button
@@ -306,6 +367,7 @@ function DraftRowButton({
       size="xs"
       className={className}
       disabled={disabled}
+      data-codesketch-attach={attachDraftId}
       onClick={(event) => {
         event.stopPropagation();
         onPress();

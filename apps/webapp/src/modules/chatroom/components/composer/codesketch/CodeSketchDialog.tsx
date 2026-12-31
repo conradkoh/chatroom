@@ -4,7 +4,11 @@ import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { CodeSketchDraftList } from './CodeSketchDraftList';
-import { CodeSketchEditor, type CodeSketchAttachDraft } from './CodeSketchEditor';
+import {
+  CodeSketchEditor,
+  codesketchAttachRefusalMessage,
+  type CodeSketchAttachDraft,
+} from './CodeSketchEditor';
 
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 
@@ -49,7 +53,7 @@ export function CodeSketchDialog({ open, onOpenChange, onAttach }: CodeSketchDia
     (draft: CodeSketchAttachDraft): boolean => {
       const ok = onAttach(draft);
       if (!ok) {
-        setAttachError('This codesketch is already attached, or the attachment limit was reached.');
+        setAttachError(codesketchAttachRefusalMessage);
         return false;
       }
       setAttachError(null);
@@ -70,7 +74,11 @@ export function CodeSketchDialog({ open, onOpenChange, onAttach }: CodeSketchDia
       >
         <div className="flex min-h-0 flex-1 flex-col">
           {screen === 'list' ? (
-            <CodeSketchDraftList onOpen={openDraft} />
+            <CodeSketchDraftList
+              onOpen={openDraft}
+              onAttach={onAttach}
+              onAttached={() => onOpenChange(false)}
+            />
           ) : openedDraftId ? (
             <CodeSketchEditor
               draftId={openedDraftId}

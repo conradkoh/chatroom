@@ -61,6 +61,10 @@ export type CodeSketchAttachDraft = {
   contentChars: number;
 };
 
+/** Refusal text shown when the parent refuses an attach, on the editor and the draft list. */
+export const codesketchAttachRefusalMessage =
+  'This codesketch is already attached, or the attachment limit was reached.';
+
 export type CodeSketchEditorProps = {
   draftId: Id<'chatroom_codesketchDrafts'>;
   onBack: () => void;
@@ -261,7 +265,7 @@ export function CodeSketchEditor({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Header */}
-      <div className="flex min-h-[66px] shrink-0 items-center gap-3 border-b-2 border-chatroom-border px-4 pr-12">
+      <div className="flex min-h-[48px] shrink-0 items-center gap-3 border-b-2 border-chatroom-border px-4 pr-12">
         {status === 'ready' ? (
           <>
             <button
@@ -271,7 +275,7 @@ export function CodeSketchEditor({
             >
               <ArrowLeft size={12} aria-hidden /> Back to drafts
             </button>
-            <div className="flex min-w-0 flex-1 flex-col pt-4">
+            <div className="flex min-w-0 flex-1 flex-col">
               <InlineEditableTitle
                 value={sketchName}
                 editedValue={editedName}
