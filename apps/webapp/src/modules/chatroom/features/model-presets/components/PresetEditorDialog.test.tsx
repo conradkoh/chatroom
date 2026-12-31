@@ -153,38 +153,51 @@ describe('PresetEditorDialog', () => {
   it('stacks harness and model on separate full-width lines in each remote row', async () => {
     await renderEditor();
 
-    const coordinatorRow = row('coordinator');
-    expect(coordinatorRow.className).toContain('flex-col');
-    expect(coordinatorRow.className).not.toContain('sm:grid');
-    expect(coordinatorRow.className).not.toContain('sm:grid-cols-');
+    for (const role of ['coordinator', 'prime']) {
+      const remoteRow = row(role);
+      expect(remoteRow).toHaveClass('flex', 'flex-col', 'gap-2');
+      expect(remoteRow.className).not.toContain('sm:grid');
+      expect(remoteRow.firstElementChild).toHaveTextContent(role);
 
-    const harnessSlot = within(coordinatorRow).getByTestId('preset-editor-row-harness');
-    const modelSlot = within(coordinatorRow).getByTestId('preset-editor-row-model');
-    expect(harnessSlot.className).toContain('w-full');
-    expect(harnessSlot.className).toContain('min-w-0');
-    expect(modelSlot.className).toContain('w-full');
-    expect(modelSlot.className).toContain('min-w-0');
-    expect(
-      harnessSlot.compareDocumentPosition(modelSlot) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
-    expect(within(harnessSlot).getByTitle('Select harness')).toBeInTheDocument();
-    expect(within(modelSlot).getByTitle('Select model')).toBeInTheDocument();
+      const harnessSlot = within(remoteRow).getByTestId('preset-editor-row-harness');
+      const modelSlot = within(remoteRow).getByTestId('preset-editor-row-model');
+      expect(harnessSlot).toHaveClass('min-w-0', 'w-full');
+      expect(modelSlot).toHaveClass('min-w-0', 'w-full');
+      expect(
+        harnessSlot.compareDocumentPosition(modelSlot) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(within(harnessSlot).getByTitle('Select harness')).toBeInTheDocument();
+      expect(within(modelSlot).getByTitle('Select model')).toBeInTheDocument();
+    }
+
+    expect(within(row('billing-specialist')).queryByTestId('preset-editor-row-harness')).toBeNull();
+    expect(within(row('billing-specialist')).queryByTestId('preset-editor-row-model')).toBeNull();
   });
 
   it('stacks the broad harness above the broad model without squeezing it by Apply', async () => {
     await renderEditor();
+    // Pick a harness first so the model line shows a real model picker,
+    // not the empty "No models available yet" button.
+    await pickHarness(broad(), 'Pi \\(SDK\\)');
 
     const broadHarness = within(broad()).getByTestId('preset-editor-broad-harness');
     const broadModel = within(broad()).getByTestId('preset-editor-broad-model');
-    expect(broadHarness.className).toContain('w-full');
-    expect(broadHarness.parentElement?.className).toContain('flex-col');
-    expect(broadHarness.parentElement?.className).not.toContain('sm:flex-row');
-    expect(broadModel.className).toContain('flex-1');
-    expect(broadModel.className).toContain('min-w-0');
-    expect(within(broadModel).getByRole('button')).toBeInTheDocument();
+    const broadStack = broadHarness.parentElement;
+    const modelLine = broadModel.parentElement;
+    expect(broadHarness).toHaveClass('min-w-0', 'w-full');
+    expect(broadStack).toHaveClass('flex', 'flex-col', 'gap-2');
+    expect(broadStack?.className).not.toContain('sm:flex-row');
+    expect(broadModel).toHaveClass('min-w-0', 'flex-1');
+    expect(within(broadModel).getByTitle('Select model')).toBeInTheDocument();
+    // Line two: model beside Apply on sm+, stacked above Apply below sm.
+    expect(modelLine).toHaveClass('flex', 'flex-col', 'gap-2', 'sm:flex-row', 'sm:items-center');
+    expect(modelLine).toContainElement(applyBtn());
     expect(applyBtn()).toHaveClass('shrink-0');
     expect(
       broadHarness.compareDocumentPosition(broadModel) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      broadModel.compareDocumentPosition(applyBtn()) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
   });
 
