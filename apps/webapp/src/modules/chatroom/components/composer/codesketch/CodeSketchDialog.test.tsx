@@ -96,6 +96,14 @@ async function startNameEdit() {
   return (await screen.findByLabelText('codesketch name')) as HTMLInputElement;
 }
 
+function findEditorHeader(from: HTMLElement): HTMLElement {
+  const back = screen.getByRole('button', { name: /Back to drafts/ });
+  let el: HTMLElement | null = from;
+  while (el && !el.contains(back)) el = el.parentElement;
+  if (!el) throw new Error('editor header not found');
+  return el;
+}
+
 describe('CodeSketchDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -380,6 +388,34 @@ describe('CodeSketchDialog', () => {
     expect(pencilSlot).not.toBeNull();
     expect(editButton.contains(pencilSlot)).toBe(true);
     expect(pencilSlot?.querySelector('svg')).not.toBeNull();
+  });
+
+  it('header is min-h-[50px] with an empty reserved slot under the title in display mode', async () => {
+    await openDraftEditor();
+    const editButton = screen.getByRole('button', { name: 'Edit codesketch name' });
+    const header = findEditorHeader(editButton);
+    expect(header.className.split(/\s+/)).toContain('min-h-[50px]');
+    const column = editButton.parentElement;
+    expect(column).not.toBeNull();
+    const slot = column!.querySelector('span[aria-hidden="true"]');
+    expect(slot).not.toBeNull();
+    expect(slot!.className.split(/\s+/)).toContain('min-h-4');
+    expect(slot!.textContent).toBe('');
+    expect(
+      editButton.compareDocumentPosition(slot!) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it('header still contains min-h-[50px] with the invalid error shown', async () => {
+    await openDraftEditor();
+    const nameInput = await startNameEdit();
+    fireEvent.change(nameInput, { target: { value: '   ' } });
+    fireEvent.keyDown(nameInput, { key: 'Enter' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a codesketch name.');
+    const header = findEditorHeader(nameInput);
+    expect(header.className.split(/\s+/)).toContain('min-h-[50px]');
+    const alert = screen.getByRole('alert');
+    expect(alert.className.split(/\s+/)).toContain('min-h-4');
   });
 
   it('Enter on the focused title button starts editing with the caret at the end', async () => {

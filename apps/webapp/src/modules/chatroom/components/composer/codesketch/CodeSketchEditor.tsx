@@ -247,7 +247,7 @@ export function CodeSketchEditor({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Header */}
-      <div className="flex min-h-12 shrink-0 items-center gap-3 border-b-2 border-chatroom-border px-4 pr-12">
+      <div className="flex min-h-[50px] shrink-0 items-center gap-3 border-b-2 border-chatroom-border px-4 pr-12">
         {status === 'ready' ? (
           <>
             <button
@@ -278,18 +278,16 @@ export function CodeSketchEditor({
                 inputClassName={sketchNameInputClassName}
                 containerClassName="min-w-0"
               />
-              {isEditingName ? (
-                nameError ? (
-                  <span
-                    role="alert"
-                    className="min-h-4 text-[11px] leading-4 text-chatroom-status-error"
-                  >
-                    {nameError}
-                  </span>
-                ) : (
-                  <span aria-hidden="true" className="min-h-4" />
-                )
-              ) : null}
+              {nameError ? (
+                <span
+                  role="alert"
+                  className="min-h-4 text-[11px] leading-4 text-chatroom-status-error"
+                >
+                  {nameError}
+                </span>
+              ) : (
+                <span aria-hidden="true" className="min-h-4" />
+              )}
             </div>
             {!isEditingName ? (
               <span className="shrink-0 text-xs text-chatroom-text-muted">{saveLabel}</span>
