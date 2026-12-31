@@ -283,17 +283,14 @@ async function gitSyncAction(workingDir: string): Promise<LocalActionResult> {
  * Validates the directory exists, checks CLI availability where needed,
  * and fires the appropriate shell command.
  */
-const earlyActionHandlers: Partial<
-  Record<LocalActionType, (dir: string, options?: LocalActionOptions) => Promise<LocalActionResult>>
-> = {
+type LocalActionHandler = (dir: string, options?: LocalActionOptions) => Promise<LocalActionResult>;
+
+const earlyActionHandlers: Partial<Record<LocalActionType, LocalActionHandler>> = {
   'open-daemon-logs': openDaemonLogs,
   'open-ai-gateway': openAIGateway,
 };
 
-const actionHandlers: Record<
-  string,
-  (dir: string, options?: LocalActionOptions) => Promise<LocalActionResult>
-> = {
+const actionHandlers: Partial<Record<LocalActionType, LocalActionHandler>> = {
   'open-vscode': openVscode,
   'open-finder': openFinder,
   'open-cursor': openCursor,
