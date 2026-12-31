@@ -33,6 +33,7 @@ const mockStopAllCommandRuns = vi.fn().mockResolvedValue({ stoppedCount: 0 });
 const mockMarkAsUnread = vi.fn().mockResolvedValue(undefined);
 const mockMarkAsRead = vi.fn().mockResolvedValue(undefined);
 const mockSetSensitive = vi.fn().mockResolvedValue({ sensitive: true });
+const mockRename = vi.fn().mockResolvedValue({ success: true, name: 'New Name' });
 const mockPush = vi.fn();
 const mockApplyFavorites = vi.fn();
 const mockQueryData: Record<string, unknown> = {};
@@ -93,6 +94,9 @@ vi.mock('convex-helpers/react/sessions', () => ({
       if (name === 'setSensitive') {
         return mockSetSensitive;
       }
+      if (name === 'rename') {
+        return mockRename;
+      }
       if (name === 'archive') {
         return mockArchiveChatroom;
       }
@@ -115,6 +119,7 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       markAsUnread: { name: 'markAsUnread' },
       markAsRead: { name: 'markAsRead' },
       setSensitive: { name: 'setSensitive' },
+      rename: { name: 'rename' },
       listEphemeralChildren: { name: 'listEphemeralChildren' },
       getTeamStructureForChatroom: { name: 'getTeamStructureForChatroom' },
       retryEphemeralChatroom: { name: 'retryEphemeralChatroom' },
@@ -260,6 +265,8 @@ describe('ChatroomSidebar', () => {
     mockMarkAsRead.mockReset();
     mockSetSensitive.mockReset();
     mockSetSensitive.mockResolvedValue({ sensitive: true });
+    mockRename.mockReset();
+    mockRename.mockResolvedValue({ success: true, name: 'New Name' });
     mockPush.mockReset();
     mockApplyFavorites.mockReset();
     mockApplyFavorites.mockResolvedValue({
@@ -924,6 +931,200 @@ describe('ChatroomSidebar', () => {
     expect(chatroom.sensitive).toBe(false);
     fireEvent.contextMenu(screen.getByText('Test Chat').closest('[role="button"]')!, { button: 2 });
     expect(await screen.findByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
+  });
+
+  describe('right-click rename', () => {
+    async function openRenameEditor(name = 'Test Chat') {
+      const trigger = screen.getByText(name).closest('[role="button"]')!;
+      fireEvent.contextMenu(trigger, { button: 2 });
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename Chat' }));
+      return { trigger, input: screen.getByLabelText('Chatroom name') as HTMLInputElement };
+    }
+
+    it('menu shows rename first', async () => {
+      renderSidebar([makeChatroom()]);
+      const trigger = screen.getByText('Test Chat').closest('[role="button"]')!;
+      fireEvent.contextMenu(trigger, { button: 2 });
+      const item = await screen.findByRole('menuitem', { name: 'Rename Chat' });
+      expect(item).toBeInTheDocument();
+      expect(screen.getAllByRole('menuitem')[0]).toHaveTextContent('Rename Chat');
+      expect(item.querySelector('svg')).toHaveAttribute('width', '14');
+      expect(mockPush).not.toHaveBeenCalled();
+      expect(mockRename).not.toHaveBeenCalled();
+    });
+
+    it('menu opens the editor focused with the current name selected', async () => {
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      expect(input).toHaveValue('Test Chat');
+      expect(document.activeElement).toBe(input);
+      expect(input.selectionStart).toBe(0);
+      expect(input.selectionEnd).toBe('Test Chat'.length);
+      expect(mockPush).not.toHaveBeenCalled();
+    });
+
+    it('enter saves the trimmed name', async () => {
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      fireEvent.change(input, { target: { value: '  New Name  ' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() =>
+        expect(mockRename).toHaveBeenCalledWith({ chatroomId: 'chr-1', name: 'New Name' })
+      );
+      expect(mockRename).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(screen.queryByLabelText('Chatroom name')).toBeNull());
+    });
+
+    it('save button saves', async () => {
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      fireEvent.change(input, { target: { value: 'Saved Name' } });
+      fireEvent.click(screen.getByTitle('Save name'));
+      await waitFor(() =>
+        expect(mockRename).toHaveBeenCalledWith({ chatroomId: 'chr-1', name: 'Saved Name' })
+      );
+      await waitFor(() => expect(screen.queryByLabelText('Chatroom name')).toBeNull());
+    });
+
+    it('escape cancels and returns focus to the row', async () => {
+      renderSidebar([makeChatroom()]);
+      const { trigger, input } = await openRenameEditor();
+      fireEvent.change(input, { target: { value: 'Changed' } });
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect(screen.queryByLabelText('Chatroom name')).toBeNull();
+      expect(screen.getByText('Test Chat')).toBeInTheDocument();
+      expect(mockRename).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(trigger);
+    });
+
+    it('cancel button cancels and returns focus to the row', async () => {
+      renderSidebar([makeChatroom()]);
+      const { trigger, input } = await openRenameEditor();
+      fireEvent.change(input, { target: { value: 'Changed' } });
+      fireEvent.click(screen.getByTitle('Cancel'));
+      expect(screen.queryByLabelText('Chatroom name')).toBeNull();
+      expect(mockRename).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(trigger);
+    });
+
+    it('empty name cancels silently', async () => {
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      fireEvent.change(input, { target: { value: '   ' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(screen.queryByLabelText('Chatroom name')).toBeNull();
+      expect(mockRename).not.toHaveBeenCalled();
+      expect(screen.queryByText('Could not rename the chatroom. Try again.')).toBeNull();
+    });
+
+    it('unchanged name is a no-op', async () => {
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(screen.queryByLabelText('Chatroom name')).toBeNull();
+      expect(mockRename).not.toHaveBeenCalled();
+      expect(screen.queryByText('Could not rename the chatroom. Try again.')).toBeNull();
+    });
+
+    it('overlong name never saves and shows the error', async () => {
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      expect(input).toHaveAttribute('maxlength', '100');
+      fireEvent.change(input, { target: { value: 'x'.repeat(101) } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(mockRename).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Chatroom name')).toBeInTheDocument();
+      expect(screen.getByText('Could not rename the chatroom. Try again.')).toBeInTheDocument();
+    });
+
+    it('failed rename keeps the editor and retries on enter', async () => {
+      mockRename.mockRejectedValueOnce(new Error('boom'));
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      fireEvent.change(input, { target: { value: 'Retry Name' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() => {
+        const feedback = screen.getByTestId('sidebar-feedback');
+        expect(feedback).toHaveAttribute('role', 'alert');
+        expect(feedback).toHaveTextContent('Could not rename the chatroom. Try again.');
+      });
+      expect(screen.getByLabelText('Chatroom name')).toHaveValue('Retry Name');
+      fireEvent.keyDown(screen.getByLabelText('Chatroom name'), { key: 'Enter' });
+      await waitFor(() => expect(mockRename).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.queryByLabelText('Chatroom name')).toBeNull());
+    });
+
+    it('pending disables the editor and makes exactly one call', async () => {
+      let resolveRename!: (value: { success: boolean; name: string }) => void;
+      mockRename.mockImplementationOnce(
+        () =>
+          new Promise<{ success: boolean; name: string }>((resolve) => {
+            resolveRename = resolve;
+          })
+      );
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      fireEvent.change(input, { target: { value: 'Pending Name' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() => expect(input).toBeDisabled());
+      expect(screen.getByTitle('Save name')).toBeDisabled();
+      expect(screen.getByTitle('Cancel')).toBeDisabled();
+      fireEvent.keyDown(input, { key: 'Enter' });
+      fireEvent.click(screen.getByTitle('Save name'));
+      expect(mockRename).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        resolveRename({ success: true, name: 'Pending Name' });
+      });
+      await waitFor(() => expect(screen.queryByLabelText('Chatroom name')).toBeNull());
+    });
+
+    it('completed row renames with no archive item', async () => {
+      renderSidebar([makeChatroom(), makeCompletedChatroom()]);
+      fireEvent.click(screen.getByText(/Completed/));
+      await waitFor(() => expect(screen.getByText('Completed Chat')).toBeInTheDocument());
+      const trigger = screen.getByText('Completed Chat').closest('[role="button"]')!;
+      fireEvent.contextMenu(trigger, { button: 2 });
+      expect(await screen.findByRole('menuitem', { name: 'Rename Chat' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Mark as Complete' })).toBeNull();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Rename Chat' }));
+      const input = screen.getByLabelText('Chatroom name');
+      fireEvent.change(input, { target: { value: 'Renamed Completed' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() =>
+        expect(mockRename).toHaveBeenCalledWith({
+          chatroomId: 'chr-2',
+          name: 'Renamed Completed',
+        })
+      );
+    });
+
+    it('outside pointerdown cancels, then selection proceeds', async () => {
+      renderSidebar([makeChatroom(), makeChatroom({ _id: 'chr-2', name: 'Second Chat' })]);
+      await openRenameEditor();
+      const secondTrigger = screen.getByText('Second Chat').closest('[role="button"]')!;
+      fireEvent.pointerDown(secondTrigger);
+      expect(screen.queryByLabelText('Chatroom name')).toBeNull();
+      expect(mockRename).not.toHaveBeenCalled();
+      fireEvent.click(secondTrigger);
+      expect(mockPush).toHaveBeenCalledWith('/app/chatroom?id=chr-2');
+    });
+
+    it('input clicks never select', async () => {
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      fireEvent.click(input);
+      expect(mockPush).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Chatroom name')).toBeInTheDocument();
+    });
+
+    it('pasted path collapses to a basename', async () => {
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      fireEvent.paste(input, {
+        clipboardData: { getData: () => '/Users/tester/my-project' },
+      });
+      expect(input).toHaveValue('my-project');
+    });
   });
 
   it('play button starts agents from their saved configuration', async () => {

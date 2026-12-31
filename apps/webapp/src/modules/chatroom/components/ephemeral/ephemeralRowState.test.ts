@@ -143,6 +143,7 @@ describe('getEphemeralChildRowModel', () => {
       canArchive: false,
       canRetryCleanup: false,
       canMarkSensitive: false,
+      canRename: false,
     });
     expect(model.note).toBeNull();
     expect(model.navigable).toBe(false);
