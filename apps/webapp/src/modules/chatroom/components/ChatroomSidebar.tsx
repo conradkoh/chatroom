@@ -474,9 +474,16 @@ export const ChatroomSidebar = memo(function ChatroomSidebar({
   const { chatrooms, isLoading, statuses, activeEphemeralParentIds } = useChatroomListingStatuses();
   const [completedExpanded, setCompletedExpanded] = useState(false);
   // The clicked row takes the active style at once, until the route commits the
-  // new `activeChatroomId` prop. The source id expires the pending highlight as
-  // soon as that prop changes.
+  // new `activeChatroomId` prop. Clear the pending selection permanently on
+  // that first prop change. Masking it alone would resurrect the stale
+  // highlight when navigation returns to the click-time id. Render-phase
+  // adjustment clears it before the committing render paints.
   const [pendingSelection, setPendingSelection] = useState<PendingSelection | null>(null);
+  const [prevActiveChatroomId, setPrevActiveChatroomId] = useState(activeChatroomId);
+  if (activeChatroomId !== prevActiveChatroomId) {
+    setPrevActiveChatroomId(activeChatroomId);
+    setPendingSelection(null);
+  }
   const pendingChatroomId =
     pendingSelection !== null && pendingSelection.fromActiveChatroomId === activeChatroomId
       ? pendingSelection.chatroomId
