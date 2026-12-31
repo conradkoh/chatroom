@@ -3,6 +3,7 @@
 import { useEffect, useRef, type ClipboardEvent, type KeyboardEvent, type Ref } from 'react';
 
 import { applyInlineEditableTitleKeyDown } from './applyInlineEditableTitleKeyDown';
+import type { InlineEditableTitleInputSelection } from './InlineEditableTitle';
 import { InlineEditableTitleActionButtons } from './InlineEditableTitleActionButtons';
 
 import { cn } from '@/lib/utils';
@@ -23,6 +24,7 @@ interface InlineEditableTitleEditingProps {
   containerClassName?: string;
   onPaste?: (event: ClipboardEvent<HTMLInputElement>) => void;
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
+  inputSelection?: InlineEditableTitleInputSelection;
 }
 
 export function InlineEditableTitleEditing({
@@ -41,6 +43,7 @@ export function InlineEditableTitleEditing({
   containerClassName,
   onPaste,
   onKeyDown,
+  inputSelection = 'select-all',
 }: InlineEditableTitleEditingProps) {
   const internalInputRef = useRef<HTMLInputElement>(null);
   const inputRef = inputRefProp ?? internalInputRef;
@@ -49,8 +52,13 @@ export function InlineEditableTitleEditing({
     const input = typeof inputRef === 'function' ? null : inputRef.current;
     if (!input) return;
     input.focus();
-    input.select();
-  }, [inputRef]);
+    if (inputSelection === 'caret-end') {
+      const end = input.value.length;
+      input.setSelectionRange(end, end);
+    } else {
+      input.select();
+    }
+  }, [inputRef, inputSelection]);
 
   return (
     <div className={cn('flex items-center gap-2', containerClassName)}>
