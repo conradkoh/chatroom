@@ -381,8 +381,9 @@ jobs:
             echo "superseded=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # `--archive=tgz` uploads one tarball, so the deploy stays under the
-      # free-plan `api-upload-free` cap (more than 5000 upload requests per day).
+      # `--archive=tgz` packs the deployment into a tarball instead of
+      # uploading each file, so the deploy stays under the free-plan
+      # `api-upload-free` cap of 5000 upload requests per day.
       - name: Deploy Vercel production artifacts
         if: steps.supersede.outputs.superseded != 'true'
         run: >-

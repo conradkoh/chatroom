@@ -394,6 +394,8 @@ describe('deploy-prod workflow wiring', () => {
   });
 
   it('uploads the deploy as one tgz archive to stay under the upload request cap', () => {
+    // This spec pins only the active deploy_frontend job. The commented
+    // upstream jobs are out of scope here; their wiring is not executed.
     const runs = repoJobStepRuns('deploy-prod.yml', 'deploy_frontend');
     const deployRun = runs.find((run) => run.includes('vercel deploy --prebuilt --prod'));
     expect(deployRun).toBeDefined();
