@@ -74,7 +74,11 @@ export function CodeSketchDialog({ open, onOpenChange, onAttach }: CodeSketchDia
       >
         <div className="flex min-h-0 flex-1 flex-col">
           {screen === 'list' ? (
-            <CodeSketchDraftList onOpen={openDraft} />
+            <CodeSketchDraftList
+              onOpen={openDraft}
+              onAttach={onAttach}
+              onAttached={() => onOpenChange(false)}
+            />
           ) : openedDraftId ? (
             <CodeSketchEditor
               draftId={openedDraftId}

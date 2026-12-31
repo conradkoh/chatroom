@@ -457,6 +457,125 @@ describe('CodeSketchDialog', () => {
     expect(heading.parentElement!.className.split(/\s+/)).toContain('min-h-[48px]');
   });
 
+  it('list attach sends the persisted draft to the parent and closes without opening the editor', async () => {
+    seedDraft();
+    const onAttach = vi.fn(() => true);
+    const { onOpenChange } = renderDialog(onAttach);
+    const attachButton = await screen.findByRole('button', { name: 'Attach to chat' });
+    const actionNames = screen.getAllByRole('button').map((b) => b.textContent?.trim());
+    expect(actionNames.indexOf('Attach to chat')).toBeLessThan(actionNames.indexOf('Open'));
+    await userEvent.click(attachButton);
+    expect(onAttach).toHaveBeenCalledTimes(1);
+    expect(onAttach).toHaveBeenCalledWith({
+      id: 'd1',
+      name: 'Auth redesign',
+      fileCount: 1,
+      contentChars: 1,
+    });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(screen.queryByRole('button', { name: 'Edit codesketch name' })).not.toBeInTheDocument();
+    expect(mocks.writeDraft).not.toHaveBeenCalled();
+  });
+
+  it('list attach refusal shows the shared refusal on the row, re-enables, and keeps focus', async () => {
+    seedDraft();
+    const onAttach = vi.fn(() => false);
+    const { onOpenChange } = renderDialog(onAttach);
+    const attachButton = await screen.findByRole('button', { name: 'Attach to chat' });
+    await userEvent.click(attachButton);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This codesketch is already attached, or the attachment limit was reached.'
+    );
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(attachButton).toBeEnabled();
+    expect(attachButton).toHaveFocus();
+    expect(mocks.writeDraft).not.toHaveBeenCalled();
+  });
+
+  it('zero-file row renders Attach disabled with Open still enabled', async () => {
+    mocks.drafts = [
+      { _id: 'd1', name: 'Untitled codesketch', fileCount: 0, contentChars: 0, updatedAt: 1 },
+    ];
+    renderDialog();
+    expect(await screen.findByRole('button', { name: 'Attach to chat' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Open' })).toBeEnabled();
+  });
+
+  it('invalid stored name row renders Attach disabled with Open still enabled', async () => {
+    mocks.drafts = [{ _id: 'd1', name: 'a/b', fileCount: 1, contentChars: 1, updatedAt: 1 }];
+    renderDialog();
+    expect(await screen.findByRole('button', { name: 'Attach to chat' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Open' })).toBeEnabled();
+  });
+
+  it('copy busy row disables its own attach while a second ready row attach stays enabled', async () => {
+    mocks.drafts = [
+      { _id: 'd1', name: 'Auth redesign', fileCount: 1, contentChars: 1, updatedAt: 1 },
+      { _id: 'd2', name: 'Second sketch', fileCount: 2, contentChars: 3, updatedAt: 1 },
+    ];
+    let resolveCopy: (value: { draftId: string }) => void = () => {};
+    mocks.copyDraft.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCopy = resolve;
+        })
+    );
+    renderDialog();
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Copy' }))[0]!);
+    expect(await screen.findByRole('button', { name: 'Copying…' })).toBeInTheDocument();
+    const attachButtons = screen.getAllByRole('button', { name: 'Attach to chat' });
+    expect(attachButtons[0]).toBeDisabled();
+    expect(attachButtons[1]).toBeEnabled();
+    resolveCopy({ draftId: 'd-copy' });
+  });
+
+  it('attach in flight shows Attaching… on its row and disables attach on every row', async () => {
+    mocks.drafts = [
+      { _id: 'd1', name: 'Auth redesign', fileCount: 1, contentChars: 1, updatedAt: 1 },
+      { _id: 'd2', name: 'Second sketch', fileCount: 2, contentChars: 3, updatedAt: 1 },
+    ];
+    let capturedLabel: string | undefined;
+    let capturedSecondDisabled: boolean | undefined;
+    const onAttach = vi.fn(() => {
+      capturedLabel = screen
+        .getAllByRole('button', { name: /Attach to chat|Attaching…/ })[0]
+        ?.textContent?.trim();
+      capturedSecondDisabled = (
+        screen.getAllByRole('button', { name: /Attach to chat|Attaching…/ })[1] as HTMLButtonElement
+      )?.disabled;
+      return true;
+    });
+    renderDialog(onAttach);
+    await userEvent.click(
+      await screen.findAllByRole('button', { name: 'Attach to chat' }).then((b) => b[0]!)
+    );
+    expect(capturedLabel).toBe('Attaching…');
+    expect(capturedSecondDisabled).toBe(true);
+  });
+
+  it('Enter on the focused row attach button attaches the draft', async () => {
+    seedDraft();
+    const onAttach = vi.fn(() => true);
+    renderDialog(onAttach);
+    const attachButton = await screen.findByRole('button', { name: 'Attach to chat' });
+    attachButton.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(onAttach).toHaveBeenCalledWith({
+      id: 'd1',
+      name: 'Auth redesign',
+      fileCount: 1,
+      contentChars: 1,
+    });
+  });
+
+  it('attach click that is refused does not open the editor', async () => {
+    seedDraft();
+    renderDialog(vi.fn(() => false));
+    await userEvent.click(await screen.findByRole('button', { name: 'Attach to chat' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit codesketch name' })).not.toBeInTheDocument();
+  });
+
   it('header is min-h-[48px] with an empty reserved slot under the title in display mode', async () => {
     await openDraftEditor();
     const editButton = screen.getByRole('button', { name: 'Edit codesketch name' });
