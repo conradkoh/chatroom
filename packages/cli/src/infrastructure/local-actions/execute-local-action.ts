@@ -7,6 +7,7 @@
 
 import { spawn } from 'node:child_process';
 import { access } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 import type { LocalActionType } from '@workspace/backend/config/localActions.js';
 
@@ -23,7 +24,10 @@ import {
 
 /** Re-export from the canonical backend config definition. */
 export type { LocalActionType };
-export type LocalActionOptions = { chatroomId?: string | undefined };
+export type LocalActionOptions = {
+  chatroomId?: string | undefined;
+  filePath?: string | undefined;
+};
 
 /** Result of executing a local action. */
 export type LocalActionResult =
@@ -87,6 +91,51 @@ function execFireAndForget(command: string, logTag: string): void {
 /**
  * Resolve the platform-specific command used to open a folder in the file explorer.
  */
+function execFileFireAndForget(command: string, args: string[], logTag: string): void {
+  const child = spawn(command, args, { stdio: 'ignore', detached: true });
+  child.on('error', (err) => {
+    console.warn(`[${logTag}] spawn failed: ${err.message}`);
+  });
+  child.unref();
+}
+
+/**
+ * Platform command that reveals one absolute file path in the file manager.
+ * Linux has no standard reveal command; it opens the containing folder.
+ */
+function resolveRevealCommand(
+  platform: string,
+  absoluteFilePath: string
+): { command: string; args: string[] } {
+  switch (platform) {
+    case 'darwin':
+      return { command: 'open', args: ['-R', absoluteFilePath] };
+    case 'win32':
+      return { command: 'explorer', args: ['/select,', absoluteFilePath] };
+    default:
+      return { command: 'xdg-open', args: [dirname(absoluteFilePath)] };
+  }
+}
+
+async function revealInFinder(
+  workingDir: string,
+  options?: LocalActionOptions
+): Promise<LocalActionResult> {
+  const filePath = options?.filePath;
+  if (!filePath) {
+    return { success: false, error: 'File path is required for reveal-in-finder' };
+  }
+  const absoluteFilePath = join(workingDir, filePath);
+  try {
+    await access(absoluteFilePath);
+  } catch {
+    return { success: false, error: `File not found: ${absoluteFilePath}` };
+  }
+  const { command, args } = resolveRevealCommand(process.platform, absoluteFilePath);
+  execFileFireAndForget(command, args, 'reveal-in-finder');
+  return { success: true };
+}
+
 function resolveOpenCommand(platform: string): string {
   switch (platform) {
     case 'darwin':
@@ -228,7 +277,10 @@ const earlyActionHandlers: Partial<
   'open-ai-gateway': openAIGateway,
 };
 
-const actionHandlers: Record<string, (dir: string) => Promise<LocalActionResult>> = {
+const actionHandlers: Record<
+  string,
+  (dir: string, options?: LocalActionOptions) => Promise<LocalActionResult>
+> = {
   'open-vscode': openVscode,
   'open-finder': openFinder,
   'open-cursor': openCursor,
@@ -238,6 +290,7 @@ const actionHandlers: Record<string, (dir: string) => Promise<LocalActionResult>
   'git-pull': gitPullAction,
   'git-push': gitPushAction,
   'git-sync': gitSyncAction,
+  'reveal-in-finder': revealInFinder,
 };
 
 export async function executeLocalAction(
@@ -254,7 +307,7 @@ export async function executeLocalAction(
   }
 
   const handler = actionHandlers[action];
-  if (handler) return handler(workingDir);
+  if (handler) return handler(workingDir, options);
 
   return { success: false, error: `Unknown action: ${action}` };
 }

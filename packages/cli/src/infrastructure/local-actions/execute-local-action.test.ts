@@ -139,3 +139,96 @@ describe('executeLocalAction', () => {
     }
   });
 });
+
+describe('executeLocalAction reveal-in-finder', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(access).mockResolvedValue(undefined);
+  });
+
+  function mockPlatform(platform: string) {
+    return vi.spyOn(process, 'platform', 'get').mockReturnValue(platform as NodeJS.Platform);
+  }
+
+  it('reveals the file with open -R on darwin without a shell', async () => {
+    mockSpawnChild();
+    const platformSpy = mockPlatform('darwin');
+    try {
+      const result = await executeLocalAction('reveal-in-finder', '/workspace', {
+        filePath: 'src/foo.ts',
+      });
+      expect(result).toEqual({ success: true });
+      expect(spawn).toHaveBeenCalledWith('open', ['-R', '/workspace/src/foo.ts'], {
+        stdio: 'ignore',
+        detached: true,
+      });
+    } finally {
+      platformSpy.mockRestore();
+    }
+  });
+
+  it('reveals the file with explorer /select, on win32 without a shell', async () => {
+    mockSpawnChild();
+    const platformSpy = mockPlatform('win32');
+    try {
+      const result = await executeLocalAction('reveal-in-finder', '/workspace', {
+        filePath: 'src/foo.ts',
+      });
+      expect(result).toEqual({ success: true });
+      expect(spawn).toHaveBeenCalledWith('explorer', ['/select,', '/workspace/src/foo.ts'], {
+        stdio: 'ignore',
+        detached: true,
+      });
+    } finally {
+      platformSpy.mockRestore();
+    }
+  });
+
+  it('opens the containing folder with xdg-open on linux', async () => {
+    mockSpawnChild();
+    const platformSpy = mockPlatform('linux');
+    try {
+      const result = await executeLocalAction('reveal-in-finder', '/workspace', {
+        filePath: 'src/foo.ts',
+      });
+      expect(result).toEqual({ success: true });
+      expect(spawn).toHaveBeenCalledWith('xdg-open', ['/workspace/src'], {
+        stdio: 'ignore',
+        detached: true,
+      });
+    } finally {
+      platformSpy.mockRestore();
+    }
+  });
+
+  it('returns an error and spawns nothing when the file does not exist', async () => {
+    mockSpawnChild();
+    vi.mocked(access).mockImplementation(async (target) => {
+      if (target === '/workspace/src/foo.ts') throw new Error('ENOENT');
+    });
+    const platformSpy = mockPlatform('darwin');
+    try {
+      const result = await executeLocalAction('reveal-in-finder', '/workspace', {
+        filePath: 'src/foo.ts',
+      });
+      expect(result).toEqual({
+        success: false,
+        error: 'File not found: /workspace/src/foo.ts',
+      });
+      expect(spawn).not.toHaveBeenCalled();
+    } finally {
+      platformSpy.mockRestore();
+    }
+  });
+
+  it('returns an error and spawns nothing when filePath is missing', async () => {
+    mockSpawnChild();
+    const result = await executeLocalAction('reveal-in-finder', '/workspace');
+
+    expect(result).toEqual({
+      success: false,
+      error: 'File path is required for reveal-in-finder',
+    });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+});

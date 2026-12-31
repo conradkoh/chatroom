@@ -710,11 +710,30 @@ describe('daemon.localAction', () => {
 
     expect(spies.localActionExecute).toHaveBeenCalledWith('open-vscode', '/tmp/repo', {
       chatroomId: undefined,
+      filePath: undefined,
     });
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining('Local action failed: no editor')
     );
     expect(spies.workspaceRefresh).not.toHaveBeenCalled();
+  });
+
+  it('passes filePath through for reveal-in-finder', async () => {
+    const { handler, spies } = createHandler();
+    const event = {
+      _id: 'evt-local-action-reveal',
+      type: 'daemon.localAction',
+      action: 'reveal-in-finder',
+      workingDir: '/tmp/repo',
+      filePath: 'src/foo.ts',
+    };
+
+    await dispatch(handler, event);
+
+    expect(spies.localActionExecute).toHaveBeenCalledWith('reveal-in-finder', '/tmp/repo', {
+      chatroomId: undefined,
+      filePath: 'src/foo.ts',
+    });
   });
 
   it('refreshes the workspace after a successful git action', async () => {

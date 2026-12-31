@@ -13,7 +13,7 @@ export interface LocalActionPort {
   execute(
     action: ClaimedLocalAction,
     workingDir: string,
-    options: { chatroomId?: string | undefined }
+    options: { chatroomId?: string | undefined; filePath?: string | undefined }
   ): Promise<LocalActionOutcome>;
 }
 
@@ -27,6 +27,7 @@ export interface LocalActionEvent {
   action: ClaimedLocalAction;
   workingDir: string;
   chatroomId?: string | undefined;
+  filePath?: string | undefined;
 }
 
 /** Git actions that change the working tree, so the workspace monitor must refresh. */
@@ -47,6 +48,7 @@ export async function executeLocalAction(
   log(`[${formatTimestamp()}] 🖥️  Local action: ${event.action} → ${event.workingDir}`);
   const result = await deps.localAction.execute(event.action, event.workingDir, {
     chatroomId: event.chatroomId,
+    filePath: event.filePath,
   });
   if (!result.success) {
     warn(`[${formatTimestamp()}] ⚠️  Local action failed: ${result.error}`);
