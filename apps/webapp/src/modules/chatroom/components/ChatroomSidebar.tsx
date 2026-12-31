@@ -130,7 +130,6 @@ function ChatroomSidebarItemIdentity({
   );
 }
 
-// fallow-ignore-next-line complexity
 function ChatroomSidebarItemTrigger({
   chatroom,
   chatroomStatus,
@@ -142,8 +141,6 @@ function ChatroomSidebarItemTrigger({
   triggerRef,
   rename,
 }: ChatroomSidebarItemTriggerProps) {
-  const privacyModeActive = usePrivacyModeActive();
-  const showBranchLine = getMainChatroomBranch(chatroom, privacyModeActive) !== null;
   return (
     <ContextMenuTrigger
       render={
@@ -161,29 +158,55 @@ function ChatroomSidebarItemTrigger({
         />
       }
     >
-      {rename.isEditing ? (
-        <InlineChatroomRenameEditor
-          rename={rename}
-          hasBranchLine={showBranchLine}
-          inputClassName="flex-1 min-w-0 bg-chatroom-bg-tertiary border border-chatroom-border-strong text-chatroom-text-primary px-2 py-0.5 text-xs font-bold uppercase tracking-wide focus:outline-none focus:border-chatroom-accent disabled:opacity-50"
-        />
-      ) : (
-        <>
-          <ChatroomSidebarItemIdentity
-            chatroom={chatroom}
-            chatroomStatus={chatroomStatus}
-            displayName={displayName}
-          />
-          <ChatroomSidebarAgentActions
-            chatroomId={chatroom._id}
-            canStop={Boolean(chatroomStatus?.canStop)}
-            showStart={showStart}
-            isRunning={chatroomStatus?.remoteAgentStatus === 'running'}
-            report={report}
-          />
-        </>
-      )}
+      <ChatroomSidebarItemTriggerBody
+        chatroom={chatroom}
+        chatroomStatus={chatroomStatus}
+        displayName={displayName}
+        showStart={showStart}
+        report={report}
+        rename={rename}
+      />
     </ContextMenuTrigger>
+  );
+}
+
+function ChatroomSidebarItemTriggerBody({
+  chatroom,
+  chatroomStatus,
+  displayName,
+  showStart,
+  report,
+  rename,
+}: Pick<
+  ChatroomSidebarItemTriggerProps,
+  'chatroom' | 'chatroomStatus' | 'displayName' | 'showStart' | 'report' | 'rename'
+>) {
+  const privacyModeActive = usePrivacyModeActive();
+  const showBranchLine = getMainChatroomBranch(chatroom, privacyModeActive) !== null;
+  if (rename.isEditing) {
+    return (
+      <InlineChatroomRenameEditor
+        rename={rename}
+        hasBranchLine={showBranchLine}
+        inputClassName="flex-1 min-w-0 bg-chatroom-bg-tertiary border border-chatroom-border-strong text-chatroom-text-primary px-2 py-0.5 text-xs font-bold uppercase tracking-wide focus:outline-none focus:border-chatroom-accent disabled:opacity-50"
+      />
+    );
+  }
+  return (
+    <>
+      <ChatroomSidebarItemIdentity
+        chatroom={chatroom}
+        chatroomStatus={chatroomStatus}
+        displayName={displayName}
+      />
+      <ChatroomSidebarAgentActions
+        chatroomId={chatroom._id}
+        canStop={Boolean(chatroomStatus?.canStop)}
+        showStart={showStart}
+        isRunning={chatroomStatus?.remoteAgentStatus === 'running'}
+        report={report}
+      />
+    </>
   );
 }
 
@@ -248,7 +271,17 @@ function ChatroomSidebarItemMenu({
   );
 }
 
-// fallow-ignore-next-line complexity
+function shouldShowChatroomStartButton(
+  chatroom: ChatroomWithStatus,
+  chatroomStatus: ChatroomStatus | undefined
+): boolean {
+  return (
+    chatroom.status !== 'completed' &&
+    chatroomStatus !== undefined &&
+    (chatroomStatus.remoteAgentStatus === 'stopped' || chatroomStatus.remoteAgentStatus === 'none')
+  );
+}
+
 const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
   chatroom,
   activeChatroomId,
@@ -304,10 +337,7 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
 
   const isCompleted = isChatroomCompleted(chatroom, chatroomStatus?.state);
 
-  const showStartButton =
-    chatroom.status !== 'completed' &&
-    chatroomStatus !== undefined &&
-    (chatroomStatus.remoteAgentStatus === 'stopped' || chatroomStatus.remoteAgentStatus === 'none');
+  const showStartButton = shouldShowChatroomStartButton(chatroom, chatroomStatus);
 
   return (
     <>
