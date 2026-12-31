@@ -4,6 +4,70 @@ export interface ImportContext {
   end: number;
 }
 
+function isBetween(value: number, start: number, end: number): boolean {
+  return value >= start && value <= end;
+}
+
+// Quoted import (TS/Go): import ... from '...' | import '...' | import "..."
+function quotedImportContext(
+  line: string,
+  caretInLine: number,
+  lineStart: number
+): ImportContext | null {
+  const quoteRegex = /'([^'\n]*)'|"([^"\n]*)"/g;
+  for (const match of line.matchAll(quoteRegex)) {
+    const contentStart = match.index + 1;
+    const contentEnd = match.index + match[0].length - 1;
+    if (!isBetween(caretInLine, contentStart, contentEnd)) continue;
+    if (!/\bimport\b/.test(line.slice(0, match.index))) continue;
+    const token = line.slice(contentStart, caretInLine);
+    return { token, start: lineStart + contentStart, end: lineStart + contentEnd };
+  }
+  return null;
+}
+
+// Unterminated quote while typing: opening quote before caret, no close yet.
+function unterminatedImportContext(
+  line: string,
+  caretInLine: number,
+  lineStart: number
+): ImportContext | null {
+  if (!/\bimport\b/.test(line.slice(0, caretInLine))) return null;
+  const openIdx = Math.max(
+    line.lastIndexOf("'", caretInLine - 1),
+    line.lastIndexOf('"', caretInLine - 1)
+  );
+  if (openIdx < 0) return null;
+  const quote = line[openIdx];
+  if (line.slice(openIdx + 1).includes(quote)) return null;
+  const token = line.slice(openIdx + 1, caretInLine);
+  return { token, start: lineStart + openIdx + 1, end: lineStart + line.length };
+}
+
+function isImportPathCharAt(line: string, index: number): boolean {
+  return index < line.length && /[A-Za-z0-9_.]/.test(line.charAt(index));
+}
+
+// Python: from X import ... | import X  (token is word/dots up to caret, extend to word end)
+function pythonImportContext(
+  line: string,
+  caretInLine: number,
+  lineStart: number
+): ImportContext | null {
+  const prefix = line.slice(0, caretInLine);
+  const pyMatch = /(?:^|\s)(?:from|import)\s+([A-Za-z0-9_.]*)$/.exec(prefix);
+  if (!pyMatch) return null;
+  const token = pyMatch[1] ?? '';
+  const tokenStartInLine = caretInLine - token.length;
+  let tokenEndInLine = caretInLine;
+  while (isImportPathCharAt(line, tokenEndInLine)) tokenEndInLine++;
+  return {
+    token,
+    start: lineStart + tokenStartInLine,
+    end: lineStart + tokenEndInLine,
+  };
+}
+
 export function detectImportContext(value: string, caret: number): ImportContext | null {
   const clamped = Math.max(0, Math.min(caret, value.length));
   const lineStart = value.lastIndexOf('\n', clamped - 1) + 1;
@@ -11,53 +75,34 @@ export function detectImportContext(value: string, caret: number): ImportContext
   if (lineEnd === -1) lineEnd = value.length;
   const line = value.slice(lineStart, lineEnd);
   const caretInLine = clamped - lineStart;
+  return (
+    quotedImportContext(line, caretInLine, lineStart) ??
+    unterminatedImportContext(line, caretInLine, lineStart) ??
+    pythonImportContext(line, caretInLine, lineStart)
+  );
+}
 
-  // Quoted import (TS/Go): import ... from '...' | import '...' | import "..."
-  const quoteRegex = /'([^'\n]*)'|"([^"\n]*)"/g;
-  let m: RegExpExecArray | null;
-  while ((m = quoteRegex.exec(line)) !== null) {
-    const full = m[0];
-    const contentStart = m.index + 1;
-    const contentEnd = m.index + full.length - 1;
-    if (caretInLine >= contentStart && caretInLine <= contentEnd) {
-      const before = line.slice(0, m.index);
-      if (!/\bimport\b/.test(before)) continue;
-      const token = line.slice(contentStart, caretInLine);
-      return { token, start: lineStart + contentStart, end: lineStart + contentEnd };
-    }
-  }
-  // Unterminated quote while typing: opening quote before caret, no close yet.
-  if (/\bimport\b/.test(line.slice(0, caretInLine))) {
-    const openIdx = Math.max(line.lastIndexOf("'", caretInLine - 1), line.lastIndexOf('"', caretInLine - 1));
-    if (openIdx >= 0) {
-      const quote = line[openIdx];
-      const afterOpen = line.slice(openIdx + 1);
-      if (!afterOpen.includes(quote)) {
-        const token = line.slice(openIdx + 1, caretInLine);
-        return { token, start: lineStart + openIdx + 1, end: lineStart + line.length };
-      }
-    }
-  }
+// An empty normalized token matches every path: every string includes ''.
+function importPathMatchesToken(
+  lowerPath: string,
+  lowerNormalized: string,
+  lowerLastSeg: string
+): boolean {
+  return (
+    lowerPath.includes(lowerNormalized) ||
+    (lowerLastSeg.length > 0 && lowerPath.includes(lowerLastSeg))
+  );
+}
 
-  // Python: from X import ... | import X  (token is word/dots up to caret, extend to word end)
-  const prefix = line.slice(0, caretInLine);
-  const pyMatch = /(?:^|\s)(?:from|import)\s+([A-Za-z0-9_.]*)$/.exec(prefix);
-  if (pyMatch) {
-    const token = pyMatch[1] ?? '';
-    const tokenStartInLine = caretInLine - token.length;
-    let tokenEndInLine = caretInLine;
-    while (
-      tokenEndInLine < line.length &&
-      /[A-Za-z0-9_.]/.test(line.charAt(tokenEndInLine))
-    )
-      tokenEndInLine++;
-    return {
-      token,
-      start: lineStart + tokenStartInLine,
-      end: lineStart + tokenEndInLine,
-    };
-  }
-  return null;
+function importPathRank(
+  lowerPath: string,
+  lowerNormalized: string,
+  lowerLastSeg: string,
+  canBePrefix: boolean
+): number {
+  const lowerBaseName = lowerPath.slice(lowerPath.lastIndexOf('/') + 1);
+  const isPrefix = lowerPath.startsWith(lowerNormalized) || lowerBaseName.startsWith(lowerLastSeg);
+  return canBePrefix && isPrefix ? 0 : 1;
 }
 
 export function suggestImportPaths(
@@ -67,22 +112,15 @@ export function suggestImportPaths(
 ): string[] {
   const normalized = token.replace(/^\.\//, '');
   const lastSeg = normalized.split('/').pop() ?? normalized;
+  const lowerNormalized = normalized.toLowerCase();
+  const lowerLastSeg = lastSeg.toLowerCase();
   const candidates = sketchFiles.filter((p) => p !== currentPath);
   const scored = candidates
-    .filter((p) => {
-      if (!normalized) return true;
-      const lowerPath = p.toLowerCase();
-      return (
-        lowerPath.includes(normalized.toLowerCase()) ||
-        (lastSeg.length > 0 && lowerPath.includes(lastSeg.toLowerCase()))
-      );
-    })
-    .map((p) => {
-      const isPrefix =
-        p.toLowerCase().startsWith(normalized.toLowerCase()) ||
-        (p.split('/').pop() ?? '').toLowerCase().startsWith(lastSeg.toLowerCase());
-      return { p, rank: normalized && isPrefix ? 0 : 1 };
-    })
+    .filter((p) => importPathMatchesToken(p.toLowerCase(), lowerNormalized, lowerLastSeg))
+    .map((p) => ({
+      p,
+      rank: importPathRank(p.toLowerCase(), lowerNormalized, lowerLastSeg, normalized.length > 0),
+    }))
     .sort((a, b) => a.rank - b.rank || a.p.localeCompare(b.p));
   return scored.slice(0, 5).map((s) => s.p);
 }
