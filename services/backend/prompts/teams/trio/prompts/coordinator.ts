@@ -7,8 +7,6 @@
  * builder edge is allowed to skip the coordinator.
  */
 
-import { isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
-
 import { getTrioSharedThreadLine } from './shared-thread';
 import { buildCmdHelper, getCliInvocation } from '../../../cli/command-surface';
 import { getDocumentReadGuidance } from '../../../cli/document/guidance';
@@ -27,18 +25,9 @@ import {
 } from '../../../native/session-continuity';
 import type { PlannerGuidanceParams } from '../../../types/cli';
 import { getEntryPointCoordinationGates } from '../../entry-point-coordination-gates';
+import { getSpecialistTeamCompositionLine } from '../../specialist-team-composition';
 
 const TRIO_TEAM_CONFIG = { hasBuilder: true } as const;
-
-/** Team composition line for the trio — not the duo `getTeamCompositionSection`. */
-function getTrioTeamCompositionLine(members: string[]): string {
-  const specialists = members
-    .filter((role) => isEphemeralAgentRole(role))
-    .map((role) => `\`${role}\``)
-    .join(', ');
-
-  return `**Team composition:** Trio team — you coordinate \`specifier\` (who briefs \`builder\` once per package) and the optional specialists: ${specialists || 'none'}.`;
-}
 
 function getCoordinatorOperatingModel(nativeIntegration?: boolean): string {
   const delegationNote = nativeIntegration
@@ -120,7 +109,10 @@ ${getEntryPointCoordinationGates({ entryPointRole: 'coordinator', implementation
 ${getDocumentReadGuidance({ cli, chatroomId })}
 - **Only you can hand off to \`user\`**
 
-${getTrioTeamCompositionLine(members)}
+${getSpecialistTeamCompositionLine(
+  members,
+  'Trio team — you coordinate `specifier` (who briefs `builder` once per package) and the optional specialists'
+)}
 
 ${AGENT_PRESENCE_NOTE}
 
