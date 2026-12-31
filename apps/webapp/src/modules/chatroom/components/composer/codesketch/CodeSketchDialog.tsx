@@ -1,7 +1,7 @@
 'use client';
 
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { CodeSketchDraftList } from './CodeSketchDraftList';
 import { CodeSketchEditor, type CodeSketchAttachDraft } from './CodeSketchEditor';
@@ -19,6 +19,16 @@ export function CodeSketchDialog({ open, onOpenChange, onAttach }: CodeSketchDia
   const [openedDraftId, setOpenedDraftId] = useState<Id<'chatroom_codesketchDrafts'> | null>(null);
   const [attachError, setAttachError] = useState<string | null>(null);
   const requestDismissRef = useRef<() => void>(() => onOpenChange(false));
+
+  // Closing the dialog for any reason returns the next open to the draft list.
+  // The editor dismiss flow decides when a close may happen; this only resets after `open` is false.
+  useEffect(() => {
+    if (open) return;
+    setScreen('list');
+    setOpenedDraftId(null);
+    setAttachError(null);
+    requestDismissRef.current = () => onOpenChange(false);
+  }, [open, onOpenChange]);
 
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {

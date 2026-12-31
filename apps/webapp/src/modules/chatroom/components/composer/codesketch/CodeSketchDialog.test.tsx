@@ -4,7 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CodeSketchDialog } from './CodeSketchDialog';
 
-type DraftRow = { _id: string; name: string; fileCount: number; contentChars: number; updatedAt: number };
+type DraftRow = {
+  _id: string;
+  name: string;
+  fileCount: number;
+  contentChars: number;
+  updatedAt: number;
+};
 type DraftData = {
   _id: string;
   name: string;
@@ -62,8 +68,8 @@ function emptyDraft(id: string, name = 'Untitled Codesketch'): DraftData {
 
 function renderDialog(onAttach = vi.fn(() => true)) {
   const onOpenChange = vi.fn();
-  render(<CodeSketchDialog open onOpenChange={onOpenChange} onAttach={onAttach} />);
-  return { onOpenChange, onAttach };
+  const utils = render(<CodeSketchDialog open onOpenChange={onOpenChange} onAttach={onAttach} />);
+  return { ...utils, onOpenChange, onAttach };
 }
 
 describe('CodeSketchDialog', () => {
@@ -101,7 +107,11 @@ describe('CodeSketchDialog', () => {
     expect(nameInput).toBeInTheDocument();
 
     // Zero files: attach disabled
-    expect(screen.getAllByRole('button', { name: 'Attach to chat' }).every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+    expect(
+      screen
+        .getAllByRole('button', { name: 'Attach to chat' })
+        .every((b) => (b as HTMLButtonElement).disabled)
+    ).toBe(true);
 
     // Create a file via desktop tree (first New file button)
     const newFileButtons = screen.getAllByRole('button', { name: /New file/ });
@@ -115,9 +125,7 @@ describe('CodeSketchDialog', () => {
     const attachButtons = screen.getAllByRole('button', { name: 'Attach to chat' });
     await userEvent.click(attachButtons[0]!);
     await waitFor(() => expect(onAttach).toHaveBeenCalled());
-    expect(onAttach).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'd1', fileCount: 1 })
-    );
+    expect(onAttach).toHaveBeenCalledWith(expect.objectContaining({ id: 'd1', fileCount: 1 }));
     expect(mocks.writeDraft).toHaveBeenCalled();
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
@@ -141,6 +149,20 @@ describe('CodeSketchDialog', () => {
     expect((editor as HTMLTextAreaElement).value).toBe('typed text');
   }, 8000);
 
+  it('reopen after viewing a draft lands on the draft list', async () => {
+    const { rerender, onOpenChange } = renderDialog();
+    await userEvent.click(await screen.findByRole('button', { name: /New sketch/ }));
+    expect(await screen.findByLabelText('Sketch name')).toBeInTheDocument();
+
+    rerender(
+      <CodeSketchDialog open={false} onOpenChange={onOpenChange} onAttach={vi.fn(() => true)} />
+    );
+    rerender(<CodeSketchDialog open onOpenChange={onOpenChange} onAttach={vi.fn(() => true)} />);
+
+    expect(await screen.findByText('Your Codesketch drafts')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Sketch name')).not.toBeInTheDocument();
+  });
+
   it('opens an existing draft from the list', async () => {
     mocks.drafts = [
       { _id: 'd1', name: 'Auth redesign', fileCount: 2, contentChars: 42, updatedAt: 1 },
@@ -149,7 +171,7 @@ describe('CodeSketchDialog', () => {
       _id: 'd1',
       name: 'Auth redesign',
       entries: [
-        { kind: 'file', path: 'src/auth/login.ts', content: 'import { x } from \'./se\';' },
+        { kind: 'file', path: 'src/auth/login.ts', content: "import { x } from './se';" },
         { kind: 'file', path: 'src/auth/session.ts', content: 'export const TTL = 60;' },
       ],
       fileCount: 2,
