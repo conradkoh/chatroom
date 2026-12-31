@@ -318,7 +318,10 @@ describe('AgentPanel model presets', () => {
   });
 
   it('seeds the update-from-current editor from the current configuration and the pencil from the preset', async () => {
-    mocks.list = listResult({ activePreset: { ...PRESET, modified: true } });
+    mocks.list = listResult({
+      presets: [PRESET, { presetId: 'preset-fast', name: 'Fast' }],
+      activePreset: { ...PRESET, modified: true },
+    });
     mocks.seeds = {
       machineId: 'machine-1',
       preset: { presetId: 'preset-deep', name: 'Deep work', updatedAt: 9 },
@@ -348,7 +351,11 @@ describe('AgentPanel model presets', () => {
     render(<AgentPanel {...baseProps} />);
 
     await userEvent.click(screen.getByTestId('preset-trigger'));
-    await userEvent.click(await screen.findByTestId('preset-update-from-current-Deep work'));
+    const updateButton = await screen.findByTestId('preset-update-from-current-Deep work');
+    // The save action appears only on the active preset row.
+    expect(screen.queryByTestId('preset-update-from-current-Fast')).toBeNull();
+    expect(updateButton.querySelector('svg')).toHaveClass('lucide-save');
+    await userEvent.click(updateButton);
     await waitFor(() =>
       expect(mocks.seedsArgs).toMatchObject({ presetId: 'preset-deep', seedFromCurrent: true })
     );
