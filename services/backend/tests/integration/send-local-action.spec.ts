@@ -65,7 +65,7 @@ describe('sendLocalAction reveal-in-finder', () => {
         workingDir: '/tmp/test',
         filePath: '../secret',
       })
-    ).rejects.toThrow();
+    ).rejects.toThrow('Invalid file path: path traversal not allowed');
   });
 
   test('rejects absolute filePath', async () => {
@@ -79,7 +79,7 @@ describe('sendLocalAction reveal-in-finder', () => {
         workingDir: '/tmp/test',
         filePath: '/etc/passwd',
       })
-    ).rejects.toThrow();
+    ).rejects.toThrow('Invalid file path: absolute paths not allowed');
   });
 
   test('accepts open-finder without filePath', async () => {
