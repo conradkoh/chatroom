@@ -72,6 +72,30 @@ function renderDialog(onAttach = vi.fn(() => true)) {
   return { ...utils, onOpenChange, onAttach };
 }
 
+function seedDraft(name = 'Auth redesign') {
+  mocks.drafts = [{ _id: 'd1', name, fileCount: 1, contentChars: 1, updatedAt: 1 }];
+  mocks.draftById['d1'] = {
+    _id: 'd1',
+    name,
+    entries: [{ kind: 'file', path: 'a.ts', content: 'x' }],
+    fileCount: 1,
+    contentChars: 1,
+    updatedAt: 1,
+  };
+}
+
+async function openDraftEditor(name = 'Auth redesign') {
+  seedDraft(name);
+  renderDialog();
+  await userEvent.click(await screen.findByRole('button', { name: 'Open' }));
+  return screen.findByRole('button', { name: 'Edit sketch name' });
+}
+
+async function startNameEdit() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit sketch name' }));
+  return (await screen.findByLabelText('Sketch name')) as HTMLInputElement;
+}
+
 describe('CodeSketchDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -102,9 +126,10 @@ describe('CodeSketchDialog', () => {
   it('creates a sketch, creates a file, attaches without sending', async () => {
     const { onAttach, onOpenChange } = renderDialog();
     await userEvent.click(await screen.findByRole('button', { name: /New sketch/ }));
-    // Editor opens for d1
-    const nameInput = await screen.findByLabelText('Sketch name');
-    expect(nameInput).toBeInTheDocument();
+    // Editor opens for d1 with the name as a display title, not an input
+    expect(await screen.findByText('Untitled Codesketch')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit sketch name' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Sketch name')).not.toBeInTheDocument();
 
     // Zero files: attach disabled
     expect(
@@ -134,7 +159,7 @@ describe('CodeSketchDialog', () => {
     mocks.writeDraft.mockRejectedValue(new Error('network down'));
     renderDialog();
     await userEvent.click(await screen.findByRole('button', { name: /New sketch/ }));
-    await screen.findByLabelText('Sketch name');
+    await screen.findByRole('button', { name: 'Edit sketch name' });
     const newFileButtons = await screen.findAllByRole('button', { name: /New file/ });
     await userEvent.click(newFileButtons[0]!);
     const createInput = await screen.findByLabelText('New file name');
@@ -152,7 +177,7 @@ describe('CodeSketchDialog', () => {
   it('reopen after viewing a draft lands on the draft list', async () => {
     const { rerender, onOpenChange } = renderDialog();
     await userEvent.click(await screen.findByRole('button', { name: /New sketch/ }));
-    expect(await screen.findByLabelText('Sketch name')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Edit sketch name' })).toBeInTheDocument();
 
     rerender(
       <CodeSketchDialog open={false} onOpenChange={onOpenChange} onAttach={vi.fn(() => true)} />
@@ -189,7 +214,8 @@ describe('CodeSketchDialog', () => {
     };
     renderDialog();
     await userEvent.click(await screen.findByText('Auth redesign'));
-    expect(await screen.findByLabelText('Sketch name')).toBeInTheDocument();
+    expect(await screen.findByText('Auth redesign')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit sketch name' })).toBeInTheDocument();
   });
 
   it('Copy does not open the row draft, and a busy row does not open', async () => {
@@ -236,45 +262,108 @@ describe('CodeSketchDialog', () => {
     expect(screen.queryByLabelText('Sketch name')).not.toBeInTheDocument();
   });
 
-  it('renames from the sketch-name input through the draft save path', async () => {
-    mocks.drafts = [
-      { _id: 'd1', name: 'Auth redesign', fileCount: 1, contentChars: 1, updatedAt: 1 },
-    ];
-    mocks.draftById['d1'] = {
-      _id: 'd1',
-      name: 'Auth redesign',
-      entries: [{ kind: 'file', path: 'a.ts', content: 'x' }],
-      fileCount: 1,
-      contentChars: 1,
-      updatedAt: 1,
-    };
-    renderDialog();
-    await userEvent.click(await screen.findByRole('button', { name: 'Open' }));
-    const nameInput = await screen.findByLabelText('Sketch name');
-    const affordance = nameInput.parentElement;
-    expect(affordance?.className).toContain('hover:border-chatroom-border');
-    expect(affordance?.className).toContain('focus-within:border-chatroom-border');
-    expect(affordance?.querySelector('svg')).not.toBeNull();
+  it('shows the sketch name as a title with an edit affordance and no persistent input', async () => {
+    await openDraftEditor();
+    expect(screen.getByText('Auth redesign')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit sketch name' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Sketch name')).not.toBeInTheDocument();
+  });
 
-    fireEvent.change(nameInput, { target: { value: '' } });
-    expect(
-      await screen.findByText('Enter a sketch name before you attach this sketch.')
-    ).toBeInTheDocument();
-    expect(
-      screen
-        .getAllByRole('button', { name: 'Attach to chat' })
-        .every((b) => (b as HTMLButtonElement).disabled)
-    ).toBe(true);
+  it('opening edit focuses the input and selects the current name text', async () => {
+    await openDraftEditor();
+    const nameInput = await startNameEdit();
+    expect(nameInput.value).toBe('Auth redesign');
+    expect(document.activeElement).toBe(nameInput);
+    expect(nameInput.selectionStart).toBe(0);
+    expect(nameInput.selectionEnd).toBe('Auth redesign'.length);
+    expect(screen.getByTitle('Save name')).toBeInTheDocument();
+    expect(screen.getByTitle('Cancel')).toBeInTheDocument();
+  });
 
-    fireEvent.change(nameInput, { target: { value: 'Renamed sketch' } });
-    await waitFor(
-      () =>
-        expect(mocks.writeDraft).toHaveBeenCalledWith(
-          expect.objectContaining({ name: 'Renamed sketch' })
-        ),
-      { timeout: 3000 }
+  it('Enter commits the trimmed name through the draft save path and closes editing', async () => {
+    await openDraftEditor();
+    const nameInput = await startNameEdit();
+    fireEvent.change(nameInput, { target: { value: '  Renamed sketch  ' } });
+    fireEvent.keyDown(nameInput, { key: 'Enter' });
+    await waitFor(() =>
+      expect(mocks.writeDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ draftId: 'd1', name: 'Renamed sketch' })
+      )
     );
-  }, 8000);
+    expect(await screen.findByText('Renamed sketch')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Sketch name')).not.toBeInTheDocument();
+  });
+
+  it('Escape cancels without saving and restores the display title', async () => {
+    await openDraftEditor();
+    const nameInput = await startNameEdit();
+    fireEvent.change(nameInput, { target: { value: 'Discarded name' } });
+    fireEvent.keyDown(nameInput, { key: 'Escape' });
+    expect(screen.queryByLabelText('Sketch name')).not.toBeInTheDocument();
+    expect(screen.getByText('Auth redesign')).toBeInTheDocument();
+    expect(mocks.writeDraft).not.toHaveBeenCalled();
+  });
+
+  it('the save button commits the edited name', async () => {
+    await openDraftEditor();
+    const nameInput = await startNameEdit();
+    fireEvent.change(nameInput, { target: { value: 'Saved by button' } });
+    await userEvent.click(screen.getByTitle('Save name'));
+    await waitFor(() =>
+      expect(mocks.writeDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ draftId: 'd1', name: 'Saved by button' })
+      )
+    );
+    expect(await screen.findByText('Saved by button')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Sketch name')).not.toBeInTheDocument();
+  });
+
+  it('the cancel button discards the edited name without saving', async () => {
+    await openDraftEditor();
+    const nameInput = await startNameEdit();
+    fireEvent.change(nameInput, { target: { value: 'Discarded name' } });
+    await userEvent.click(screen.getByTitle('Cancel'));
+    expect(screen.queryByLabelText('Sketch name')).not.toBeInTheDocument();
+    expect(screen.getByText('Auth redesign')).toBeInTheDocument();
+    expect(mocks.writeDraft).not.toHaveBeenCalled();
+  });
+
+  it('an invalid name keeps editing open with an inline error and does not commit', async () => {
+    await openDraftEditor();
+    const nameInput = await startNameEdit();
+    fireEvent.change(nameInput, { target: { value: '   ' } });
+    fireEvent.keyDown(nameInput, { key: 'Enter' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a sketch name.');
+    expect(screen.getByLabelText('Sketch name')).toBeInTheDocument();
+    expect(mocks.writeDraft).not.toHaveBeenCalled();
+    // The committed draft name is untouched, so attach gating stays honest.
+    fireEvent.keyDown(nameInput, { key: 'Escape' });
+    expect(screen.getByText('Auth redesign')).toBeInTheDocument();
+    expect(mocks.writeDraft).not.toHaveBeenCalled();
+  });
+
+  it('a rename shows in the draft list after reopening through the mocked save', async () => {
+    mocks.writeDraft.mockImplementation(async (args: { name: string }) => {
+      const stored = mocks.draftById['d1'];
+      if (stored) stored.name = args.name;
+      const row = mocks.drafts?.find((r) => r._id === 'd1');
+      if (row) row.name = args.name;
+      return { updatedAt: 2, fileCount: 1, contentChars: 1 };
+    });
+    await openDraftEditor();
+    const nameInput = await startNameEdit();
+    fireEvent.change(nameInput, { target: { value: 'Renamed sketch' } });
+    fireEvent.keyDown(nameInput, { key: 'Enter' });
+    expect(await screen.findByText('Renamed sketch')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /Back to drafts/ }));
+    expect(await screen.findByText('Renamed sketch')).toBeInTheDocument();
+    expect(screen.queryByText('Auth redesign')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open' }));
+    expect(await screen.findByText('Renamed sketch')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit sketch name' })).toBeInTheDocument();
+  });
 
   it('opens an existing draft from the list', async () => {
     mocks.drafts = [
@@ -293,8 +382,10 @@ describe('CodeSketchDialog', () => {
     };
     renderDialog();
     await userEvent.click(await screen.findByRole('button', { name: 'Open' }));
-    const nameInput = await screen.findByLabelText('Sketch name');
-    expect((nameInput as HTMLInputElement).value).toBe('Auth redesign');
+    expect(await screen.findByText('Auth redesign')).toBeInTheDocument();
+    const nameInput = await startNameEdit();
+    expect(nameInput.value).toBe('Auth redesign');
+    fireEvent.keyDown(nameInput, { key: 'Escape' });
     expect(await screen.findByLabelText(/Edit src\/auth\/login\.ts/)).toBeInTheDocument();
   });
 });
