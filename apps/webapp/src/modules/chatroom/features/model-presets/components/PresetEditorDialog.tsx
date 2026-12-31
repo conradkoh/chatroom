@@ -299,7 +299,7 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
               remoteRows.length === 0
             }
             data-testid="preset-editor-apply-team"
-            className="shrink-0 sm:self-center"
+            className="shrink-0"
           >
             Apply to team
           </Button>
