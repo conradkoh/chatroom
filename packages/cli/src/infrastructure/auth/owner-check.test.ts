@@ -86,7 +86,7 @@ describe('formatOwnerMismatchLines', () => {
     ]);
   });
 
-  it('treats an empty user name as a user name', () => {
+  it('names only the actual owner ID when the user name is empty', () => {
     expect(
       formatOwnerMismatchLines({
         expectedUserId: 'user-1',
@@ -96,6 +96,20 @@ describe('formatOwnerMismatchLines', () => {
     ).toEqual([
       '❌ Credential owner mismatch',
       '   Backend credential owner: user-2',
+      '   Expected owner: user-1',
+    ]);
+  });
+
+  it('strips terminal escape sequences from every printed value', () => {
+    expect(
+      formatOwnerMismatchLines({
+        expectedUserId: 'user-1\u001B[31m',
+        actualUserId: 'user-2\u0007',
+        actualUserName: '\u001B]8;;https://evil.example\u0007Bob\u001B]8;;\u0007',
+      })
+    ).toEqual([
+      '❌ Credential owner mismatch',
+      '   Backend credential owner: user-2 (Bob)',
       '   Expected owner: user-1',
     ]);
   });

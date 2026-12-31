@@ -10,6 +10,7 @@
 import type { FunctionReturnType } from 'convex/server';
 
 import type { api } from '../../api.js';
+import { sanitizeForTerminal } from '../../utils/terminal-safety.js';
 
 /** The backend answer from `api.cliAuth.validateSession`. */
 export type SessionValidation = FunctionReturnType<typeof api.cliAuth.validateSession>;
@@ -44,17 +45,28 @@ export function checkSessionOwner(
   return { ok: true, userId: validation.userId, userName: validation.userName };
 }
 
-export function formatOwnerMismatchLines(mismatch: {
-  expectedUserId: string;
-  actualUserId: string;
-  actualUserName?: string | undefined;
-}): string[] {
+/** The mismatch facts that `formatOwnerMismatchLines` prints. */
+type OwnerMismatchDetails = {
+  readonly expectedUserId: string;
+  readonly actualUserId: string;
+  readonly actualUserName?: string | undefined;
+};
+
+/**
+ * Format the mismatch lines for the terminal.
+ *
+ * The backend supplies the actual user ID and user name, and the user
+ * supplies the expected ID. Sanitize every value here, so no caller can
+ * print raw terminal escape sequences from either source.
+ */
+export function formatOwnerMismatchLines(mismatch: OwnerMismatchDetails): string[] {
+  const actualUserId = sanitizeForTerminal(mismatch.actualUserId);
   const actual = mismatch.actualUserName
-    ? `${mismatch.actualUserId} (${mismatch.actualUserName})`
-    : mismatch.actualUserId;
+    ? `${actualUserId} (${sanitizeForTerminal(mismatch.actualUserName)})`
+    : actualUserId;
   return [
     '❌ Credential owner mismatch',
     `   Backend credential owner: ${actual}`,
-    `   Expected owner: ${mismatch.expectedUserId}`,
+    `   Expected owner: ${sanitizeForTerminal(mismatch.expectedUserId)}`,
   ];
 }
