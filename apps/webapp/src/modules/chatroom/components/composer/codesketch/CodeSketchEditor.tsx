@@ -113,6 +113,7 @@ export function CodeSketchEditor({
     setEditedName,
     isPending: isNamePending,
     nameError,
+    isEditedNameInvalid,
     handleStartEdit,
     handleCancel,
     handleSave,
@@ -273,6 +274,7 @@ export function CodeSketchEditor({
                 onCancel={handleCancel}
                 onSave={() => void handleSave()}
                 isPending={isNamePending}
+                isSaveDisabled={isEditedNameInvalid}
                 placeholder="Enter name..."
                 editButtonTitle="Edit codesketch name"
                 saveButtonTitle="Save name"

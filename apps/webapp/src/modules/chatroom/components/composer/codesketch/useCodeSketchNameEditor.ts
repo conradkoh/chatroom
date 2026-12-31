@@ -27,40 +27,49 @@ function nameErrorMessage(reason: CodeSketchInvalidReason): string {
 /**
  * Mirrors useChatroomTitleEditor for the codesketch draft model.
  * The edited value stays local until save. Save commits the trimmed value
- * through setName and flushes it. An invalid name keeps editing open with
- * an inline error instead of committing or closing silently.
+ * through setName and flushes it. While editing, the validation error is
+ * derived from the trimmed edited value on every render, so it appears on
+ * the keystroke that turns the value invalid and clears on the keystroke
+ * that returns it to valid. An invalid name keeps editing open; the save
+ * handler re-validates as a guard so Enter commits nothing while invalid.
+ * A failed flush is separate state: typing clears it, and only an explicit
+ * save retries the write.
  */
 export function useCodeSketchNameEditor({ name, setName, flush }: UseCodeSketchNameEditorParams) {
   const [isEditing, setIsEditing] = useState(false);
   const [editedName, setEditedNameState] = useState('');
   const [isPending, setIsPending] = useState(false);
-  const [nameError, setNameError] = useState<string | null>(null);
+  const [flushError, setFlushError] = useState<string | null>(null);
+
+  const validation = validateCodeSketchName(editedName);
+  const validationError = isEditing && !validation.ok ? nameErrorMessage(validation.reason) : null;
+  const isEditedNameInvalid = validationError !== null;
+  const nameError = validationError ?? flushError;
 
   const setEditedName = useCallback((value: string) => {
     setEditedNameState(value);
-    setNameError(null);
+    setFlushError(null);
   }, []);
 
   const handleStartEdit = useCallback(() => {
     setEditedNameState(name);
-    setNameError(null);
+    setFlushError(null);
     setIsEditing(true);
   }, [name]);
 
   const handleCancel = useCallback(() => {
     setIsEditing(false);
     setEditedNameState('');
-    setNameError(null);
+    setFlushError(null);
   }, []);
 
   const handleSave = useCallback(async () => {
     const trimmed = editedName.trim();
-    const validation = validateCodeSketchName(trimmed);
-    if (!validation.ok) {
-      setNameError(nameErrorMessage(validation.reason));
+    const saveValidation = validateCodeSketchName(trimmed);
+    if (!saveValidation.ok) {
       return;
     }
-    setNameError(null);
+    setFlushError(null);
     if (trimmed === name) {
       setIsEditing(false);
       return;
@@ -72,7 +81,7 @@ export function useCodeSketchNameEditor({ name, setName, flush }: UseCodeSketchN
       if (flushed) {
         setIsEditing(false);
       } else {
-        setNameError('Could not save the new name. Try again.');
+        setFlushError('Could not save the new name. Try again.');
       }
     } finally {
       setIsPending(false);
@@ -85,6 +94,7 @@ export function useCodeSketchNameEditor({ name, setName, flush }: UseCodeSketchN
     setEditedName,
     isPending,
     nameError,
+    isEditedNameInvalid,
     handleStartEdit,
     handleCancel,
     handleSave,

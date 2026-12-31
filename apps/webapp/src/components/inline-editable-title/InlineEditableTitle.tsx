@@ -20,6 +20,8 @@ export interface InlineEditableTitleProps {
   onCancel: () => void;
   onSave: () => void;
   isPending?: boolean;
+  /** Opt-in save disable while editing (e.g. realtime validation). Default false. */
+  isSaveDisabled?: boolean;
   inputRef?: Ref<HTMLInputElement>;
   maxLength?: number;
   placeholder?: string;
@@ -47,6 +49,7 @@ export function InlineEditableTitle({
   onCancel,
   onSave,
   isPending = false,
+  isSaveDisabled = false,
   inputRef,
   maxLength,
   placeholder,
@@ -78,6 +81,7 @@ export function InlineEditableTitle({
         onCancel={onCancel}
         onSave={onSave}
         isPending={isPending}
+        isSaveDisabled={isSaveDisabled}
         inputRef={inputRef}
         maxLength={maxLength}
         placeholder={placeholder}
