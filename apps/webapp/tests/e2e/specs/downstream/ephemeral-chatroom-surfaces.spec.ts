@@ -2518,6 +2518,9 @@ test.describe(
 
       const twentyLines = Array.from({ length: 20 }, (_, index) => `line ${index + 1}`).join('\n');
       await textarea.fill(twentyLines);
+      // Wait for the autosize effect to apply the 160px cap before measuring.
+      // A one-shot evaluate can run before that effect and read a stale height.
+      await expect(textarea).toHaveCSS('height', '160px');
 
       const geometry = await textarea.evaluate((element) => {
         const wrapper = element.parentElement;
@@ -2540,13 +2543,13 @@ test.describe(
 
       // Wheel scrolling over the visible textarea moves its lines.
       const box = await textarea.boundingBox();
-      expect(box).not.toBeNull();
+      if (!box) throw new Error('Textarea bounding box not found');
       await textarea.evaluate((element) => {
         element.scrollTop = element.scrollHeight;
       });
       const scrollTopAtBottom = await textarea.evaluate((element) => element.scrollTop);
       expect(scrollTopAtBottom).toBeGreaterThan(0);
-      await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.wheel(0, -600);
       await expect
         .poll(() => textarea.evaluate((element) => element.scrollTop))
