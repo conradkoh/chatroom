@@ -49,6 +49,33 @@ export function computeNextRunAt(
   }
 }
 
+/** Schedule fields as stored on a prompt row and as sent by create or update. */
+export interface ScheduledPromptScheduleFields {
+  scheduleKind: 'interval' | 'daily' | 'once';
+  intervalMinutes?: number | undefined;
+  hourUTC?: number | undefined;
+  minuteUTC?: number | undefined;
+  runAt?: number | undefined;
+}
+
+/** Build the schedule a prompt fires on. Absent numbers read as 0, matching the existing writer. Moved unchanged from scheduledPrompts.ts; its branches are the three schedule kinds. */
+// fallow-ignore-next-line complexity
+export function toScheduledPromptSchedule(
+  fields: ScheduledPromptScheduleFields
+): ScheduledPromptSchedule {
+  if (fields.scheduleKind === 'interval') {
+    return { scheduleKind: 'interval', intervalMinutes: fields.intervalMinutes ?? 0 };
+  }
+  if (fields.scheduleKind === 'daily') {
+    return {
+      scheduleKind: 'daily',
+      hourUTC: fields.hourUTC ?? 0,
+      minuteUTC: fields.minuteUTC ?? 0,
+    };
+  }
+  return { scheduleKind: 'once', runAt: fields.runAt ?? 0 };
+}
+
 /** Ceil a timestamp to the next whole-minute boundary (UTC). Exact minute boundaries are unchanged. */
 export function ceilToNextMinute(ms: number): number {
   return Math.ceil(ms / 60_000) * 60_000;

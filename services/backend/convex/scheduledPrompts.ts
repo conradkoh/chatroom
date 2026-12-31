@@ -19,7 +19,8 @@ import { normalizePersistedTaskEnvelope, taskEnvelopeV1Validator } from './lib/t
 import {
   computeNextRunAt,
   computeNextRunAtForEnable,
-  type ScheduledPromptSchedule,
+  toScheduledPromptSchedule,
+  type ScheduledPromptScheduleFields,
 } from '../src/domain/usecase/chatroom/compute-next-run-at';
 import { sendAutomatedUserMessage } from '../src/domain/usecase/chatroom/send-automated-user-message';
 
@@ -97,14 +98,6 @@ function effectiveEnvelope(row: Doc<'chatroom_scheduledPrompts'>): TaskEnvelopeV
 
 const scheduleKindValidator = v.union(v.literal('interval'), v.literal('daily'), v.literal('once'));
 
-type ScheduleInput = {
-  scheduleKind: Infer<typeof scheduleKindValidator>;
-  intervalMinutes?: number | undefined;
-  hourUTC?: number | undefined;
-  minuteUTC?: number | undefined;
-  runAt?: number | undefined;
-};
-
 /** Fields an update may change on a schedule. Absent means "keep current". */
 type ScheduleUpdateInput = {
   scheduleKind?: Infer<typeof scheduleKindValidator> | undefined;
@@ -161,7 +154,7 @@ function assertValidPromptContent(trimmed: string): void {
   }
 }
 
-function validateSchedule(args: ScheduleInput, nowMs: number): void {
+function validateSchedule(args: ScheduledPromptScheduleFields, nowMs: number): void {
   switch (args.scheduleKind) {
     case 'interval':
       return assertValidInterval(args.intervalMinutes);
@@ -174,23 +167,6 @@ function validateSchedule(args: ScheduleInput, nowMs: number): void {
       throw new Error(`Unknown scheduleKind ${String(never)}`);
     }
   }
-}
-
-function toScheduleRow(args: ScheduleInput): ScheduledPromptSchedule {
-  if (args.scheduleKind === 'interval') {
-    return {
-      scheduleKind: 'interval',
-      intervalMinutes: args.intervalMinutes ?? 0,
-    };
-  }
-  if (args.scheduleKind === 'daily') {
-    return {
-      scheduleKind: 'daily',
-      hourUTC: args.hourUTC ?? 0,
-      minuteUTC: args.minuteUTC ?? 0,
-    };
-  }
-  return { scheduleKind: 'once', runAt: args.runAt ?? 0 };
 }
 
 /**
@@ -236,14 +212,14 @@ function buildRecurringSchedulePatch(
   scheduleKind: 'interval' | 'daily',
   now: number
 ): Record<string, unknown> {
-  const scheduleInput: ScheduleInput = {
+  const scheduleInput: ScheduledPromptScheduleFields = {
     scheduleKind,
     intervalMinutes: args.intervalMinutes ?? row.intervalMinutes,
     hourUTC: args.hourUTC ?? row.hourUTC,
     minuteUTC: args.minuteUTC ?? row.minuteUTC,
   };
   validateSchedule(scheduleInput, now);
-  const fullSchedule = toScheduleRow(scheduleInput);
+  const fullSchedule = toScheduledPromptSchedule(scheduleInput);
   if (fullSchedule.scheduleKind === 'once') {
     throw new Error('Invariant: a recurring schedule update produced a one-time schedule');
   }
@@ -368,7 +344,7 @@ export const create = mutation({
     assertValidPromptContent(trimmed);
     const now = Date.now();
     validateSchedule(args, now);
-    const schedule = toScheduleRow(args);
+    const schedule = toScheduledPromptSchedule(args);
     const nextRunAt = computeNextRunAtForEnable(schedule, now);
     return await ctx.db.insert(
       'chatroom_scheduledPrompts',
@@ -486,7 +462,7 @@ export const setEnabled = mutation({
       });
       return;
     }
-    const schedule = toScheduleRow(row);
+    const schedule = toScheduledPromptSchedule(row);
     if (schedule.scheduleKind === 'once' && schedule.runAt <= now) {
       throw new ConvexError({
         code: 'INVALID_SCHEDULE',
@@ -556,7 +532,7 @@ async function disablePrompt(
 /** Record a successful fire: one-time rows complete; recurring rows re-arm. */
 async function recordFire(ctx: MutationCtx, row: Doc<'chatroom_scheduledPrompts'>): Promise<void> {
   const now = Date.now();
-  const schedule = toScheduleRow(row);
+  const schedule = toScheduledPromptSchedule(row);
   if (schedule.scheduleKind === 'once') {
     await ctx.db.patch('chatroom_scheduledPrompts', row._id, {
       lastRunAt: now,
