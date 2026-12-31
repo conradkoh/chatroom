@@ -183,4 +183,43 @@ describe('InlineEditableTitle', () => {
     expect(screen.getByTitle('Save title')).toBeInTheDocument();
     expect(screen.getByTitle('Cancel')).toBeInTheDocument();
   });
+
+  it('isSaveDisabled disables Save only, leaving Cancel enabled', () => {
+    render(
+      <InlineEditableTitle
+        value="My title"
+        editedValue="Edited"
+        onEditedValueChange={vi.fn()}
+        isEditing
+        onStartEdit={vi.fn()}
+        onCancel={vi.fn()}
+        onSave={vi.fn()}
+        isSaveDisabled
+        editButtonTitle="Rename"
+        saveButtonTitle="Save title"
+        cancelButtonTitle="Cancel"
+        inputAriaLabel="Title"
+      />
+    );
+    expect(screen.getByTitle('Save title')).toBeDisabled();
+    expect(screen.getByTitle('Cancel')).toBeEnabled();
+  });
+
+  it('Save stays enabled by default when isSaveDisabled is omitted', () => {
+    render(
+      <InlineEditableTitle
+        value="My title"
+        editedValue="Edited"
+        onEditedValueChange={vi.fn()}
+        isEditing
+        onStartEdit={vi.fn()}
+        onCancel={vi.fn()}
+        onSave={vi.fn()}
+        editButtonTitle="Rename"
+        saveButtonTitle="Save title"
+        inputAriaLabel="Title"
+      />
+    );
+    expect(screen.getByTitle('Save title')).toBeEnabled();
+  });
 });

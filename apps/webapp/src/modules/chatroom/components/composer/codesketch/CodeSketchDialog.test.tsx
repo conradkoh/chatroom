@@ -558,6 +558,88 @@ describe('CodeSketchDialog', () => {
     expect(mocks.writeDraft).not.toHaveBeenCalled();
   });
 
+  it('clearing the name shows the error at once with Save disabled, and a valid keystroke clears it', async () => {
+    await openDraftEditor();
+    const nameInput = await startNameEdit();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByTitle('Save name')).toBeEnabled();
+    expect(nameInput.hasAttribute('maxlength')).toBe(false);
+    fireEvent.change(nameInput, { target: { value: '' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a codesketch name.');
+    expect(screen.getByTitle('Save name')).toBeDisabled();
+    expect(screen.getByTitle('Cancel')).toBeEnabled();
+    expect(mocks.writeDraft).not.toHaveBeenCalled();
+    fireEvent.change(nameInput, { target: { value: 'x' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByTitle('Save name')).toBeEnabled();
+    expect(mocks.writeDraft).not.toHaveBeenCalled();
+  });
+
+  it('a 65th character shows the over-length error at once without saving', async () => {
+    await openDraftEditor();
+    const nameInput = await startNameEdit();
+    fireEvent.change(nameInput, { target: { value: 'a'.repeat(65) } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Use 64 characters or fewer.');
+    expect(screen.getByTitle('Save name')).toBeDisabled();
+    expect(mocks.writeDraft).not.toHaveBeenCalled();
+  });
+
+  it('a rejected character shows the invalid-characters error at once without saving', async () => {
+    await openDraftEditor();
+    const nameInput = await startNameEdit();
+    fireEvent.change(nameInput, { target: { value: 'bad/name' } });
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'That name has characters a codesketch name cannot use.'
+    );
+    expect(screen.getByTitle('Save name')).toBeDisabled();
+    expect(mocks.writeDraft).not.toHaveBeenCalled();
+  });
+
+  it('Enter while invalid commits nothing, and keeps the textbox mounted and focused', async () => {
+    await openDraftEditor();
+    const nameInput = await startNameEdit();
+    fireEvent.change(nameInput, { target: { value: '' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a codesketch name.');
+    fireEvent.keyDown(nameInput, { key: 'Enter' });
+    expect(screen.getByLabelText('codesketch name')).toBeInTheDocument();
+    expect(document.activeElement).toBe(nameInput);
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a codesketch name.');
+    expect(mocks.writeDraft).not.toHaveBeenCalled();
+  });
+
+  it('an invalid stored name shows its error immediately with Save disabled', async () => {
+    await openDraftEditor('bad/name');
+    const nameInput = await startNameEdit();
+    expect(nameInput.value).toBe('bad/name');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'That name has characters a codesketch name cannot use.'
+    );
+    expect(screen.getByTitle('Save name')).toBeDisabled();
+    expect(screen.getByTitle('Cancel')).toBeEnabled();
+    expect(mocks.writeDraft).not.toHaveBeenCalled();
+  });
+
+  it('a failed flush shows with Save enabled, typing clears it without auto-retry, and explicit retry saves', async () => {
+    mocks.writeDraft.mockRejectedValueOnce(new Error('save failed'));
+    await openDraftEditor();
+    const nameInput = await startNameEdit();
+    fireEvent.change(nameInput, { target: { value: 'Retry name' } });
+    fireEvent.keyDown(nameInput, { key: 'Enter' });
+    expect(await screen.findByText('Could not save the new name. Try again.')).toBeInTheDocument();
+    expect(screen.getByTitle('Save name')).toBeEnabled();
+    expect(mocks.writeDraft).toHaveBeenCalledTimes(1);
+    fireEvent.change(nameInput, { target: { value: '' } });
+    expect(screen.getByText('Enter a codesketch name.')).toBeInTheDocument();
+    expect(screen.getByTitle('Save name')).toBeDisabled();
+    fireEvent.change(nameInput, { target: { value: 'Retry namex' } });
+    expect(screen.queryByText('Could not save the new name. Try again.')).not.toBeInTheDocument();
+    expect(screen.getByTitle('Save name')).toBeEnabled();
+    expect(mocks.writeDraft).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByTitle('Save name'));
+    expect(await screen.findByText('Retry namex')).toBeInTheDocument();
+    expect(screen.queryByLabelText('codesketch name')).not.toBeInTheDocument();
+  });
+
   it('a rename shows in the draft list after reopening through the mocked save', async () => {
     mocks.writeDraft.mockImplementation(async (args: { name: string }) => {
       const stored = mocks.draftById['d1'];
