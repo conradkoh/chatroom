@@ -19,6 +19,11 @@ import type { DaemonStartupProgress } from './startup-progress.js';
 import { api } from '../../api.js';
 import { formatIdentityRotationNotice } from '../../commands/machine/identity-change-notice.js';
 import { acquireLockWithRetry, releaseLock } from '../../commands/machine/pid.js';
+import {
+  checkSessionOwner,
+  formatBackendCredentialOwnerLines,
+  formatOwnerMismatchLines,
+} from '../../infrastructure/auth/owner-check.js';
 import { getSessionId, getOtherSessionUrls } from '../../infrastructure/auth/storage.js';
 import {
   getConvexUrl,
@@ -37,6 +42,7 @@ import { getConvexErrorCode, getErrorMessage } from '../../utils/convex-error.js
 import { isNetworkError, formatConnectivityError } from '../../utils/error-formatting.js';
 import { formatTimestamp } from '../../utils/format-timestamp.js';
 import { asConvexSessionId, type SessionId } from '../../utils/session-id.js';
+import { sanitizeForTerminal } from '../../utils/terminal-safety.js';
 import { initHarnessRegistry } from '../infrastructure/local/harness/registry.js';
 import { getAllHarnesses } from '../infrastructure/local/harness/services/index.js';
 import type { RemoteAgentService } from '../infrastructure/local/harness/services/remote-agent-service.js';
@@ -53,7 +59,8 @@ const AUTH_WAIT_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 
 const waitForAuthenticationEffect = (
   _convexUrl: string,
-  startupProgress: DaemonStartupProgress | undefined
+  startupProgress: DaemonStartupProgress | undefined,
+  excludeSessionId?: SessionId
 ): Effect.Effect<string, unknown, never> =>
   Effect.gen(function* () {
     const startTime = Date.now();
@@ -63,7 +70,7 @@ const waitForAuthenticationEffect = (
         try: () => getSessionId(),
         catch: (e) => e,
       });
-      if (sessionId) {
+      if (sessionId && sessionId !== excludeSessionId) {
         console.log(`\n✅ Authentication detected. Resuming daemon initialization...`);
         return sessionId;
       }
@@ -81,6 +88,7 @@ const waitForAuthenticationEffect = (
 
 const validateAuthenticationEffect = (
   convexUrl: string,
+  ownerUserId: string | undefined,
   startupProgress: DaemonStartupProgress | undefined
 ): Effect.Effect<string, unknown, never> =>
   Effect.gen(function* () {
@@ -105,7 +113,9 @@ const validateAuthenticationEffect = (
       }
     }
 
-    console.error(`\nRun: ${formatAuthLoginCommand(convexUrl)}`);
+    console.error(
+      `\nRun: ${formatAuthLoginCommand(convexUrl, sanitizeForTerminal(ownerUserId ?? '<userId>'))}`
+    );
     console.log(`\n⏳ Waiting for authentication (timeout: 5 minutes)...`);
     return yield* waitForAuthenticationEffect(convexUrl, startupProgress);
   });
@@ -114,48 +124,78 @@ const validateSessionEffect = (
   client: ConvexHttpClient,
   sessionId: SessionId,
   convexUrl: string,
+  ownerUserId: string | undefined,
   startupProgress: DaemonStartupProgress | undefined
 ): Effect.Effect<SessionId, unknown, never> =>
   Effect.gen(function* () {
-    const validation = yield* Effect.tryPromise({
-      try: () =>
-        client.query(api.cliAuth.validateSession, { sessionId: asConvexSessionId(sessionId) }),
-      catch: (e) => e,
-    });
+    const queryValidation = (session: SessionId) =>
+      Effect.tryPromise({
+        try: () =>
+          client.query(api.cliAuth.validateSession, { sessionId: asConvexSessionId(session) }),
+        catch: (e) => e,
+      }).pipe(Effect.map((validation) => checkSessionOwner(validation, ownerUserId)));
 
-    if (validation.valid) {
+    const loginCommand = formatAuthLoginCommand(
+      convexUrl,
+      sanitizeForTerminal(ownerUserId ?? '<userId>')
+    );
+
+    const printBackendOwnerWhenAbsent = (check: {
+      readonly userId: string;
+      readonly userName?: string | undefined;
+    }) => {
+      if (ownerUserId !== undefined) return;
+      for (const line of formatBackendCredentialOwnerLines(check)) console.log(line);
+    };
+
+    const first = yield* queryValidation(sessionId);
+    if (first.ok) {
+      printBackendOwnerWhenAbsent(first);
       return sessionId;
     }
 
-    console.error(`❌ Session invalid: ${validation.reason}`);
-    console.error(`\nRun: ${formatAuthLoginCommand(convexUrl)}`);
+    if (first.kind === 'owner-mismatch') {
+      for (const line of formatOwnerMismatchLines(first)) console.error(line);
+      console.error(`\n   Run: chatroom auth logout`);
+      console.error(`   Then: ${loginCommand}`);
+    } else {
+      console.error(`❌ Session invalid: ${first.reason}`);
+      console.error(`\nRun: ${loginCommand}`);
+    }
     console.log(`\n⏳ Waiting for re-authentication (timeout: 5 minutes)...`);
 
-    const newSessionId = yield* waitForAuthenticationEffect(convexUrl, startupProgress);
+    const newSessionId = yield* waitForAuthenticationEffect(convexUrl, startupProgress, sessionId);
     const typedNewSession = newSessionId as SessionId;
 
-    const revalidation = yield* Effect.tryPromise({
-      try: () =>
-        client.query(api.cliAuth.validateSession, {
-          sessionId: asConvexSessionId(typedNewSession),
-        }),
-      catch: (e) => e,
-    });
-
-    if (!revalidation.valid) {
-      return yield* Effect.sync(() => {
-        startupProgress?.record('auth-machine', 'session validation failed', {
-          level: 'error',
-          error: revalidation.reason,
-        });
-        console.error(`❌ New session is also invalid: ${revalidation.reason}`);
-        console.error(`\nRun: ${formatAuthLoginCommand(convexUrl)}`);
-        releaseLock();
-        process.exit(1);
-      });
+    const second = yield* queryValidation(typedNewSession);
+    if (second.ok) {
+      printBackendOwnerWhenAbsent(second);
+      return typedNewSession;
     }
 
-    return typedNewSession;
+    const failureDetail =
+      second.kind === 'owner-mismatch'
+        ? `credential owner mismatch (expected ${second.expectedUserId}, actual ${second.actualUserId})`
+        : second.reason;
+
+    yield* Effect.sync(() => {
+      startupProgress?.record('auth-machine', 'session validation failed', {
+        level: 'error',
+        error: failureDetail,
+      });
+      if (second.kind === 'owner-mismatch') {
+        for (const line of formatOwnerMismatchLines(second)) console.error(line);
+        console.error(`\n   Run: chatroom auth logout`);
+        console.error(`   Then: ${loginCommand}`);
+      } else {
+        console.error(`❌ New session is also invalid: ${second.reason}`);
+        console.error(`\nRun: ${loginCommand}`);
+      }
+      releaseLock();
+      process.exit(1);
+    });
+    // Unreachable in production: process.exit above never returns.
+    return yield* Effect.die(new Error(failureDetail));
   });
 
 const setupMachineEffect = (): Effect.Effect<MachineConfig, unknown, never> =>
@@ -323,6 +363,7 @@ const connectOnceEffect = (
   client: ConvexHttpClient,
   sessionId: string,
   convexUrl: string,
+  ownerUserId: string | undefined,
   rotationUsed: Ref.Ref<boolean>,
   startupProgress: DaemonStartupProgress | undefined
 ): Effect.Effect<ConnectOnceResult, unknown, never> =>
@@ -331,6 +372,7 @@ const connectOnceEffect = (
       client,
       sessionId as SessionId,
       convexUrl,
+      ownerUserId,
       startupProgress
     );
     const initialConfig = yield* setupMachineEffect();
@@ -449,6 +491,7 @@ const connectWithRetryEffect = (
   client: ConvexHttpClient,
   sessionId: string,
   convexUrl: string,
+  ownerUserId: string | undefined,
   startupProgress: DaemonStartupProgress | undefined
 ): Effect.Effect<ConnectResult, never, never> =>
   Effect.gen(function* () {
@@ -459,7 +502,14 @@ const connectWithRetryEffect = (
 
     const connectOnce = Effect.gen(function* () {
       yield* Ref.update(attemptRef, (n) => n + 1);
-      return yield* connectOnceEffect(client, sessionId, convexUrl, rotationUsed, startupProgress);
+      return yield* connectOnceEffect(
+        client,
+        sessionId,
+        convexUrl,
+        ownerUserId,
+        rotationUsed,
+        startupProgress
+      );
     }).pipe(
       Effect.catch((error) =>
         Effect.flatMap(Ref.get(attemptRef), (currentAttempt) => {
@@ -513,10 +563,10 @@ const connectWithRetryEffect = (
  * Returns the DaemonSessionInit if successful, or exits the process on fatal failure.
  */
 export const initDaemonEffect = (
-  options: InitDaemonOptions = {}
+  options: InitDaemonOptions
 ): Effect.Effect<DaemonSessionInit, unknown, never> =>
   Effect.gen(function* () {
-    const { logSink, logEvent, startupProgress } = options;
+    const { ownerUserId, logSink, logEvent, startupProgress } = options;
     // Best-effort: attach the local machine id before the first entry, so early
     // progress is visible while authentication and registration run.
     const localMachineId = yield* Effect.promise(async () => {
@@ -571,7 +621,7 @@ export const initDaemonEffect = (
     const mismatchWarning = formatConvexUrlMismatchWarning(convexUrl);
     if (mismatchWarning) console.warn(`[${formatTimestamp()}] ${mismatchWarning}`);
 
-    const sessionId = yield* validateAuthenticationEffect(convexUrl, startupProgress);
+    const sessionId = yield* validateAuthenticationEffect(convexUrl, ownerUserId, startupProgress);
     const client = yield* Effect.tryPromise({
       try: () => getConvexClient(),
       catch: (e) => e,
@@ -583,7 +633,7 @@ export const initDaemonEffect = (
     });
 
     const { typedSessionId, config, machineId, agentServices, cachedModels } =
-      yield* connectWithRetryEffect(client, sessionId, convexUrl, startupProgress);
+      yield* connectWithRetryEffect(client, sessionId, convexUrl, ownerUserId, startupProgress);
     startupProgress?.bindMachineId(machineId);
     startupProgress?.record('auth-machine', 'authentication and machine registration complete');
 
@@ -610,10 +660,11 @@ export const initDaemonEffect = (
 
 /** Thin wrapper — daemon-start/index.ts and tests still import this. */
 export type InitDaemonOptions = {
+  ownerUserId?: string | undefined;
   logSink?: AgentLogSink | undefined;
   logEvent?: ((event: Record<string, unknown>) => Promise<void>) | undefined;
   startupProgress?: DaemonStartupProgress | undefined;
 };
-export async function initDaemon(options: InitDaemonOptions = {}): Promise<DaemonSessionInit> {
+export async function initDaemon(options: InitDaemonOptions): Promise<DaemonSessionInit> {
   return Effect.runPromise(initDaemonEffect(options));
 }

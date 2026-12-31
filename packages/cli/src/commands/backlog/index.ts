@@ -24,6 +24,7 @@ import {
   SessionServiceLive,
 } from '../../infrastructure/services/index.js';
 import type { SessionServiceShape } from '../../infrastructure/services/session.js';
+import { AUTH_LOGIN_HINT } from '../../utils/cli-command-formatting.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
 
 // ─── Re-exports ────────────────────────────────────────────────────────────
@@ -165,7 +166,7 @@ function handleBacklogError(err: BacklogError): Effect.Effect<void> {
   return Effect.sync(() => {
     switch (err._tag) {
       case 'NotAuthenticated':
-        console.error(`❌ Not authenticated. Please run: chatroom auth login`);
+        console.error(`❌ Not authenticated. Please run: ${AUTH_LOGIN_HINT}`);
         break;
       case 'BacklogItemNotFound':
         console.error(`❌ Backlog item not found: ${getErrorMessage(err.cause)}`);

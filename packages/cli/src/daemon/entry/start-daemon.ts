@@ -54,6 +54,12 @@ function errorMessageOf(error: unknown): string {
 }
 
 export interface StartDaemonOptions {
+  /**
+   * Backend user ID that must own the stored credential.
+   * Omit it to start with the stored credential. Startup then prints the
+   * backend-recorded credential owner.
+   */
+  ownerUserId?: string | undefined;
   /** External workspace host process and clock ports used by the host daemon. */
   fleetOwnership?: Pick<
     FleetOwnershipOptions,
@@ -78,7 +84,7 @@ async function recordStartupFailure<T>(
   }
 }
 
-export async function startDaemon(options: StartDaemonOptions = {}): Promise<void> {
+export async function startDaemon(options: StartDaemonOptions): Promise<void> {
   const startedAt = Date.now();
   const homeDir = options.fleetOwnership?.homeDir;
   try {
@@ -103,6 +109,7 @@ export async function startDaemon(options: StartDaemonOptions = {}): Promise<voi
   let init: Awaited<ReturnType<typeof initDaemon>>;
   try {
     init = await initDaemon({
+      ownerUserId: options.ownerUserId,
       logSink: logServer,
       logEvent: async (event) => {
         const port = await localWebPortReady;

@@ -61,6 +61,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { getDaemonStartCommand } from '@/lib/environment';
 import { normalizeWorkspaceWorkingDir } from '@/lib/workspaceIdentifier';
+import { useCurrentUser } from '@/modules/auth/AuthProvider';
 import { FileStoragePanel } from '@/modules/chatroom/features/file-attachments/components/FileStoragePanel';
 
 // ─── Types ──────────────────────────────────────────────────────────────
@@ -392,7 +393,8 @@ const MachineContent = memo(function MachineContent(_props: { chatroomId: string
   const machines = machinesResult?.machines;
 
   // Daemon start command
-  const daemonStartCommand = getDaemonStartCommand();
+  const ownerUserId = useCurrentUser()?._id;
+  const daemonStartCommand = ownerUserId === undefined ? '' : getDaemonStartCommand(ownerUserId);
 
   return (
     <div className="space-y-6">

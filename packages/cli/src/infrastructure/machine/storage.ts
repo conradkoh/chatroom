@@ -25,7 +25,7 @@ import type {
   MachineRegistrationInfo,
 } from './types.js';
 import { MACHINE_CONFIG_VERSION } from './types.js';
-import { MACHINE_DAEMON_START_COMMAND } from '../../utils/cli-command-formatting.js';
+import { MACHINE_DAEMON_START_HINT } from '../../utils/cli-command-formatting.js';
 import { getConvexUrl } from '../convex/client.js';
 
 const MACHINE_FILE = 'machine.json';
@@ -198,7 +198,7 @@ export async function rotateMachineIdentity(): Promise<RotatedMachineIdentity> {
   const previous = await loadMachineConfig();
   if (!previous) {
     throw new Error(
-      `Machine not registered for endpoint "${getConvexUrl()}". Run "${MACHINE_DAEMON_START_COMMAND}" to create a new machine identity for this deployment.`
+      `Machine not registered for endpoint "${getConvexUrl()}". Run "${MACHINE_DAEMON_START_HINT}" to create a new machine identity for this deployment.`
     );
   }
 
@@ -235,7 +235,7 @@ export async function ensureMachineRegistered(
     if (!allowCreate) {
       const convexUrl = getConvexUrl();
       throw new Error(
-        `Machine not registered for endpoint "${convexUrl}". Run "${MACHINE_DAEMON_START_COMMAND}" to create a new machine identity for this deployment.`
+        `Machine not registered for endpoint "${convexUrl}". Run "${MACHINE_DAEMON_START_HINT}" to create a new machine identity for this deployment.`
       );
     }
     config = await createNewEndpointConfig();

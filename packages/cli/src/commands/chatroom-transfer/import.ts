@@ -39,6 +39,7 @@ import { requireTransferSession } from './session-guard.js';
 import { api } from '../../api.js';
 import type { Id } from '../../api.js';
 import type { BackendOps } from '../../infrastructure/deps/index.js';
+import { MACHINE_DAEMON_START_HINT } from '../../utils/cli-command-formatting.js';
 
 export interface ImportOptions {
   path: string;
@@ -285,7 +286,7 @@ async function resolveMachineId(opts: ImportOptions, deps: ChatroomTransferDeps)
   if (!machineId) {
     throw new ChatroomTransferError(
       TRANSFER_ERROR_CODES.IMPORT_NO_MACHINE_IDENTITY,
-      'This machine has no identity. Run `chatroom machine daemon start` or pass --machine-id.'
+      `This machine has no identity. Run \`${MACHINE_DAEMON_START_HINT}\` or pass --machine-id.`
     );
   }
   return machineId;
