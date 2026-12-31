@@ -365,6 +365,23 @@ describe('CodeSketchDialog', () => {
     expect(editButtons).toHaveLength(0);
   });
 
+  it('compact title geometry: shrink-wrapped button with no separate pencil button', async () => {
+    await openDraftEditor();
+    const editButtons = screen.getAllByRole('button', { name: 'Edit sketch name' });
+    expect(editButtons).toHaveLength(1);
+    const editButton = editButtons[0]!;
+    expect(editButton.className).toContain('w-fit');
+    expect(editButton.className).toContain('max-w-full');
+    expect(editButton.className).toContain('self-start');
+    expect(editButton.className).toContain('gap-1.5');
+    const nameSpan = screen.getByText('Auth redesign');
+    expect(nameSpan.className.split(/\s+/)).not.toContain('flex-1');
+    const pencilSlot = nameSpan.nextElementSibling;
+    expect(pencilSlot).not.toBeNull();
+    expect(editButton.contains(pencilSlot)).toBe(true);
+    expect(pencilSlot?.querySelector('svg')).not.toBeNull();
+  });
+
   it('Enter on the focused title button starts editing with the caret at the end', async () => {
     await openDraftEditor();
     const editButton = screen.getByRole('button', { name: 'Edit sketch name' });

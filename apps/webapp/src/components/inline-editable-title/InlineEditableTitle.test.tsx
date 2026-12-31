@@ -67,9 +67,43 @@ describe('InlineEditableTitle', () => {
     expect(buttons).toHaveLength(1);
     const button = buttons[0]!;
     expect(button.className).toContain('cursor-pointer');
+    expect(button.className).toContain('w-fit');
+    expect(button.className).toContain('max-w-full');
+    expect(button.className).toContain('self-start');
+    expect(button.className).toContain('gap-1.5');
     expect(button.querySelector('svg')).not.toBeNull();
+    const nameSpan = screen.getByText('My title');
+    expect(nameSpan.className.split(/\s+/)).not.toContain('flex-1');
+    const pencilSlot = nameSpan.nextElementSibling;
+    expect(pencilSlot).not.toBeNull();
+    expect(button.contains(pencilSlot)).toBe(true);
+    expect(pencilSlot?.querySelector('svg')).not.toBeNull();
     fireEvent.click(screen.getByText('My title'));
     expect(onStartEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it('default display: no clickable-display shrink-wrap classes on the passive span or pencil button', () => {
+    render(
+      <InlineEditableTitle
+        value="My title"
+        editedValue=""
+        onEditedValueChange={vi.fn()}
+        isEditing={false}
+        onStartEdit={vi.fn()}
+        onCancel={vi.fn()}
+        onSave={vi.fn()}
+        editButtonTitle="Rename"
+        inputAriaLabel="Title"
+      />
+    );
+    const pencilButton = screen.getByRole('button', { name: 'Rename' });
+    expect(pencilButton.className.split(/\s+/)).not.toContain('w-fit');
+    expect(pencilButton.className.split(/\s+/)).not.toContain('max-w-full');
+    expect(pencilButton.className.split(/\s+/)).not.toContain('self-start');
+    expect(pencilButton.className.split(/\s+/)).not.toContain('hover:bg-chatroom-bg-hover');
+    const nameSpan = screen.getByText('My title');
+    expect(nameSpan.parentElement?.contains(pencilButton)).toBe(true);
+    expect(screen.getAllByRole('button', { name: 'Rename' })).toHaveLength(1);
   });
 
   it('caret-end: entry focuses the input with the caret at the end and no text selected', () => {

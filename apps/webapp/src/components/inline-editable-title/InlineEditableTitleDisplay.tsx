@@ -36,14 +36,14 @@ export function InlineEditableTitleDisplay({
         title={value}
         aria-label={editButtonTitle}
         className={cn(
-          'flex min-w-0 items-center gap-1.5 px-1.5 py-1 text-left cursor-pointer',
+          'flex w-fit max-w-full self-start min-w-0 items-center gap-1.5 px-1.5 py-1 text-left cursor-pointer',
           'border border-transparent bg-transparent transition-colors duration-100',
           'hover:bg-chatroom-bg-hover hover:border-chatroom-border',
           'focus-visible:outline-none focus-visible:bg-chatroom-bg-hover focus-visible:border-chatroom-border-strong',
           containerClassName
         )}
       >
-        <span className={cn(displayClassName, 'min-w-0 flex-1')}>{value}</span>
+        <span className={cn(displayClassName, 'min-w-0')}>{value}</span>
         <span className="flex h-5 w-5 shrink-0 items-center justify-center text-chatroom-text-muted">
           <Pencil size={12} aria-hidden />
         </span>
