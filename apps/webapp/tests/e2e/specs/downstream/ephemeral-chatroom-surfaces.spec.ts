@@ -2486,3 +2486,85 @@ test.describe('ephemeral chatroom listing breakpoint', { tag: [TAG_DOWNSTREAM, T
     await expect(page.getByTestId('ephemeral-sheet')).toBeVisible();
   });
 });
+
+/**
+ * Regression for the touchpad-scroll defect in the new-ephemeral dialog. The
+ * modal body is a scrollable flex column, so a shrinkable textarea wrapper
+ * clips below the 160px cap and the clipped part never receives wheel or
+ * touchpad scrolling. jsdom cannot observe layout, so this test measures
+ * real geometry in Chromium at the desktop dialog height.
+ */
+test.describe(
+  'ephemeral chatroom dialog textarea growth',
+  { tag: [TAG_DOWNSTREAM, TAG_MAIN] },
+  () => {
+    test.use({ viewport: { width: 1440, height: 1000 } });
+    test.describe.configure({ timeout: 120_000 });
+
+    test('keeps the capped textarea fully visible and wheel-scrollable', async ({
+      authenticatedPage: page,
+    }) => {
+      await page.evaluate(() => localStorage.removeItem('chatroom:command-usage'));
+      const room = await createChatroom(page);
+      await seedEligibility(room, 'eligible');
+      await openChatroom(page, room.chatroomId);
+      await openPalette(page);
+      await page.getByRole('option', { name: /New Ephemeral Chatroom/i }).click();
+
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toBeVisible();
+      const textarea = dialog.getByRole('textbox', { name: 'First message' });
+      await expect(textarea).toBeFocused();
+
+      const twentyLines = Array.from({ length: 20 }, (_, index) => `line ${index + 1}`).join('\n');
+      await textarea.fill(twentyLines);
+
+      const geometry = await textarea.evaluate((element) => {
+        const wrapper = element.parentElement;
+        if (!wrapper) throw new Error('Textarea wrapper not found');
+        const textareaRect = element.getBoundingClientRect();
+        const wrapperRect = wrapper.getBoundingClientRect();
+        return {
+          textareaHeight: textareaRect.height,
+          wrapperHeight: wrapperRect.height,
+          scrollHeight: element.scrollHeight,
+          clientHeight: element.clientHeight,
+        };
+      });
+      // The textarea stops growing at its 160px cap and scrolls inside itself.
+      expect(geometry.textareaHeight).toBe(160);
+      expect(geometry.scrollHeight).toBeGreaterThan(geometry.clientHeight);
+      // The wrapper must cover the whole capped textarea. A flex-shrunk
+      // wrapper is shorter than the textarea and clips its lower part.
+      expect(geometry.wrapperHeight).toBeGreaterThanOrEqual(geometry.textareaHeight);
+
+      // Wheel scrolling over the visible textarea moves its lines.
+      const box = await textarea.boundingBox();
+      expect(box).not.toBeNull();
+      await textarea.evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+      });
+      const scrollTopAtBottom = await textarea.evaluate((element) => element.scrollTop);
+      expect(scrollTopAtBottom).toBeGreaterThan(0);
+      await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+      await page.mouse.wheel(0, -600);
+      await expect
+        .poll(() => textarea.evaluate((element) => element.scrollTop))
+        .toBeLessThan(scrollTopAtBottom);
+
+      // Keyboard cursor movement still works after scrolling.
+      const caretAtEnd = await textarea.evaluate(
+        (element) => (element as HTMLTextAreaElement).selectionStart
+      );
+      await page.keyboard.press('ArrowUp');
+      const caretAfterArrowUp = await textarea.evaluate(
+        (element) => (element as HTMLTextAreaElement).selectionStart
+      );
+      expect(caretAfterArrowUp).toBeLessThan(caretAtEnd ?? 0);
+
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      await expectNoHorizontalScroll(page);
+    });
+  }
+);
