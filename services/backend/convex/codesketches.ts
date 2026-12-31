@@ -10,6 +10,7 @@ import {
   codeSketchFiles,
   validateCodeSketchEntries,
   validateCodeSketchName,
+  type CodeSketchEntry,
 } from '@workspace/shared/domain/codesketch';
 import { ConvexError, v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
@@ -29,6 +30,19 @@ function throwValidation(reason: Parameters<typeof codeSketchErrorCodeFor>[0]): 
     code: codeSketchErrorCodeFor(reason),
     message: codeSketchErrorMessageFor(reason),
   });
+}
+
+function createDraftName(rawName: string | undefined): string {
+  return (rawName ?? CODESKETCH_DEFAULT_NAME).trim() || CODESKETCH_DEFAULT_NAME;
+}
+
+function validatedDraftFields(name: string, entries: readonly CodeSketchEntry[]) {
+  const nameValidation = validateCodeSketchName(name);
+  if (!nameValidation.ok) throwValidation(nameValidation.reason);
+  const entriesValidation = validateCodeSketchEntries(entries);
+  if (!entriesValidation.ok) throwValidation(entriesValidation.reason);
+  const files = codeSketchFiles(entries);
+  return { fileCount: files.length, contentChars: codeSketchContentChars(files) };
 }
 
 async function assertDraftCapacity(ctx: MutationCtx, userId: Id<'users'>) {
@@ -108,20 +122,16 @@ export const createDraft = mutation({
   handler: async (ctx, args) => {
     const { userId } = await requireWebCaller(ctx, args.sessionId);
     await assertDraftCapacity(ctx, userId);
-    const name = (args.name ?? CODESKETCH_DEFAULT_NAME).trim() || CODESKETCH_DEFAULT_NAME;
-    const nameValidation = validateCodeSketchName(name);
-    if (!nameValidation.ok) throwValidation(nameValidation.reason);
+    const name = createDraftName(args.name);
     const entries = args.entries ?? [];
-    const entriesValidation = validateCodeSketchEntries(entries);
-    if (!entriesValidation.ok) throwValidation(entriesValidation.reason);
-    const files = codeSketchFiles(entries);
+    const validated = validatedDraftFields(name, entries);
     const now = Date.now();
     const draftId = await ctx.db.insert('chatroom_codesketchDrafts', {
       ownerUserId: userId,
       name,
       entries,
-      fileCount: files.length,
-      contentChars: codeSketchContentChars(files),
+      fileCount: validated.fileCount,
+      contentChars: validated.contentChars,
       createdAt: now,
       updatedAt: now,
     });
@@ -140,21 +150,16 @@ export const writeDraft = mutation({
     const { userId } = await requireWebCaller(ctx, args.sessionId);
     await loadOwnedDraft(ctx, args.draftId, userId);
     const name = args.name.trim();
-    const nameValidation = validateCodeSketchName(name);
-    if (!nameValidation.ok) throwValidation(nameValidation.reason);
-    const entriesValidation = validateCodeSketchEntries(args.entries);
-    if (!entriesValidation.ok) throwValidation(entriesValidation.reason);
-    const files = codeSketchFiles(args.entries);
-    const contentChars = codeSketchContentChars(files);
+    const validated = validatedDraftFields(name, args.entries);
     const updatedAt = Date.now();
     await ctx.db.patch('chatroom_codesketchDrafts', args.draftId, {
       name,
       entries: args.entries,
-      fileCount: files.length,
-      contentChars,
+      fileCount: validated.fileCount,
+      contentChars: validated.contentChars,
       updatedAt,
     });
-    return { updatedAt, fileCount: files.length, contentChars };
+    return { updatedAt, fileCount: validated.fileCount, contentChars: validated.contentChars };
   },
 });
 
