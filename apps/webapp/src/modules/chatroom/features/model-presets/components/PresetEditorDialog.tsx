@@ -1,6 +1,5 @@
 'use client';
 
-import { sortAgentRolesByClass } from '@workspace/shared/domain/agent-role';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 
@@ -8,6 +7,11 @@ import { ModelPickerField } from '../../../components/model-selection/ModelPicke
 import { HarnessHarnessSelect } from '../../../direct-harness/components/harness-selectors/HarnessHarnessSelect';
 import type { HarnessOption } from '../../../direct-harness/hooks/useHarnessConfig';
 import { findPresetByName, validatePresetName } from '../lib/presetCopy';
+import {
+  filterRowsByRoleSearch,
+  normalizeAgentRoleSearch,
+  sectionRowsForSidebarOrder,
+} from '../lib/presetEditorRows';
 import type {
   AgentModelPresetLimitValues,
   AgentModelPresetSummary,
@@ -53,27 +57,6 @@ export interface PresetEditorDialogProps {
 
 // Editable rows use the seed-row shape directly. Row edits always copy
 // (`{ ...row, ... }`), so sharing the seed objects is safe.
-
-/**
- * Splits rows into the team sidebar's sections: permanent rows keep seed
- * (authored team) order, then ephemeral rows follow `sortAgentRolesByClass`,
- * mirroring `getWorkspaceAgentRoles`. A seed row's `optional` flag marks an
- * ephemeral lifecycle role: `getTeamStructure` sets `optional` exactly when
- * the lifecycle is ephemeral, which is the split the sidebar renders.
- */
-function sectionRowsForSidebarOrder(rows: readonly PresetEditorSeedRow[]): {
-  permanentRows: PresetEditorSeedRow[];
-  ephemeralRows: PresetEditorSeedRow[];
-} {
-  const permanentRows = rows.filter((row) => !row.optional);
-  const ephemeralByRole = new Map(
-    rows.filter((row) => row.optional).map((row) => [row.role, row] as const)
-  );
-  const ephemeralRows = sortAgentRolesByClass([...ephemeralByRole.keys()])
-    .map((role) => ephemeralByRole.get(role))
-    .filter((row): row is PresetEditorSeedRow => row !== undefined);
-  return { permanentRows, ephemeralRows };
-}
 
 /** Surface 2: the preset editor for create and edit. One broad edit, then per-agent edits, then one save. */
 // fallow-ignore-next-line complexity
@@ -150,10 +133,8 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
 
   const remoteRows = rows.filter((row) => row.agentType === 'remote');
   // Filtering only narrows the presented rows; `rows` keeps every value.
-  const searchQuery = agentSearch.trim().toLowerCase();
-  const visibleRows = searchQuery
-    ? rows.filter((row) => row.role.toLowerCase().includes(searchQuery))
-    : rows;
+  const searchQuery = normalizeAgentRoleSearch(agentSearch);
+  const visibleRows = filterRowsByRoleSearch(rows, searchQuery);
   const { permanentRows, ephemeralRows } = sectionRowsForSidebarOrder(visibleRows);
   const isComplete = (row: PresetEditorSeedRow) => row.agentHarness !== '' && row.model !== '';
   const completeRows = remoteRows.filter(isComplete);
