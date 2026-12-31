@@ -18,4 +18,5 @@ export type LocalActionType =
   | 'git-discard-all'
   | 'git-pull'
   | 'git-push'
-  | 'git-sync';
+  | 'git-sync'
+  | 'reveal-in-finder';
