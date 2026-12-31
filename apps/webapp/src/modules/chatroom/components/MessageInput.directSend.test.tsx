@@ -6,7 +6,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AttachmentsProvider } from '../attachments';
-import { MessageInput } from './MessageInput';
+import { MessageInput, type MessageInputProps } from './MessageInput';
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
@@ -45,7 +45,7 @@ beforeAll(() => {
   });
 });
 
-function renderComposer(onMessageSent?: () => void) {
+function renderComposer(onMessageSent?: MessageInputProps['onMessageSent']) {
   return render(
     <AttachmentsProvider>
       <MessageInput chatroomId="room-1" onMessageSent={onMessageSent} />
@@ -78,8 +78,22 @@ describe('MessageInput direct send', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'hello team' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
 
-    await waitFor(() => expect(mocks.send).toHaveBeenCalledTimes(1));
+    // The cleared textbox proves the post-send cleanup finished before we count calls.
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue(''));
+    expect(mocks.send).toHaveBeenCalledTimes(1);
     expect(onMessageSent).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not notify onMessageSent when the send fails', async () => {
+    const onMessageSent = vi.fn();
+    mocks.send.mockRejectedValueOnce(new Error('network down'));
+    renderComposer(onMessageSent);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'hello team' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+
+    await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
+    expect(mocks.send).toHaveBeenCalledTimes(1);
+    expect(onMessageSent).not.toHaveBeenCalled();
   });
 
   it('keeps the Send button idle-labelled while a send is pending', async () => {
