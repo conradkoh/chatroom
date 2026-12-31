@@ -869,6 +869,16 @@ export async function writeAgentModelPreset(
 
 // ─── Delete ──────────────────────────────────────────────────────────────────
 
+/** Delete selection rows. The caller bounds the row count with `take()`. */
+async function deleteSelectionRows(
+  ctx: MutationCtx,
+  selections: readonly SelectionRow[]
+): Promise<void> {
+  for (const selection of selections) {
+    await ctx.db.delete('chatroom_agentModelPresetSelections', selection._id);
+  }
+}
+
 export async function deleteAgentModelPreset(
   ctx: MutationCtx,
   args: { presetId: PresetId; requestedBy: Id<'users'> }
@@ -880,9 +890,7 @@ export async function deleteAgentModelPreset(
     .query('chatroom_agentModelPresetSelections')
     .withIndex('by_presetId', (q) => q.eq('presetId', args.presetId))
     .take(AGENT_MODEL_PRESET_SELECTION_CLEANUP_LIMIT);
-  for (const selection of selections) {
-    await ctx.db.delete('chatroom_agentModelPresetSelections', selection._id);
-  }
+  await deleteSelectionRows(ctx, selections);
   await ctx.db.delete('chatroom_agentModelPresets', args.presetId);
   return { outcome: 'deleted' };
 }
@@ -919,14 +927,14 @@ export async function upsertPresetSelection(
  */
 export async function copyPresetSelection(
   ctx: MutationCtx,
-  input: { parentChatroomId: ChatroomId; chatroomId: ChatroomId; now: number }
+  input: { sourceChatroomId: ChatroomId; chatroomId: ChatroomId; now: number }
 ): Promise<void> {
-  const parent = await readSelection(ctx, input.parentChatroomId);
-  if (parent === null) return;
+  const source = await readSelection(ctx, input.sourceChatroomId);
+  if (source === null) return;
   await upsertPresetSelection(ctx, {
     chatroomId: input.chatroomId,
-    userId: parent.userId,
-    presetId: parent.presetId,
+    userId: source.userId,
+    presetId: source.presetId,
     now: input.now,
   });
 }
@@ -940,7 +948,5 @@ export async function deletePresetSelectionsForChatroom(
     .query('chatroom_agentModelPresetSelections')
     .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
     .take(AGENT_MODEL_PRESET_SELECTION_CLEANUP_LIMIT);
-  for (const selection of selections) {
-    await ctx.db.delete('chatroom_agentModelPresetSelections', selection._id);
-  }
+  await deleteSelectionRows(ctx, selections);
 }

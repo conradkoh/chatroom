@@ -227,7 +227,7 @@ export async function createEphemeralChatroom(
   // The child also starts under its parent's active agent model preset. The
   // copy is a snapshot: a later parent change never reaches the child.
   await copyPresetSelection(ctx, {
-    parentChatroomId: parent._id,
+    sourceChatroomId: parent._id,
     chatroomId,
     now: input.now,
   });
