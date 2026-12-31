@@ -125,8 +125,11 @@ test.describe('chatroom header archive', { tag: [TAG_DOWNSTREAM] }, () => {
           expect(Math.abs(archiveBox!.y - cancelBox!.y)).toBeLessThanOrEqual(1);
           expect(archiveBox!.width).toBeGreaterThanOrEqual(120);
           expect(archiveBox!.x).toBeGreaterThanOrEqual(cancelBox!.x + cancelBox!.width);
-          // The footer row is right-aligned: both actions sit in the right half of the dialog.
-          expect(cancelBox!.x).toBeGreaterThan(dialogBox!.x + dialogBox!.width / 2);
+          // The footer row is right-aligned (sm:justify-end): the confirm button's
+          // right edge sits 26px from the dialog's right edge (24px padding + 2px border).
+          expect(
+            Math.abs(dialogBox!.x + dialogBox!.width - (archiveBox!.x + archiveBox!.width) - 26)
+          ).toBeLessThanOrEqual(2);
         }
 
         await archiveButton.click();
