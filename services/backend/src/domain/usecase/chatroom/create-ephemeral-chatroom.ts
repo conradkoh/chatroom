@@ -1,10 +1,11 @@
 /**
  * Create and retry an ephemeral chatroom.
  *
- * Create is one transaction: the chatroom row, its inherited team assignment and
- * standing instruction snapshot, its setup facts and the slice 4 start request
- * either all commit or none. The call returns the chatroom id and the request id
- * at once; readiness takes minutes and is watched through the request.
+ * Create is one transaction: the chatroom row, its inherited team assignment,
+ * standing instruction snapshot and active agent model preset selection, its
+ * setup facts and the slice 4 start request either all commit or none. The
+ * call returns the chatroom id and the request id at once; readiness takes
+ * minutes and is watched through the request.
  *
  * A repeat call with the same `(user, idempotencyKey)` returns the stored ids.
  * A retry reuses the same chatroom and setup row and replaces the request.
@@ -25,6 +26,10 @@ import {
   isValidIdempotencyKey,
 } from '../../entities/ephemeral-start';
 import { getActiveStandingInstructions } from '../../entities/standing-instructions';
+import {
+  copyPresetSelection,
+  deletePresetSelectionsForChatroom,
+} from '../agent/agent-model-presets';
 import { validateAttachedBacklogItems } from '../backlog/attached-backlog-items';
 import { resolveAttachedCodeSketches } from '../codesketch/attach-codesketch';
 import { requestEphemeralStart } from '../ephemeral-start/request';
@@ -157,6 +162,7 @@ export async function createEphemeralChatroom(
     // A half-written row cannot exist inside one transaction. Treat a row whose
     // chatroom vanished as removable, and never create a second child silently.
     if (chatroom === null) {
+      await deletePresetSelectionsForChatroom(ctx, existing.chatroomId);
       await ctx.db.delete('chatroom_ephemeralSetups', existing._id);
     } else {
       throw conflict('The ephemeral chatroom setup is incomplete. Delete it, then try again.');
@@ -231,6 +237,14 @@ export async function createEphemeralChatroom(
     chatroomId,
     teamStructureId: inherited.teamStructureId,
     updatedBy: input.userId,
+    now: input.now,
+  });
+
+  // The child also starts under its parent's active agent model preset. The
+  // copy is a snapshot: a later parent change never reaches the child.
+  await copyPresetSelection(ctx, {
+    sourceChatroomId: parent._id,
+    chatroomId,
     now: input.now,
   });
 

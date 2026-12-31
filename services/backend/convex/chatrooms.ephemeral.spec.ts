@@ -1999,6 +1999,200 @@ describe('createEphemeralChatroom standing instruction inheritance', () => {
   });
 });
 
+// ─── Agent model preset selection inheritance at create time ───────────────
+
+describe('createEphemeralChatroom preset selection inheritance', () => {
+  async function seedPreset(
+    session: Owner,
+    machineId: string,
+    name: string
+  ): Promise<Id<'chatroom_agentModelPresets'>> {
+    return await t.run((ctx) =>
+      ctx.db.insert('chatroom_agentModelPresets', {
+        userId: session.userId,
+        machineId,
+        teamId: 'duo',
+        name,
+        nameKey: name.trim().toLowerCase(),
+        entries: [{ role: 'planner', agentHarness: 'opencode-sdk', model: 'preset-model' }],
+        createdAt: T0,
+        updatedAt: T0,
+      })
+    );
+  }
+
+  async function setSelection(
+    chatroomId: ChatroomId,
+    userId: Id<'users'>,
+    presetId: Id<'chatroom_agentModelPresets'>
+  ): Promise<void> {
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_agentModelPresetSelections', {
+        chatroomId,
+        userId,
+        presetId,
+        updatedAt: T0 - 1_000,
+      })
+    );
+  }
+
+  async function selectionsFor(chatroomId: ChatroomId) {
+    return await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_agentModelPresetSelections')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .collect()
+    );
+  }
+
+  async function repointSelection(
+    chatroomId: ChatroomId,
+    presetId: Id<'chatroom_agentModelPresets'>
+  ): Promise<void> {
+    const rows = await selectionsFor(chatroomId);
+    expect(rows).toHaveLength(1);
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_agentModelPresetSelections', rows[0]!._id, {
+        presetId,
+        updatedAt: T0 + 1_000,
+      })
+    );
+  }
+
+  test('copies the parent selection and lists it as the child active preset', async () => {
+    const session = await owner('inherit-preset');
+    const { parentId, machineId } = await seedEligibleParent(session, 'inherit-preset');
+    await assignTeam(parentId, session.userId, 'duo@1');
+    const presetId = await seedPreset(session, machineId, 'Deep work');
+    await setSelection(parentId, session.userId, presetId);
+
+    const child = await createChild(session, parentId, 'preset-key');
+
+    const rows = await selectionsFor(child.chatroomId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      chatroomId: child.chatroomId,
+      userId: session.userId,
+      presetId,
+      updatedAt: T0,
+    });
+
+    const childWorkspaceId = await seedWorkspace(child.chatroomId, machineId);
+    const list = await t.query(api.agentModelPresets.listAgentModelPresets, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      workspaceId: childWorkspaceId,
+    });
+    expect(list.activePreset).toMatchObject({ presetId, name: 'Deep work' });
+  });
+
+  test('copies nothing when the parent has no selection', async () => {
+    const session = await owner('inherit-preset-none');
+    const { parentId } = await seedEligibleParent(session, 'inherit-preset-none');
+    await assignTeam(parentId, session.userId, 'duo@1');
+
+    const child = await createChild(session, parentId, 'preset-key');
+
+    expect(await selectionsFor(child.chatroomId)).toHaveLength(0);
+  });
+
+  test('a repeated create with one key leaves exactly one selection row', async () => {
+    const session = await owner('inherit-preset-repeat');
+    const { parentId, machineId } = await seedEligibleParent(session, 'inherit-preset-repeat');
+    await assignTeam(parentId, session.userId, 'duo@1');
+    const presetId = await seedPreset(session, machineId, 'Deep work');
+    await setSelection(parentId, session.userId, presetId);
+    const first = await createChild(session, parentId, 'preset-key');
+
+    const otherPresetId = await seedPreset(session, machineId, 'Other work');
+    await repointSelection(parentId, otherPresetId);
+    const repeated = await createChild(session, parentId, 'preset-key');
+
+    expect(repeated).toEqual(first);
+    const rows = await selectionsFor(first.chatroomId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ presetId, updatedAt: T0 });
+  });
+
+  test('a later parent selection change does not change the child', async () => {
+    const session = await owner('inherit-preset-snapshot');
+    const { parentId, machineId } = await seedEligibleParent(session, 'inherit-preset-snapshot');
+    await assignTeam(parentId, session.userId, 'duo@1');
+    const presetId = await seedPreset(session, machineId, 'Deep work');
+    await setSelection(parentId, session.userId, presetId);
+    const child = await createChild(session, parentId, 'preset-key');
+
+    const otherPresetId = await seedPreset(session, machineId, 'Other work');
+    await repointSelection(parentId, otherPresetId);
+
+    const rows = await selectionsFor(child.chatroomId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ presetId, updatedAt: T0 });
+  });
+
+  test('inherits the main parent selection when addressed by a sibling', async () => {
+    const session = await owner('inherit-preset-sibling');
+    const { parentId, machineId } = await seedEligibleParent(session, 'inherit-preset-sibling');
+    await assignTeam(parentId, session.userId, 'duo@1');
+    const presetId = await seedPreset(session, machineId, 'Deep work');
+    await setSelection(parentId, session.userId, presetId);
+    const existingChild = await seedChild(session.userId, parentId, 'existing child');
+    const siblingPresetId = await seedPreset(session, machineId, 'Sibling work');
+    await setSelection(existingChild, session.userId, siblingPresetId);
+
+    const child = await createChild(session, existingChild, 'preset-key');
+
+    const childRow = await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId));
+    expect(childRow).toMatchObject({ parentChatroomId: parentId });
+    const rows = await selectionsFor(child.chatroomId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ userId: session.userId, presetId });
+  });
+
+  test('deleting the child removes its copied selection row', async () => {
+    const session = await owner('inherit-preset-delete');
+    const { parentId, machineId } = await seedEligibleParent(session, 'inherit-preset-delete');
+    await assignTeam(parentId, session.userId, 'duo@1');
+    const presetId = await seedPreset(session, machineId, 'Deep work');
+    await setSelection(parentId, session.userId, presetId);
+    const child = await createChild(session, parentId, 'preset-key');
+    expect(await selectionsFor(child.chatroomId)).toHaveLength(1);
+
+    const result = await t.mutation(api.chatrooms.deleteEphemeralChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+
+    expect(result).toEqual({ status: 'deleted' });
+    expect(await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId))).toBeNull();
+    expect(await selectionsFor(child.chatroomId)).toHaveLength(0);
+    expect(await selectionsFor(parentId)).toHaveLength(1);
+  });
+
+  test('archiving the child removes its copied selection row and keeps the room', async () => {
+    const session = await owner('inherit-preset-archive');
+    const { parentId, machineId } = await seedEligibleParent(session, 'inherit-preset-archive');
+    await assignTeam(parentId, session.userId, 'duo@1');
+    const presetId = await seedPreset(session, machineId, 'Deep work');
+    await setSelection(parentId, session.userId, presetId);
+    const child = await createChild(session, parentId, 'preset-key');
+    expect(await selectionsFor(child.chatroomId)).toHaveLength(1);
+
+    const result = await t.mutation(api.chatrooms.archive, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+
+    expect(result).toMatchObject({ success: true });
+    expect(await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId))).toMatchObject({
+      status: 'completed',
+    });
+    expect(await setupFor(child.chatroomId)).toBeNull();
+    expect(await selectionsFor(child.chatroomId)).toHaveLength(0);
+    expect(await selectionsFor(parentId)).toHaveLength(1);
+  });
+});
+
 // ─── Phase, claim target and workspace categories ───────────────────────────
 
 describe('phase, target and workspace categories', () => {

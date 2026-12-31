@@ -6,8 +6,8 @@
  * table and no backend-to-host push is added.
  *
  * Order is the invariant: the host removes the copied workspace folder first.
- * An acknowledgement removes setup and workspace facts. Archive cleanup keeps
- * the completed room, its messages and its read state.
+ * An acknowledgement removes setup, preset selection and workspace facts.
+ * Archive cleanup keeps the completed room, its messages and its read state.
  */
 
 import { ConvexError } from 'convex/values';
@@ -99,8 +99,8 @@ function assertClaimHolder(
 }
 
 /**
- * Keep the archived room and remove only its setup, primary and workspace
- * facts. The room row, its messages and its read state stay.
+ * Keep the archived room and remove only its setup, preset selection, primary
+ * and workspace facts. The room row, its messages and its read state stay.
  */
 async function finishArchiveCleanup(
   ctx: MutationCtx,
