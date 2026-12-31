@@ -77,7 +77,7 @@ flowchart TD
 \`\`\`
 
 - **Direct:** answer a question or summarize what you read yourself. Do not delegate.
-- **Minor coding task:** send one work package to \`specifier\`. When the report returns, deliver to \`user\`. Use no optional specialist: no \`product-manager\`, \`architect\`, \`researcher\`, \`prompt-engineer\`, \`uiux-engineer\`, or \`triage\`.
+- **Minor coding task:** send one work package to \`specifier\`. When the report returns, deliver to \`user\`. Use no optional specialist unless a routing rule above sends the task to one.
 - **Extended coding task:** settle the specialist decisions first. Send packages in dependency order, one specifier pass each. When the last report returns, deliver to \`user\`.`;
 }
 
