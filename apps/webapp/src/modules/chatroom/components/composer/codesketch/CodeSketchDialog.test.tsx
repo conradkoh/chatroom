@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -121,6 +121,84 @@ describe('CodeSketchDialog', () => {
     expect(await screen.findByText('Could not load your Codesketch drafts.')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Retry/ })).toBeInTheDocument();
+  });
+
+  it('Retry reloads the drafts query and recovers to rows', async () => {
+    mocks.listError = true;
+    renderDialog();
+    expect(await screen.findByText('Could not load your Codesketch drafts.')).toBeInTheDocument();
+    mocks.listError = false;
+    mocks.drafts = [
+      { _id: 'd1', name: 'Recovered sketch', fileCount: 1, contentChars: 1, updatedAt: 1 },
+    ];
+    await userEvent.click(screen.getByRole('button', { name: /Retry/ }));
+    expect(await screen.findByText('Recovered sketch')).toBeInTheDocument();
+  });
+
+  it('Copy shows Copying… only during copy and disables the other row actions', async () => {
+    mocks.drafts = [
+      { _id: 'd1', name: 'Auth redesign', fileCount: 1, contentChars: 42, updatedAt: 1 },
+    ];
+    mocks.draftById['d-copy'] = emptyDraft('d-copy', 'Auth redesign copy');
+    let resolveCopy: (value: { draftId: string }) => void = () => {};
+    mocks.copyDraft.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveCopy = resolve;
+        })
+    );
+    renderDialog();
+    await userEvent.click(await screen.findByRole('button', { name: 'Copy' }));
+    expect(screen.getByRole('button', { name: 'Copying…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Open' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
+    resolveCopy({ draftId: 'd-copy' });
+    expect(await screen.findByRole('button', { name: 'Edit sketch name' })).toBeInTheDocument();
+  });
+
+  it('Delete shows Deleting… only during delete and never Copying… on that row', async () => {
+    mocks.drafts = [
+      { _id: 'd1', name: 'Auth redesign', fileCount: 1, contentChars: 42, updatedAt: 1 },
+    ];
+    let resolveDelete: (value: { deleted: boolean }) => void = () => {};
+    mocks.deleteDraft.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveDelete = resolve;
+        })
+    );
+    renderDialog();
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByRole('button', { name: 'Deleting…' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Copying…' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Open' })).toBeDisabled();
+    resolveDelete({ deleted: true });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled());
+  });
+
+  it('Enter on the focused row main button opens the draft', async () => {
+    mocks.drafts = [
+      { _id: 'd1', name: 'Auth redesign', fileCount: 1, contentChars: 42, updatedAt: 1 },
+    ];
+    mocks.draftById['d1'] = {
+      _id: 'd1',
+      name: 'Auth redesign',
+      entries: [{ kind: 'file', path: 'a.ts', content: 'x' }],
+      fileCount: 1,
+      contentChars: 1,
+      updatedAt: 1,
+    };
+    renderDialog();
+    const badge = screen.getByText('Draft');
+    expect(badge.className).toContain('rounded-none');
+    expect(badge.className.split(/\s+/)).not.toContain('rounded-full');
+    const mainButton = await screen.findByRole('button', { name: /Auth redesign/ });
+    mainButton.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByRole('button', { name: 'Edit sketch name' })).toBeInTheDocument();
   });
 
   it('creates a sketch, creates a file, attaches without sending', async () => {

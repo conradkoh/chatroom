@@ -35,26 +35,21 @@ function formatUpdated(ts: number): string {
   return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
+type RowBusyAction = 'copy' | 'delete';
+type RowBusy = { id: string; action: RowBusyAction } | null;
+
 // fallow-ignore-next-line complexity
 export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
-  let drafts: DraftRow[] | undefined;
-  let queryError: unknown = null;
-  try {
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    drafts = useSessionQuery(api.codesketches.listDrafts);
-  } catch (error) {
-    queryError = error;
-  }
   const createDraft = useSessionMutation(api.codesketches.createDraft);
   const copyDraft = useSessionMutation(api.codesketches.copyDraft);
   const deleteDraft = useSessionMutation(api.codesketches.deleteDraft);
 
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-  const [rowBusy, setRowBusy] = useState<string | null>(null);
+  const [rowBusy, setRowBusy] = useState<RowBusy>(null);
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DraftRow | null>(null);
-  const [, setRetryNonce] = useState(0);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   const handleNew = async () => {
     setCreating(true);
@@ -70,7 +65,7 @@ export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
   };
 
   const handleCopy = async (draft: DraftRow) => {
-    setRowBusy(draft._id);
+    setRowBusy({ id: draft._id, action: 'copy' });
     setRowError(null);
     try {
       const result = await copyDraft({ draftId: draft._id });
@@ -89,7 +84,7 @@ export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
     if (!deleteTarget) return;
     const target = deleteTarget;
     setDeleteTarget(null);
-    setRowBusy(target._id);
+    setRowBusy({ id: target._id, action: 'delete' });
     setRowError(null);
     try {
       await deleteDraft({ draftId: target._id });
@@ -119,47 +114,15 @@ export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
         ) : null}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {queryError ? (
-          <div className="flex flex-col items-center gap-2 p-8 text-center">
-            <p className="text-sm text-chatroom-text-primary">
-              Could not load your Codesketch drafts.
-            </p>
-            <p role="alert" className="text-xs text-chatroom-status-error">
-              {describeError(queryError, { fallback: 'Could not load your drafts.' }).message}
-            </p>
-            <Button variant="outline" size="xs" onClick={() => setRetryNonce((n) => n + 1)}>
-              <RotateCw size={12} aria-hidden /> Retry
-            </Button>
-          </div>
-        ) : drafts === undefined ? (
-          <div aria-label="Loading drafts">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="min-h-12 border-b border-chatroom-border px-3 py-2">
-                <div className="h-3 w-32 animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
-                <div className="mt-2 h-3 w-20 animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
-              </div>
-            ))}
-          </div>
-        ) : drafts.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 p-8 text-center">
-            <FileCode2 size={24} className="text-chatroom-text-muted" aria-hidden />
-            <p className="text-sm text-chatroom-text-primary">No Codesketch drafts yet.</p>
-          </div>
-        ) : (
-          drafts.map((draft) => (
-            <DraftRowView
-              key={draft._id}
-              draft={draft}
-              busy={rowBusy === draft._id}
-              error={rowError?.id === draft._id ? rowError.message : null}
-              onOpen={() => onOpen(draft._id)}
-              onCopy={() => void handleCopy(draft)}
-              onDeleteRequest={() => setDeleteTarget(draft)}
-            />
-          ))
-        )}
-      </div>
+      <DraftListBody
+        key={retryNonce}
+        onRetry={() => setRetryNonce((n) => n + 1)}
+        busyActionFor={(draftId) => (rowBusy?.id === draftId ? rowBusy.action : null)}
+        errorFor={(draftId) => (rowError?.id === draftId ? rowError.message : null)}
+        onOpen={onOpen}
+        onCopy={(draft) => void handleCopy(draft)}
+        onDeleteRequest={setDeleteTarget}
+      />
 
       <AlertDialog
         open={deleteTarget !== null}
@@ -188,58 +151,133 @@ export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
   );
 }
 
+// fallow-ignore-next-line complexity
+function DraftListBody({
+  onRetry,
+  busyActionFor,
+  errorFor,
+  onOpen,
+  onCopy,
+  onDeleteRequest,
+}: {
+  onRetry: () => void;
+  busyActionFor: (draftId: string) => RowBusyAction | null;
+  errorFor: (draftId: string) => string | null;
+  onOpen: (draftId: DraftRow['_id']) => void;
+  onCopy: (draft: DraftRow) => void;
+  onDeleteRequest: (draft: DraftRow) => void;
+}) {
+  let drafts: DraftRow[] | undefined;
+  let queryError: unknown = null;
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    drafts = useSessionQuery(api.codesketches.listDrafts);
+  } catch (error) {
+    queryError = error;
+  }
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      {queryError ? (
+        <div className="flex flex-col items-center gap-2 p-8 text-center">
+          <p className="text-sm text-chatroom-text-primary">
+            Could not load your Codesketch drafts.
+          </p>
+          <p role="alert" className="text-xs text-chatroom-status-error">
+            {describeError(queryError, { fallback: 'Could not load your drafts.' }).message}
+          </p>
+          <Button variant="outline" size="xs" onClick={onRetry}>
+            <RotateCw size={12} aria-hidden /> Retry
+          </Button>
+        </div>
+      ) : drafts === undefined ? (
+        <div aria-label="Loading drafts">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="min-h-12 border-b border-chatroom-border px-3 py-2">
+              <div className="h-3 w-32 animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
+              <div className="mt-2 h-3 w-20 animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
+            </div>
+          ))}
+        </div>
+      ) : drafts.length === 0 ? (
+        <div className="flex flex-col items-center gap-2 p-8 text-center">
+          <FileCode2 size={24} className="text-chatroom-text-muted" aria-hidden />
+          <p className="text-sm text-chatroom-text-primary">No Codesketch drafts yet.</p>
+        </div>
+      ) : (
+        drafts.map((draft) => (
+          <DraftRowView
+            key={draft._id}
+            draft={draft}
+            busyAction={busyActionFor(draft._id)}
+            error={errorFor(draft._id)}
+            onOpen={() => onOpen(draft._id)}
+            onCopy={() => onCopy(draft)}
+            onDeleteRequest={() => onDeleteRequest(draft)}
+          />
+        ))
+      )}
+    </div>
+  );
+}
+
 function DraftRowView({
   draft,
-  busy,
+  busyAction,
   error,
   onOpen,
   onCopy,
   onDeleteRequest,
 }: {
   draft: DraftRow;
-  busy: boolean;
+  busyAction: RowBusyAction | null;
   error: string | null;
   onOpen: () => void;
   onCopy: () => void;
   onDeleteRequest: () => void;
 }) {
-  const openRow = () => {
-    if (!busy) onOpen();
-  };
+  const busy = busyAction !== null;
   return (
-    <div
-      onClick={openRow}
-      className="cursor-pointer border-b border-chatroom-border px-3 py-2 hover:bg-chatroom-bg-hover"
-    >
-      <div className="flex min-w-0 items-baseline gap-2">
-        <span className="min-w-0 flex-1 truncate text-sm text-chatroom-text-primary">
-          {draft.name}
+    <div className="border-b border-chatroom-border">
+      <button
+        type="button"
+        disabled={busy}
+        onClick={onOpen}
+        className="block w-full px-3 py-2 text-left cursor-pointer hover:bg-chatroom-bg-hover disabled:cursor-default"
+      >
+        <span className="flex min-w-0 items-baseline gap-2">
+          <span className="min-w-0 flex-1 truncate text-sm text-chatroom-text-primary">
+            {draft.name}
+          </span>
+          <span className="shrink-0 rounded-none border border-chatroom-border bg-chatroom-bg-hover px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-chatroom-text-secondary uppercase">
+            Draft
+          </span>
+          <span className="shrink-0 text-xs text-chatroom-text-muted">{draftMeta(draft)}</span>
         </span>
-        <span className="shrink-0 rounded-full border border-chatroom-border bg-chatroom-bg-hover px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-chatroom-text-secondary uppercase">
-          Draft
+        <span className="block text-xs text-chatroom-text-muted">
+          Updated {formatUpdated(draft.updatedAt)}
         </span>
-        <span className="shrink-0 text-xs text-chatroom-text-muted">{draftMeta(draft)}</span>
-      </div>
-      <p className="text-xs text-chatroom-text-muted">Updated {formatUpdated(draft.updatedAt)}</p>
-      {error ? (
-        <p role="alert" className="mt-1 text-xs text-chatroom-status-error">
-          {error}
-        </p>
-      ) : null}
-      <div className="mt-1 flex gap-1">
-        <DraftRowButton disabled={busy} onPress={onOpen}>
-          Open
-        </DraftRowButton>
-        <DraftRowButton disabled={busy} onPress={onCopy}>
-          {busy ? 'Copying…' : 'Copy'}
-        </DraftRowButton>
-        <DraftRowButton
-          disabled={busy}
-          className="text-chatroom-status-error"
-          onPress={onDeleteRequest}
-        >
-          Delete
-        </DraftRowButton>
+      </button>
+      <div className="px-3 pb-2">
+        {error ? (
+          <p role="alert" className="mt-1 text-xs text-chatroom-status-error">
+            {error}
+          </p>
+        ) : null}
+        <div className="mt-1 flex gap-1">
+          <DraftRowButton disabled={busy} onPress={onOpen}>
+            Open
+          </DraftRowButton>
+          <DraftRowButton disabled={busy} onPress={onCopy}>
+            {busyAction === 'copy' ? 'Copying…' : 'Copy'}
+          </DraftRowButton>
+          <DraftRowButton
+            disabled={busy}
+            className="text-chatroom-status-error"
+            onPress={onDeleteRequest}
+          >
+            {busyAction === 'delete' ? 'Deleting…' : 'Delete'}
+          </DraftRowButton>
+        </div>
       </div>
     </div>
   );
