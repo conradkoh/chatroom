@@ -80,6 +80,16 @@ interface AttachmentsContextValue {
 
 const AttachmentsContext = createContext<AttachmentsContextValue | null>(null);
 
+type ContentUpdatableAttachment = TaskAttachment | BacklogAttachment | MessageAttachment;
+
+function matchesAttachment(attachment: Attachment, type: Attachment['type'], id: string): boolean {
+  return attachment.type === type && attachment.id === id;
+}
+
+function hasUpdatableContent(attachment: Attachment): attachment is ContentUpdatableAttachment {
+  return attachment.type !== 'snippet' && attachment.type !== 'codesketch';
+}
+
 // ── Provider ───────────────────────────────────────────────────────────────
 
 /**
@@ -126,8 +136,8 @@ export function AttachmentsProvider({ children }: { children: React.ReactNode })
   const updateContent = useCallback((type: Attachment['type'], id: string, content: string) => {
     setAttachments((prev) =>
       prev.map((a) => {
-        if (a.type !== type || a.id !== id) return a;
-        if (a.type === 'snippet' || a.type === 'codesketch') return a;
+        if (!matchesAttachment(a, type, id)) return a;
+        if (!hasUpdatableContent(a)) return a;
         return { ...a, content };
       })
     );
