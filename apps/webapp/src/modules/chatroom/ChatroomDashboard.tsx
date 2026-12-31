@@ -1458,6 +1458,20 @@ function ChatroomDashboardContent({
 
   // ─── Workspace context for command palette actions ─────────────────────────
   const sendAction = useSendLocalAction();
+  const canRevealFileOnMachine = Boolean(activeWorkspace?.machineId && activeWorkspace?.workingDir);
+  const handleRevealFile = useCallback(
+    (filePath: string) => {
+      if (!activeWorkspace?.machineId || !activeWorkspace?.workingDir) return;
+      void sendAction(activeWorkspace.machineId, 'reveal-in-finder', activeWorkspace.workingDir, {
+        filePath,
+      });
+    },
+    [activeWorkspace?.machineId, activeWorkspace?.workingDir, sendAction]
+  );
+  const handleRevealFileLocation = useCallback(
+    (location: FileLocation) => handleRevealFile(location.filePath),
+    [handleRevealFile]
+  );
   const gitState = useWorkspaceGit(
     activeWorkspace?.machineId ?? '',
     activeWorkspace?.workingDir ?? ''
@@ -2036,7 +2050,10 @@ function ChatroomDashboardContent({
             value={pendingFileHighlight}
             onChange={setPendingFileHighlight}
           >
-            <WorkspaceFileLinkProvider onOpenFile={handleWorkspaceFileLinkClick}>
+            <WorkspaceFileLinkProvider
+              onOpenFile={handleWorkspaceFileLinkClick}
+              onRevealFile={canRevealFileOnMachine ? handleRevealFileLocation : undefined}
+            >
               <>
                 <div
                   className="chatroom-root flex flex-col h-full overflow-hidden bg-chatroom-bg-primary text-chatroom-text-primary font-sans"
@@ -2345,6 +2362,7 @@ function ChatroomDashboardContent({
                   onSelectFile={fileSelector.selectFile}
                   onOpenInExplorer={handleOpenInExplorer}
                   onOpenFileOnRemote={handleOpenFileOnRemote}
+                  onRevealFile={canRevealFileOnMachine ? handleRevealFile : undefined}
                   openOnRemoteFeedback={previewOpenOnRemoteFeedback}
                 />
 

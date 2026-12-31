@@ -1,5 +1,5 @@
-import { isMarkdownFile } from '../file-renderers';
 import type { WorkspaceFileContentStatus } from './types';
+import { isMarkdownFile } from '../file-renderers/fileTypes';
 import {
   FILE_BINARY_PLACEHOLDER,
   FILE_READ_ERROR_PLACEHOLDER,
