@@ -11,6 +11,7 @@ import {
   Mail,
   MailOpen,
   MessageSquare,
+  Pencil,
   Star,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -23,7 +24,9 @@ import { ChatroomSidebarAgentActions } from './ChatroomSidebarAgentActions';
 import { ChatroomSidebarSkeleton } from './ChatroomSidebarSkeleton';
 import { EphemeralChildren } from './ephemeral/EphemeralChildren';
 import { getMainChatroomBranch } from './ephemeral/ephemeralRowState';
+import { InlineChatroomRenameEditor } from './InlineChatroomRenameEditor';
 import { LifecycleConfirmDialog } from './LifecycleConfirmDialog';
+import { useInlineChatroomRename, type InlineChatroomRename } from './useInlineChatroomRename';
 import type { ChatroomWithStatus } from '../context/ChatroomListingContext';
 import { usePrivacyModeActive } from '../context/PrivacyModeContext';
 import { InterruptedImportNotice } from '../features/transfer/components/InterruptedImportNotice';
@@ -63,6 +66,7 @@ interface ChatroomSidebarItemTriggerProps {
   onSelect: (chatroomId: string) => void;
   report: ReportFeedback;
   triggerRef: React.RefObject<HTMLDivElement | null>;
+  rename: InlineChatroomRename;
 }
 
 function ChatroomSidebarStatusDot({
@@ -126,6 +130,7 @@ function ChatroomSidebarItemIdentity({
   );
 }
 
+// fallow-ignore-next-line complexity
 function ChatroomSidebarItemTrigger({
   chatroom,
   chatroomStatus,
@@ -135,7 +140,10 @@ function ChatroomSidebarItemTrigger({
   onSelect,
   report,
   triggerRef,
+  rename,
 }: ChatroomSidebarItemTriggerProps) {
+  const privacyModeActive = usePrivacyModeActive();
+  const showBranchLine = getMainChatroomBranch(chatroom, privacyModeActive) !== null;
   return (
     <ContextMenuTrigger
       render={
@@ -153,18 +161,28 @@ function ChatroomSidebarItemTrigger({
         />
       }
     >
-      <ChatroomSidebarItemIdentity
-        chatroom={chatroom}
-        chatroomStatus={chatroomStatus}
-        displayName={displayName}
-      />
-      <ChatroomSidebarAgentActions
-        chatroomId={chatroom._id}
-        canStop={Boolean(chatroomStatus?.canStop)}
-        showStart={showStart}
-        isRunning={chatroomStatus?.remoteAgentStatus === 'running'}
-        report={report}
-      />
+      {rename.isEditing ? (
+        <InlineChatroomRenameEditor
+          rename={rename}
+          hasBranchLine={showBranchLine}
+          inputClassName="flex-1 min-w-0 bg-chatroom-bg-tertiary border border-chatroom-border-strong text-chatroom-text-primary px-2 py-0.5 text-xs font-bold uppercase tracking-wide focus:outline-none focus:border-chatroom-accent disabled:opacity-50"
+        />
+      ) : (
+        <>
+          <ChatroomSidebarItemIdentity
+            chatroom={chatroom}
+            chatroomStatus={chatroomStatus}
+            displayName={displayName}
+          />
+          <ChatroomSidebarAgentActions
+            chatroomId={chatroom._id}
+            canStop={Boolean(chatroomStatus?.canStop)}
+            showStart={showStart}
+            isRunning={chatroomStatus?.remoteAgentStatus === 'running'}
+            report={report}
+          />
+        </>
+      )}
     </ContextMenuTrigger>
   );
 }
@@ -173,6 +191,7 @@ function ChatroomSidebarItemMenu({
   isCompleted,
   hasUnread,
   sensitive,
+  onRename,
   onToggleReadStatus,
   onToggleSensitive,
   onArchive,
@@ -180,12 +199,17 @@ function ChatroomSidebarItemMenu({
   isCompleted: boolean;
   hasUnread: boolean;
   sensitive: boolean;
+  onRename: () => void;
   onToggleReadStatus: () => void;
   onToggleSensitive: () => void;
   onArchive: () => void;
 }) {
   return (
     <ContextMenuContent className="min-w-[160px] rounded-none">
+      <ContextMenuItem onSelect={onRename} className="rounded-none">
+        <Pencil size={14} />
+        {CHATROOM_MENU.rename}
+      </ContextMenuItem>
       {!isCompleted && (
         <ContextMenuItem onSelect={onToggleReadStatus} className="rounded-none">
           {hasUnread ? (
@@ -224,6 +248,7 @@ function ChatroomSidebarItemMenu({
   );
 }
 
+// fallow-ignore-next-line complexity
 const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
   chatroom,
   activeChatroomId,
@@ -238,6 +263,15 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
   const setSensitive = useSessionMutation(api.chatrooms.setSensitive);
   const { status: chatroomStatus } = useChatroomStatus(chatroom._id);
   const { feedback, report, clear, show } = useReportFeedback();
+  const rename = useInlineChatroomRename({
+    chatroomId: chatroom._id,
+    returnFocusRef: triggerRef,
+    onError: (message) => show('error', message),
+    onClearError: clear,
+  });
+  const handleRename = useCallback(() => {
+    rename.startEdit(displayName);
+  }, [displayName, rename]);
 
   const handleArchive = useCallback(() => {
     setArchiveDialogOpen(true);
@@ -290,11 +324,13 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
           onSelect={onSelect}
           report={report}
           triggerRef={triggerRef}
+          rename={rename}
         />
         <ChatroomSidebarItemMenu
           isCompleted={isCompleted}
           hasUnread={chatroom.hasUnread}
           sensitive={chatroom.sensitive}
+          onRename={handleRename}
           onToggleReadStatus={handleToggleReadStatus}
           onToggleSensitive={handleToggleSensitive}
           onArchive={handleArchive}
