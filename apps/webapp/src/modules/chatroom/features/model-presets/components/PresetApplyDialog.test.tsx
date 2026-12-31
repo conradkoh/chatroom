@@ -124,6 +124,21 @@ describe('PresetApplyDialog', () => {
     await waitFor(() => expect(screen.getByTestId('preset-apply-cancel')).toHaveFocus());
   });
 
+  it('uses a fixed width and height in loaded and loading states', () => {
+    const { unmount } = renderDialog();
+    const loadedClass = screen.getByTestId('preset-apply-dialog').className;
+    expect(loadedClass).toContain('sm:max-w-2xl');
+    expect(loadedClass).toContain('h-[min(82dvh,36rem)]');
+    expect(loadedClass).not.toContain('sm:max-w-md');
+    unmount();
+
+    renderDialog({ plan: 'loading' });
+    const loadingClass = screen.getByTestId('preset-apply-dialog').className;
+    expect(loadingClass).toContain('sm:max-w-2xl');
+    expect(loadingClass).toContain('h-[min(82dvh,36rem)]');
+    expect(loadingClass).not.toContain('sm:max-w-md');
+  });
+
   it('shows the checking state while the plan reads', () => {
     renderDialog({ plan: 'loading' });
 
