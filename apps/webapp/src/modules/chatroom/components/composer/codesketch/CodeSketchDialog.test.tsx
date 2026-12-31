@@ -390,13 +390,14 @@ describe('CodeSketchDialog', () => {
     expect(pencilSlot?.querySelector('svg')).not.toBeNull();
   });
 
-  it('header is min-h-[50px] with an empty reserved slot under the title in display mode', async () => {
+  it('header is min-h-[66px] with an empty reserved slot under the title in display mode', async () => {
     await openDraftEditor();
     const editButton = screen.getByRole('button', { name: 'Edit codesketch name' });
     const header = findEditorHeader(editButton);
-    expect(header.className.split(/\s+/)).toContain('min-h-[50px]');
+    expect(header.className.split(/\s+/)).toContain('min-h-[66px]');
     const column = editButton.parentElement;
     expect(column).not.toBeNull();
+    expect(column!.className.split(/\s+/)).toContain('pt-4');
     const slot = column!.querySelector('span[aria-hidden="true"]');
     expect(slot).not.toBeNull();
     expect(slot!.className.split(/\s+/)).toContain('min-h-4');
@@ -406,14 +407,14 @@ describe('CodeSketchDialog', () => {
     ).toBeTruthy();
   });
 
-  it('header still contains min-h-[50px] with the invalid error shown', async () => {
+  it('header still contains min-h-[66px] with the invalid error shown', async () => {
     await openDraftEditor();
     const nameInput = await startNameEdit();
     fireEvent.change(nameInput, { target: { value: '   ' } });
     fireEvent.keyDown(nameInput, { key: 'Enter' });
     expect(await screen.findByRole('alert')).toHaveTextContent('Enter a codesketch name.');
     const header = findEditorHeader(nameInput);
-    expect(header.className.split(/\s+/)).toContain('min-h-[50px]');
+    expect(header.className.split(/\s+/)).toContain('min-h-[66px]');
     const alert = screen.getByRole('alert');
     expect(alert.className.split(/\s+/)).toContain('min-h-4');
   });

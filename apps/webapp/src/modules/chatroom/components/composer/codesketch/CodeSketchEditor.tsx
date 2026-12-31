@@ -247,7 +247,7 @@ export function CodeSketchEditor({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Header */}
-      <div className="flex min-h-[50px] shrink-0 items-center gap-3 border-b-2 border-chatroom-border px-4 pr-12">
+      <div className="flex min-h-[66px] shrink-0 items-center gap-3 border-b-2 border-chatroom-border px-4 pr-12">
         {status === 'ready' ? (
           <>
             <button
@@ -257,7 +257,7 @@ export function CodeSketchEditor({
             >
               <ArrowLeft size={12} aria-hidden /> Back to drafts
             </button>
-            <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex min-w-0 flex-1 flex-col pt-4">
               <InlineEditableTitle
                 value={sketchName}
                 editedValue={editedName}
