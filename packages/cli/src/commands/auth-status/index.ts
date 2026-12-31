@@ -20,8 +20,10 @@ import { loadMachineConfig } from '../../infrastructure/machine/index.js';
 import { BackendService, BackendServiceLive } from '../../infrastructure/services/index.js';
 import type { BackendServiceShape } from '../../infrastructure/services/index.js';
 import {
-  MACHINE_DAEMON_START_COMMAND,
+  AUTH_LOGIN_HINT,
+  MACHINE_DAEMON_START_HINT,
   MACHINE_RESET_COMMAND,
+  formatMachineDaemonStartCommand,
 } from '../../utils/cli-command-formatting.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
 import { getVersion } from '../../version.js';
@@ -43,6 +45,14 @@ export type AuthStatusError =
  */
 type MachineOwnership = FunctionReturnType<typeof api.machines.getMachineOwnership>;
 
+function daemonStartCommandForValidation(
+  validation: FunctionReturnType<typeof api.cliAuth.validateSession>
+): string {
+  return validation.valid
+    ? formatMachineDaemonStartCommand(validation.userId)
+    : MACHINE_DAEMON_START_HINT;
+}
+
 type MachineOwnershipResult =
   | { readonly ok: true; readonly value: MachineOwnership }
   | { readonly ok: false; readonly cause: Error };
@@ -53,20 +63,20 @@ type MachineOwnershipResult =
  * The switch is exhaustive over the backend contract. The trailing return keeps
  * an unexpected state visible instead of reporting it as "not registered".
  */
-function formatMachineOwnershipLines(ownership: MachineOwnership): string[] {
+function formatMachineOwnershipLines(
+  ownership: MachineOwnership,
+  daemonStartCommand: string
+): string[] {
   switch (ownership.state) {
     case 'owned':
       return ['   Backend: registered to you'];
     case 'owned_by_another_user':
       return [
         '   Backend: registered to another user',
-        `   Run "${MACHINE_RESET_COMMAND}", then "${MACHINE_DAEMON_START_COMMAND}".`,
+        `   Run "${MACHINE_RESET_COMMAND}", then "${daemonStartCommand}".`,
       ];
     case 'not_registered':
-      return [
-        '   Backend: not registered on this deployment',
-        `   Run "${MACHINE_DAEMON_START_COMMAND}".`,
-      ];
+      return ['   Backend: not registered on this deployment', `   Run "${daemonStartCommand}".`];
     default:
       return ['   ⚠️  Backend: ownership state is not recognised'];
   }
@@ -167,7 +177,7 @@ export const authStatusEffect = (): Effect.Effect<
     if (!authenticated || !authData) {
       yield* Effect.sync(() => {
         console.log(`\n❌ Not authenticated`);
-        console.log(`\n   Run: chatroom auth login`);
+        console.log(`\n   Run: ${AUTH_LOGIN_HINT}`);
       });
       return yield* Effect.fail<AuthStatusError>({ _tag: 'NotAuthenticated' });
     }
@@ -189,12 +199,9 @@ export const authStatusEffect = (): Effect.Effect<
     // Validate session with backend
     const backend = yield* BackendService;
     const validation = yield* backend
-      .query<{ valid: boolean; userName?: string | undefined; reason?: string | undefined }>(
-        api.cliAuth.validateSession,
-        {
-          sessionId: authData.sessionId,
-        }
-      )
+      .query<FunctionReturnType<typeof api.cliAuth.validateSession>>(api.cliAuth.validateSession, {
+        sessionId: authData.sessionId,
+      })
       .pipe(Effect.mapError((cause): AuthStatusError => ({ _tag: 'BackendError', cause })));
 
     // Display validation result
@@ -206,17 +213,19 @@ export const authStatusEffect = (): Effect.Effect<
         }
       } else {
         console.log(`\n❌ Session is invalid: ${validation.reason}`);
-        console.log(`\n   Run: chatroom auth login`);
+        console.log(`\n   Run: ${AUTH_LOGIN_HINT}`);
       }
     });
 
     // Display machine info and backend ownership
     const machineConfig = yield* authSession.loadMachineConfig();
 
+    const daemonStartCommand = daemonStartCommandForValidation(validation);
+
     if (!machineConfig) {
       yield* Effect.sync(() => {
         console.log(`\n🖥️  Machine: not registered`);
-        console.log(`   Run \`${MACHINE_DAEMON_START_COMMAND}\` to register this machine.`);
+        console.log(`   Run \`${daemonStartCommand}\` to register this machine.`);
       });
       return;
     }
@@ -237,7 +246,8 @@ export const authStatusEffect = (): Effect.Effect<
         console.log(`   ⚠️  Backend: ownership not checked: ${getErrorMessage(ownership.cause)}`);
         return;
       }
-      for (const line of formatMachineOwnershipLines(ownership.value)) console.log(line);
+      for (const line of formatMachineOwnershipLines(ownership.value, daemonStartCommand))
+        console.log(line);
     });
   });
 

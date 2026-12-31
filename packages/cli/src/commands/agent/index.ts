@@ -8,6 +8,7 @@ import { api, type Id } from '../../api.js';
 import { getSessionId } from '../../infrastructure/auth/storage.js';
 import { getConvexClient } from '../../infrastructure/convex/client.js';
 import { getMachineId, loadMachineConfig } from '../../infrastructure/machine/storage.js';
+import { AUTH_LOGIN_HINT, MACHINE_DAEMON_START_HINT } from '../../utils/cli-command-formatting.js';
 
 interface AgentConfig {
   role: string;
@@ -32,13 +33,13 @@ async function createDefaultDeps(): Promise<AgentDeps> {
 
 async function requireSession(deps: AgentDeps): Promise<string> {
   const sessionId = await deps.session.getSessionId();
-  if (!sessionId) throw new Error('Not authenticated. Please run: chatroom auth login');
+  if (!sessionId) throw new Error(`Not authenticated. Please run: ${AUTH_LOGIN_HINT}`);
   return sessionId;
 }
 
 async function requireMachineId(deps: AgentDeps): Promise<string> {
   const machineId = await deps.machine.getMachineId();
-  if (!machineId) throw new Error('Run machine daemon start first');
+  if (!machineId) throw new Error(`Run ${MACHINE_DAEMON_START_HINT} first`);
   return machineId;
 }
 

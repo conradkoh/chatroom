@@ -23,6 +23,10 @@ import {
   validateChatroomIdEffect,
 } from '../../infrastructure/services/index.js';
 import { getConvexErrorCode } from '../../utils/convex-error.js';
+import {
+  formatInvalidChatroomIdError,
+  formatNotAuthenticatedForError,
+} from '../../utils/error-formatting.js';
 import { sanitizeForTerminal } from '../../utils/terminal-safety.js';
 
 // ─── Re-exports for testing ────────────────────────────────────────────────
@@ -166,24 +170,10 @@ export const sendMessageEffect = (
 function handleSendMessageError(err: SendMessageError): Effect.Effect<void> {
   return Effect.sync(() => {
     if (err._tag === 'NotAuthenticated') {
-      console.error(`❌ Not authenticated for: ${err.convexUrl}`);
-
-      if (err.otherUrls.length > 0) {
-        console.error(`\n💡 You have sessions for other environments:`);
-        for (const url of err.otherUrls) {
-          console.error(`   • ${url}`);
-        }
-        console.error(`\n   To use a different environment, set CHATROOM_CONVEX_URL:`);
-        console.error(`   CHATROOM_CONVEX_URL=${err.otherUrls[0]} chatroom telegram ...`);
-        console.error(`\n   Or to authenticate for the current environment:`);
-      }
-
-      console.error(`   chatroom auth login`);
+      formatNotAuthenticatedForError(err.convexUrl, err.otherUrls, 'telegram');
       process.exit(1);
     } else if (err._tag === 'InvalidChatroomId') {
-      console.error(
-        `❌ Invalid chatroom ID format: ID must be 20-40 characters (got ${err.id?.length || 0})`
-      );
+      formatInvalidChatroomIdError(err.id);
       process.exit(1);
     } else if (err._tag === 'InvalidIntegrationId') {
       console.error(`❌ Invalid integration ID format: ${sanitizeForTerminal(err.id)}`);
