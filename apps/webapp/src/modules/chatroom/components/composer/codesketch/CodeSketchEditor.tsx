@@ -87,6 +87,7 @@ export function CodeSketchEditor({
 
   const entries = useMemo(() => draft?.entries ?? [], [draft]);
   const files = useMemo(() => codeSketchFiles(entries), [entries]);
+  const sketchFilePaths = useMemo(() => files.map((f) => f.path), [files]);
   const fileCount = files.length;
   const contentChars = codeSketchContentChars(files);
   const sketchName = draft?.name ?? '';
@@ -159,15 +160,18 @@ export function CodeSketchEditor({
 
   const helpText = editorHelpText(saveState, nameValid, fileCount, status);
 
-  const handleContentChange = (value: string) => {
-    const target = selectedFile;
-    if (!target) return;
-    setEntries(
-      entries.map((e) =>
-        e.kind === 'file' && e.path === target.path ? { ...e, content: value } : e
-      )
-    );
-  };
+  const selectedFilePath = selectedFile?.path ?? null;
+  const handleContentChange = useCallback(
+    (value: string) => {
+      if (!selectedFilePath) return;
+      setEntries(
+        entries.map((e) =>
+          e.kind === 'file' && e.path === selectedFilePath ? { ...e, content: value } : e
+        )
+      );
+    },
+    [entries, selectedFilePath, setEntries]
+  );
 
   const handleAttach = async () => {
     if (!canAttach) return;
@@ -302,7 +306,7 @@ export function CodeSketchEditor({
                 <CodeSketchCodeEditor
                   path={selectedFile.path}
                   value={selectedFile.content}
-                  sketchFilePaths={files.map((f) => f.path)}
+                  sketchFilePaths={sketchFilePaths}
                   onChange={handleContentChange}
                 />
               ) : (
@@ -335,7 +339,7 @@ export function CodeSketchEditor({
                 <CodeSketchCodeEditor
                   path={selectedFile.path}
                   value={selectedFile.content}
-                  sketchFilePaths={files.map((f) => f.path)}
+                  sketchFilePaths={sketchFilePaths}
                   onChange={handleContentChange}
                 />
               </div>
