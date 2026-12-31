@@ -9,6 +9,7 @@ export {
   useBacklogAttachments,
   useMessageAttachments,
   useSnippetAttachments,
+  useCodeSketchAttachments,
   // fallow-ignore-next-line unused-export
   MAX_ATTACHMENTS,
   // fallow-ignore-next-line unused-type
@@ -21,6 +22,8 @@ export {
   type MessageAttachment,
   // fallow-ignore-next-line unused-type
   type SnippetAttachment,
+  // fallow-ignore-next-line unused-type
+  type CodeSketchAttachment,
 } from './context/AttachmentsContext';
 
 // Shared read-only
@@ -32,6 +35,17 @@ export { AttachedTaskChip } from './task/AttachedTaskChip';
 export { AttachedBacklogItemChip } from './backlog/AttachedBacklogItemChip';
 export { AttachedMessageChip } from './message/AttachedMessageChip';
 export { AttachedSnippetChip } from './snippet/AttachedSnippetChip';
+export { AttachedCodeSketchChip } from './codesketch/AttachedCodeSketchChip';
+// fallow-ignore-next-line unused-export
+export { CodeSketchPreviewDialog } from './codesketch/CodeSketchPreviewDialog';
+export {
+  // fallow-ignore-next-line unused-export
+  buildCodeSketchZip,
+  // fallow-ignore-next-line unused-export
+  codeSketchDownloadName,
+  // fallow-ignore-next-line unused-export
+  downloadCodeSketch,
+} from './codesketch/buildCodeSketchFile';
 
 // Snippet compose helpers
 export {

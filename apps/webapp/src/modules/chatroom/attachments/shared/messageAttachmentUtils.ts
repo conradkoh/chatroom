@@ -7,5 +7,6 @@ export function countMessageAttachments(message: Message): number {
     message.attachedBacklogItems,
     message.attachedMessages,
     message.attachedSnippets,
+    message.attachedCodesketches,
   ].reduce((sum, items) => sum + (items?.length ?? 0), 0);
 }

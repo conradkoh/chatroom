@@ -177,6 +177,9 @@ function buildTaskPromptFromReadResult(
         }))
       : undefined,
     attachedSnippets: Array.isArray(result.attachedSnippets) ? result.attachedSnippets : undefined,
+    attachedCodesketches: Array.isArray(result.attachedCodesketches)
+      ? result.attachedCodesketches
+      : undefined,
     attachedTasks: Array.isArray(result.attachedTasks) ? result.attachedTasks : undefined,
     attachedMessages: Array.isArray(result.attachedMessages) ? result.attachedMessages : undefined,
   });

@@ -52,6 +52,7 @@ function normalizeDeliveryAttachments(message: Message): DeliveryAttachmentsInpu
     })),
     attachedSnippets: message.attachedSnippets,
     attachedDocuments: message.attachedDocuments,
+    attachedCodesketches: message.attachedCodesketches,
   };
   return Object.values(attachments).some((items) => items && items.length > 0)
     ? attachments

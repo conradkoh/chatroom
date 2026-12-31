@@ -35,12 +35,14 @@ export function parseFirstMessage(raw: string | undefined): ParsedFirstMessage {
 export interface PendingFirstMessageFields {
   firstMessageRequestedAt?: number | undefined;
   firstMessageContent?: string | undefined;
+  firstMessageCodesketches?: { name: string; files: { path: string; content: string }[] }[] | undefined;
 }
 
 /** A stored first message that no dispatch and no skip has settled yet. */
 export interface PendingFirstMessage {
   content: string;
   requestedAt: number;
+  attachedCodesketches?: { name: string; files: { path: string; content: string }[] }[] | undefined;
 }
 
 /**
@@ -52,5 +54,11 @@ export function pendingFirstMessageOf(
 ): PendingFirstMessage | null {
   const { firstMessageRequestedAt, firstMessageContent } = fields;
   if (firstMessageRequestedAt === undefined || firstMessageContent === undefined) return null;
-  return { content: firstMessageContent, requestedAt: firstMessageRequestedAt };
+  return {
+    content: firstMessageContent,
+    requestedAt: firstMessageRequestedAt,
+    ...(fields.firstMessageCodesketches?.length
+      ? { attachedCodesketches: fields.firstMessageCodesketches }
+      : {}),
+  };
 }

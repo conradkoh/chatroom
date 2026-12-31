@@ -49,6 +49,7 @@ async function skipFirstMessage(
   await ctx.db.patch('chatroom_ephemeralSetups', setupId, {
     firstMessageRequestedAt: undefined,
     firstMessageContent: undefined,
+    firstMessageCodesketches: undefined,
     firstMessageSkippedAt: now,
     firstMessageSkipReason: reason,
     updatedAt: now,
@@ -82,6 +83,9 @@ export async function dispatchEphemeralFirstMessage(
     sourcePlatform: 'ephemeral-first-message',
     startInNewSession: true,
     userId: chatroom.ownerId,
+    ...(pending.attachedCodesketches?.length
+      ? { attachedCodesketches: pending.attachedCodesketches }
+      : {}),
   });
   if (!sent.ok) {
     await skipFirstMessage(ctx, setup._id, 'chatroom-not-active', now);
@@ -97,6 +101,7 @@ export async function dispatchEphemeralFirstMessage(
   await ctx.db.patch('chatroom_ephemeralSetups', setup._id, {
     firstMessageRequestedAt: undefined,
     firstMessageContent: undefined,
+    firstMessageCodesketches: undefined,
     firstMessageDispatchedAt: now,
     firstMessageMessageId: sent.messageId,
     updatedAt: now,
