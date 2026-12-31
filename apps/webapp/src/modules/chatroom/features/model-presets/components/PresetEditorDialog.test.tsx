@@ -181,7 +181,7 @@ describe('PresetEditorDialog', () => {
     expect(broadHarness.parentElement?.className).not.toContain('sm:flex-row');
     expect(broadModel.className).toContain('flex-1');
     expect(broadModel.className).toContain('min-w-0');
-    expect(within(broadModel).getByTitle('Select model')).toBeInTheDocument();
+    expect(within(broadModel).getByRole('button')).toBeInTheDocument();
     expect(applyBtn()).toHaveClass('shrink-0');
     expect(
       broadHarness.compareDocumentPosition(broadModel) & Node.DOCUMENT_POSITION_FOLLOWING
