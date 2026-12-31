@@ -104,6 +104,25 @@ function findEditorHeader(from: HTMLElement): HTMLElement {
   return el;
 }
 
+function expectFloatingNameError(alert: HTMLElement) {
+  const alertClasses = alert.className.split(/\s+/);
+  expect(alertClasses).toContain('absolute');
+  expect(alertClasses).toContain('left-0');
+  expect(alertClasses).toContain('top-full');
+  expect(alertClasses).toContain('z-10');
+  expect(alertClasses).toContain('w-full');
+  expect(alertClasses).toContain('pointer-events-none');
+  expect(alertClasses).toContain('bg-chatroom-bg-primary');
+  expect(alertClasses).toContain('px-1');
+  expect(alertClasses).toContain('py-0.5');
+  expect(alertClasses).toContain('text-[11px]');
+  expect(alertClasses).toContain('leading-4');
+  expect(alertClasses).toContain('text-chatroom-status-error');
+  expect(alertClasses).not.toContain('min-h-4');
+  expect(alertClasses).not.toContain('truncate');
+  expect(alertClasses).not.toContain('whitespace-nowrap');
+}
+
 describe('CodeSketchDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -666,18 +685,7 @@ describe('CodeSketchDialog', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Enter a codesketch name.');
     const header = findEditorHeader(nameInput);
     expect(header.className.split(/\s+/)).toContain('min-h-[48px]');
-    const alert = screen.getByRole('alert');
-    const alertClasses = alert.className.split(/\s+/);
-    expect(alertClasses).toContain('absolute');
-    expect(alertClasses).toContain('left-0');
-    expect(alertClasses).toContain('top-full');
-    expect(alertClasses).toContain('z-10');
-    expect(alertClasses).toContain('w-full');
-    expect(alertClasses).toContain('pointer-events-none');
-    expect(alertClasses).toContain('bg-chatroom-bg-primary');
-    expect(alertClasses).toContain('text-chatroom-status-error');
-    expect(alertClasses).not.toContain('truncate');
-    expect(alertClasses).not.toContain('whitespace-nowrap');
+    expectFloatingNameError(screen.getByRole('alert'));
   });
 
   it('regression: title has no in-flow reserved slot and the name error floats out of flow', async () => {
@@ -692,17 +700,8 @@ describe('CodeSketchDialog', () => {
     const nameInput = await startNameEdit();
     fireEvent.change(nameInput, { target: { value: '   ' } });
     const alert = await screen.findByRole('alert');
-    const alertClasses = alert.className.split(/\s+/);
-    expect(alertClasses).toContain('absolute');
-    expect(alertClasses).toContain('left-0');
-    expect(alertClasses).toContain('top-full');
-    expect(alertClasses).toContain('z-10');
-    expect(alertClasses).toContain('w-full');
-    expect(alertClasses).toContain('pointer-events-none');
-    expect(alertClasses).toContain('bg-chatroom-bg-primary');
-    expect(alertClasses).toContain('text-chatroom-status-error');
-    expect(alertClasses).not.toContain('truncate');
-    expect(alertClasses).not.toContain('whitespace-nowrap');
+    expect(alert.parentElement).toBe(column);
+    expectFloatingNameError(alert);
   });
 
   it('longest name error floats at column width with wrapping classes', async () => {
@@ -711,9 +710,7 @@ describe('CodeSketchDialog', () => {
     fireEvent.change(nameInput, { target: { value: 'a/b' } });
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe('That name has characters a codesketch name cannot use.');
-    const alertClasses = alert.className.split(/\s+/);
-    expect(alertClasses).toContain('w-full');
-    expect(alertClasses).toContain('leading-4');
+    expectFloatingNameError(alert);
   });
 
   it('Enter on the focused title button starts editing with the caret at the end', async () => {
