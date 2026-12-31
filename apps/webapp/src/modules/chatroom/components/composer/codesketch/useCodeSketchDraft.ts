@@ -113,8 +113,11 @@ export function useCodeSketchDraft(draftId: Id<'chatroom_codesketchDrafts'> | nu
     };
   }, [draftId]);
 
+  // Update localRef synchronously so a flush in the same tick saves the new
+  // value, not the value from the last render.
   const setName = useCallback(
     (name: string) => {
+      if (localRef.current) localRef.current = { ...localRef.current, name };
       setLocal((prev) => (prev ? { ...prev, name } : prev));
       scheduleSave();
     },
@@ -123,6 +126,7 @@ export function useCodeSketchDraft(draftId: Id<'chatroom_codesketchDrafts'> | nu
 
   const setEntries = useCallback(
     (entries: CodeSketchEntry[]) => {
+      if (localRef.current) localRef.current = { ...localRef.current, entries };
       setLocal((prev) => (prev ? { ...prev, entries } : prev));
       scheduleSave();
     },
