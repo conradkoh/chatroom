@@ -112,7 +112,8 @@ export function CodeSketchFileTree({
   const treeScrollRef = useRef<HTMLDivElement>(null);
 
   // Land focus once the editing row has been replaced by its commit result.
-  // The frame delay lets menu dismissal and the outside click settle first.
+  // Two frames let the menu and dialog focus managers settle first; a
+  // single frame loses to the dialog manager tick during menu dismissal.
   useEffect(() => {
     if (!pendingFocus) return;
     if (editing) {
@@ -120,11 +121,17 @@ export function CodeSketchFileTree({
       return;
     }
     const target = pendingFocus;
-    const frame = requestAnimationFrame(() => {
-      focusReturnFocusTarget(rootRef.current, treeScrollRef.current, target);
-      setPendingFocus(null);
+    let innerFrame = 0;
+    const outerFrame = requestAnimationFrame(() => {
+      innerFrame = requestAnimationFrame(() => {
+        focusReturnFocusTarget(rootRef.current, treeScrollRef.current, target);
+        setPendingFocus(null);
+      });
     });
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(outerFrame);
+      cancelAnimationFrame(innerFrame);
+    };
   }, [editing, pendingFocus]);
 
   const openContextMenu = (event: React.MouseEvent, target: ContextMenuTarget) => {
