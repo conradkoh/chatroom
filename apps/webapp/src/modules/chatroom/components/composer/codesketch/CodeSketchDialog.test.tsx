@@ -450,14 +450,21 @@ describe('CodeSketchDialog', () => {
     expect(nameInput.className.split(/\s+/)).toContain('tracking-wide');
   });
 
-  it('header is min-h-[66px] with an empty reserved slot under the title in display mode', async () => {
+  it('list header carries min-h-[48px] in the success state', async () => {
+    seedDraft();
+    renderDialog();
+    const heading = await screen.findByText('Your codesketch drafts');
+    expect(heading.parentElement!.className.split(/\s+/)).toContain('min-h-[48px]');
+  });
+
+  it('header is min-h-[48px] with an empty reserved slot under the title in display mode', async () => {
     await openDraftEditor();
     const editButton = screen.getByRole('button', { name: 'Edit codesketch name' });
     const header = findEditorHeader(editButton);
-    expect(header.className.split(/\s+/)).toContain('min-h-[66px]');
+    expect(header.className.split(/\s+/)).toContain('min-h-[48px]');
     const column = editButton.parentElement;
     expect(column).not.toBeNull();
-    expect(column!.className.split(/\s+/)).toContain('pt-4');
+    expect(column!.className.split(/\s+/)).not.toContain('pt-4');
     const slot = column!.querySelector('span[aria-hidden="true"]');
     expect(slot).not.toBeNull();
     expect(slot!.className.split(/\s+/)).toContain('min-h-4');
@@ -467,14 +474,14 @@ describe('CodeSketchDialog', () => {
     ).toBeTruthy();
   });
 
-  it('header still contains min-h-[66px] with the invalid error shown', async () => {
+  it('header still contains min-h-[48px] with the invalid error shown', async () => {
     await openDraftEditor();
     const nameInput = await startNameEdit();
     fireEvent.change(nameInput, { target: { value: '   ' } });
     fireEvent.keyDown(nameInput, { key: 'Enter' });
     expect(await screen.findByRole('alert')).toHaveTextContent('Enter a codesketch name.');
     const header = findEditorHeader(nameInput);
-    expect(header.className.split(/\s+/)).toContain('min-h-[66px]');
+    expect(header.className.split(/\s+/)).toContain('min-h-[48px]');
     const alert = screen.getByRole('alert');
     expect(alert.className.split(/\s+/)).toContain('min-h-4');
   });

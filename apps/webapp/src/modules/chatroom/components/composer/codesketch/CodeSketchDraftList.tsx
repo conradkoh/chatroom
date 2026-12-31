@@ -100,7 +100,7 @@ export function CodeSketchDraftList({ onOpen }: CodeSketchDraftListProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center justify-between border-b-2 border-chatroom-border px-4 py-2">
+      <div className="flex min-h-[48px] shrink-0 items-center justify-between border-b-2 border-chatroom-border px-4">
         <h2 className="text-sm font-bold text-chatroom-text-primary">Your codesketch drafts</h2>
       </div>
       <div className="shrink-0 px-4 py-2">
