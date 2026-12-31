@@ -46,11 +46,11 @@ import { cn } from '@/lib/utils';
 
 const sketchNameDisplayClassName = cn(
   inlineEditableTitleDisplayClassName,
-  'text-xs leading-4 min-w-0'
+  'text-xs leading-4 normal-case min-w-0'
 );
 const sketchNameInputClassName = cn(
   inlineEditableTitleInputClassName,
-  'text-xs leading-4 w-full min-w-0'
+  'text-xs leading-4 normal-case placeholder:normal-case w-full min-w-0'
 );
 
 /** Draft passed to the attach callback when the user attaches a codesketch. */

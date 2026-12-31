@@ -396,6 +396,21 @@ describe('CodeSketchDialog', () => {
     expect(pencilSlot?.querySelector('svg')).not.toBeNull();
   });
 
+  it('renders a mixed-case stored name in its exact case in display and editing modes', async () => {
+    await openDraftEditor('AuthRedesign v2');
+    const nameSpan = screen.getByText('AuthRedesign v2');
+    expect(nameSpan.textContent).toBe('AuthRedesign v2');
+    expect(nameSpan.className.split(/\s+/)).toContain('normal-case');
+    expect(nameSpan.className.split(/\s+/)).not.toContain('uppercase');
+    expect(nameSpan.className.split(/\s+/)).toContain('tracking-wide');
+    const nameInput = await startNameEdit();
+    expect(nameInput.value).toBe('AuthRedesign v2');
+    expect(nameInput.className.split(/\s+/)).toContain('normal-case');
+    expect(nameInput.className.split(/\s+/)).toContain('placeholder:normal-case');
+    expect(nameInput.className.split(/\s+/)).not.toContain('uppercase');
+    expect(nameInput.className.split(/\s+/)).toContain('tracking-wide');
+  });
+
   it('header is min-h-[66px] with an empty reserved slot under the title in display mode', async () => {
     await openDraftEditor();
     const editButton = screen.getByRole('button', { name: 'Edit codesketch name' });
