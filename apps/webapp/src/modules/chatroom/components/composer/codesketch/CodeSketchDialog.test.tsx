@@ -215,6 +215,67 @@ describe('CodeSketchDialog', () => {
     expect(mocks.deleteDraft).not.toHaveBeenCalled();
   });
 
+  it('shows Back to drafts in the editor header and returns to the list', async () => {
+    mocks.drafts = [
+      { _id: 'd1', name: 'Auth redesign', fileCount: 1, contentChars: 1, updatedAt: 1 },
+    ];
+    mocks.draftById['d1'] = {
+      _id: 'd1',
+      name: 'Auth redesign',
+      entries: [{ kind: 'file', path: 'a.ts', content: 'x' }],
+      fileCount: 1,
+      contentChars: 1,
+      updatedAt: 1,
+    };
+    renderDialog();
+    await userEvent.click(await screen.findByRole('button', { name: 'Open' }));
+    const back = await screen.findByRole('button', { name: /Back to drafts/ });
+    expect(back.className).not.toContain('lg:hidden');
+    await userEvent.click(back);
+    expect(await screen.findByText('Your Codesketch drafts')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Sketch name')).not.toBeInTheDocument();
+  });
+
+  it('renames from the sketch-name input through the draft save path', async () => {
+    mocks.drafts = [
+      { _id: 'd1', name: 'Auth redesign', fileCount: 1, contentChars: 1, updatedAt: 1 },
+    ];
+    mocks.draftById['d1'] = {
+      _id: 'd1',
+      name: 'Auth redesign',
+      entries: [{ kind: 'file', path: 'a.ts', content: 'x' }],
+      fileCount: 1,
+      contentChars: 1,
+      updatedAt: 1,
+    };
+    renderDialog();
+    await userEvent.click(await screen.findByRole('button', { name: 'Open' }));
+    const nameInput = await screen.findByLabelText('Sketch name');
+    const affordance = nameInput.parentElement;
+    expect(affordance?.className).toContain('hover:border-chatroom-border');
+    expect(affordance?.className).toContain('focus-within:border-chatroom-border');
+    expect(affordance?.querySelector('svg')).not.toBeNull();
+
+    fireEvent.change(nameInput, { target: { value: '' } });
+    expect(
+      await screen.findByText('Enter a sketch name before you attach this sketch.')
+    ).toBeInTheDocument();
+    expect(
+      screen
+        .getAllByRole('button', { name: 'Attach to chat' })
+        .every((b) => (b as HTMLButtonElement).disabled)
+    ).toBe(true);
+
+    fireEvent.change(nameInput, { target: { value: 'Renamed sketch' } });
+    await waitFor(
+      () =>
+        expect(mocks.writeDraft).toHaveBeenCalledWith(
+          expect.objectContaining({ name: 'Renamed sketch' })
+        ),
+      { timeout: 3000 }
+    );
+  }, 8000);
+
   it('opens an existing draft from the list', async () => {
     mocks.drafts = [
       { _id: 'd1', name: 'Auth redesign', fileCount: 2, contentChars: 42, updatedAt: 1 },

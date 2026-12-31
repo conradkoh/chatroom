@@ -6,7 +6,7 @@ import {
   codeSketchFiles,
   validateCodeSketchName,
 } from '@workspace/shared/domain/codesketch';
-import { AlertTriangle, ArrowLeft, RotateCw } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Pencil, RotateCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { CodeSketchCodeEditor } from './CodeSketchCodeEditor';
@@ -233,17 +233,20 @@ export function CodeSketchEditor({
           <>
             <button
               type="button"
-              className="inline-flex shrink-0 items-center gap-1 text-xs text-chatroom-text-secondary lg:hidden"
+              className="inline-flex shrink-0 items-center gap-1 text-xs text-chatroom-text-secondary"
               onClick={onBack}
             >
               <ArrowLeft size={12} aria-hidden /> Back to drafts
             </button>
-            <Input
-              aria-label="Sketch name"
-              value={sketchName}
-              onChange={(e) => setName(e.target.value)}
-              className="h-auto min-w-0 flex-1 border-0 bg-transparent px-0 py-0 text-sm font-bold shadow-none"
-            />
+            <div className="flex min-w-0 flex-1 items-center gap-1 rounded border border-transparent px-1 hover:border-chatroom-border focus-within:border-chatroom-border">
+              <Pencil size={12} className="shrink-0 text-chatroom-text-muted" aria-hidden />
+              <Input
+                aria-label="Sketch name"
+                value={sketchName}
+                onChange={(e) => setName(e.target.value)}
+                className="h-auto min-w-0 flex-1 border-0 bg-transparent px-0 py-0 text-sm font-bold shadow-none"
+              />
+            </div>
             <span className="shrink-0 text-xs text-chatroom-text-muted">{saveLabel}</span>
             <Button
               className="hidden h-9 lg:inline-flex"
