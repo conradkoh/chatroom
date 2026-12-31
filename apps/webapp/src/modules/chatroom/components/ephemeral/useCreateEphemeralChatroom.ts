@@ -61,6 +61,7 @@ export function useCreateEphemeralChatroom({
   const pending = useRef(false);
 
   return useCallback(
+    // fallow-ignore-next-line complexity
     async (firstMessage, attachedCodeSketchDraftIds) => {
       if (pending.current) return { status: 'dropped' };
       pending.current = true;
