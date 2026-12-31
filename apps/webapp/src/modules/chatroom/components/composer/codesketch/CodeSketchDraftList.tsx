@@ -3,6 +3,7 @@
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { validateCodeSketchName } from '@workspace/shared/domain/codesketch';
+import type { FunctionReturnType } from 'convex/server';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
 import { FileCode2, FilePlus2, RotateCw } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
@@ -24,25 +25,22 @@ import { Button } from '@/components/ui/button';
 import { describeError } from '@/lib/errors';
 
 export type CodeSketchDraftListProps = {
-  onOpen: (draftId: Id<'chatroom_codesketchDrafts'>) => void;
+  onOpen: (draftId: DraftId) => void;
   onAttach: (draft: CodeSketchAttachDraft) => boolean;
   onAttached: () => void;
 };
 
-type DraftRow = {
-  _id: Id<'chatroom_codesketchDrafts'>;
-  name: string;
-  fileCount: number;
-  contentChars: number;
-  updatedAt: number;
-};
+type DraftId = Id<'chatroom_codesketchDrafts'>;
+
+// Derived from the listDrafts query projection so the row type cannot drift from the backend.
+type DraftRow = FunctionReturnType<typeof api.codesketches.listDrafts>[number];
 
 function formatUpdated(ts: number): string {
   return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 type RowBusyAction = 'copy' | 'delete' | 'attach';
-type RowBusy = { id: string; action: RowBusyAction } | null;
+type RowBusy = { id: DraftId; action: RowBusyAction } | null;
 
 // fallow-ignore-next-line complexity
 export function CodeSketchDraftList({ onOpen, onAttach, onAttached }: CodeSketchDraftListProps) {
@@ -53,7 +51,7 @@ export function CodeSketchDraftList({ onOpen, onAttach, onAttached }: CodeSketch
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [rowBusy, setRowBusy] = useState<RowBusy>(null);
-  const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
+  const [rowError, setRowError] = useState<{ id: DraftId; message: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DraftRow | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
 
@@ -199,9 +197,9 @@ function DraftListBody({
   anyAttachBusy,
 }: {
   onRetry: () => void;
-  busyActionFor: (draftId: string) => RowBusyAction | null;
-  errorFor: (draftId: string) => string | null;
-  onOpen: (draftId: DraftRow['_id']) => void;
+  busyActionFor: (draftId: DraftId) => RowBusyAction | null;
+  errorFor: (draftId: DraftId) => string | null;
+  onOpen: (draftId: DraftId) => void;
   onCopy: (draft: DraftRow) => void;
   onDeleteRequest: (draft: DraftRow) => void;
   onAttach: (draft: DraftRow) => void;
@@ -358,7 +356,7 @@ function DraftRowButton({
   className?: string;
   onPress: () => void;
   children: ReactNode;
-  attachDraftId?: string;
+  attachDraftId?: DraftId;
 }) {
   return (
     <Button
