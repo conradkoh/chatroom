@@ -32,11 +32,11 @@ export type LifecycleAction = FunctionArgs<typeof api.chatrooms.getLifecycleImpa
 export type LifecycleDialogVariant = 'chatroom' | 'ephemeral-child';
 
 const CHATROOM_ARCHIVE_CONFIRM = {
-  title: 'Archive this chat?',
+  title: 'Mark this chat as complete?',
   cancelled: 'Cancel',
-  confirm: 'Archive',
-  busy: 'Archiving...',
-  failed: 'Could not archive this chatroom. Try again.',
+  confirm: 'Mark as Complete',
+  busy: 'Marking as complete...',
+  failed: 'Could not mark this chatroom as complete. Try again.',
 } as const;
 
 /** One impact the backend reports, derived from the query result. */

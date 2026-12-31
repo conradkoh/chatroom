@@ -4,7 +4,7 @@ import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
 import {
-  Archive,
+  CheckCircle,
   ChevronDown,
   Eye,
   EyeOff,
@@ -216,7 +216,7 @@ function ChatroomSidebarItemMenu({
       </ContextMenuItem>
       {!isCompleted && (
         <ContextMenuItem onSelect={onArchive} className="rounded-none">
-          <Archive size={14} />
+          <CheckCircle size={14} />
           {CHATROOM_MENU.archive}
         </ContextMenuItem>
       )}

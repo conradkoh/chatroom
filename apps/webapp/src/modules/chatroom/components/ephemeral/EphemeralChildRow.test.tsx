@@ -602,13 +602,13 @@ describe('EphemeralChildRow', () => {
     expect(row().querySelector('.bg-chatroom-accent')).toBeInTheDocument();
   });
 
-  it('opens the context menu with Mark as Unread and Archive Chat', () => {
+  it('opens the context menu with Mark as Unread and Mark as Complete', () => {
     renderRow({ phase: 'ready' }, { status: status() });
 
     openContextMenu();
 
     expect(screen.getByRole('menuitem', { name: 'Mark as Unread' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Archive Chat' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Mark as Complete' })).toBeInTheDocument();
   });
 
   it('offers Mark as Read when the child is unread', () => {
@@ -786,20 +786,20 @@ describe('EphemeralChildRow', () => {
     );
     fireEvent.contextMenu(screen.getByText('Alpha copy'));
     expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Archive Chat' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Mark as Complete' })).toBeNull();
   });
 
   it('archives only after the dialog confirms', async () => {
     renderRow({ phase: 'ready' }, { status: status() });
 
     openContextMenu();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as Complete' }));
 
-    expect(screen.getByText('Archive this ephemeral chatroom?')).toBeInTheDocument();
+    expect(screen.getByText('Mark this ephemeral chatroom as complete?')).toBeInTheDocument();
     expect(screen.getByText('Its copied workspace is removed.')).toBeInTheDocument();
     expect(mockArchive).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as Complete' }));
 
     await waitFor(() => expect(mockArchive).toHaveBeenCalledTimes(1));
     expect(mockArchive).toHaveBeenCalledWith({ chatroomId: 'child-1' });
@@ -810,15 +810,15 @@ describe('EphemeralChildRow', () => {
     renderRow({ phase: 'ready' }, { status: status() });
 
     openContextMenu();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as Complete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as Complete' }));
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(
-        'Could not archive this chatroom. Try again.'
+        'Could not mark this chatroom as complete. Try again.'
       );
     });
-    expect(screen.getByText('Archive this ephemeral chatroom?')).toBeInTheDocument();
+    expect(screen.getByText('Mark this ephemeral chatroom as complete?')).toBeInTheDocument();
   });
 
   it('shows the cleanup retry item only for an archived failed cleanup', () => {
@@ -830,7 +830,7 @@ describe('EphemeralChildRow', () => {
     );
     openContextMenu();
     expect(screen.getByRole('menuitem', { name: 'Retry workspace cleanup' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Archive Chat' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Mark as Complete' })).toBeNull();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Retry workspace cleanup' }));
     expect(mockRetryCleanup).toHaveBeenCalledWith({ chatroomId: 'child-1' });
     unmount();
@@ -916,7 +916,9 @@ describe('EphemeralChildRow', () => {
     const region = screen.getByRole('button', { name: 'Alpha copy, Failed' });
     region.focus();
     fireEvent.keyDown(region, { key: 'F10', shiftKey: true });
-    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Archive Chat' }), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Mark as Complete' }), {
+      key: 'Escape',
+    });
     await waitFor(() => expect(region).toHaveFocus());
     expect(screen.queryByRole('menuitem')).toBeNull();
   });
@@ -1085,11 +1087,13 @@ describe('EphemeralChildRow', () => {
     const region = screen.getByRole('button', { name: 'Alpha copy' });
 
     fireEvent.keyDown(region, { key: 'F10', shiftKey: true });
-    expect(screen.getByRole('menuitem', { name: 'Archive Chat' })).toBeInTheDocument();
-    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Archive Chat' }), { key: 'Escape' });
+    expect(screen.getByRole('menuitem', { name: 'Mark as Complete' })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Mark as Complete' }), {
+      key: 'Escape',
+    });
 
     fireEvent.keyDown(region, { key: 'ContextMenu' });
-    expect(screen.getByRole('menuitem', { name: 'Archive Chat' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Mark as Complete' })).toBeInTheDocument();
   });
 
   it('keeps Enter on a navigable row opening the room and not the menu', () => {
@@ -1149,7 +1153,9 @@ describe('EphemeralChildRow', () => {
     });
     await waitFor(() => expect(contextMenuPositionerStyle()).toContain('--anchor-width: 200px'));
 
-    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Archive Chat' }), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Mark as Complete' }), {
+      key: 'Escape',
+    });
     await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
 
     fireEvent.contextMenu(screen.getByText('Alpha copy'), { clientX: 40, clientY: 340 });

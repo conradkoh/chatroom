@@ -3,7 +3,7 @@
 import { api } from '@workspace/backend/convex/_generated/api';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
 import {
-  Archive,
+  CheckCircle,
   Eye,
   EyeOff,
   GitBranch,
@@ -202,7 +202,12 @@ function childMenuActions(
   if (model.menu.canMarkSensitive)
     items.push(sensitiveMenuAction(child.sensitive, actions.toggleSensitive));
   if (model.menu.canArchive)
-    items.push({ key: 'archive', label: CHATROOM_MENU.archive, Icon: Archive, onSelect: archive });
+    items.push({
+      key: 'archive',
+      label: CHATROOM_MENU.archive,
+      Icon: CheckCircle,
+      onSelect: archive,
+    });
   if (model.menu.canRetryCleanup)
     items.push({
       key: 'cleanup',

@@ -126,7 +126,7 @@ describe('ephemeralCopy', () => {
   });
 
   it('pins the child archive confirmation with four facts', () => {
-    expect(EPHEMERAL_ARCHIVE_CONFIRM.title).toBe('Archive this ephemeral chatroom?');
+    expect(EPHEMERAL_ARCHIVE_CONFIRM.title).toBe('Mark this ephemeral chatroom as complete?');
     expect(EPHEMERAL_ARCHIVE_CONFIRM.facts).toEqual([
       'Running agents and command runs stop. In-flight work is lost.',
       'Its copied workspace is removed.',
@@ -134,9 +134,11 @@ describe('ephemeralCopy', () => {
       'It is not moved to the Completed tab.',
     ]);
     expect(EPHEMERAL_ARCHIVE_CONFIRM.cancelled).toBe('Cancel');
-    expect(EPHEMERAL_ARCHIVE_CONFIRM.confirm).toBe('Archive');
-    expect(EPHEMERAL_ARCHIVE_CONFIRM.busy).toBe('Archiving...');
-    expect(EPHEMERAL_ARCHIVE_CONFIRM.failed).toBe('Could not archive this chatroom. Try again.');
+    expect(EPHEMERAL_ARCHIVE_CONFIRM.confirm).toBe('Mark as Complete');
+    expect(EPHEMERAL_ARCHIVE_CONFIRM.busy).toBe('Marking as complete...');
+    expect(EPHEMERAL_ARCHIVE_CONFIRM.failed).toBe(
+      'Could not mark this chatroom as complete. Try again.'
+    );
   });
 
   it('pins the inline reports', () => {

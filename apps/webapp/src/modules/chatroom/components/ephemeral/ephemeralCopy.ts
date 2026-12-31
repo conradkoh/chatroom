@@ -151,7 +151,7 @@ export const CHILD_ACTIONS = {
 
 /** The child archive confirmation. Four facts, no impacts query and no Completed-tab move. */
 export const EPHEMERAL_ARCHIVE_CONFIRM = {
-  title: 'Archive this ephemeral chatroom?',
+  title: 'Mark this ephemeral chatroom as complete?',
   facts: [
     'Running agents and command runs stop. In-flight work is lost.',
     'Its copied workspace is removed.',
@@ -159,9 +159,9 @@ export const EPHEMERAL_ARCHIVE_CONFIRM = {
     'It is not moved to the Completed tab.',
   ],
   cancelled: 'Cancel',
-  confirm: 'Archive',
-  busy: 'Archiving...',
-  failed: 'Could not archive this chatroom. Try again.',
+  confirm: 'Mark as Complete',
+  busy: 'Marking as complete...',
+  failed: 'Could not mark this chatroom as complete. Try again.',
 } as const;
 
 export const CREATE_FAILED_COPY = 'Could not create the ephemeral chatroom. Try again.';

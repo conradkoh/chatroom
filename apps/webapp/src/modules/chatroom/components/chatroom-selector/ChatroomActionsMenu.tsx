@@ -99,7 +99,7 @@ export function ChatroomActionsMenu({
         {canArchive && (
           <DropdownMenuItem onClick={onArchive}>
             <CheckCircle size={14} className="mr-2" />
-            Archive Chat
+            Mark as Complete
           </DropdownMenuItem>
         )}
       </DropdownMenuContent>

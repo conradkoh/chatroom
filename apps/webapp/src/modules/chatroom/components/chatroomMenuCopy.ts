@@ -2,7 +2,7 @@
 export const CHATROOM_MENU = {
   markAsRead: 'Mark as Read',
   markAsUnread: 'Mark as Unread',
-  archive: 'Archive Chat',
+  archive: 'Mark as Complete',
   markSensitive: 'Mark as Sensitive',
   clearSensitive: 'Clear Sensitive Mark',
 } as const;

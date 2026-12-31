@@ -170,7 +170,7 @@ const SetupContent = memo(function SetupContent({
           Chat Actions
         </label>
         <p className="text-[10px] text-chatroom-text-muted">
-          Archive this chat to mark it as complete. Archived chats appear in the Complete tab.
+          Mark this chat as complete. Completed chats appear in the Complete tab.
         </p>
         <Button
           variant="destructive"
@@ -178,7 +178,7 @@ const SetupContent = memo(function SetupContent({
           className="px-4 py-2 text-[10px] font-bold uppercase tracking-wider"
           onClick={handleArchive}
         >
-          Archive Chat
+          Mark as Complete
         </Button>
       </div>
 

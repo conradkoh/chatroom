@@ -313,7 +313,7 @@ describe('ChatroomSidebar', () => {
     expect(screen.queryByRole('button', { name: 'Delete ephemeral chatroom' })).toBeNull();
     fireEvent.contextMenu(within(child).getByText('Child room'));
     expect(screen.getByRole('menuitem', { name: 'Mark as Read' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Archive Chat' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Mark as Complete' })).toBeInTheDocument();
   });
 
   it('renders each parent only its own ephemeral children', () => {
@@ -556,7 +556,7 @@ describe('ChatroomSidebar', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('right-click on non-completed item shows context menu with "Archive Chat"', async () => {
+  it('right-click on non-completed item shows context menu with "Mark as Complete"', async () => {
     const chatroom = makeChatroom();
     renderSidebar([chatroom]);
 
@@ -568,12 +568,12 @@ describe('ChatroomSidebar', () => {
     }
 
     await waitFor(() => {
-      expect(screen.getByText('Archive Chat')).toBeInTheDocument();
+      expect(screen.getByText('Mark as Complete')).toBeInTheDocument();
       expect(screen.queryByTestId('chatroom-action-export')).not.toBeInTheDocument();
     });
   });
 
-  it('selecting "Archive Chat" opens archive confirmation dialog (does not call mutation directly)', async () => {
+  it('selecting "Mark as Complete" opens archive confirmation dialog (does not call mutation directly)', async () => {
     const chatroom = makeChatroom();
     renderSidebar([chatroom]);
 
@@ -584,10 +584,10 @@ describe('ChatroomSidebar', () => {
     }
 
     await waitFor(() => {
-      expect(screen.getByText('Archive Chat')).toBeInTheDocument();
+      expect(screen.getByText('Mark as Complete')).toBeInTheDocument();
     });
 
-    const archiveMenuItem = screen.getByText('Archive Chat');
+    const archiveMenuItem = screen.getByText('Mark as Complete');
     fireEvent.click(archiveMenuItem);
 
     await waitFor(() => {
@@ -686,7 +686,7 @@ describe('ChatroomSidebar', () => {
     }
 
     await waitFor(() => {
-      expect(screen.queryByText('Archive Chat')).not.toBeInTheDocument();
+      expect(screen.queryByText('Mark as Complete')).not.toBeInTheDocument();
     });
   });
 
@@ -756,7 +756,7 @@ describe('ChatroomSidebar', () => {
     await waitFor(() => {
       expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
       expect(screen.queryByRole('menuitem', { name: 'Mark as Unread' })).toBeNull();
-      expect(screen.queryByRole('menuitem', { name: 'Archive Chat' })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: 'Mark as Complete' })).toBeNull();
     });
   });
 
@@ -780,7 +780,7 @@ describe('ChatroomSidebar', () => {
     const clear = await screen.findByRole('menuitem', { name: 'Clear Sensitive Mark' });
     expect(clear.querySelector('.lucide-eye')).not.toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Mark as Sensitive' })).toBeNull();
-    expect(screen.queryByRole('menuitem', { name: 'Archive Chat' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Mark as Complete' })).toBeNull();
   });
 
   it('shows the sensitive item on active, recent and completed rows', async () => {
