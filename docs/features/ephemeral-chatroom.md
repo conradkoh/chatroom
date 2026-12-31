@@ -354,7 +354,7 @@ The `/app` listing rows at every width use 28px triggers with a 44px minimum row
 `deleting` and `delete-failed` children are non-openable. They have no role, no tab stop,
 and no menu.
 
-Preparing, Starting, Ready, and Failed offer Mark as Read or Mark as Unread, plus Archive Chat.
+Preparing, Starting, Ready, and Failed offer Mark as Read or Mark as Unread, plus Mark as Complete.
 Deleting and Delete failed have no menu.
 An archived child has no listing row, menu, or agent controls.
 A failed archive cleanup offers only Retry workspace cleanup in the parent recovery block.

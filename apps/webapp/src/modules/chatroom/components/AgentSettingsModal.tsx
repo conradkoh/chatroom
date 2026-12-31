@@ -21,18 +21,19 @@ import {
 import Link from 'next/link';
 import React, { useState, useCallback, memo, useEffect, useMemo, useRef } from 'react';
 
+import { SkillsTab } from './SkillsTab';
 import { useDaemonConnected } from '../../../hooks/useDaemonConnected';
 import { ApplyTopFavoriteModelsButton } from '../features/machine-config/components/ApplyTopFavoriteModelsButton';
 import { MachineAliasField } from '../features/machines/components/MachineAliasField';
 import { useAgentPanelData } from '../hooks/useAgentPanelData';
 import { WorkspaceInlineAgentListPanel } from './AgentPanel/WorkspaceInlineAgentListPanel';
+import { CHATROOM_MENU } from './chatroomMenuCopy';
 import { useWorkspaceAgentDirectory } from '../hooks/useWorkspaceAgentQueries';
 import type { SettingsTab } from './CommandPalette/types';
 import { CopyButton } from './CopyButton';
 import { IntegrationsTab } from './IntegrationsTab';
 import { LifecycleConfirmDialog } from './LifecycleConfirmDialog';
 import { ResponsivePickerShell, PickerScrollBody, PickerOptionRow } from './picker';
-import { SkillsTab } from './SkillsTab';
 import { useChatroomWorkspace } from '../context/ChatroomWorkspaceContext';
 import { useTeamConfigs } from '../hooks/use-team-configs';
 import { useChatroomTeamSwitch } from '../hooks/useChatroomTeamSwitch';
@@ -170,7 +171,7 @@ const SetupContent = memo(function SetupContent({
           Chat Actions
         </label>
         <p className="text-[10px] text-chatroom-text-muted">
-          Archive this chat to mark it as complete. Archived chats appear in the Complete tab.
+          Mark this chat as complete. Completed chats appear in the Complete tab.
         </p>
         <Button
           variant="destructive"
@@ -178,7 +179,7 @@ const SetupContent = memo(function SetupContent({
           className="px-4 py-2 text-[10px] font-bold uppercase tracking-wider"
           onClick={handleArchive}
         >
-          Archive Chat
+          {CHATROOM_MENU.archive}
         </Button>
       </div>
 

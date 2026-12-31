@@ -55,8 +55,8 @@ test.describe('chatroom header archive', { tag: [TAG_DOWNSTREAM] }, () => {
 
         await openHeaderMenu(page);
         const labels = await menuItemLabels(page);
-        expect(labels.indexOf('Archive Chat')).toBe(labels.indexOf('Settings') + 1);
-        const archiveItem = page.getByRole('menuitem', { name: 'Archive Chat' });
+        expect(labels.indexOf('Mark as Complete')).toBe(labels.indexOf('Settings') + 1);
+        const archiveItem = page.getByRole('menuitem', { name: 'Mark as Complete' });
         await expect(archiveItem).toHaveClass(/text-chatroom-status-error/);
         await expect(archiveItem).toBeEnabled();
 
@@ -76,7 +76,7 @@ test.describe('chatroom header archive', { tag: [TAG_DOWNSTREAM] }, () => {
         await archiveItem.click();
         const dialog = page.getByRole('alertdialog');
         await expect(dialog).toBeVisible();
-        await expect(dialog.getByText('Archive this chat?')).toBeVisible();
+        await expect(dialog.getByText('Mark this chat as complete?')).toBeVisible();
 
         if (viewport.width === 360) {
           await waitForSettled(dialog);
@@ -88,7 +88,7 @@ test.describe('chatroom header archive', { tag: [TAG_DOWNSTREAM] }, () => {
           expect(dialogBox!.y + dialogBox!.height).toBeLessThanOrEqual(640);
 
           const archiveBox = await dialog
-            .getByRole('button', { name: 'Archive', exact: true })
+            .getByRole('button', { name: 'Mark as Complete', exact: true })
             .boundingBox();
           const cancelBox = await dialog.getByRole('button', { name: 'Cancel' }).boundingBox();
           expect(archiveBox).not.toBeNull();
@@ -104,13 +104,13 @@ test.describe('chatroom header archive', { tag: [TAG_DOWNSTREAM] }, () => {
         await dialog.getByRole('button', { name: 'Cancel' }).click();
         await expect(dialog).toHaveCount(0);
         await expect(trigger).toBeFocused();
-        await expect(page.getByLabel('Archived')).toHaveCount(0);
+        await expect(page.getByLabel('Completed')).toHaveCount(0);
 
         // Confirm archives, closes, restores focus, and drops the menu item.
         await openHeaderMenu(page);
-        await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
+        await page.getByRole('menuitem', { name: 'Mark as Complete' }).click();
         await expect(dialog).toBeVisible();
-        const archiveButton = dialog.getByRole('button', { name: 'Archive', exact: true });
+        const archiveButton = dialog.getByRole('button', { name: 'Mark as Complete', exact: true });
         await expect(archiveButton).toBeEnabled();
 
         if (viewport.width === 1440) {
@@ -133,7 +133,7 @@ test.describe('chatroom header archive', { tag: [TAG_DOWNSTREAM] }, () => {
         await expect(dialog).toHaveCount(0, { timeout: 15_000 });
         await expect(trigger).toBeFocused();
 
-        const archivedDot = page.getByLabel('Archived');
+        const archivedDot = page.getByLabel('Completed');
         await expect(archivedDot).toBeVisible({ timeout: 15_000 });
         await expect(archivedDot).toHaveClass(/bg-chatroom-text-muted/);
         await expect(archivedDot).toHaveClass(/opacity-40/);
@@ -141,8 +141,8 @@ test.describe('chatroom header archive', { tag: [TAG_DOWNSTREAM] }, () => {
         await openHeaderMenu(page);
         const reopenedLabels = await menuItemLabels(page);
         expect(reopenedLabels).toContain('Settings');
-        expect(reopenedLabels).not.toContain('Archive Chat');
-        await expect(page.getByRole('menuitem', { name: 'Archive Chat' })).toHaveCount(0);
+        expect(reopenedLabels).not.toContain('Mark as Complete');
+        await expect(page.getByRole('menuitem', { name: 'Mark as Complete' })).toHaveCount(0);
         for (const item of await page.getByRole('menuitem').all()) {
           // The room has no workspace host, so New Ephemeral Chatroom stays disabled.
           if ((await item.getAttribute('data-testid')) === 'menu-new-ephemeral-chatroom') {
@@ -160,7 +160,7 @@ test.describe('chatroom header archive (ephemeral child)', { tag: [TAG_DOWNSTREA
   test.use({ viewport: { width: 1440, height: 900 } });
   test.describe.configure({ timeout: 120_000 });
 
-  test('opens the ephemeral-child dialog and keeps Archive Chat after cancel', async ({
+  test('opens the ephemeral-child dialog and keeps Mark as Complete after cancel', async ({
     authenticatedPage: page,
   }) => {
     const room = await createChatroom(page);
@@ -176,10 +176,10 @@ test.describe('chatroom header archive (ephemeral child)', { tag: [TAG_DOWNSTREA
     const trigger = headerTrigger(page);
     await openHeaderMenu(page);
 
-    await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
+    await page.getByRole('menuitem', { name: 'Mark as Complete' }).click();
     const dialog = page.getByRole('alertdialog');
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText('Archive this ephemeral chatroom?')).toBeVisible();
+    await expect(dialog.getByText('Mark this ephemeral chatroom as complete?')).toBeVisible();
     await expect(dialog.getByText('The following applies to this chatroom:')).toBeVisible();
 
     await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -187,6 +187,6 @@ test.describe('chatroom header archive (ephemeral child)', { tag: [TAG_DOWNSTREA
     await expect(trigger).toBeFocused();
 
     await openHeaderMenu(page);
-    await expect(page.getByRole('menuitem', { name: 'Archive Chat' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Mark as Complete' })).toBeVisible();
   });
 });

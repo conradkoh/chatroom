@@ -157,7 +157,7 @@ describe('ChatroomActionsMenu', () => {
     expect(trigger.className).toContain('hover:bg-chatroom-bg-hover');
   });
 
-  it('shows New Ephemeral Chatroom above the separator and Archive Chat when eligible', async () => {
+  it('shows New Ephemeral Chatroom above the separator and Mark as Complete when eligible', async () => {
     mocks.eligibilityByChatroom.set(CHATROOM_ID, ELIGIBLE);
     renderMenu();
     await openMenu();
@@ -168,7 +168,7 @@ describe('ChatroomActionsMenu', () => {
     expect(items).toHaveLength(2);
     const newItem = screen.getByTestId('listing-new-ephemeral-chatroom');
     expect(items[0]).toBe(newItem);
-    expect(items[1]).toHaveTextContent('Archive Chat');
+    expect(items[1]).toHaveTextContent('Mark as Complete');
     expect(newItem).not.toHaveAttribute('aria-disabled', 'true');
     expect(within(newItem).getByText('New Ephemeral Chatroom')).toHaveClass('whitespace-nowrap');
     expect(newItem.querySelector('svg.lucide-plus')).toBeInTheDocument();
@@ -187,7 +187,7 @@ describe('ChatroomActionsMenu', () => {
     expect(screen.queryByTestId('listing-new-ephemeral-chatroom')).toBeNull();
     expect(screen.queryByRole('separator')).toBeNull();
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-      'Archive Chat',
+      'Mark as Complete',
     ]);
   });
 
@@ -199,7 +199,7 @@ describe('ChatroomActionsMenu', () => {
     expect(screen.queryByTestId('listing-new-ephemeral-chatroom')).toBeNull();
     expect(screen.queryByRole('separator')).toBeNull();
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-      'Archive Chat',
+      'Mark as Complete',
     ]);
   });
 
@@ -229,7 +229,7 @@ describe('ChatroomActionsMenu', () => {
     expect(mocks.queryCalls.every((call) => call.args === 'skip')).toBe(true);
   });
 
-  it('skips the eligibility read and shows only Archive Chat when allowNewEphemeral is false', async () => {
+  it('skips the eligibility read and shows only Mark as Complete when allowNewEphemeral is false', async () => {
     mocks.eligibilityByChatroom.set(CHATROOM_ID, ELIGIBLE);
     renderMenu({ allowNewEphemeral: false });
     await openMenu();
@@ -239,7 +239,7 @@ describe('ChatroomActionsMenu', () => {
     expect(mocks.queryCalls.every((call) => call.args === 'skip')).toBe(true);
   });
 
-  it('keeps the trigger when canArchive is false and the item is visible, with no Archive Chat', async () => {
+  it('keeps the trigger when canArchive is false and the item is visible, with no Mark as Complete', async () => {
     mocks.eligibilityByChatroom.set(CHATROOM_ID, ELIGIBLE);
     renderMenu({ canArchive: false });
     await openMenu();
@@ -248,7 +248,7 @@ describe('ChatroomActionsMenu', () => {
       'New Ephemeral Chatroom',
     ]);
     expect(screen.queryByRole('separator')).toBeNull();
-    expect(screen.queryByText('Archive Chat')).toBeNull();
+    expect(screen.queryByText('Mark as Complete')).toBeNull();
   });
 
   it('opens the dialog from the item without selecting the row and passes the trigger', async () => {
@@ -264,12 +264,12 @@ describe('ChatroomActionsMenu', () => {
     expect(onArchive).not.toHaveBeenCalled();
   });
 
-  it('keeps Archive Chat working alongside the new item', async () => {
+  it('keeps Mark as Complete working alongside the new item', async () => {
     mocks.eligibilityByChatroom.set(CHATROOM_ID, ELIGIBLE);
     const { onArchive, onNewEphemeralChatroom } = renderMenu();
     const { user } = await openMenu();
 
-    await user.click(screen.getByText('Archive Chat'));
+    await user.click(screen.getByText('Mark as Complete'));
 
     expect(onArchive).toHaveBeenCalledTimes(1);
     expect(onNewEphemeralChatroom).not.toHaveBeenCalled();

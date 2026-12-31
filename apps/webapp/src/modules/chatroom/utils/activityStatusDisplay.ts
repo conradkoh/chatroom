@@ -31,7 +31,7 @@ const CHATROOM_ACTIVITY_DISPLAY: Record<
   },
   completed: {
     indicatorClass: 'bg-chatroom-text-muted opacity-40',
-    description: 'Archived',
+    description: 'Completed',
   },
 };
 

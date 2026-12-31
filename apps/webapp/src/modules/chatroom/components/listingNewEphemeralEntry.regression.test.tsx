@@ -274,7 +274,7 @@ describe('New Ephemeral Chatroom entry on the /app listing', () => {
 
     await openCardMenu(PARENT_ID);
 
-    expect(await screen.findByRole('menuitem', { name: 'Archive Chat' })).toBeInTheDocument();
+    expect(await screen.findByRole('menuitem', { name: 'Mark as Complete' })).toBeInTheDocument();
     expect(
       screen.queryByRole('menuitem', { name: /New Ephemeral Chatroom/i })
     ).not.toBeInTheDocument();
@@ -287,7 +287,7 @@ describe('New Ephemeral Chatroom entry on the /app listing', () => {
 
     await openCardMenu(PARENT_ID);
 
-    expect(await screen.findByRole('menuitem', { name: 'Archive Chat' })).toBeInTheDocument();
+    expect(await screen.findByRole('menuitem', { name: 'Mark as Complete' })).toBeInTheDocument();
     expect(
       screen.queryByRole('menuitem', { name: /New Ephemeral Chatroom/i })
     ).not.toBeInTheDocument();

@@ -1,8 +1,13 @@
-/** The normal chatroom menu labels. The sidebar row and the ephemeral child row both read these. */
+/**
+ * The normal chatroom menu labels. The sidebar row, the title menu, the
+ * ephemeral child row, the listing actions menu, the settings action, and
+ * both confirmation dialogs read `archive` from here, so the one action
+ * label cannot drift between surfaces.
+ */
 export const CHATROOM_MENU = {
   markAsRead: 'Mark as Read',
   markAsUnread: 'Mark as Unread',
-  archive: 'Archive Chat',
+  archive: 'Mark as Complete',
   markSensitive: 'Mark as Sensitive',
   clearSensitive: 'Clear Sensitive Mark',
 } as const;

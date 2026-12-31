@@ -165,11 +165,11 @@ beforeEach(() => {
 });
 
 describe('ChatroomTable actions', () => {
-  it('shows Archive Chat in the row menu for an active chatroom and no export item', async () => {
+  it('shows Mark as Complete in the row menu for an active chatroom and no export item', async () => {
     renderTable(makeChatroom());
     await openMenu();
 
-    expect(screen.getByText('Archive Chat')).toBeInTheDocument();
+    expect(screen.getByText('Mark as Complete')).toBeInTheDocument();
     expect(screen.queryByTestId('chatroom-action-export')).not.toBeInTheDocument();
   });
 
@@ -204,7 +204,7 @@ describe('ChatroomTable actions', () => {
     const { onSelect } = renderTable(makeChatroom());
     const user = await openMenu();
 
-    await user.click(screen.getByText('Archive Chat'));
+    await user.click(screen.getByText('Mark as Complete'));
 
     expect(onSelect).not.toHaveBeenCalled();
   });
@@ -447,8 +447,8 @@ describe('ChatroomTable ephemeral children', () => {
     const group = screen.getByTestId('listing-ephemeral-children');
 
     fireEvent.click(within(group).getByRole('button', { name: 'Chatroom actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
-    expect(screen.getByText('Archive this ephemeral chatroom?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as Complete' }));
+    expect(screen.getByText('Mark this ephemeral chatroom as complete?')).toBeInTheDocument();
 
     // One commit removes the archived child row (unmounting its open dialog)
     // while the table re-renders with fresh props.
@@ -458,7 +458,7 @@ describe('ChatroomTable ephemeral children', () => {
     });
 
     await waitFor(() => expect(parentRow).toHaveFocus());
-    expect(screen.queryByText('Archive this ephemeral chatroom?')).toBeNull();
+    expect(screen.queryByText('Mark this ephemeral chatroom as complete?')).toBeNull();
     expect(parentRow).toBeInTheDocument();
   });
 });

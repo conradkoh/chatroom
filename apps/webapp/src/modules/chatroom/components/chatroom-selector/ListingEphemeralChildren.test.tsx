@@ -407,7 +407,7 @@ describe('ListingEphemeralChildren', () => {
 
     expect(screen.queryByTestId('listing-ephemeral-children')).toBeNull();
     expect(screen.queryByTestId('ephemeral-child-row')).toBeNull();
-    expect(screen.queryByText('Archived')).toBeNull();
+    expect(screen.queryByText('Completed')).toBeNull();
   });
 
   it('renders a failed archived child as recovery in the indented group, not as a listing row', () => {

@@ -97,12 +97,12 @@ describe('ChatroomCard actions', () => {
     mocks.eligibility = undefined;
   });
 
-  it('shows Archive Chat in the actions menu for an active chatroom and no export item', async () => {
+  it('shows Mark as Complete in the actions menu for an active chatroom and no export item', async () => {
     mockStatuses.set('chr-1', { state: 'active' });
     renderCard(makeChatroom());
     await openMenu();
 
-    expect(screen.getByText('Archive Chat')).toBeInTheDocument();
+    expect(screen.getByText('Mark as Complete')).toBeInTheDocument();
     expect(screen.queryByTestId('chatroom-action-export')).not.toBeInTheDocument();
   });
 
@@ -118,7 +118,7 @@ describe('ChatroomCard actions', () => {
     const { onSelect } = renderCard(makeChatroom());
     const user = await openMenu();
 
-    await user.click(screen.getByText('Archive Chat'));
+    await user.click(screen.getByText('Mark as Complete'));
 
     expect(onSelect).not.toHaveBeenCalled();
   });

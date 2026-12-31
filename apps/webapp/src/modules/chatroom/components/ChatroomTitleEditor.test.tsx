@@ -310,40 +310,40 @@ describe('ChatroomTitleEditor menu', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('shows Archive Chat directly after Settings in the error color', async () => {
+  it('shows Mark as Complete directly after Settings in the error color', async () => {
     render(<ChatroomTitleEditor {...base} isDesktop />);
 
     await openMenu();
     const labels = screen.getAllByRole('menuitem').map((item) => item.textContent?.trim());
-    expect(labels.indexOf('Archive Chat')).toBe(labels.indexOf('Settings') + 1);
+    expect(labels.indexOf('Mark as Complete')).toBe(labels.indexOf('Settings') + 1);
 
-    const archiveItem = screen.getByRole('menuitem', { name: 'Archive Chat' });
+    const archiveItem = screen.getByRole('menuitem', { name: 'Mark as Complete' });
     expect(archiveItem).toHaveClass('text-chatroom-status-error');
     expect(archiveItem).toBeEnabled();
-    expect(archiveItem.querySelector('svg.lucide-archive')).not.toBeNull();
+    expect(archiveItem.querySelector('svg.lucide-circle-check-big')).not.toBeNull();
     expect(document.querySelectorAll('[data-slot="dropdown-menu-separator"]')).toHaveLength(2);
   });
 
-  it('hides Archive Chat for a completed chatroom without a disabled item', async () => {
+  it('hides Mark as Complete for a completed chatroom without a disabled item', async () => {
     render(<ChatroomTitleEditor {...base} canArchive={false} isDesktop />);
 
     await openMenu();
-    expect(screen.queryByRole('menuitem', { name: 'Archive Chat' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Mark as Complete' })).toBeNull();
     expect(document.querySelectorAll('[data-slot="dropdown-menu-separator"]')).toHaveLength(1);
     for (const item of screen.getAllByRole('menuitem')) {
       expect(item).toBeEnabled();
     }
   });
 
-  it('opens the main-room confirmation dialog from Archive Chat without archiving', async () => {
+  it('opens the main-room confirmation dialog from Mark as Complete without archiving', async () => {
     render(<ChatroomTitleEditor {...base} isDesktop />);
     const user = await openMenu();
 
-    await user.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Mark as Complete' }));
 
     await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
     expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
-    expect(screen.getByText('Archive this chat?')).toBeInTheDocument();
+    expect(screen.getByText('Mark this chat as complete?')).toBeInTheDocument();
     expect(
       screen.getByText(
         'This chat will be moved to the Completed tab. You can still view its history.'
@@ -357,7 +357,7 @@ describe('ChatroomTitleEditor menu', () => {
     const trigger = screen.getByRole('button', { name: /Chatroom: Demo Room\. Open menu/i });
     const user = await openMenu();
 
-    await user.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Mark as Complete' }));
     await screen.findByRole('alertdialog');
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
@@ -370,10 +370,10 @@ describe('ChatroomTitleEditor menu', () => {
     render(<ChatroomTitleEditor {...base} isDesktop archiveVariant="ephemeral-child" />);
     const user = await openMenu();
 
-    await user.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Mark as Complete' }));
 
     expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
-    expect(screen.getByText('Archive this ephemeral chatroom?')).toBeInTheDocument();
+    expect(screen.getByText('Mark this ephemeral chatroom as complete?')).toBeInTheDocument();
     expect(mocks.getLifecycleImpacts).not.toHaveBeenCalled();
   });
 });
