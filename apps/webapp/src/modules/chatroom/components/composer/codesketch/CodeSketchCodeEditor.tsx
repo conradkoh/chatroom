@@ -3,6 +3,29 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
+  applyPairBackspace,
+  applyTypedPair,
+  dedentSelectedLines,
+  deleteSelectedLines,
+  duplicateSelectedLines,
+  indentSelectedLines,
+  insertLineAbove,
+  insertLineBelow,
+  moveSelectedLines,
+  smartHomeCaret,
+  toggleLineComments,
+  type TextEdit,
+  type TextSelection,
+} from './codesketchEditing';
+import {
+  createEditorHistory,
+  recordHistory,
+  redoHistory,
+  undoHistory,
+  type EditorHistory,
+  type EditorSnapshot,
+} from './codesketchHistory';
+import {
   applyImportSuggestion,
   detectImportContext,
   suggestImportPaths,
@@ -20,6 +43,8 @@ export type CodeSketchCodeEditorProps = {
   value: string;
   sketchFilePaths: readonly string[];
   onChange: (value: string) => void;
+  /** Flush the pending progressive draft save now (Ctrl+S). */
+  onFlushRequest?: () => void | Promise<unknown>;
 };
 
 type HighlightState = { source: string; html: string };
@@ -49,12 +74,60 @@ function caretAnchorFor(el: HTMLTextAreaElement, caret: number, popupHeight: num
   };
 }
 
+/**
+ * Infer the selection before a native edit from the common prefix and
+ * suffix of the old and new text. Native typing changes one contiguous
+ * range, so the changed range in the old text was the prior selection.
+ */
+// fallow-ignore-next-line complexity
+function inferPreviousSelection(oldValue: string, newValue: string): TextSelection {
+  let prefix = 0;
+  const limit = Math.min(oldValue.length, newValue.length);
+  while (prefix < limit && oldValue[prefix] === newValue[prefix]) prefix += 1;
+  let suffix = 0;
+  while (
+    suffix < limit - prefix &&
+    oldValue[oldValue.length - 1 - suffix] === newValue[newValue.length - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+  return { start: prefix, end: oldValue.length - suffix };
+}
+
+/**
+ * Group key for a native edit, or null for a discrete undo step.
+ * Consecutive single-character insertions group together, as do
+ * consecutive deletions. A typed space or newline breaks the group.
+ */
+// fallow-ignore-next-line complexity
+function typingGroupFor(oldValue: string, newValue: string): string | null {
+  const previous = inferPreviousSelection(oldValue, newValue);
+  const inserted = newValue.slice(
+    previous.start,
+    newValue.length - (oldValue.length - previous.end)
+  );
+  const deleted = oldValue.slice(previous.start, previous.end);
+  if (inserted.length === 1 && !inserted.includes('\n') && inserted !== ' ') {
+    return 'typing-insert';
+  }
+  if (inserted.length === 0 && deleted.length > 0 && !deleted.includes('\n')) {
+    return 'typing-delete';
+  }
+  return null;
+}
+
+function currentSelection(el: HTMLTextAreaElement): TextSelection {
+  const start = el.selectionStart ?? el.value.length;
+  return { start, end: el.selectionEnd ?? start };
+}
+
 // fallow-ignore-next-line complexity
 export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
   path,
   value,
   sketchFilePaths,
   onChange,
+  onFlushRequest,
 }: CodeSketchCodeEditorProps) {
   const { status, highlight } = useHighlighter();
   const [highlightState, setHighlightState] = useState<HighlightState>({ source: '', html: '' });
@@ -67,6 +140,14 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
   const highlightTokenRef = useRef(0);
   const highlightStateRef = useRef(highlightState);
   highlightStateRef.current = highlightState;
+  const [history, setHistory] = useState<EditorHistory>(createEditorHistory);
+  const historyRef = useRef(history);
+  historyRef.current = history;
+
+  const storeHistory = useCallback((next: EditorHistory) => {
+    historyRef.current = next;
+    setHistory(next);
+  }, []);
 
   const source = value.endsWith('\n') ? value + ' ' : value;
 
@@ -112,21 +193,43 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
     refreshContext(el);
   }, [refreshContext]);
 
+  /**
+   * Apply a programmatic edit: record the pre-edit snapshot for undo,
+   * write the new text, then restore focus and the new selection.
+   */
+  const applyEdit = useCallback(
+    (edit: TextEdit) => {
+      const el = textareaRef.current;
+      if (!el) return;
+      storeHistory(
+        recordHistory(historyRef.current, {
+          value: el.value,
+          selection: currentSelection(el),
+        })
+      );
+      onChange(edit.value);
+      requestAnimationFrame(() => {
+        el.focus();
+        el.setSelectionRange(edit.selection.start, edit.selection.end);
+        setAnchor(caretAnchorFor(el, edit.selection.start, POPUP_HEIGHT_PX));
+        setContext(detectImportContext(edit.value, edit.selection.start));
+      });
+    },
+    [onChange, storeHistory]
+  );
+
   const pickSuggestion = useCallback(
     (suggestion: string) => {
       const el = textareaRef.current;
       if (!el || !context) return;
       const applied = applyImportSuggestion(el.value, context, suggestion);
-      onChange(applied.value);
       setActiveIndex(0);
-      requestAnimationFrame(() => {
-        el.focus();
-        el.setSelectionRange(applied.caret, applied.caret);
-        setAnchor(caretAnchorFor(el, applied.caret, POPUP_HEIGHT_PX));
-        setContext(detectImportContext(applied.value, applied.caret));
+      applyEdit({
+        value: applied.value,
+        selection: { start: applied.caret, end: applied.caret },
       });
     },
-    [context, onChange]
+    [applyEdit, context]
   );
 
   // fallow-ignore-next-line complexity
@@ -144,6 +247,7 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
 
   // fallow-ignore-next-line complexity
   const handleSuggestionKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return false;
     if (suggestions.length === 0 || activeSuggestionIndex < 0) return false;
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -161,7 +265,7 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
       setActiveIndex((activeSuggestionIndex - 1 + suggestions.length) % suggestions.length);
       return true;
     }
-    if (e.key === 'Enter' || e.key === 'Tab') {
+    if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
       e.preventDefault();
       pickSuggestion(suggestions[activeSuggestionIndex] ?? suggestions[0] ?? '');
       return true;
@@ -179,17 +283,164 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
     const indented = applyEnterIndentation(el.value, start, path, end);
     if (!indented) return false;
     e.preventDefault();
-    onChange(indented.value);
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(indented.caret, indented.caret);
+    applyEdit({
+      value: indented.value,
+      selection: { start: indented.caret, end: indented.caret },
     });
     return true;
   };
 
+  const restoreSnapshot = (snapshot: EditorSnapshot) => {
+    const el = textareaRef.current;
+    onChange(snapshot.value);
+    requestAnimationFrame(() => {
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(snapshot.selection.start, snapshot.selection.end);
+      setAnchor(caretAnchorFor(el, snapshot.selection.start, POPUP_HEIGHT_PX));
+      setContext(detectImportContext(snapshot.value, snapshot.selection.start));
+    });
+  };
+
+  // fallow-ignore-next-line complexity
+  const handleUndoRedoKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    const el = textareaRef.current;
+    if (!el) return false;
+    const key = e.key.toLowerCase();
+    const current: EditorSnapshot = { value: el.value, selection: currentSelection(el) };
+    if (key === 'z' && !e.shiftKey) {
+      e.preventDefault();
+      const result = undoHistory(historyRef.current, current);
+      if (result) {
+        storeHistory(result.history);
+        restoreSnapshot(result.snapshot);
+      }
+      return true;
+    }
+    if ((key === 'z' && e.shiftKey) || key === 'y') {
+      e.preventDefault();
+      const result = redoHistory(historyRef.current, current);
+      if (result) {
+        storeHistory(result.history);
+        restoreSnapshot(result.snapshot);
+      }
+      return true;
+    }
+    return false;
+  };
+
+  /** Apply a pure text edit when it produces one; report whether it did. */
+  const applyPureEdit = (
+    e: React.KeyboardEvent<HTMLTextAreaElement>,
+    edit: TextEdit | null
+  ): boolean => {
+    if (!edit) return false;
+    e.preventDefault();
+    if (edit.value === value) {
+      // Step-over: only the caret moves; no history entry is recorded.
+      const el = textareaRef.current;
+      el?.focus();
+      el?.setSelectionRange(edit.selection.start, edit.selection.end);
+      return true;
+    }
+    applyEdit(edit);
+    return true;
+  };
+
+  // fallow-ignore-next-line complexity
+  const handleModifierLineKeys = (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    const el = textareaRef.current;
+    if (!el) return false;
+    const selection = currentSelection(el);
+    const key = e.key.toLowerCase();
+    if (key === 'd' && !e.altKey) {
+      return applyPureEdit(e, duplicateSelectedLines(el.value, selection));
+    }
+    if (key === 'k' && e.shiftKey) {
+      return applyPureEdit(e, deleteSelectedLines(el.value, selection));
+    }
+    if (e.key === 'Enter') {
+      const edit = e.shiftKey
+        ? insertLineAbove(el.value, selection)
+        : insertLineBelow(el.value, selection);
+      return applyPureEdit(e, edit);
+    }
+    if (e.key === '/') {
+      return applyPureEdit(e, toggleLineComments(el.value, selection, path));
+    }
+    return false;
+  };
+
+  // fallow-ignore-next-line complexity
+  const handleAltArrowKeys = (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    const el = textareaRef.current;
+    if (!el) return false;
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return false;
+    const edit = moveSelectedLines(el.value, currentSelection(el), e.key === 'ArrowUp' ? -1 : 1);
+    if (!edit) return false;
+    e.preventDefault();
+    applyEdit(edit);
+    return true;
+  };
+
+  // fallow-ignore-next-line complexity
+  const handlePlainEditingKeys = (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    const el = textareaRef.current;
+    if (!el) return false;
+    const selection = currentSelection(el);
+    if (e.key === 'Tab') {
+      const edit = e.shiftKey
+        ? dedentSelectedLines(el.value, selection)
+        : indentSelectedLines(el.value, selection);
+      e.preventDefault();
+      if (edit) applyEdit(edit);
+      return true;
+    }
+    if (e.key === 'Home' && !e.shiftKey) {
+      e.preventDefault();
+      const caret = smartHomeCaret(el.value, selection.start);
+      el.setSelectionRange(caret, caret);
+      return true;
+    }
+    if (e.key === 'Home' && e.shiftKey) {
+      e.preventDefault();
+      const caret = smartHomeCaret(el.value, selection.end);
+      el.setSelectionRange(selection.start, caret);
+      return true;
+    }
+    if (e.key === 'Backspace') {
+      return applyPureEdit(e, applyPairBackspace(el.value, selection));
+    }
+    if (e.key.length === 1) {
+      return applyPureEdit(e, applyTypedPair(el.value, selection, e.key));
+    }
+    return false;
+  };
+
+  // fallow-ignore-next-line complexity
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    const modifier = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    if (modifier && key === 's' && !e.altKey) {
+      e.preventDefault();
+      void onFlushRequest?.();
+      return;
+    }
+    if (modifier && !e.altKey && (key === 'z' || key === 'y')) {
+      if (handleUndoRedoKey(e)) return;
+    }
+    if (modifier && !e.altKey) {
+      if (handleModifierLineKeys(e)) return;
+      return;
+    }
+    if (e.altKey) {
+      if (handleAltArrowKeys(e)) return;
+      return;
+    }
     if (handleSuggestionKey(e)) return;
-    handleEnterKey(e);
+    if (handleEnterKey(e)) return;
+    handlePlainEditingKeys(e);
   };
 
   const isFresh = highlightState.source === source && highlightState.html.length > 0;
@@ -216,6 +467,13 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
           onSelect={updateContext}
           onClick={updateContext}
           onChange={(e) => {
+            storeHistory(
+              recordHistory(
+                historyRef.current,
+                { value, selection: inferPreviousSelection(value, e.target.value) },
+                typingGroupFor(value, e.target.value)
+              )
+            );
             onChange(e.target.value);
             setSuppressed(false);
             setActiveIndex(0);

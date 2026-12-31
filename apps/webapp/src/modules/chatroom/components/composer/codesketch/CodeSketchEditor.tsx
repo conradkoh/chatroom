@@ -304,10 +304,12 @@ export function CodeSketchEditor({
               ) : null}
               {selectedFile ? (
                 <CodeSketchCodeEditor
+                  key={selectedFile.path}
                   path={selectedFile.path}
                   value={selectedFile.content}
                   sketchFilePaths={sketchFilePaths}
                   onChange={handleContentChange}
+                  onFlushRequest={flush}
                 />
               ) : (
                 <div className="flex flex-1 items-center justify-center p-8 text-xs text-chatroom-text-muted">
@@ -337,10 +339,12 @@ export function CodeSketchEditor({
                   <span className="text-xs text-chatroom-text-muted">{saveLabel}</span>
                 </div>
                 <CodeSketchCodeEditor
+                  key={selectedFile.path}
                   path={selectedFile.path}
                   value={selectedFile.content}
                   sketchFilePaths={sketchFilePaths}
                   onChange={handleContentChange}
+                  onFlushRequest={flush}
                 />
               </div>
             ) : (
