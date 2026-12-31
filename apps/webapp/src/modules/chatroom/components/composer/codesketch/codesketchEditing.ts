@@ -19,6 +19,7 @@ const OPEN_TO_CLOSE: Record<string, string> = {
   "'": "'",
 };
 const CLOSERS = new Set(['}', ']', ')']);
+const WORD_CHARACTER = /[A-Za-z0-9_]/;
 
 function isPythonPath(path: string): boolean {
   return path.endsWith('.py') || path.endsWith('.pyi');
@@ -286,6 +287,13 @@ export function applyTypedPair(
       value: next,
       selection: { start: selection.start + 1, end: selection.end + 1 },
     };
+  }
+  // VSCode does not auto-close a quote after a word character, so an
+  // apostrophe typed inside a word (don + ') inserts only the quote.
+  // Quotes still pair at the start of text and after whitespace,
+  // openers, or punctuation. Brackets keep unconditional pairing.
+  if (isQuote && selection.start > 0 && WORD_CHARACTER.test(value[selection.start - 1] ?? '')) {
+    return null;
   }
   const caret = selection.start + 1;
   return {

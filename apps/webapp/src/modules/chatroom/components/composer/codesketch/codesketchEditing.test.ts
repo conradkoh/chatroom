@@ -246,6 +246,31 @@ describe('applyTypedPair', () => {
     });
   });
 
+  test('a quote after a word character inserts a single quote', () => {
+    expect(applyTypedPair('don', { start: 3, end: 3 }, "'")).toBeNull();
+    expect(applyTypedPair('abc123', { start: 6, end: 6 }, '"')).toBeNull();
+    expect(applyTypedPair('a_b', { start: 3, end: 3 }, "'")).toBeNull();
+  });
+
+  test('a quote at the start or after whitespace, an opener, or = inserts the pair', () => {
+    expect(applyTypedPair('', { start: 0, end: 0 }, "'")).toEqual({
+      value: "''",
+      selection: { start: 1, end: 1 },
+    });
+    expect(applyTypedPair('x = ', { start: 4, end: 4 }, '"')).toEqual({
+      value: 'x = ""',
+      selection: { start: 5, end: 5 },
+    });
+    expect(applyTypedPair('a =', { start: 3, end: 3 }, '"')).toEqual({
+      value: 'a =""',
+      selection: { start: 4, end: 4 },
+    });
+    expect(applyTypedPair('(', { start: 1, end: 1 }, '"')).toEqual({
+      value: '(""',
+      selection: { start: 2, end: 2 },
+    });
+  });
+
   test('typing a matching closer over the auto-closed one steps over it', () => {
     expect(applyTypedPair('{}', { start: 1, end: 1 }, '}')).toEqual({
       value: '{}',
@@ -254,6 +279,12 @@ describe('applyTypedPair', () => {
     expect(applyTypedPair('""', { start: 1, end: 1 }, '"')).toEqual({
       value: '""',
       selection: { start: 2, end: 2 },
+    });
+    // Step-over still wins when the matching quote is immediately ahead,
+    // even when the character before the caret is a word character.
+    expect(applyTypedPair("don'", { start: 3, end: 3 }, "'")).toEqual({
+      value: "don'",
+      selection: { start: 4, end: 4 },
     });
   });
 
@@ -265,6 +296,11 @@ describe('applyTypedPair', () => {
     expect(applyTypedPair('abc', { start: 0, end: 3 }, "'")).toEqual({
       value: "'abc'",
       selection: { start: 1, end: 4 },
+    });
+    // A quote around a selection still wraps, even after a word character.
+    expect(applyTypedPair('xabc', { start: 1, end: 4 }, "'")).toEqual({
+      value: "x'abc'",
+      selection: { start: 2, end: 5 },
     });
   });
 
