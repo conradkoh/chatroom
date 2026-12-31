@@ -94,9 +94,29 @@ function repoJobNeeds(file: string, job: string): string[] {
   return normalizeNeeds(asRecord(readRepoWorkflowJobs(file)[job])?.needs);
 }
 
+/** Reads one whole checked-in workflow file from this repository. */
+function readRepoWorkflow(file: string): WorkflowRecord {
+  const parsed: unknown = Bun.YAML.parse(
+    readFileSync(join(repoRoot, WORKFLOWS_DIRECTORY_RELATIVE_PATH, file), 'utf8')
+  );
+  return asRecord(parsed) ?? {};
+}
+
 /** Reads one job record from a checked-in workflow, or an empty record. */
 function repoJobRecord(file: string, job: string): WorkflowRecord {
   return asRecord(readRepoWorkflowJobs(file)[job]) ?? {};
+}
+
+/** Returns the step records of one job in one checked-in workflow, in step order. */
+function repoJobSteps(file: string, job: string): WorkflowRecord[] {
+  const steps = repoJobRecord(file, job).steps;
+  if (!Array.isArray(steps)) {
+    return [];
+  }
+  return steps.flatMap((step) => {
+    const record = asRecord(step);
+    return record ? [record] : [];
+  });
 }
 
 /** Returns the string-valued `env` entries for one job in one checked-in workflow. */
@@ -307,6 +327,10 @@ describe('deploy-prod workflow wiring', () => {
     const packageTokens = (packageRun ?? '').split(/\s+/);
     expect(packageTokens).toContain('apps/webapp/.vercel/output');
     expect(packageTokens).not.toContain('.vercel/output');
+    // The .next tree must stay in the tar: prebuilt function configs
+    // reference server files under it, and the deploy job reads them
+    // from disk. Only .next/cache is excluded.
+    expect(packageTokens).toContain('apps/webapp/.next');
     expect(runs.some((run) => run.includes('vercel-prebuilt.tgz'))).toBe(true);
     expect(repoJobStepUses('deploy-prod.yml', 'build_frontend')).toContain(
       'actions/upload-artifact@v4'
@@ -322,6 +346,44 @@ describe('deploy-prod workflow wiring', () => {
     expect(runs.some((run) => run.includes('vercel deploy --prebuilt --prod'))).toBe(true);
     // The old server-side deploy is gone: no plain `vercel deploy --prod` run.
     expect(runs.some((run) => run.includes('vercel deploy --prod'))).toBe(false);
+  });
+
+  it('keeps whole-run concurrency serial so a backend deploy or migration is never cancelled mid-run', () => {
+    // cancel-in-progress stays false on purpose. Migrations run on the
+    // Convex server after `migrations:runAll` starts them, so cancelling
+    // the runner would not stop a migration that is already running. A
+    // newer run could then deploy new backend code and start a second
+    // migration series while the first is still in progress; the
+    // migration runner no-ops a series that overlaps an in-progress
+    // migration, so newer migrations could stay unstarted while the
+    // migrate job waits for them. The deploy_frontend supersede guard
+    // below prevents wasted uploads without that overlap.
+    const concurrency = asRecord(readRepoWorkflow('deploy-prod.yml').concurrency);
+    expect(concurrency?.group).toBe('production-deployment');
+    expect(concurrency?.['cancel-in-progress']).toBe(false);
+  });
+
+  it('skips the frontend upload when a newer push superseded this run', () => {
+    const steps = repoJobSteps('deploy-prod.yml', 'deploy_frontend');
+    const guardIndex = steps.findIndex((step) => step.id === 'supersede');
+    expect(guardIndex).toBeGreaterThanOrEqual(0);
+    const guard = steps[guardIndex] ?? {};
+    // Only push runs are superseded. A manual workflow_dispatch always
+    // deploys, even when its ref is no longer the tip of master.
+    expect(String(guard.if ?? '')).toContain("github.event_name == 'push'");
+    expect(asRecord(guard.env)).toEqual({ GH_TOKEN: '${{ github.token }}' });
+    const guardRun = typeof guard.run === 'string' ? guard.run : '';
+    expect(guardRun).toContain('commits/master');
+    expect(guardRun).toContain('github.sha');
+    expect(guardRun).toContain('superseded=true');
+
+    const deployIndex = steps.findIndex(
+      (step) => typeof step.run === 'string' && step.run.includes('vercel deploy --prebuilt --prod')
+    );
+    expect(deployIndex).toBeGreaterThan(guardIndex);
+    expect(String(steps[deployIndex]?.if ?? '')).toContain(
+      "steps.supersede.outputs.superseded != 'true'"
+    );
   });
 
   it('rewrites the latest commit author email for Vercel before deploying', () => {
