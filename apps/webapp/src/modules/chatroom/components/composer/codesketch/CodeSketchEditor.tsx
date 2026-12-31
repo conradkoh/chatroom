@@ -6,7 +6,7 @@ import {
   codeSketchFiles,
   validateCodeSketchName,
 } from '@workspace/shared/domain/codesketch';
-import { AlertTriangle, ArrowLeft, Pencil, RotateCw } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, RotateCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { CodeSketchCodeEditor } from './CodeSketchCodeEditor';
@@ -23,7 +23,13 @@ import {
   type CodeSketchTreeError,
 } from './codesketchTree';
 import { useCodeSketchDraft, type CodeSketchSaveState } from './useCodeSketchDraft';
+import { useCodeSketchNameEditor } from './useCodeSketchNameEditor';
 
+import {
+  inlineEditableTitleDisplayClassName,
+  inlineEditableTitleInputClassName,
+} from '@/components/inline-editable-title/inline-editable-title-styles';
+import { InlineEditableTitle } from '@/components/inline-editable-title/InlineEditableTitle';
 import { InlineFeedback, type Feedback } from '@/components/inline-feedback';
 import {
   AlertDialog,
@@ -36,7 +42,10 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
+
+const sketchNameDisplayClassName = cn(inlineEditableTitleDisplayClassName, 'text-sm');
+const sketchNameInputClassName = cn(inlineEditableTitleInputClassName, 'text-sm');
 
 /** Draft passed to the attach callback when the user attaches a sketch. */
 export type CodeSketchAttachDraft = {
@@ -92,6 +101,16 @@ export function CodeSketchEditor({
   const contentChars = codeSketchContentChars(files);
   const sketchName = draft?.name ?? '';
   const nameValid = validateCodeSketchName(sketchName).ok;
+  const {
+    isEditing: isEditingName,
+    editedName,
+    setEditedName,
+    isPending: isNamePending,
+    nameError,
+    handleStartEdit,
+    handleCancel,
+    handleSave,
+  } = useCodeSketchNameEditor({ name: sketchName, setName, flush });
 
   // Keep selection valid when entries change (rename/delete).
   useEffect(() => {
@@ -238,14 +257,30 @@ export function CodeSketchEditor({
             >
               <ArrowLeft size={12} aria-hidden /> Back to drafts
             </button>
-            <div className="flex min-w-0 flex-1 items-center gap-1 rounded border border-transparent px-1 hover:border-chatroom-border focus-within:border-chatroom-border">
-              <Pencil size={12} className="shrink-0 text-chatroom-text-muted" aria-hidden />
-              <Input
-                aria-label="Sketch name"
+            <div className="flex min-w-0 flex-1 flex-col">
+              <InlineEditableTitle
                 value={sketchName}
-                onChange={(e) => setName(e.target.value)}
-                className="h-auto min-w-0 flex-1 border-0 bg-transparent px-0 py-0 text-sm font-bold shadow-none"
+                editedValue={editedName}
+                onEditedValueChange={setEditedName}
+                isEditing={isEditingName}
+                onStartEdit={handleStartEdit}
+                onCancel={handleCancel}
+                onSave={() => void handleSave()}
+                isPending={isNamePending}
+                placeholder="Enter name..."
+                editButtonTitle="Edit sketch name"
+                saveButtonTitle="Save name"
+                cancelButtonTitle="Cancel"
+                inputAriaLabel="Sketch name"
+                displayClassName={sketchNameDisplayClassName}
+                inputClassName={sketchNameInputClassName}
+                containerClassName="min-w-0"
               />
+              {nameError ? (
+                <span role="alert" className="text-[11px] text-chatroom-status-error">
+                  {nameError}
+                </span>
+              ) : null}
             </div>
             <span className="shrink-0 text-xs text-chatroom-text-muted">{saveLabel}</span>
             <Button
