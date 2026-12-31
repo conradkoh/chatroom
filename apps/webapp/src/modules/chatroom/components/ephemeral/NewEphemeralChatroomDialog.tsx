@@ -262,7 +262,7 @@ function NewEphemeralChatroomForm({
       </FixedModalHeader>
 
       <FixedModalBody className="flex flex-col gap-2 px-4 py-4">
-        <div className="rounded-none border-2 border-chatroom-border bg-chatroom-bg-primary overflow-hidden">
+        <div className="shrink-0 rounded-none border-2 border-chatroom-border bg-chatroom-bg-primary overflow-hidden">
           <textarea
             ref={textareaRef}
             value={text}
