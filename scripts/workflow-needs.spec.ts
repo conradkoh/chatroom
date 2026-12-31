@@ -393,6 +393,14 @@ describe('deploy-prod workflow wiring', () => {
     );
   });
 
+  it('uploads the deploy as one tgz archive to stay under the upload request cap', () => {
+    const runs = repoJobStepRuns('deploy-prod.yml', 'deploy_frontend');
+    const deployRun = runs.find((run) => run.includes('vercel deploy --prebuilt --prod'));
+    expect(deployRun).toBeDefined();
+    const tokens = (deployRun ?? '').split(/\s+/);
+    expect(tokens).toContain('--archive=tgz');
+  });
+
   it('rewrites the latest commit author email for Vercel before deploying', () => {
     // Preserved from upstream's deploy_frontend. The build job already fails
     // fast when VERCEL_USER_EMAIL is missing, so the rewrite never runs empty.
