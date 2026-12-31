@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronDown, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { ChevronDown, Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import { useState, type RefObject } from 'react';
 
 import {
@@ -34,6 +34,7 @@ export interface AgentModelPresetPickerProps {
 
 interface PresetRowActionsProps {
   preset: AgentModelPresetSummary;
+  isActive: boolean;
   canSave: boolean;
   saveDisabledReason: string;
   disabled?: boolean;
@@ -43,17 +44,41 @@ interface PresetRowActionsProps {
   onRequestDelete: (preset: AgentModelPresetSummary) => void;
 }
 
-/**
- * The trailing row actions: update from the current configuration (blue),
- * edit the stored preset, and delete. Each action closes the picker first.
- */
-function PresetRowActions(props: PresetRowActionsProps) {
-  const { preset } = props;
-  const updateTitle = props.disabled
+/** The blue save action that updates the active preset from the current configuration. */
+function PresetUpdateFromCurrentButton(props: {
+  preset: AgentModelPresetSummary;
+  canSave: boolean;
+  saveDisabledReason: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  const title = props.disabled
     ? 'Wait for the team switch to finish'
     : props.canSave
       ? 'Update preset from current configuration'
       : props.saveDisabledReason;
+  return (
+    <button
+      type="button"
+      onClick={props.onClick}
+      disabled={!props.canSave || props.disabled}
+      aria-label={`Update preset ${props.preset.name} from current configuration`}
+      title={title}
+      data-testid={`preset-update-from-current-${props.preset.name}`}
+      className="inline-flex h-8 w-8 items-center justify-center text-chatroom-status-info transition-opacity enabled:hover:opacity-70 disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      <Save size={12} aria-hidden="true" />
+    </button>
+  );
+}
+
+/**
+ * The trailing row actions: update the active preset from the current
+ * configuration (blue save icon, active row only), edit the stored preset,
+ * and delete. Each action closes the picker first.
+ */
+function PresetRowActions(props: PresetRowActionsProps) {
+  const { preset } = props;
   // Every row action closes the picker before it calls its callback.
   const run = (action: (preset: AgentModelPresetSummary) => void) => () => {
     props.onClosePicker();
@@ -61,17 +86,15 @@ function PresetRowActions(props: PresetRowActionsProps) {
   };
   return (
     <div className="flex shrink-0 items-center self-center pr-2">
-      <button
-        type="button"
-        onClick={run(props.onUpdateFromCurrent)}
-        disabled={!props.canSave || props.disabled}
-        aria-label={`Update preset ${preset.name} from current configuration`}
-        title={updateTitle}
-        data-testid={`preset-update-from-current-${preset.name}`}
-        className="inline-flex h-8 w-8 items-center justify-center text-chatroom-status-info transition-opacity enabled:hover:opacity-70 disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        <RefreshCw size={12} aria-hidden="true" />
-      </button>
+      {props.isActive ? (
+        <PresetUpdateFromCurrentButton
+          preset={preset}
+          canSave={props.canSave}
+          saveDisabledReason={props.saveDisabledReason}
+          disabled={props.disabled}
+          onClick={run(props.onUpdateFromCurrent)}
+        />
+      ) : null}
       <button
         type="button"
         onClick={run(props.onEdit)}
@@ -177,6 +200,7 @@ export function AgentModelPresetPicker(props: AgentModelPresetPickerProps) {
                 trailingActions={
                   <PresetRowActions
                     preset={preset}
+                    isActive={isActive}
                     canSave={props.canSave}
                     saveDisabledReason={props.saveDisabledReason}
                     disabled={props.disabled}
