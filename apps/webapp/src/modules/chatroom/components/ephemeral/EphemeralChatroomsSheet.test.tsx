@@ -492,7 +492,7 @@ describe('EphemeralChatroomsSheet', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
     expect(screen.getByRole('menuitem', { name: 'Mark as Unread' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Archive Chat' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Mark as Complete' })).toBeInTheDocument();
 
     mockQueryState.value = [child('deleting-id', 'deleting')];
     renderSheet();
@@ -598,13 +598,13 @@ describe('EphemeralChatroomsSheet', () => {
     renderSheet();
 
     fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
-    expect(screen.getByText('Archive this ephemeral chatroom?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as Complete' }));
+    expect(screen.getByText('Mark this ephemeral chatroom as complete?')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(mockArchive).not.toHaveBeenCalled();
-    expect(screen.queryByText('Archive this ephemeral chatroom?')).toBeNull();
+    expect(screen.queryByText('Mark this ephemeral chatroom as complete?')).toBeNull();
   });
 
   it('confirms exactly one archive call for a ready child', async () => {
@@ -612,8 +612,8 @@ describe('EphemeralChatroomsSheet', () => {
     renderSheet();
 
     fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as Complete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as Complete' }));
 
     await waitFor(() => expect(mockArchive).toHaveBeenCalledTimes(1));
     expect(mockArchive).toHaveBeenCalledWith({ chatroomId: 'ready-id' });
@@ -625,15 +625,15 @@ describe('EphemeralChatroomsSheet', () => {
     renderSheet();
 
     fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as Complete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as Complete' }));
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(
-        'Could not archive this chatroom. Try again.'
+        'Could not mark this chatroom as complete. Try again.'
       );
     });
-    expect(screen.getByText('Archive this ephemeral chatroom?')).toBeInTheDocument();
+    expect(screen.getByText('Mark this ephemeral chatroom as complete?')).toBeInTheDocument();
   });
 
   it('moves focus to the Close button after a confirmed archive settles', async () => {
@@ -641,8 +641,8 @@ describe('EphemeralChatroomsSheet', () => {
     renderSheet();
 
     fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as Complete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as Complete' }));
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus());
   });

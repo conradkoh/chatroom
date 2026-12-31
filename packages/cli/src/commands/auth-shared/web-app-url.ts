@@ -9,6 +9,7 @@
 import { formatLoginCode } from '@workspace/backend/modules/auth/codeUtils';
 
 import { getConvexUrl } from '../../infrastructure/convex/client.js';
+import { AUTH_LOGIN_HINT } from '../../utils/cli-command-formatting.js';
 
 /** The hosted production Convex deployment. */
 export const PRODUCTION_CONVEX_URL = 'https://chatroom-cloud.duskfare.com';
@@ -52,7 +53,7 @@ export function getWebAppUrl(d: WebAppUrlDeps): string {
   console.error(`the webapp URL where the auth page is hosted:`);
   console.error(`\n   CHATROOM_WEB_URL=http://localhost:3000 \\`);
   console.error(`   CHATROOM_CONVEX_URL=${convexUrl} \\`);
-  console.error(`   chatroom auth login`);
+  console.error(`   ${AUTH_LOGIN_HINT}`);
   console.error(`\n${'═'.repeat(50)}\n`);
   d.exit(1);
   return ''; // unreachable in production, needed for type safety in tests

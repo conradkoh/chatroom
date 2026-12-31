@@ -4,6 +4,7 @@ import {
   ceilToNextMinute,
   computeNextRunAt,
   computeNextRunAtForEnable,
+  toScheduledPromptSchedule,
 } from './compute-next-run-at';
 
 describe('computeNextRunAt', () => {
@@ -51,6 +52,12 @@ describe('computeNextRunAt', () => {
     ).toBe(240_000);
   });
 
+  test('interval 0 with an anchor fails instead of looping forever', () => {
+    expect(() =>
+      computeNextRunAt({ scheduleKind: 'interval', intervalMinutes: 0 }, 120_000, 60_000)
+    ).toThrow('Invariant: interval schedule requires intervalMinutes > 0');
+  });
+
   test('interval without anchor still uses fromMs + interval', () => {
     expect(computeNextRunAt({ scheduleKind: 'interval', intervalMinutes: 1 }, 50_000)).toBe(
       110_000
@@ -88,5 +95,49 @@ describe('computeNextRunAt', () => {
     expect(computeNextRunAtForEnable({ scheduleKind: 'once', runAt: 1_800_000 }, 1_000)).toBe(
       1_800_000
     );
+  });
+});
+
+describe('toScheduledPromptSchedule', () => {
+  test('interval with minutes keeps the minutes', () => {
+    expect(toScheduledPromptSchedule({ scheduleKind: 'interval', intervalMinutes: 15 })).toEqual({
+      scheduleKind: 'interval',
+      intervalMinutes: 15,
+    });
+  });
+
+  test('interval without minutes reads as 0', () => {
+    expect(toScheduledPromptSchedule({ scheduleKind: 'interval' })).toEqual({
+      scheduleKind: 'interval',
+      intervalMinutes: 0,
+    });
+  });
+
+  test('daily with hour and minute keeps both', () => {
+    expect(
+      toScheduledPromptSchedule({ scheduleKind: 'daily', hourUTC: 14, minuteUTC: 30 })
+    ).toEqual({ scheduleKind: 'daily', hourUTC: 14, minuteUTC: 30 });
+  });
+
+  test('daily without hour and minute reads as 0', () => {
+    expect(toScheduledPromptSchedule({ scheduleKind: 'daily' })).toEqual({
+      scheduleKind: 'daily',
+      hourUTC: 0,
+      minuteUTC: 0,
+    });
+  });
+
+  test('once with runAt keeps runAt', () => {
+    expect(toScheduledPromptSchedule({ scheduleKind: 'once', runAt: 1_800_000 })).toEqual({
+      scheduleKind: 'once',
+      runAt: 1_800_000,
+    });
+  });
+
+  test('once without runAt reads as 0', () => {
+    expect(toScheduledPromptSchedule({ scheduleKind: 'once' })).toEqual({
+      scheduleKind: 'once',
+      runAt: 0,
+    });
   });
 });

@@ -32,6 +32,8 @@ export async function sendAutomatedUserMessage(
     attachedMessageIds?: Id<'chatroom_messages'>[] | undefined;
     attachedSnippets?:
       { reference: string; fileSource: string; selectedContent: string }[] | undefined;
+    attachedCodesketches?:
+      { name: string; files: { path: string; content: string }[] }[] | undefined;
     userId?: Id<'users'> | undefined;
     startInNewSession: boolean | undefined;
     enqueueAtFront?: boolean | undefined;
@@ -85,6 +87,9 @@ export async function sendAutomatedUserMessage(
         : {}),
       ...(args.attachedMessageIds?.length ? { attachedMessageIds: args.attachedMessageIds } : {}),
       ...(args.attachedSnippets?.length ? { attachedSnippets: args.attachedSnippets } : {}),
+      ...(args.attachedCodesketches?.length
+        ? { attachedCodesketches: args.attachedCodesketches }
+        : {}),
       ...(args.sourcePlatform ? { sourcePlatform: args.sourcePlatform } : {}),
       ...(args.scheduledPromptId ? { scheduledPromptId: args.scheduledPromptId } : {}),
       // TEMPORARY scalar projections (see legacy recipe above).
@@ -118,6 +123,9 @@ export async function sendAutomatedUserMessage(
       : {}),
     ...(args.attachedMessageIds?.length ? { attachedMessageIds: args.attachedMessageIds } : {}),
     ...(args.attachedSnippets?.length ? { attachedSnippets: args.attachedSnippets } : {}),
+    ...(args.attachedCodesketches?.length
+      ? { attachedCodesketches: args.attachedCodesketches }
+      : {}),
   });
   await ctx.db.patch('chatroom_rooms', args.chatroomId, { lastActivityAt: Date.now() });
 

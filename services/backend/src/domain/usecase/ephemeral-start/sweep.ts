@@ -346,6 +346,7 @@ async function rescuePendingFirstMessages(ctx: MutationCtx, now: number): Promis
       await ctx.db.patch('chatroom_ephemeralSetups', row._id, {
         firstMessageRequestedAt: undefined,
         firstMessageContent: undefined,
+        firstMessageCodesketches: undefined,
         firstMessageSkippedAt: now,
         firstMessageSkipReason: expired ? 'expired' : 'chatroom-not-active',
         updatedAt: now,

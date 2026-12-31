@@ -132,4 +132,5 @@ export interface Message {
   attachedFiles?: AttachedFileView[] | undefined;
   attachedSnippets?:
     { reference: string; fileSource: string; selectedContent: string }[] | undefined;
+  attachedCodesketches?: { name: string; files: { path: string; content: string }[] }[] | undefined;
 }

@@ -135,7 +135,7 @@ export async function retryArchiveCleanup(
 ): Promise<{ status: 'pending' }> {
   const chatroom = await requireOwnedChild(ctx, input.userId, input.chatroomId);
   if (chatroom.status !== 'completed') {
-    throw conflict('This chatroom is not archived; retry the delete instead');
+    throw conflict('This chatroom is not completed; retry the delete instead');
   }
   const setup = await requireChildSetup(ctx, input.chatroomId);
   if (setup.deleteState === 'requested' || setup.deleteState === 'claimed') {

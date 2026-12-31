@@ -25,9 +25,7 @@ export {
   titleCaseProvider,
   getProviderDisplayName,
   groupFlatModels,
-  groupProviderOptions,
   providerOptionsToFilterModelIds,
-  findModelLabel,
   hasVisibleModels,
 } from './modelGroups';
 export {
@@ -37,4 +35,5 @@ export {
 export type { ProviderGroupSource } from './modelGroupAdapter';
 export { ModelFilterProviderHeader } from './ModelFilterProviderHeader';
 export type { ModelFilterProviderHeaderProps } from './ModelFilterProviderHeader';
-export { harnessModelKey, getHarnessModelLabel, getUnresolvedHarnessModelLabel } from './modelKeys';
+export { getHarnessModelLabel, getUnresolvedHarnessModelLabel } from './modelKeys';
+export { useHarnessModelSelect } from './useHarnessModelSelect';

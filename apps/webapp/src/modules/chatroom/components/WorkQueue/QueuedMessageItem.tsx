@@ -51,6 +51,7 @@ function hasAttachments(message: Message): boolean {
     message.attachedBacklogItems,
     message.attachedMessages,
     message.attachedSnippets,
+    message.attachedCodesketches,
   ];
   return attachedGroups.some((group) => (group?.length ?? 0) > 0);
 }

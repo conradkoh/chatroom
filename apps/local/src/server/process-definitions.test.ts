@@ -132,5 +132,6 @@ describe('buildProcessDefinitions', () => {
     expect(defs.find((def) => def.id === 'daemon')?.args[1]).toContain(
       'chatroom machine daemon stop'
     );
+    expect(defs.find((def) => def.id === 'daemon')?.args[1]).not.toContain('--owner-user-id');
   });
 });

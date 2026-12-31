@@ -218,7 +218,8 @@ const FileContentInner = memo(function FileContentInner({
           <SyntaxHighlighter
             code={content.content}
             path={filePath}
-            className="p-4 text-[13px] leading-relaxed font-mono text-chatroom-text-primary whitespace-pre overflow-x-auto block"
+            wrapLines
+            className="p-4 text-[13px] leading-relaxed font-mono text-chatroom-text-primary block"
           />
         )}
       </div>

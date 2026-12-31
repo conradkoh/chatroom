@@ -15,6 +15,32 @@ vi.mock('../../workspace/hooks/useChatroomWorkspaces', () => ({
   }),
 }));
 
+// The setup preset section reads through the preset hooks; these tests exercise the
+// pre-preset setup behaviour, so the hooks return an unavailable empty list.
+vi.mock('../../features/model-presets/hooks/useAgentModelPresets', () => ({
+  useAgentModelPresets: () => ({
+    presets: [],
+    activePreset: null,
+    activeTeam: null,
+    limits: {},
+    hasSavedConfiguration: false,
+    unavailableReason: 'No active workspace. Open a workspace to use model presets.',
+    isLoading: false,
+    write: vi.fn(),
+    remove: vi.fn(),
+  }),
+}));
+
+vi.mock('../../features/model-presets/hooks/useAgentModelPresetApply', () => ({
+  useAgentModelPresetApply: () => ({
+    plan: undefined,
+    unavailableMessage: null,
+    isLoading: false,
+    isApplying: false,
+    apply: vi.fn(),
+  }),
+}));
+
 vi.mock('../../context/ChatroomWorkspaceContext', () => ({
   useChatroomWorkspace: () => ({
     chatroomId: 'jd7testchatroom0000000000000001',
@@ -334,7 +360,7 @@ describe('SetupAgentTeamStep ephemeral roles', () => {
     const { sendCommand } = renderSetupStep({ teamRoles: ['planner', 'builder'] });
 
     // Both cards are configured as soon as the model catalog resolves.
-    await waitFor(() => expect(screen.getAllByTitle('Select model')).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByTitle(/^Select model/)).toHaveLength(2));
     await clickStartAgents();
 
     await waitFor(() => expect(startedRoles(sendCommand)).toHaveLength(2));

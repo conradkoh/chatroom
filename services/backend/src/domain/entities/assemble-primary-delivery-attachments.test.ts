@@ -28,6 +28,11 @@ const TASK_ITEM = {
   status: 'backlog',
 };
 
+const CODESKETCH_ITEM = {
+  name: 'Auth redesign',
+  files: [{ path: 'src/auth/login.ts', content: 'export function login() {}' }],
+};
+
 const MESSAGE_ITEM = {
   _id: 'msg-001',
   content: 'Prior discussion thread',
@@ -43,6 +48,7 @@ describe('assemblePrimaryDeliveryAttachments', () => {
         attachedSnippets: [],
         attachedTasks: [],
         attachedMessages: [],
+        attachedCodesketches: [],
       })
     ).toBeUndefined();
   });
@@ -53,6 +59,7 @@ describe('assemblePrimaryDeliveryAttachments', () => {
       attachedSnippets: [SNIPPET],
       attachedTasks: [TASK_ITEM],
       attachedMessages: [MESSAGE_ITEM],
+      attachedCodesketches: [CODESKETCH_ITEM],
     };
     const result = assemblePrimaryDeliveryAttachments(input);
 
@@ -76,6 +83,7 @@ describe('resolvePrimaryDeliveryAssemblyInput', () => {
     const input = resolvePrimaryDeliveryAssemblyInput(
       {
         attachedSnippets: [SNIPPET],
+        attachedCodesketches: [CODESKETCH_ITEM],
         attachedBacklogItemIds: ['bl-1', 'missing-id'],
         attachedTaskIds: ['task-1', 'missing-task'],
         attachedMessageIds: ['msg-1', 'missing-msg'],
@@ -86,6 +94,7 @@ describe('resolvePrimaryDeliveryAssemblyInput', () => {
     );
 
     expect(input.attachedSnippets).toEqual([SNIPPET]);
+    expect(input.attachedCodesketches).toEqual([CODESKETCH_ITEM]);
     expect(input.attachedBacklogItems).toEqual([
       { _id: 'bl-1', content: 'Fix login', status: 'backlog' },
     ]);

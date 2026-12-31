@@ -112,7 +112,12 @@ export function CompletedChatroomList({
   onSelect,
   activeTab,
   onNewEphemeralChatroom,
-}: ChatroomListProps & { completed: ChatroomWithStatus[] }) {
+  focusListingFallback,
+}: ChatroomListProps & {
+  completed: ChatroomWithStatus[];
+  /** Focus target outside the list for a successful mark-as-current. */
+  focusListingFallback?: () => void;
+}) {
   if (viewMode === 'table') {
     return (
       <ChatroomTable
@@ -121,6 +126,7 @@ export function CompletedChatroomList({
         onSelect={onSelect}
         activeTab={activeTab}
         onNewEphemeralChatroom={onNewEphemeralChatroom}
+        focusListingFallback={focusListingFallback}
       />
     );
   }
@@ -133,6 +139,7 @@ export function CompletedChatroomList({
       onSelect={onSelect}
       activeTab={activeTab}
       onNewEphemeralChatroom={onNewEphemeralChatroom}
+      focusListingFallback={focusListingFallback}
     />
   );
 }

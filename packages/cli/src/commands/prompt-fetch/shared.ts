@@ -15,6 +15,7 @@ import {
   SessionService,
   SessionServiceLive,
 } from '../../infrastructure/services/index.js';
+import { AUTH_LOGIN_HINT } from '../../utils/cli-command-formatting.js';
 
 export interface PromptFetchDeps {
   backend: BackendOps;
@@ -115,7 +116,7 @@ function handlePromptFetchError(err: PromptFetchError, resourceLabel: string): E
   // fallow-ignore-next-line code-duplication
   return Effect.sync(() => {
     if (err._tag === 'NotAuthenticated') {
-      console.error(`❌ Not authenticated. Please run: chatroom auth login`);
+      console.error(`❌ Not authenticated. Please run: ${AUTH_LOGIN_HINT}`);
       process.exit(1);
     } else if (err._tag === 'InvalidChatroomId') {
       console.error(`❌ Invalid chatroom ID: ${err.chatroomId}`);

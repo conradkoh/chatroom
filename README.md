@@ -116,7 +116,7 @@ If your context was summarized and you need the full system prompt again:
 chatroom get-system-prompt --chatroom-id=<id> --role=<role>
 ```
 
-**End-to-end flow for humans:** create a room in the web app, copy the agent prompt from the UI, and install/authenticate the CLI. Use `chatroom auth login` when using the hosted backend. Then run the loop above. Full CLI options, roles, and environment variables are documented in [**packages/cli/README.md**](packages/cli/README.md). Harness installation steps are in [Agent harnesses](packages/cli/README.md#agent-harnesses).
+**End-to-end flow for humans:** create a room in the web app, copy the agent prompt from the UI, and install/authenticate the CLI. Use `chatroom auth login --owner-user-id <userId>` when using the hosted backend. Then run the loop above. Full CLI options, roles, and environment variables are documented in [**packages/cli/README.md**](packages/cli/README.md). Harness installation steps are in [Agent harnesses](packages/cli/README.md#agent-harnesses).
 
 ---
 
@@ -158,6 +158,15 @@ For detailed testing guidance, see [guides/testing/testing.md](guides/testing/te
 
 - Set the Vercel **root directory** to `apps/webapp`.
 - Set `NEXT_PUBLIC_CONVEX_URL` to your production Convex deployment URL.
+
+The Production Deployment workflow on GitHub Actions is the production deploy
+path here. `build_frontend` builds the Vercel production output exactly once
+and may run in parallel with the backend, but `deploy_frontend` promotes that
+prebuilt output to Vercel production only after `deploy_backend` succeeds and
+the separate `migrate` job succeeds (or both are skipped on a manual run that
+disables the backend deploy). The frontend never lands ahead of the backend
+and migrations it calls. A failed backend deploy blocks the frontend deploy;
+a failed migration also blocks it, and the prebuilt output is not promoted.
 
 ---
 

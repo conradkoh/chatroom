@@ -26,6 +26,7 @@ import {
 } from '../../entities/ephemeral-start';
 import { getActiveStandingInstructions } from '../../entities/standing-instructions';
 import { validateAttachedBacklogItems } from '../backlog/attached-backlog-items';
+import { resolveAttachedCodeSketches } from '../codesketch/attach-codesketch';
 import { requestEphemeralStart } from '../ephemeral-start/request';
 import {
   inheritedTeamRoomFields,
@@ -44,6 +45,7 @@ export interface CreateEphemeralChatroomInput {
   runBacklogItemId?: Id<'chatroom_backlog'> | undefined;
   /** When present, the child's first user message, delivered once its setup is ready. */
   firstMessage?: string | undefined;
+  attachedCodeSketchDraftIds?: Id<'chatroom_codesketchDrafts'>[] | undefined;
   now: number;
 }
 
@@ -184,6 +186,16 @@ export async function createEphemeralChatroom(
   if (firstMessage.status === 'blank') {
     throw validationError('firstMessage must not be empty', ['firstMessage']);
   }
+  const attachedCodesketches = await resolveAttachedCodeSketches(ctx, {
+    draftIds: input.attachedCodeSketchDraftIds,
+    userId: input.userId,
+  });
+  const firstMessageContent =
+    firstMessage.status === 'ok'
+      ? firstMessage.content
+      : attachedCodesketches?.[0]
+        ? attachedCodesketches[0].name
+        : undefined;
 
   const eligibility = await getEphemeralEligibility(ctx, {
     userId: input.userId,
@@ -232,8 +244,14 @@ export async function createEphemeralChatroom(
     ...(input.runBacklogItemId === undefined
       ? {}
       : { runBacklogItemId: input.runBacklogItemId, runRequestedAt: input.now }),
-    ...(firstMessage.status === 'ok'
-      ? { firstMessageContent: firstMessage.content, firstMessageRequestedAt: input.now }
+    ...(firstMessageContent !== undefined
+      ? {
+          firstMessageContent,
+          firstMessageRequestedAt: input.now,
+          ...(attachedCodesketches?.length
+            ? { firstMessageCodesketches: attachedCodesketches }
+            : {}),
+        }
       : {}),
     createdAt: input.now,
     updatedAt: input.now,

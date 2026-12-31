@@ -39,6 +39,7 @@ import { prepareDefaultExportsDir, writeExportFileAtomically } from './file-io.j
 import { formatBytes } from './format-bytes.js';
 import { requireTransferSession } from './session-guard.js';
 import { api } from '../../api.js';
+import { MACHINE_DAEMON_START_HINT } from '../../utils/cli-command-formatting.js';
 import { getConvexErrorData, getErrorMessage } from '../../utils/convex-error.js';
 
 /** Options `chatroom export` accepts: only the output directory. */
@@ -72,7 +73,7 @@ async function exportBundleForThisMachine(
   if (!machineId) {
     throw new ChatroomTransferError(
       TRANSFER_ERROR_CODES.EXPORT_NO_MACHINE_IDENTITY,
-      'This machine has no identity. Run `chatroom machine daemon start`.'
+      `This machine has no identity. Run \`${MACHINE_DAEMON_START_HINT}\`.`
     );
   }
 

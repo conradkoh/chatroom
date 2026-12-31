@@ -2,7 +2,23 @@ name: Production Deployment
 
 # Deploy immediately on push to master. The tests job runs in parallel and
 # does not gate deployment: a test failure marks this run failed so the
-# problem stays visible, but it does not block deploy_backend or migrate.
+# problem stays visible, but it does not block deploy_backend, migrate, or
+# build_frontend.
+# The frontend jobs follow the upstream template's build_frontend and
+# deploy_frontend design: build_frontend builds prebuilt Vercel artifacts
+# and uploads them, then deploy_frontend downloads them and deploys
+# --prebuilt --prod. Two deliberate adaptations from upstream:
+#   1. No job needs tests. Upstream's jobs need tests; here the build job
+#      runs in parallel from the start and tests gate nothing.
+#   2. Migrations run in our separate migrate job instead of inside
+#      deploy_backend. deploy_frontend waits for migrate, so production
+#      never runs a webapp ahead of the backend and migrations it calls.
+# With workflow_dispatch and deploy_backend=false, deploy_backend and
+# migrate stay skipped and deploy_frontend still runs (webapp-only deploy);
+# it never runs when deploy_backend or migrate failed. Vercel Git automatic
+# production deployments must stay off (a manual project setting) so this
+# workflow is the only production deploy path; automatic preview
+# deployments for pull requests stay on.
 
 on:
   push:
@@ -176,3 +192,161 @@ jobs:
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY_PROD }}
         run: pnpm run migrate
+
+  build_frontend:
+    # No `needs`: builds in parallel from the start. Tests gate nothing here.
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_ORG_ID: ${{ vars.VERCEL_TEAM_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      NEXT_PUBLIC_CONVEX_URL: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}
+      VERCEL_USER_EMAIL: ${{ vars.VERCEL_USER_EMAIL }}
+
+    steps:
+      - name: Check frontend deploy configuration
+        shell: bash
+        run: |
+          missing=()
+          [[ -n "${VERCEL_ORG_ID}" ]] || missing+=(VERCEL_TEAM_ID)
+          [[ -n "${VERCEL_PROJECT_ID}" ]] || missing+=(VERCEL_PROJECT_ID)
+          [[ -n "${VERCEL_TOKEN}" ]] || missing+=(VERCEL_TOKEN)
+          [[ -n "${NEXT_PUBLIC_CONVEX_URL}" ]] || missing+=(NEXT_PUBLIC_CONVEX_URL)
+          [[ -n "${VERCEL_USER_EMAIL}" ]] || missing+=(VERCEL_USER_EMAIL)
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::Missing required GitHub Actions configuration: ${missing[*]}"
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Configure Vercel monorepo project
+        run: |
+          mkdir -p .vercel apps/webapp/.vercel
+          node -e '
+            require("node:fs").writeFileSync(
+              ".vercel/repo.json",
+              JSON.stringify({
+                remoteName: "origin",
+                projects: [{
+                  id: process.env.VERCEL_PROJECT_ID,
+                  directory: "apps/webapp",
+                  orgId: process.env.VERCEL_ORG_ID
+                }]
+              })
+            )
+            require("node:fs").writeFileSync(
+              "apps/webapp/.vercel/project.json",
+              JSON.stringify({
+                settings: {
+                  framework: "nextjs",
+                  devCommand: null,
+                  installCommand: null,
+                  buildCommand: "cd ../.. && pnpm turbo run build --filter=@workspace/webapp",
+                  outputDirectory: null,
+                  rootDirectory: "apps/webapp",
+                  directoryListing: false,
+                  nodeVersion: "24.x"
+                }
+              })
+            )'
+
+      # No --output override: `vercel build` writes the CLI default
+      # (apps/webapp/.vercel/output), which is where `vercel deploy --prebuilt`
+      # looks because the linked project root directory is apps/webapp.
+      - name: Build Vercel production artifacts
+        run: >-
+          pnpm exec vercel build --prod --yes --non-interactive
+          --project "$VERCEL_PROJECT_ID"
+
+      - name: Package Vercel production artifacts
+        run: >-
+          tar --exclude=apps/webapp/.next/cache -czf vercel-prebuilt.tgz
+          .vercel/repo.json apps/webapp/.vercel/output
+          apps/webapp/.vercel/project.json apps/webapp/.next
+
+      - name: Upload Vercel production artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vercel-prebuilt
+          path: vercel-prebuilt.tgz
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy_frontend:
+    # Needs deploy_backend, migrate, and build_frontend. The always()
+    # condition below replaces the default success rule: the webapp deploys
+    # when migrate succeeded, or when deploy_backend was skipped by the
+    # operator (workflow_dispatch with deploy_backend=false) and migrate was
+    # skipped with it. It never deploys when deploy_backend or migrate
+    # failed, or when build_frontend did not succeed.
+    needs:
+      - deploy_backend
+      - migrate
+      - build_frontend
+    if: >-
+      ${{
+        always() &&
+        needs.build_frontend.result == 'success' &&
+        (
+          needs.migrate.result == 'success' ||
+          (needs.deploy_backend.result == 'skipped' && needs.migrate.result == 'skipped')
+        )
+      }}
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_ORG_ID: ${{ vars.VERCEL_TEAM_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_USER_EMAIL: ${{ vars.VERCEL_USER_EMAIL }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download Vercel production artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: vercel-prebuilt
+
+      - name: Restore Vercel production artifacts
+        run: tar -xzf vercel-prebuilt.tgz
+
+      - name: Rewrite latest commit author email for Vercel
+        run: |
+          author_name="$(git log -1 --format='%an')"
+          git config user.name "$author_name"
+          git config user.email "$VERCEL_USER_EMAIL"
+          HUSKY=0 git commit --amend --no-edit --author="${author_name} <${VERCEL_USER_EMAIL}>"
+
+      - name: Deploy Vercel production artifacts
+        run: >-
+          pnpm exec vercel deploy --prebuilt --prod --yes --non-interactive
+          --project "$VERCEL_PROJECT_ID"

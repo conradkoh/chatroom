@@ -153,7 +153,7 @@ describe('ScheduledPromptSidebarRow', () => {
 
   it.each([
     ['SCHEDULE_FINISHED', 'This prompt has already run.'],
-    ['LIFECYCLE_DISABLED', "This prompt is archived and can't be changed."],
+    ['LIFECYCLE_DISABLED', "This prompt can't be changed because its chat is complete."],
     ['NOT_FOUND', 'This prompt was deleted.'],
     ['NOTHING_TO_UPDATE', 'Could not update the schedule. Try again.'],
   ])('maps %s to its inline message', async (code, message) => {

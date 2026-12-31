@@ -223,11 +223,20 @@ const renderSidebar = (chatrooms: ChatroomWithStatus[], activeChatroomId = chatr
     isLoading: false,
     ephemeralChildrenByParentId: new Map(),
   });
-  return render(
+  const result = render(
     <PrivacyModeProvider>
       <ChatroomSidebar activeChatroomId={activeChatroomId} />
     </PrivacyModeProvider>
   );
+  // Keep the provider mounted on rerender. Dropping it remounts the sidebar
+  // and resets its state, which hides highlight bugs.
+  const rerenderWithActive = (nextActiveChatroomId: string | undefined) =>
+    result.rerender(
+      <PrivacyModeProvider>
+        <ChatroomSidebar activeChatroomId={nextActiveChatroomId} />
+      </PrivacyModeProvider>
+    );
+  return { ...result, rerenderWithActive };
 };
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -320,7 +329,7 @@ describe('ChatroomSidebar', () => {
     expect(screen.queryByRole('button', { name: 'Delete ephemeral chatroom' })).toBeNull();
     fireEvent.contextMenu(within(child).getByText('Child room'));
     expect(screen.getByRole('menuitem', { name: 'Mark as Read' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Archive Chat' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Mark as Complete' })).toBeInTheDocument();
   });
 
   it('renders each parent only its own ephemeral children', () => {
@@ -443,7 +452,7 @@ describe('ChatroomSidebar', () => {
       makeChatroom({ _id: 'chr-1', name: 'First Chat' }),
       makeChatroom({ _id: 'chr-2', name: 'Second Chat' }),
     ];
-    const { rerender } = renderSidebar(chatrooms, 'chr-1');
+    const { rerenderWithActive } = renderSidebar(chatrooms, 'chr-1');
 
     const firstRow = screen.getByText('First Chat').closest('[role="button"]');
     const secondRow = screen.getByText('Second Chat').closest('[role="button"]');
@@ -461,7 +470,7 @@ describe('ChatroomSidebar', () => {
     expect(firstRow).not.toHaveClass('bg-chatroom-bg-hover');
 
     // The route commits the new active id: the clicked row stays active.
-    rerender(<ChatroomSidebar activeChatroomId="chr-2" />);
+    rerenderWithActive('chr-2');
 
     expect(screen.getByText('Second Chat').closest('[role="button"]')).toHaveClass(
       'bg-chatroom-bg-hover',
@@ -478,11 +487,11 @@ describe('ChatroomSidebar', () => {
       makeChatroom({ _id: 'chr-2', name: 'Second Chat' }),
       makeChatroom({ _id: 'chr-3', name: 'Third Chat' }),
     ];
-    const { rerender } = renderSidebar(chatrooms, 'chr-1');
+    const { rerenderWithActive } = renderSidebar(chatrooms, 'chr-1');
 
     fireEvent.click(screen.getByText('Second Chat').closest('[role="button"]')!);
 
-    rerender(<ChatroomSidebar activeChatroomId="chr-3" />);
+    rerenderWithActive('chr-3');
 
     expect(screen.getByText('Third Chat').closest('[role="button"]')).toHaveClass(
       'bg-chatroom-bg-hover',
@@ -491,6 +500,36 @@ describe('ChatroomSidebar', () => {
     expect(screen.getByText('Second Chat').closest('[role="button"]')).toHaveClass(
       'border-l-transparent'
     );
+  });
+
+  it('does not resurrect the pending highlight after back navigation to the source chatroom', () => {
+    const chatrooms = [
+      makeChatroom({ _id: 'chr-1', name: 'First Chat' }),
+      makeChatroom({ _id: 'chr-2', name: 'Second Chat' }),
+      makeChatroom({ _id: 'chr-3', name: 'Third Chat' }),
+    ];
+    const { rerenderWithActive } = renderSidebar(chatrooms, 'chr-1');
+
+    fireEvent.click(screen.getByText('Second Chat').closest('[role="button"]')!);
+    // The click must set the pending highlight before navigation starts.
+    expect(screen.getByText('Second Chat').closest('[role="button"]')).toHaveClass(
+      'bg-chatroom-bg-hover',
+      'border-l-chatroom-accent'
+    );
+
+    // The route commits the clicked chatroom, then the user views another
+    // chatroom, then navigates back to the click-time chatroom.
+    rerenderWithActive('chr-2');
+    rerenderWithActive('chr-3');
+    rerenderWithActive('chr-1');
+
+    expect(screen.getByText('First Chat').closest('[role="button"]')).toHaveClass(
+      'bg-chatroom-bg-hover',
+      'border-l-chatroom-accent'
+    );
+    const secondRow = screen.getByText('Second Chat').closest('[role="button"]');
+    expect(secondRow).toHaveClass('border-l-transparent');
+    expect(secondRow).not.toHaveClass('bg-chatroom-bg-hover');
   });
 
   it('highlights a clicked ephemeral child row at once', () => {
@@ -563,7 +602,7 @@ describe('ChatroomSidebar', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('right-click on non-completed item shows context menu with "Archive Chat"', async () => {
+  it('right-click on non-completed item shows context menu with "Mark as Complete"', async () => {
     const chatroom = makeChatroom();
     renderSidebar([chatroom]);
 
@@ -575,12 +614,12 @@ describe('ChatroomSidebar', () => {
     }
 
     await waitFor(() => {
-      expect(screen.getByText('Archive Chat')).toBeInTheDocument();
+      expect(screen.getByText('Mark as Complete')).toBeInTheDocument();
       expect(screen.queryByTestId('chatroom-action-export')).not.toBeInTheDocument();
     });
   });
 
-  it('selecting "Archive Chat" opens archive confirmation dialog (does not call mutation directly)', async () => {
+  it('selecting "Mark as Complete" opens archive confirmation dialog (does not call mutation directly)', async () => {
     const chatroom = makeChatroom();
     renderSidebar([chatroom]);
 
@@ -591,10 +630,10 @@ describe('ChatroomSidebar', () => {
     }
 
     await waitFor(() => {
-      expect(screen.getByText('Archive Chat')).toBeInTheDocument();
+      expect(screen.getByText('Mark as Complete')).toBeInTheDocument();
     });
 
-    const archiveMenuItem = screen.getByText('Archive Chat');
+    const archiveMenuItem = screen.getByText('Mark as Complete');
     fireEvent.click(archiveMenuItem);
 
     await waitFor(() => {
@@ -693,7 +732,7 @@ describe('ChatroomSidebar', () => {
     }
 
     await waitFor(() => {
-      expect(screen.queryByText('Archive Chat')).not.toBeInTheDocument();
+      expect(screen.queryByText('Mark as Complete')).not.toBeInTheDocument();
     });
   });
 
@@ -763,7 +802,7 @@ describe('ChatroomSidebar', () => {
     await waitFor(() => {
       expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
       expect(screen.queryByRole('menuitem', { name: 'Mark as Unread' })).toBeNull();
-      expect(screen.queryByRole('menuitem', { name: 'Archive Chat' })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: 'Mark as Complete' })).toBeNull();
     });
   });
 
@@ -787,7 +826,7 @@ describe('ChatroomSidebar', () => {
     const clear = await screen.findByRole('menuitem', { name: 'Clear Sensitive Mark' });
     expect(clear.querySelector('.lucide-eye')).not.toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Mark as Sensitive' })).toBeNull();
-    expect(screen.queryByRole('menuitem', { name: 'Archive Chat' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Mark as Complete' })).toBeNull();
   });
 
   it('shows the sensitive item on active, recent and completed rows', async () => {
@@ -1046,7 +1085,7 @@ describe('ChatroomSidebar', () => {
       const trigger = screen.getByText('Completed Chat').closest('[role="button"]')!;
       fireEvent.contextMenu(trigger, { button: 2 });
       expect(await screen.findByRole('menuitem', { name: 'Rename Chat' })).toBeInTheDocument();
-      expect(screen.queryByRole('menuitem', { name: 'Archive Chat' })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: 'Mark as Complete' })).toBeNull();
       fireEvent.click(screen.getByRole('menuitem', { name: 'Rename Chat' }));
       const input = screen.getByLabelText('Chatroom name');
       fireEvent.change(input, { target: { value: 'Renamed Completed' } });

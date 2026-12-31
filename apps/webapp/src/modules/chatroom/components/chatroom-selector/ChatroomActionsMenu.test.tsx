@@ -1,9 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { EphemeralEligibility } from '@workspace/backend/src/domain/usecase/chatroom/ephemeral-eligibility';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatroomActionsMenu, type ChatroomActionsMenuProps } from './ChatroomActionsMenu';
+import type { MarkAsCurrentOutcome } from './useMarkAsCurrent';
 
 const mocks = vi.hoisted(() => ({
   eligibilityByChatroom: new Map<string, EphemeralEligibility | undefined>(),
@@ -62,21 +63,36 @@ function withoutGeneratedId(element: HTMLElement): HTMLElement {
 function renderMenu(overrides: Partial<ChatroomActionsMenuProps> = {}) {
   const onArchive = vi.fn();
   const onNewEphemeralChatroom = vi.fn();
+  const onMarkAsCurrent = vi.fn(async (): Promise<MarkAsCurrentOutcome> => 'failed');
+  const focusListingFallback = vi.fn();
   const onAncestorClick = vi.fn();
-  render(
+  const tree = (extra: Partial<ChatroomActionsMenuProps> = {}) => (
     <div onClick={onAncestorClick}>
       <ChatroomActionsMenu
         chatroomId={CHATROOM_ID}
         canArchive
+        canMarkAsCurrent={false}
+        markAsCurrentPending={false}
         allowNewEphemeral
         triggerHoverClassName="hover:bg-chatroom-bg-hover"
         onArchive={onArchive}
+        onMarkAsCurrent={onMarkAsCurrent}
+        focusListingFallback={focusListingFallback}
         onNewEphemeralChatroom={onNewEphemeralChatroom}
         {...overrides}
+        {...extra}
       />
     </div>
   );
-  return { onArchive, onNewEphemeralChatroom, onAncestorClick };
+  const { rerender } = render(tree());
+  return {
+    onArchive,
+    onNewEphemeralChatroom,
+    onMarkAsCurrent,
+    focusListingFallback,
+    onAncestorClick,
+    rerenderMenu: (extra: Partial<ChatroomActionsMenuProps> = {}) => rerender(tree(extra)),
+  };
 }
 
 async function openMenu() {
@@ -157,7 +173,7 @@ describe('ChatroomActionsMenu', () => {
     expect(trigger.className).toContain('hover:bg-chatroom-bg-hover');
   });
 
-  it('shows New Ephemeral Chatroom above the separator and Archive Chat when eligible', async () => {
+  it('shows New Ephemeral Chatroom above the separator and Mark as Complete when eligible', async () => {
     mocks.eligibilityByChatroom.set(CHATROOM_ID, ELIGIBLE);
     renderMenu();
     await openMenu();
@@ -168,7 +184,7 @@ describe('ChatroomActionsMenu', () => {
     expect(items).toHaveLength(2);
     const newItem = screen.getByTestId('listing-new-ephemeral-chatroom');
     expect(items[0]).toBe(newItem);
-    expect(items[1]).toHaveTextContent('Archive Chat');
+    expect(items[1]).toHaveTextContent('Mark as Complete');
     expect(newItem).not.toHaveAttribute('aria-disabled', 'true');
     expect(within(newItem).getByText('New Ephemeral Chatroom')).toHaveClass('whitespace-nowrap');
     expect(newItem.querySelector('svg.lucide-plus')).toBeInTheDocument();
@@ -187,7 +203,7 @@ describe('ChatroomActionsMenu', () => {
     expect(screen.queryByTestId('listing-new-ephemeral-chatroom')).toBeNull();
     expect(screen.queryByRole('separator')).toBeNull();
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-      'Archive Chat',
+      'Mark as Complete',
     ]);
   });
 
@@ -199,7 +215,7 @@ describe('ChatroomActionsMenu', () => {
     expect(screen.queryByTestId('listing-new-ephemeral-chatroom')).toBeNull();
     expect(screen.queryByRole('separator')).toBeNull();
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-      'Archive Chat',
+      'Mark as Complete',
     ]);
   });
 
@@ -229,7 +245,7 @@ describe('ChatroomActionsMenu', () => {
     expect(mocks.queryCalls.every((call) => call.args === 'skip')).toBe(true);
   });
 
-  it('skips the eligibility read and shows only Archive Chat when allowNewEphemeral is false', async () => {
+  it('skips the eligibility read and shows only Mark as Complete when allowNewEphemeral is false', async () => {
     mocks.eligibilityByChatroom.set(CHATROOM_ID, ELIGIBLE);
     renderMenu({ allowNewEphemeral: false });
     await openMenu();
@@ -239,7 +255,7 @@ describe('ChatroomActionsMenu', () => {
     expect(mocks.queryCalls.every((call) => call.args === 'skip')).toBe(true);
   });
 
-  it('keeps the trigger when canArchive is false and the item is visible, with no Archive Chat', async () => {
+  it('keeps the trigger when canArchive is false and the item is visible, with no Mark as Complete', async () => {
     mocks.eligibilityByChatroom.set(CHATROOM_ID, ELIGIBLE);
     renderMenu({ canArchive: false });
     await openMenu();
@@ -248,7 +264,7 @@ describe('ChatroomActionsMenu', () => {
       'New Ephemeral Chatroom',
     ]);
     expect(screen.queryByRole('separator')).toBeNull();
-    expect(screen.queryByText('Archive Chat')).toBeNull();
+    expect(screen.queryByText('Mark as Complete')).toBeNull();
   });
 
   it('opens the dialog from the item without selecting the row and passes the trigger', async () => {
@@ -264,12 +280,187 @@ describe('ChatroomActionsMenu', () => {
     expect(onArchive).not.toHaveBeenCalled();
   });
 
-  it('keeps Archive Chat working alongside the new item', async () => {
+  it('matches the target markup for the Mark as Current item', async () => {
+    renderMenu({ canArchive: false, canMarkAsCurrent: true, allowNewEphemeral: false });
+    await openMenu();
+
+    const item = withoutGeneratedId(screen.getByTestId('listing-mark-as-current'));
+    expect(item).toMatchInlineSnapshot(`
+      <div
+        class="relative flex items-center gap-1.5 px-2.5 py-1.5 text-sm outline-hidden select-none data-disabled:pointer-events-none data-disabled:opacity-50 rounded-none text-chatroom-text-primary focus:bg-chatroom-bg-hover focus:text-chatroom-text-primary data-highlighted:bg-chatroom-bg-hover data-highlighted:text-chatroom-text-primary cursor-pointer"
+        data-slot="dropdown-menu-item"
+        data-testid="listing-mark-as-current"
+        role="menuitem"
+        tabindex="-1"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-rotate-ccw mr-2"
+          fill="none"
+          height="14"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="14"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"
+          />
+          <path
+            d="M3 3v5h5"
+          />
+        </svg>
+        Mark as Current
+      </div>
+    `);
+  });
+
+  it('shows only Mark as Current for a completed chatroom', async () => {
+    renderMenu({ canArchive: false, canMarkAsCurrent: true, allowNewEphemeral: false });
+
+    const trigger = screen.getByRole('button', { name: 'Chatroom actions' });
+    expect(trigger.className).toContain('w-7 h-7');
+    await openMenu();
+
+    const items = screen.getAllByRole('menuitem');
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent('Mark as Current');
+    expect(screen.getByTestId('listing-mark-as-current')).toBe(items[0]);
+    expect(items[0]!.querySelector('svg.lucide-rotate-ccw')).toBeInTheDocument();
+    expect(screen.queryByText('Mark as Complete')).toBeNull();
+    expect(screen.queryByTestId('listing-new-ephemeral-chatroom')).toBeNull();
+    expect(screen.queryByRole('separator')).toBeNull();
+  });
+
+  it('shows no Mark as Current item in the current menu', async () => {
+    renderMenu();
+    await openMenu();
+
+    expect(screen.queryByText('Mark as Current')).toBeNull();
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Mark as Complete',
+    ]);
+  });
+
+  it('disables Mark as Current while pending, holds the menu open, and ignores a second activation', async () => {
+    let resolveWrite!: (outcome: MarkAsCurrentOutcome) => void;
+    const write = new Promise<MarkAsCurrentOutcome>((resolve) => {
+      resolveWrite = resolve;
+    });
+    const onMarkAsCurrent = vi.fn(() => write);
+    const { rerenderMenu, onAncestorClick } = renderMenu({
+      canArchive: false,
+      canMarkAsCurrent: true,
+      allowNewEphemeral: false,
+      onMarkAsCurrent,
+    });
+    const { trigger } = await openMenu();
+
+    fireEvent.click(screen.getByTestId('listing-mark-as-current'));
+    expect(onMarkAsCurrent).toHaveBeenCalledTimes(1);
+
+    rerenderMenu({ markAsCurrentPending: true });
+    const pendingItem = screen.getByTestId('listing-mark-as-current');
+    expect(pendingItem).toHaveAttribute('aria-disabled', 'true');
+    expect(pendingItem).toHaveClass('opacity-50');
+    expect(pendingItem).toHaveTextContent('Mark as Current');
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(pendingItem);
+    expect(onMarkAsCurrent).toHaveBeenCalledTimes(1);
+    expect(onAncestorClick).not.toHaveBeenCalled();
+
+    resolveWrite('failed');
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+    expect(screen.queryByTestId('listing-mark-as-current')).toBeNull();
+  });
+
+  it('closes on Escape during the pending write and writes only once', async () => {
+    let resolveWrite!: (outcome: MarkAsCurrentOutcome) => void;
+    const write = new Promise<MarkAsCurrentOutcome>((resolve) => {
+      resolveWrite = resolve;
+    });
+    const onMarkAsCurrent = vi.fn(() => write);
+    const { rerenderMenu } = renderMenu({
+      canArchive: false,
+      canMarkAsCurrent: true,
+      allowNewEphemeral: false,
+      onMarkAsCurrent,
+    });
+    const { user, trigger } = await openMenu();
+
+    fireEvent.click(screen.getByTestId('listing-mark-as-current'));
+    expect(onMarkAsCurrent).toHaveBeenCalledTimes(1);
+    rerenderMenu({ markAsCurrentPending: true });
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+    expect(onMarkAsCurrent).toHaveBeenCalledTimes(1);
+
+    resolveWrite('failed');
+    await waitFor(() => expect(screen.queryByTestId('listing-mark-as-current')).toBeNull());
+    expect(onMarkAsCurrent).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes on failure and returns focus to the trigger', async () => {
+    const onMarkAsCurrent = vi.fn(async (): Promise<MarkAsCurrentOutcome> => 'failed');
+    const { onAncestorClick } = renderMenu({
+      canArchive: false,
+      canMarkAsCurrent: true,
+      allowNewEphemeral: false,
+      onMarkAsCurrent,
+    });
+    const { user, trigger } = await openMenu();
+
+    await user.click(screen.getByTestId('listing-mark-as-current'));
+
+    expect(onMarkAsCurrent).toHaveBeenCalledTimes(1);
+    expect(onAncestorClick).not.toHaveBeenCalled();
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it('moves focus through the fallback after success', async () => {
+    const onMarkAsCurrent = vi.fn(async (): Promise<MarkAsCurrentOutcome> => 'restored');
+    const focusListingFallback = vi.fn();
+    renderMenu({
+      canArchive: false,
+      canMarkAsCurrent: true,
+      allowNewEphemeral: false,
+      onMarkAsCurrent,
+      focusListingFallback,
+    });
+    const { user } = await openMenu();
+
+    await user.click(screen.getByTestId('listing-mark-as-current'));
+
+    await waitFor(() => expect(focusListingFallback).toHaveBeenCalledTimes(1));
+  });
+
+  it('opens from the keyboard, highlights the item, and returns focus to the trigger on Escape', async () => {
+    renderMenu({ canArchive: false, canMarkAsCurrent: true, allowNewEphemeral: false });
+    const user = userEvent.setup();
+    const trigger = screen.getByRole('button', { name: 'Chatroom actions' });
+    trigger.focus();
+
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'true'));
+    expect(screen.getByTestId('listing-mark-as-current')).toHaveAttribute('data-highlighted');
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it('keeps Mark as Complete working alongside the new item', async () => {
     mocks.eligibilityByChatroom.set(CHATROOM_ID, ELIGIBLE);
     const { onArchive, onNewEphemeralChatroom } = renderMenu();
     const { user } = await openMenu();
 
-    await user.click(screen.getByText('Archive Chat'));
+    await user.click(screen.getByText('Mark as Complete'));
 
     expect(onArchive).toHaveBeenCalledTimes(1);
     expect(onNewEphemeralChatroom).not.toHaveBeenCalled();

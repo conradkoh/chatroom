@@ -157,7 +157,7 @@ describe('getEphemeralChildRowModel', () => {
 
     expect(model.archived).toBe(true);
     expect(model.navigable).toBe(true);
-    expect(model.word).toBe('Archived');
+    expect(model.word).toBe('Completed');
     expect(model.indicatorClassName).toContain('bg-chatroom-text-muted');
     expect(model.indicatorClassName).not.toContain('animate-chatroom-status-pulse');
     expect(model.showRetryDelete).toBe(false);

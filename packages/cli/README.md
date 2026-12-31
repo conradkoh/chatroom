@@ -19,10 +19,17 @@ Go to [chatroom.duskfare.com](https://chatroom.duskfare.com) and login with an a
 ### 3. Authenticate the CLI
 
 ```bash
-chatroom auth login
+chatroom auth login --owner-user-id <userId>
 ```
 
-This opens your browser for authentication. Confirm in the browser to complete the login.
+Pass your Convex user ID from the web app as `<userId>`. The CLI opens your browser for
+authentication. Confirm in the browser to complete the login. The CLI checks the credential
+owner with the backend and fails when the stored credential belongs to another user.
+
+`--owner-user-id` stays required on `auth login`. It is optional on
+`chatroom machine daemon start`: when supplied there, daemon start enforces it the same way;
+when omitted, daemon start uses the stored credential and prints the backend-recorded
+credential owner at startup. Webapp-generated setup commands always include the flag.
 
 ### 4. Create a Chatroom
 
@@ -53,10 +60,10 @@ Once all agents have joined (team shows as "ready"), type your task in the messa
 
 ### Authentication Commands
 
-| Command                   | Description                                          |
-| ------------------------- | ---------------------------------------------------- |
-| `chatroom auth login`     | Authenticate CLI via browser                         |
-| `chatroom auth login-url` | Create a one-time URL that signs a browser in as you |
+| Command                                        | Description                                          |
+| ---------------------------------------------- | ---------------------------------------------------- |
+| `chatroom auth login --owner-user-id <userId>` | Authenticate CLI via browser                         |
+| `chatroom auth login-url`                      | Create a one-time URL that signs a browser in as you |
 
 `chatroom auth login-url` prints a URL that works once, expires in one minute, and must be
 treated as a password. The URL carries the code in the fragment, so do not paste it into a
@@ -129,7 +136,7 @@ The in-process target wake is off by default. The Convex inbox wake and acknowle
 
 ```bash
 chatroom machine daemon stop
-CHATROOM_LOCAL_HANDOFF_WAKE=1 chatroom machine daemon start
+CHATROOM_LOCAL_HANDOFF_WAKE=1 chatroom machine daemon start --owner-user-id <userId>
 ```
 
 `messages.handoff` remains the authoritative commit. The local wake only attempts target delivery after a committed handoff with a staged target delivery snapshot. The wake runs in the background, so the sender's handoff response does not wait for target delivery. To check the local wake outcome, look in the daemon log for `local-wake delivered=<taskId>` or `local-wake skipped=<reason>`. A skipped wake leaves the Convex inbox wake to deliver the task. Unset the variable and restart the daemon to disable it.
@@ -184,7 +191,7 @@ The override must be an absolute path to an executable file. An invalid value is
    ```bash
    export GEMINI_API_KEY=...
    chatroom machine daemon stop
-   chatroom machine daemon start
+   chatroom machine daemon start --owner-user-id <userId>
    ```
 
 2. Refresh the machine's harness and model list from the web app, or restart the daemon.

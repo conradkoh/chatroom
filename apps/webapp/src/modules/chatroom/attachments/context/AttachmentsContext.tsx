@@ -34,6 +34,14 @@ export type MessageAttachment = {
   senderRole: string;
 };
 
+export type CodeSketchAttachment = {
+  type: 'codesketch';
+  id: Id<'chatroom_codesketchDrafts'>;
+  name: string;
+  fileCount: number;
+  contentChars: number;
+};
+
 export type SnippetAttachment = {
   type: 'snippet';
   id: string;
@@ -42,7 +50,8 @@ export type SnippetAttachment = {
 };
 
 /** Discriminated union of all supported attachment types. */
-export type Attachment = TaskAttachment | BacklogAttachment | MessageAttachment | SnippetAttachment;
+export type Attachment =
+  TaskAttachment | BacklogAttachment | MessageAttachment | SnippetAttachment | CodeSketchAttachment;
 
 // ── Context interface ──────────────────────────────────────────────────────
 
@@ -70,6 +79,20 @@ interface AttachmentsContextValue {
 }
 
 const AttachmentsContext = createContext<AttachmentsContextValue | null>(null);
+
+type ContentUpdatableAttachment = TaskAttachment | BacklogAttachment | MessageAttachment;
+
+function matchesAttachment(attachment: Attachment, type: Attachment['type'], id: string): boolean {
+  return attachment.type === type && attachment.id === id;
+}
+
+function hasUpdatableContent(attachment: Attachment): attachment is ContentUpdatableAttachment {
+  // Positive membership: a future attachment type defaults to not updatable
+  // until it is added here, instead of claiming it carries `content`.
+  return (
+    attachment.type === 'task' || attachment.type === 'backlog' || attachment.type === 'message'
+  );
+}
 
 // ── Provider ───────────────────────────────────────────────────────────────
 
@@ -117,8 +140,8 @@ export function AttachmentsProvider({ children }: { children: React.ReactNode })
   const updateContent = useCallback((type: Attachment['type'], id: string, content: string) => {
     setAttachments((prev) =>
       prev.map((a) => {
-        if (a.type !== type || a.id !== id) return a;
-        if (a.type === 'snippet') return a;
+        if (!matchesAttachment(a, type, id)) return a;
+        if (!hasUpdatableContent(a)) return a;
         return { ...a, content };
       })
     );
@@ -189,4 +212,9 @@ export function useMessageAttachments(): MessageAttachment[] {
 export function useSnippetAttachments(): SnippetAttachment[] {
   const { attachments } = useAttachments();
   return attachments.filter((a): a is SnippetAttachment => a.type === 'snippet');
+}
+
+export function useCodeSketchAttachments(): CodeSketchAttachment[] {
+  const { attachments } = useAttachments();
+  return attachments.filter((a): a is CodeSketchAttachment => a.type === 'codesketch');
 }

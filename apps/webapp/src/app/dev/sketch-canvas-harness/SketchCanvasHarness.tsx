@@ -3,10 +3,12 @@
 import { useEffect, useState } from 'react';
 
 import { AttachmentSourcePicker } from '@/modules/chatroom/components/composer/AttachmentSourcePicker';
+import { CodeSketchDialog } from '@/modules/chatroom/components/composer/codesketch/CodeSketchDialog';
 import { SketchDialog } from '@/modules/chatroom/components/composer/SketchDialog';
 
 export function SketchCanvasHarness() {
   const [sketchOpen, setSketchOpen] = useState(false);
+  const [codeSketchOpen, setCodeSketchOpen] = useState(false);
   const [savedFileName, setSavedFileName] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   useEffect(
@@ -31,6 +33,7 @@ export function SketchCanvasHarness() {
       <AttachmentSourcePicker
         onPickFile={() => {}}
         onPickSketch={() => setSketchOpen(true)}
+        onPickCodeSketch={() => setCodeSketchOpen(true)}
         trigger={
           <button
             type="button"
@@ -42,6 +45,11 @@ export function SketchCanvasHarness() {
         }
       />
       <SketchDialog open={sketchOpen} onOpenChange={setSketchOpen} onSave={handleSave} />
+      <CodeSketchDialog
+        open={codeSketchOpen}
+        onOpenChange={setCodeSketchOpen}
+        onAttach={() => true}
+      />
       {savedFileName ? (
         <div className="space-y-2" data-testid="saved-sketch-panel">
           <p data-testid="saved-sketch-filename">{savedFileName}</p>

@@ -1,9 +1,15 @@
-/** The normal chatroom menu labels. The sidebar row and the ephemeral child row both read these. */
+/**
+ * The normal chatroom menu labels. The sidebar row, the title menu, the
+ * ephemeral child row, the listing actions menu, the settings action, and
+ * both confirmation dialogs read `archive` from here, so the one action
+ * label cannot drift between surfaces.
+ */
 export const CHATROOM_MENU = {
   markAsRead: 'Mark as Read',
   markAsUnread: 'Mark as Unread',
   rename: 'Rename Chat',
-  archive: 'Archive Chat',
+  archive: 'Mark as Complete',
+  markAsCurrent: 'Mark as Current',
   markSensitive: 'Mark as Sensitive',
   clearSensitive: 'Clear Sensitive Mark',
 } as const;
@@ -16,4 +22,9 @@ export const CHATROOM_SENSITIVE_FEEDBACK = {
 /** The one inline failure line for a failed rename. Both row surfaces read it. */
 export const CHATROOM_RENAME_FEEDBACK = {
   failed: 'Could not rename the chatroom. Try again.',
+} as const;
+
+/** The one inline failure line for a failed mark-as-current write. Both listing surfaces read it. */
+export const CHATROOM_MARK_AS_CURRENT_FEEDBACK = {
+  failed: 'Could not mark this chatroom as current. Try again.',
 } as const;

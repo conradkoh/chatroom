@@ -18,7 +18,8 @@ export type ClaimedLocalAction =
   | 'git-discard-all'
   | 'git-pull'
   | 'git-push'
-  | 'git-sync';
+  | 'git-sync'
+  | 'reveal-in-finder';
 
 /** Fields every claimed command carries. */
 export interface ClaimedCommandEnvelope {
@@ -92,6 +93,7 @@ export type ClaimedCommandPayload =
       chatroomId?: string | undefined;
       action: ClaimedLocalAction;
       workingDir: string;
+      filePath?: string | undefined;
     }
   /** Retired: never enqueued, kept so rows written before the retirement still parse. */
   | { type: 'daemon.pickFolder'; requestId: string }

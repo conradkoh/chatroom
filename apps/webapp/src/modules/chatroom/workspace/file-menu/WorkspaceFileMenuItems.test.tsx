@@ -40,6 +40,7 @@ const defaultState = {
 const defaultHandlers = {
   onOpenInExplorer: vi.fn(),
   onOpenFileOnRemote: vi.fn(),
+  onRevealInFinder: vi.fn(),
   onRename: vi.fn(),
   onDelete: vi.fn(),
   onCloseOthers: vi.fn(),
@@ -54,6 +55,7 @@ const defaultVisibility: WorkspaceFileMenuProps['visibility'] = {
   copyFileContent: true,
   openInExplorer: true,
   openFileOnRemote: true,
+  revealInFinder: true,
   rename: true,
   delete: true,
   closeOthers: true,
@@ -96,6 +98,8 @@ describe('WorkspaceFileMenuItems', () => {
     expect(screen.getByText('Copy Full Path')).toBeInTheDocument();
     expect(screen.getByText('Open in Explorer')).toBeInTheDocument();
     expect(screen.getByText('Open File on Remote')).toBeInTheDocument();
+    expect(screen.getByText('On Machine')).toBeInTheDocument();
+    expect(screen.getByText('Reveal in Finder')).toBeInTheDocument();
     expect(screen.getByText('Content')).toBeInTheDocument();
     expect(screen.getByText('Copy File Content')).toBeInTheDocument();
     expect(screen.getByText('Rename')).toBeInTheDocument();
@@ -112,6 +116,7 @@ describe('WorkspaceFileMenuItems', () => {
         copyFileContent: false,
         openInExplorer: false,
         openFileOnRemote: false,
+        revealInFinder: false,
         rename: false,
         delete: false,
         closeOthers: false,
@@ -125,6 +130,38 @@ describe('WorkspaceFileMenuItems', () => {
     expect(screen.queryByText('Close Others')).not.toBeInTheDocument();
     expect(screen.getByText('Path')).toBeInTheDocument();
     expect(screen.getByText('Copy File Name')).toBeInTheDocument();
+  });
+
+  it('calls onRevealInFinder when Reveal in Finder is selected', () => {
+    const onRevealInFinder = vi.fn();
+    renderMenu({ handlers: { onRevealInFinder } });
+    fireEvent.click(screen.getByText('Reveal in Finder'));
+    expect(onRevealInFinder).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders only On Machine when copy flags and download are hidden', () => {
+    renderMenu({
+      visibility: {
+        copyFileName: false,
+        copyRelativePath: false,
+        copyFullPath: false,
+        copyFileContent: false,
+        openInExplorer: false,
+        openFileOnRemote: false,
+        rename: false,
+        delete: false,
+        closeOthers: false,
+        newFile: false,
+        newFolder: false,
+        download: false,
+        revealInFinder: true,
+      },
+    });
+    expect(screen.getByText('On Machine')).toBeInTheDocument();
+    expect(screen.getByText('Reveal in Finder')).toBeInTheDocument();
+    expect(screen.queryByText('Path')).not.toBeInTheDocument();
+    expect(screen.queryByText('Copy File Name')).not.toBeInTheDocument();
+    expect(screen.queryByText('Download')).not.toBeInTheDocument();
   });
 
   it('renders custom file content label', () => {

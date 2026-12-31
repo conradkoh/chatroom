@@ -354,7 +354,7 @@ The `/app` listing rows at every width use 28px triggers with a 44px minimum row
 `deleting` and `delete-failed` children are non-openable. They have no role, no tab stop,
 and no menu.
 
-Preparing, Starting, Ready, and Failed offer Mark as Read or Mark as Unread, plus Archive Chat.
+Preparing, Starting, Ready, and Failed offer Mark as Read or Mark as Unread, plus Mark as Complete.
 Deleting and Delete failed have no menu.
 An archived child has no listing row, menu, or agent controls.
 A failed archive cleanup offers only Retry workspace cleanup in the parent recovery block.
@@ -830,7 +830,8 @@ is queued or claimed; the delete path owns that cleanup.
 
 A repeated archive returns success and repeats no destructive work. A delete on
 an archived child is refused. Archive never cascades: archiving a parent leaves
-every child active.
+every child active. Marking a chatroom as current is refused for an ephemeral
+child with `CONFLICT`; restoring a parent never revives its children.
 
 ## Parent delete
 

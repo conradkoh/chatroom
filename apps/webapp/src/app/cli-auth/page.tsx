@@ -152,7 +152,9 @@ function CliAuthContent() {
             <h1 className="text-xl font-semibold">Request Expired</h1>
             <p className="text-chatroom-text-muted">
               This authorization request has expired. Please run{' '}
-              <code className="bg-chatroom-bg-tertiary px-1 rounded-none">chatroom auth login</code>{' '}
+              <code className="bg-chatroom-bg-tertiary px-1 rounded-none">
+                chatroom auth login --owner-user-id &lt;userId&gt;
+              </code>{' '}
               again.
             </p>
           </div>

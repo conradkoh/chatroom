@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   describePresetApplySummary,
   describePresetPlanLead,
+  describePresetPlanSlotStatus,
   findPresetByName,
   validatePresetName,
 } from './presetCopy';
@@ -82,6 +83,63 @@ describe('describePresetPlanLead', () => {
     expect(describePresetPlanLead([{ kind: 'unchanged' }])).toBe(
       'Every agent already matches this preset.'
     );
+  });
+});
+
+describe('describePresetPlanSlotStatus', () => {
+  it('labels and colours each non-failed kind', () => {
+    expect(describePresetPlanSlotStatus({ kind: 'change' })).toEqual({
+      label: 'Will change',
+      className: 'text-chatroom-status-warning',
+    });
+    expect(describePresetPlanSlotStatus({ kind: 'configure' })).toEqual({
+      label: 'Will be configured',
+      className: 'text-chatroom-status-info',
+    });
+    expect(describePresetPlanSlotStatus({ kind: 'unchanged' })).toEqual({
+      label: 'Already the same',
+      className: 'text-chatroom-text-muted',
+    });
+  });
+
+  it('renders the backend reason verbatim for a failed slot', () => {
+    expect(
+      describePresetPlanSlotStatus({
+        kind: 'failed',
+        reason: {
+          code: 'favourite_model_unavailable',
+          message: 'Model unavailable on this machine',
+        },
+      })
+    ).toEqual({
+      label: 'Model unavailable on this machine',
+      className: 'text-chatroom-status-error',
+    });
+  });
+
+  it('falls back to the generic label when a failed slot has no usable reason', () => {
+    expect(describePresetPlanSlotStatus({ kind: 'failed' })).toEqual({
+      label: 'Cannot be applied',
+      className: 'text-chatroom-status-error',
+    });
+    expect(
+      describePresetPlanSlotStatus({
+        kind: 'failed',
+        reason: { code: 'favourite_model_unavailable', message: '' },
+      })
+    ).toEqual({ label: 'Cannot be applied', className: 'text-chatroom-status-error' });
+  });
+
+  it('ignores a reason on a non-failed slot', () => {
+    expect(
+      describePresetPlanSlotStatus({
+        kind: 'change',
+        reason: {
+          code: 'favourite_model_unavailable',
+          message: 'Model unavailable on this machine',
+        },
+      })
+    ).toEqual({ label: 'Will change', className: 'text-chatroom-status-warning' });
   });
 });
 

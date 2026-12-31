@@ -30,7 +30,7 @@ const UNAVAILABLE_LABEL =
   'Selected model is unavailable — check the AI Gateway or choose another model';
 
 function openPicker() {
-  fireEvent.click(screen.getByTitle('Select model'));
+  fireEvent.click(screen.getByTitle(/^Select model/));
 }
 
 describe('ModelPickerField gateway states', () => {
@@ -45,8 +45,13 @@ describe('ModelPickerField gateway states', () => {
       />
     );
 
-    const trigger = screen.getByTitle('Select model');
-    expect(trigger).toHaveTextContent('chatroom-local-ai-gateway / Deepseek V4.1 Flash');
+    const trigger = screen.getByTitle(
+      'Select model: chatroom-local-ai-gateway / Deepseek V4.1 Flash'
+    );
+    expect(trigger).toHaveTextContent('Deepseek V4.1 Flash / chatroom-local-ai-gateway');
+    expect(trigger.getAttribute('aria-label')).toBe(
+      'Select model: chatroom-local-ai-gateway / Deepseek V4.1 Flash'
+    );
     expect(screen.getByLabelText(UNAVAILABLE_LABEL)).toBeInTheDocument();
 
     openPicker();

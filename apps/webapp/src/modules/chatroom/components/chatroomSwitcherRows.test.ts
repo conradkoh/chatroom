@@ -427,7 +427,7 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
     expect(rows.some((row) => row.type === 'heading')).toBe(false);
   });
 
-  it('matches a child name and keeps the parent row as the anchor', () => {
+  it('matches a child name and omits the non-matching parent row', () => {
     const chatrooms = [
       makeChatroom({ _id: 'c1', name: 'Delta' }),
       makeChatroom({ _id: 'c2', name: 'Zulu' }),
@@ -446,12 +446,44 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
       ])
     );
 
-    expect(rows.map((row) => row.id)).toEqual(['c1', 'child-2']);
-    expect(rows[0].type).toBe('item');
-    expect(rows[1].type).toBe('child');
+    expect(rows.map((row) => row.id)).toEqual(['child-2']);
+    expect(rows[0].type).toBe('child');
   });
 
-  it('ranks a parent by its best child score', () => {
+  it('keeps the parent row and omits a non-matching child when only the parent matches', () => {
+    const chatrooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
+    const rows = rowsByParent(
+      chatrooms,
+      'alpha',
+      new Map([['c1', [makeChild('child-a', 'c1', { name: 'other' })]]])
+    );
+
+    expect(rows.map((row) => row.id)).toEqual(['c1']);
+    expect(rows[0].type).toBe('item');
+  });
+
+  it('decides parent visibility per group in one search', () => {
+    const chatrooms = [
+      makeChatroom({ _id: 'c1', name: 'Alpha' }),
+      makeChatroom({ _id: 'c2', name: 'Gamma' }),
+    ];
+    const rows = rowsByParent(
+      chatrooms,
+      'alpha',
+      new Map([
+        ['c1', [makeChild('child-a', 'c1', { name: 'other' })]],
+        ['c2', [makeChild('child-b', 'c2', { name: 'alpha child' })]],
+      ])
+    );
+
+    // Group ranking is covered by the ranking test below. This test pins the
+    // per-group decision: matching parent stays, non-matching parent goes.
+    expect(rows.map((row) => row.id).sort()).toEqual(['c1', 'child-b']);
+    expect(rows.find((row) => row.id === 'c1')?.type).toBe('item');
+    expect(rows.find((row) => row.id === 'child-b')?.type).toBe('child');
+  });
+
+  it('ranks groups by their best child score and omits non-matching parents', () => {
     const chatrooms = [
       makeChatroom({ _id: 'c1', name: 'Gamma' }),
       makeChatroom({ _id: 'c2', name: 'Delta' }),
@@ -465,7 +497,7 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
       ])
     );
 
-    expect(rows.map((row) => row.id)).toEqual(['c2', 'child-strong', 'c1', 'child-weak']);
+    expect(rows.map((row) => row.id)).toEqual(['child-strong', 'child-weak']);
   });
 
   it('lists preparing, starting, failed and ready children in query order and omits deleting, delete-failed and archived children', () => {
@@ -499,7 +531,7 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
     ]);
   });
 
-  it('matches a query on a preparing child and keeps the parent row as the anchor', () => {
+  it('matches a query on a preparing child and omits the non-matching parent row', () => {
     const chatrooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
     const rows = rowsByParent(
       chatrooms,
@@ -515,9 +547,8 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
       ])
     );
 
-    expect(rows.map((row) => row.id)).toEqual(['c1', 'child-preparing']);
-    expect(rows[0]?.type).toBe('item');
-    expect(rows[1]?.type).toBe('child');
+    expect(rows.map((row) => row.id)).toEqual(['child-preparing']);
+    expect(rows[0]?.type).toBe('child');
   });
 
   it('keeps deleting and delete-failed children out of search results when the parent matches', () => {
@@ -647,15 +678,14 @@ describe('buildChatroomSwitcherRows branch search', () => {
     );
   }
 
-  it('matches a child by its displayed branch and keeps the parent row as the anchor', () => {
+  it('matches a child by its displayed branch and omits the non-matching parent row', () => {
     const rows = rowsForChild({ branch: 'feat/invoices' }, 'invoices');
 
-    expect(rows.map((row) => row.id)).toEqual(['c1', 'child-a']);
-    expect(rows[0]?.type).toBe('item');
-    expect(rows[1]?.type).toBe('child');
+    expect(rows.map((row) => row.id)).toEqual(['child-a']);
+    expect(rows[0]?.type).toBe('child');
   });
 
-  it('keeps only the child whose branch matches under the parent anchor', () => {
+  it('keeps only the child whose branch matches and omits the non-matching parent row', () => {
     const rows = rowsByParent(
       chatrooms,
       'invoices',
@@ -670,12 +700,11 @@ describe('buildChatroomSwitcherRows branch search', () => {
       ])
     );
 
-    expect(rows.map((row) => row.id)).toEqual(['c1', 'child-invoices']);
+    expect(rows.map((row) => row.id)).toEqual(['child-invoices']);
   });
 
   it('matches a partial branch query', () => {
     expect(rowsForChild({ branch: 'feat/invoices' }, 'invo').map((row) => row.id)).toEqual([
-      'c1',
       'child-a',
     ]);
   });
@@ -685,7 +714,7 @@ describe('buildChatroomSwitcherRows branch search', () => {
       rowsForChild({ branch: 'feat/invoices', effectiveSensitive: false }, 'invoices', true).map(
         (row) => row.id
       )
-    ).toEqual(['c1', 'child-a']);
+    ).toEqual(['child-a']);
   });
 
   it('does not match a sensitive child by its real branch while privacy mode is on', () => {
@@ -699,7 +728,7 @@ describe('buildChatroomSwitcherRows branch search', () => {
       rowsForChild({ branch: 'feat/invoices', effectiveSensitive: true }, MASKED_BRANCH, true).map(
         (row) => row.id
       )
-    ).toEqual(['c1', 'child-a']);
+    ).toEqual(['child-a']);
   });
 
   it('matches a sensitive child by its real branch when privacy mode is off', () => {
@@ -707,18 +736,12 @@ describe('buildChatroomSwitcherRows branch search', () => {
       rowsForChild({ branch: 'feat/invoices', effectiveSensitive: true }, 'invoices', false).map(
         (row) => row.id
       )
-    ).toEqual(['c1', 'child-a']);
+    ).toEqual(['child-a']);
   });
 
   it('matches a raw HEAD branch on the displayed detached HEAD label', () => {
-    expect(rowsForChild({ branch: 'HEAD' }, 'detached').map((row) => row.id)).toEqual([
-      'c1',
-      'child-a',
-    ]);
-    expect(rowsForChild({ branch: 'HEAD' }, 'HEAD').map((row) => row.id)).toEqual([
-      'c1',
-      'child-a',
-    ]);
+    expect(rowsForChild({ branch: 'HEAD' }, 'detached').map((row) => row.id)).toEqual(['child-a']);
+    expect(rowsForChild({ branch: 'HEAD' }, 'HEAD').map((row) => row.id)).toEqual(['child-a']);
   });
 
   it('does not match a masked detached HEAD on its raw or displayed label while privacy mode is on', () => {

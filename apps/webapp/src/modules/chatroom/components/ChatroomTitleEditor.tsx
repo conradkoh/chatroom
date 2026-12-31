@@ -3,8 +3,8 @@
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import type { ChatroomActivityStatus } from '@workspace/shared/domain/chatroom-activity-status';
 import {
-  Archive,
   ArrowRightLeft,
+  CheckCircle,
   ChevronDown,
   ListTree,
   Maximize2,
@@ -75,7 +75,7 @@ export interface ChatroomTitleEditorProps {
   newEphemeralDisabled?: boolean;
   /** The one muted eligibility reason line under the item. */
   newEphemeralReason?: string;
-  /** False when the chatroom is completed. The menu then omits Archive Chat. */
+  /** False when the chatroom is completed. The menu then omits Mark as Complete. */
   canArchive: boolean;
   /** Archive confirmation copy. Defaults to the main-room copy. */
   archiveVariant?: LifecycleDialogVariant;
@@ -215,7 +215,7 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
                 onClick={() => setArchiveDialogOpen(true)}
                 className="flex items-center gap-2 cursor-pointer text-chatroom-status-error"
               >
-                <Archive size={14} />
+                <CheckCircle size={14} />
                 {CHATROOM_MENU.archive}
               </DropdownMenuItem>
             </>

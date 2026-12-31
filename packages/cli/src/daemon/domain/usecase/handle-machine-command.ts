@@ -7,7 +7,11 @@
  */
 
 import { completeTaskCommand, type CompleteTaskCommandDeps } from './complete-task-command.js';
-import { executeLocalAction, type ExecuteLocalActionDeps } from './execute-local-action.js';
+import {
+  executeLocalAction,
+  type ExecuteLocalActionDeps,
+  type LocalActionEvent,
+} from './execute-local-action.js';
 import { handleDaemonPing, type HandleDaemonPingDeps } from './handle-daemon-ping.js';
 import { promoteTaskCommand, type TaskPromoteCommandDeps } from './promote-task-command.js';
 import { refreshCapabilities, type RefreshCapabilitiesDeps } from './refresh-capabilities.js';
@@ -236,16 +240,51 @@ async function handleGitRefreshCommand(
   tracker.gitRefreshIds.set(event._id, Date.now());
 }
 
+/**
+ * Narrow a claimed `daemon.localAction` payload to the internal union.
+ *
+ * The wire payload keeps its optional fields so old rows stay valid. A
+ * `reveal-in-finder` row without a `filePath` narrows to `null` and the
+ * caller warns instead of running any action.
+ */
+function toLocalActionEvent(
+  claimed: Extract<CommandEvent, { type: 'daemon.localAction' }>
+): LocalActionEvent | null {
+  if (claimed.action === 'reveal-in-finder') {
+    if (!claimed.filePath) return null;
+    return {
+      action: 'reveal-in-finder',
+      workingDir: claimed.workingDir,
+      filePath: claimed.filePath,
+    };
+  }
+  if (claimed.action === 'open-daemon-logs') {
+    return {
+      action: 'open-daemon-logs',
+      workingDir: claimed.workingDir,
+      chatroomId: claimed.chatroomId,
+    };
+  }
+  return { action: claimed.action, workingDir: claimed.workingDir };
+}
+
 async function handleLocalActionCommand(
   event: CommandEvent,
   tracker: DedupTracker,
   deps: MachineCommandHandlerDeps
 ): Promise<void> {
   if (tracker.localActionIds.has(event._id)) return;
-  await executeLocalAction(
-    { ...deps.localAction, workspace: deps.workspace },
+  const request = toLocalActionEvent(
     event as Extract<CommandEvent, { type: 'daemon.localAction' }>
   );
+  if (!request) {
+    (deps.warn ?? console.warn)(
+      `[${formatTimestamp()}] ⚠️  Local action failed: File path is required for reveal-in-finder`
+    );
+    tracker.localActionIds.set(event._id, Date.now());
+    return;
+  }
+  await executeLocalAction({ ...deps.localAction, workspace: deps.workspace }, request);
   tracker.localActionIds.set(event._id, Date.now());
 }
 
