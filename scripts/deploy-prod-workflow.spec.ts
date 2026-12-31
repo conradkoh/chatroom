@@ -8,7 +8,8 @@ import { describe, expect, it } from 'bun:test';
 // no CI syntax or needs check ever executes them. These tests pin the wiring
 // that a downstream project inherits when the reader uncomments the block:
 // the prebuilt output path the build writes, the path the package step tars,
-// and the backend-before-frontend deploy ordering in the deployment guide.
+// the upload archive flag, and the backend-before-frontend deploy ordering in
+// the deployment guide.
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const workflowText = readFileSync(join(repoRoot, '.github/workflows/deploy-prod.yml'), 'utf8');
 const workflowLines = workflowText.split('\n');
@@ -50,6 +51,11 @@ describe('commented Vercel frontend jobs in deploy-prod.yml', () => {
     const tokens = runTokens('tar --exclude', 2);
     expect(tokens).toContain('apps/webapp/.vercel/output');
     expect(tokens).not.toContain('.vercel/output');
+  });
+
+  it('uploads the deploy as one tgz archive to stay under the upload request cap', () => {
+    const tokens = runTokens('pnpm exec vercel deploy', 2);
+    expect(tokens).toContain('--archive=tgz');
   });
 
   it('waits for deploy_backend before deploying the frontend', () => {
