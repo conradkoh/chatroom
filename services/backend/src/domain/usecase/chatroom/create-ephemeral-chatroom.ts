@@ -26,7 +26,10 @@ import {
   isValidIdempotencyKey,
 } from '../../entities/ephemeral-start';
 import { getActiveStandingInstructions } from '../../entities/standing-instructions';
-import { copyPresetSelection } from '../agent/agent-model-presets';
+import {
+  copyPresetSelection,
+  deletePresetSelectionsForChatroom,
+} from '../agent/agent-model-presets';
 import { validateAttachedBacklogItems } from '../backlog/attached-backlog-items';
 import { requestEphemeralStart } from '../ephemeral-start/request';
 import {
@@ -157,6 +160,7 @@ export async function createEphemeralChatroom(
     // A half-written row cannot exist inside one transaction. Treat a row whose
     // chatroom vanished as removable, and never create a second child silently.
     if (chatroom === null) {
+      await deletePresetSelectionsForChatroom(ctx, existing.chatroomId);
       await ctx.db.delete('chatroom_ephemeralSetups', existing._id);
     } else {
       throw conflict('The ephemeral chatroom setup is incomplete. Delete it, then try again.');
