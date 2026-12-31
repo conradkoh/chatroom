@@ -201,154 +201,145 @@ async function finishSetup(
 test.describe('run in chatroom', { tag: [TAG_DOWNSTREAM] }, () => {
   test.describe.configure({ timeout: 120_000 });
 
-  test('runs the primary new-chatroom action and scopes the picker to ephemeral targets', async ({
-    authenticatedPage: page,
-  }) => {
-    for (const viewport of VIEWPORTS) {
-      await test.step(viewport.name, async () => {
-        await page.setViewportSize({ width: viewport.width, height: viewport.height });
-        const sourceName = `Run source ${viewport.name}`;
-        const {
-          client,
+  for (const viewport of VIEWPORTS) {
+    test(`runs the primary new-chatroom action and scopes the picker to ephemeral targets at ${viewport.name}`, async ({
+      authenticatedPage: page,
+    }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      const sourceName = `Run source ${viewport.name}`;
+      const {
+        client,
+        sessionId,
+        chatroomId: parentChatroomId,
+      } = await createNamedChatroom(page, sourceName);
+      const isMobile = viewport.width < 640;
+      await client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+        sessionId,
+        parentChatroomId,
+        eligibility: 'eligible',
+      });
+      await client.mutation(api.backlog.createBacklogItem, {
+        sessionId,
+        chatroomId: parentChatroomId,
+        content: ITEM_CONTENT,
+        createdBy: 'user',
+      });
+      const eligibility = await client.query(api.chatrooms.getEphemeralEligibility, {
+        sessionId,
+        parentChatroomId,
+      });
+      expect(eligibility.eligible).toBe(true);
+      expect(eligibility.targetHostId).toBeTruthy();
+
+      await openChatroom(page, parentChatroomId);
+      await openBacklogItem(page, isMobile);
+      await openPicker(page);
+
+      const dialog = page.getByRole('dialog').filter({
+        has: page.getByText('Run this item in a new ephemeral chatroom or an existing one.'),
+      });
+      const dialogBox = await expectPickerDialogBox(dialog, viewport);
+
+      // The primary action is inset 16 px and keeps a 64 px minimum height.
+      const primaryBox = await measureBox(dialog.getByTestId('run-create-ephemeral'));
+      const insetLeft = primaryBox.x - dialogBox.x;
+      const insetRight = dialogBox.x + dialogBox.width - (primaryBox.x + primaryBox.width);
+      expect(insetLeft).toBe(insetRight);
+      expect(insetLeft).toBeGreaterThanOrEqual(16);
+      expect(primaryBox.height).toBeGreaterThanOrEqual(64);
+
+      // The footer keeps an 84 px minimum height.
+      const footerBox = await measureBox(dialog.getByTestId('run-picker-footer'));
+      expect(footerBox.height).toBeGreaterThanOrEqual(84);
+
+      // Only ephemeral children are targets: the main chatroom has no row or tag.
+      await expect(dialog.getByRole('radio', { name: new RegExp(sourceName) })).toHaveCount(0);
+      await expect(dialog.getByTestId('run-current-tag')).toHaveCount(0);
+      await expect(dialog.getByTestId('run-target-ephemeral')).toHaveCount(0);
+      await expect(dialog.getByRole('radio')).toHaveCount(0);
+      await expect(dialog.getByTestId('run-picker-empty')).toContainText(
+        'No existing ephemeral chatrooms'
+      );
+      await expect(dialog.getByTestId('run-create-ephemeral')).toBeVisible();
+      await expect(dialog.getByTestId('run-create-ephemeral')).toBeEnabled();
+      await expect(dialog.getByTestId('run-confirm')).toBeDisabled();
+      await expectNoHorizontalScroll(page);
+
+      await page.getByTestId('run-create-ephemeral').click();
+      await expect(page.getByRole('heading', { name: 'Setting up a new chatroom' })).toBeVisible();
+      await expect(page.getByTestId(/^run-step-/)).toHaveCount(3);
+
+      // The UI does not claim progress: every step starts pending.
+      for (const step of ['claim-host', 'copy-workspace', 'register-workspace']) {
+        await expect(page.getByTestId(`run-step-${step}`)).toHaveAttribute('data-state', 'pending');
+      }
+
+      const children = await client.query(api.chatrooms.listEphemeralChildren, {
+        sessionId,
+        parentChatroomId,
+      });
+      expect(children).toHaveLength(1);
+      const childId = children[0].chatroomId;
+
+      if (!isMobile) {
+        const claimed = await client.mutation(api.ephemeralStarts.claimNext, {
           sessionId,
-          chatroomId: parentChatroomId,
-        } = await createNamedChatroom(page, sourceName);
-        const isMobile = viewport.width < 640;
-        await client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {
+          hostId: eligibility.targetHostId as string,
+          hostName: 'e2e-run-host',
+        });
+        expect(claimed?.requestId).toBeTruthy();
+
+        await client.mutation(api.ephemeralStarts.complete, {
           sessionId,
-          parentChatroomId,
-          eligibility: 'eligible',
+          requestId: claimed!.requestId,
+          status: 'failed',
+          errorCategory: 'workspace-copy-failed',
         });
-        await client.mutation(api.backlog.createBacklogItem, {
-          sessionId,
-          chatroomId: parentChatroomId,
-          content: ITEM_CONTENT,
-          createdBy: 'user',
-        });
-        const eligibility = await client.query(api.chatrooms.getEphemeralEligibility, {
-          sessionId,
-          parentChatroomId,
-        });
-        expect(eligibility.eligible).toBe(true);
-        expect(eligibility.targetHostId).toBeTruthy();
 
-        await openChatroom(page, parentChatroomId);
-        await openBacklogItem(page, isMobile);
-        await openPicker(page);
-
-        const dialog = page.getByRole('dialog').filter({
-          has: page.getByText('Run this item in a new ephemeral chatroom or an existing one.'),
-        });
-        const dialogBox = await expectPickerDialogBox(dialog, viewport);
-
-        // The primary action is inset 16 px and keeps a 64 px minimum height.
-        const primaryBox = await measureBox(dialog.getByTestId('run-create-ephemeral'));
-        const insetLeft = primaryBox.x - dialogBox.x;
-        const insetRight = dialogBox.x + dialogBox.width - (primaryBox.x + primaryBox.width);
-        expect(insetLeft).toBe(insetRight);
-        expect(insetLeft).toBeGreaterThanOrEqual(16);
-        expect(primaryBox.height).toBeGreaterThanOrEqual(64);
-
-        // The footer keeps an 84 px minimum height.
-        const footerBox = await measureBox(dialog.getByTestId('run-picker-footer'));
-        expect(footerBox.height).toBeGreaterThanOrEqual(84);
-
-        // Only ephemeral children are targets: the main chatroom has no row or tag.
-        await expect(dialog.getByRole('radio', { name: new RegExp(sourceName) })).toHaveCount(0);
-        await expect(dialog.getByTestId('run-current-tag')).toHaveCount(0);
-        await expect(dialog.getByTestId('run-target-ephemeral')).toHaveCount(0);
-        await expect(dialog.getByRole('radio')).toHaveCount(0);
-        await expect(dialog.getByTestId('run-picker-empty')).toContainText(
-          'No existing ephemeral chatrooms'
+        const failure = page.getByTestId('run-setup-failure');
+        await expect(failure).toHaveAttribute('data-category', 'workspace-copy-failed');
+        await expect(failure).toContainText(
+          'The workspace could not be copied on the host. Try again.'
         );
-        await expect(dialog.getByTestId('run-create-ephemeral')).toBeVisible();
-        await expect(dialog.getByTestId('run-create-ephemeral')).toBeEnabled();
-        await expect(dialog.getByTestId('run-confirm')).toBeDisabled();
-        await expectNoHorizontalScroll(page);
+        await expect(page.getByTestId('run-failed-step')).toHaveCount(0);
+        await expect(page.getByTestId('run-retry')).toBeVisible();
+        await expect(page.getByTestId('run-retry')).toBeEnabled();
 
-        await page.getByTestId('run-create-ephemeral').click();
-        await expect(
-          page.getByRole('heading', { name: 'Setting up a new chatroom' })
-        ).toBeVisible();
+        await page.getByTestId('run-retry').click();
+        await expect(page.getByTestId('run-setup-failure')).toHaveCount(0);
         await expect(page.getByTestId(/^run-step-/)).toHaveCount(3);
 
-        // The UI does not claim progress: every step starts pending.
-        for (const step of ['claim-host', 'copy-workspace', 'register-workspace']) {
-          await expect(page.getByTestId(`run-step-${step}`)).toHaveAttribute(
-            'data-state',
-            'pending'
-          );
-        }
-
-        const children = await client.query(api.chatrooms.listEphemeralChildren, {
+        // Retry reuses the child; it never creates a second one.
+        const afterRetry = await client.query(api.chatrooms.listEphemeralChildren, {
           sessionId,
           parentChatroomId,
         });
-        expect(children).toHaveLength(1);
-        const childId = children[0].chatroomId;
+        expect(afterRetry.map((child) => child.chatroomId)).toEqual([childId]);
+      }
 
-        if (!isMobile) {
-          const claimed = await client.mutation(api.ephemeralStarts.claimNext, {
-            sessionId,
-            hostId: eligibility.targetHostId as string,
-            hostName: 'e2e-run-host',
-          });
-          expect(claimed?.requestId).toBeTruthy();
+      // Closing during setup is immediate: one click closes the dialog with no warning.
+      await page.getByLabel('Close').click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page.getByRole('alertdialog')).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Setting up a new chatroom' })).toHaveCount(0);
+      await expect(page).toHaveURL(new RegExp(`[?&]id=${parentChatroomId}`));
 
-          await client.mutation(api.ephemeralStarts.complete, {
-            sessionId,
-            requestId: claimed!.requestId,
-            status: 'failed',
-            errorCategory: 'workspace-copy-failed',
-          });
+      // Finish the setup on the host. The child still runs the item.
+      await finishSetup(client, sessionId, eligibility.targetHostId as string, childId);
+      await expect(page).toHaveURL(new RegExp(`[?&]id=${parentChatroomId}`));
 
-          const failure = page.getByTestId('run-setup-failure');
-          await expect(failure).toHaveAttribute('data-category', 'workspace-copy-failed');
-          await expect(failure).toContainText(
-            'The workspace could not be copied on the host. Try again.'
-          );
-          await expect(page.getByTestId('run-failed-step')).toHaveCount(0);
-          await expect(page.getByTestId('run-retry')).toBeVisible();
-          await expect(page.getByTestId('run-retry')).toBeEnabled();
-
-          await page.getByTestId('run-retry').click();
-          await expect(page.getByTestId('run-setup-failure')).toHaveCount(0);
-          await expect(page.getByTestId(/^run-step-/)).toHaveCount(3);
-
-          // Retry reuses the child; it never creates a second one.
-          const afterRetry = await client.query(api.chatrooms.listEphemeralChildren, {
-            sessionId,
-            parentChatroomId,
-          });
-          expect(afterRetry.map((child) => child.chatroomId)).toEqual([childId]);
-        }
-
-        // Closing during setup is immediate: one click closes the dialog with no warning.
-        await page.getByLabel('Close').click();
-        await expect(page.getByRole('dialog')).toHaveCount(0);
-        await expect(page.getByRole('alertdialog')).toHaveCount(0);
-        await expect(page.getByRole('heading', { name: 'Setting up a new chatroom' })).toHaveCount(
-          0
-        );
-        await expect(page).toHaveURL(new RegExp(`[?&]id=${parentChatroomId}`));
-
-        // Finish the setup on the host. The child still runs the item.
-        await finishSetup(client, sessionId, eligibility.targetHostId as string, childId);
-        await expect(page).toHaveURL(new RegExp(`[?&]id=${parentChatroomId}`));
-
-        await openChatroom(page, childId);
-        await expect(page.getByTestId('timeline-user-message')).toHaveCount(1);
-        await expect(page.getByTestId('timeline-user-message')).toContainText(
-          'Raise a PR for the attached backlog item'
-        );
-        await expect(
-          page.getByTestId('timeline-user-message').getByLabel('View attached backlog item')
-        ).toHaveCount(1);
-        await expect(composerTextarea(page)).toHaveValue('');
-        await expectNoHorizontalScroll(page);
-      });
-    }
-  });
+      await openChatroom(page, childId);
+      await expect(page.getByTestId('timeline-user-message')).toHaveCount(1);
+      await expect(page.getByTestId('timeline-user-message')).toContainText(
+        'Raise a PR for the attached backlog item'
+      );
+      await expect(
+        page.getByTestId('timeline-user-message').getByLabel('View attached backlog item')
+      ).toHaveCount(1);
+      await expect(composerTextarea(page)).toHaveValue('');
+      await expectNoHorizontalScroll(page);
+    });
+  }
 
   test('lists runnable ephemeral children and runs an existing ready child', async ({
     authenticatedPage: page,
