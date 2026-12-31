@@ -40,6 +40,7 @@ import {
   SessionService,
   type BackendServiceShape,
 } from '../../infrastructure/services/index.js';
+import { AUTH_LOGIN_HINT } from '../../utils/cli-command-formatting.js';
 import { formatAuthError, formatChatroomIdError } from '../../utils/error-formatting.js';
 
 // ─── Re-exports for testing ────────────────────────────────────────────────
@@ -349,7 +350,7 @@ function printDebugInfo(value: unknown): void {
 function printHandoffFailureHint(code: string | undefined): void {
   if (code === 'AUTH_FAILED') {
     console.error('\n💡 Try authenticating again:');
-    console.error(`   chatroom auth login`);
+    console.error(`   ${AUTH_LOGIN_HINT}`);
   } else if (code === 'INVALID_ROLE') {
     console.error('\n💡 Check your team configuration and use a valid role');
   }

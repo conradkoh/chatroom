@@ -6,6 +6,7 @@ import type { FunctionArgs, FunctionReturnType } from 'convex/server';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
 import { memo, useCallback, useEffect, useState, type RefObject } from 'react';
 
+import { CHATROOM_MENU } from './chatroomMenuCopy';
 import { EPHEMERAL_ARCHIVE_CONFIRM } from './ephemeral/ephemeralCopy';
 
 import { InlineFeedback } from '@/components/inline-feedback';
@@ -32,11 +33,11 @@ export type LifecycleAction = FunctionArgs<typeof api.chatrooms.getLifecycleImpa
 export type LifecycleDialogVariant = 'chatroom' | 'ephemeral-child';
 
 const CHATROOM_ARCHIVE_CONFIRM = {
-  title: 'Archive this chat?',
+  title: 'Mark this chat as complete?',
   cancelled: 'Cancel',
-  confirm: 'Archive',
-  busy: 'Archiving...',
-  failed: 'Could not archive this chatroom. Try again.',
+  confirm: CHATROOM_MENU.archive,
+  busy: 'Marking as complete...',
+  failed: 'Could not mark this chatroom as complete. Try again.',
 } as const;
 
 /** One impact the backend reports, derived from the query result. */

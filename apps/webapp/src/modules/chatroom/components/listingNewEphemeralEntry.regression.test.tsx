@@ -274,7 +274,7 @@ describe('New Ephemeral Chatroom entry on the /app listing', () => {
 
     await openCardMenu(PARENT_ID);
 
-    expect(await screen.findByRole('menuitem', { name: 'Archive Chat' })).toBeInTheDocument();
+    expect(await screen.findByRole('menuitem', { name: 'Mark as Complete' })).toBeInTheDocument();
     expect(
       screen.queryByRole('menuitem', { name: /New Ephemeral Chatroom/i })
     ).not.toBeInTheDocument();
@@ -287,7 +287,7 @@ describe('New Ephemeral Chatroom entry on the /app listing', () => {
 
     await openCardMenu(PARENT_ID);
 
-    expect(await screen.findByRole('menuitem', { name: 'Archive Chat' })).toBeInTheDocument();
+    expect(await screen.findByRole('menuitem', { name: 'Mark as Complete' })).toBeInTheDocument();
     expect(
       screen.queryByRole('menuitem', { name: /New Ephemeral Chatroom/i })
     ).not.toBeInTheDocument();
@@ -352,7 +352,7 @@ describe('New Ephemeral Chatroom entry on the /app listing', () => {
     await waitFor(() => expect(trigger).toHaveFocus());
   });
 
-  it('renders no Chatroom actions trigger for a completed chatroom in card and table view', async () => {
+  it('renders the Chatroom actions trigger for a completed chatroom in card and table view', async () => {
     seedOfflineParentAndIdleRoom();
     listingState.statuses.set(PARENT_ID, makeStatus(PARENT_ID, 'completed', 'none'));
     mocks.eligibilityByChatroom.set(PARENT_ID, eligible(PARENT_ID));
@@ -362,13 +362,13 @@ describe('New Ephemeral Chatroom entry on the /app listing', () => {
     await user.click(screen.getByRole('button', { name: 'Complete' }));
 
     expect(
-      within(cardFor(PARENT_ID)).queryByRole('button', { name: 'Chatroom actions' })
-    ).toBeNull();
+      within(cardFor(PARENT_ID)).getByRole('button', { name: 'Chatroom actions' })
+    ).toBeInTheDocument();
 
     await user.click(screen.getByTitle('Table view'));
 
     expect(
-      within(rowFor(PARENT_ID)).queryByRole('button', { name: 'Chatroom actions' })
-    ).toBeNull();
+      within(rowFor(PARENT_ID)).getByRole('button', { name: 'Chatroom actions' })
+    ).toBeInTheDocument();
   });
 });

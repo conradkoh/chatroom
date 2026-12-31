@@ -82,7 +82,7 @@ const DELEGATED_ACCESS_CHECKS = ['runHandoffHandler', '_sendMessageHandler'];
  * "any access check" scan. Every exported mutation/query must appear in
  * REQUIRED_CHECKS_BY_FILE.
  */
-const SCOPED_FILES = ['fileAttachments.ts', 'fileStorageSettings.ts'];
+const SCOPED_FILES = ['fileAttachments.ts', 'fileStorageSettings.ts', 'codesketches.ts'];
 
 /**
  * Allowlist for functions that intentionally skip access checks.
@@ -196,6 +196,19 @@ const REQUIRED_CHECKS_BY_FILE: Record<string, Record<string, string[][]>> = {
     // enforced inside purgeFilesBatch, covered by
     // REQUIRED_CHECKS_BY_USECASE_FILE.
     purgeFiles: [['requireWebCaller'], ['requireChatroomAccess']],
+  },
+  'codesketches.ts': {
+    // Web caller plus the owner boundary: listDrafts filters by ownerUserId
+    // inline; getDraft/writeDraft/copyDraft delegate to loadOwnedDraft, which
+    // throws ACCESS_DENIED for a foreign row; createDraft/copyDraft delegate
+    // to assertDraftCapacity, which counts only the caller's rows by
+    // ownerUserId. deleteDraft checks row.ownerUserId inline.
+    listDrafts: [['requireWebCaller'], ['ownerUserId']],
+    getDraft: [['requireWebCaller'], ['loadOwnedDraft']],
+    createDraft: [['requireWebCaller'], ['assertDraftCapacity']],
+    writeDraft: [['requireWebCaller'], ['loadOwnedDraft']],
+    deleteDraft: [['requireWebCaller'], ['ownerUserId']],
+    copyDraft: [['requireWebCaller'], ['loadOwnedDraft'], ['assertDraftCapacity']],
   },
   'fileStorageSettings.ts': {
     // User scope only reads/writes the caller's own row.

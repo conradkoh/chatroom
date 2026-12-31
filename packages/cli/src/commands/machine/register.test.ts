@@ -72,6 +72,16 @@ describe('registerMachineCommands', () => {
     expect(paths).toContain('chatroom machine harness status');
   });
 
+  it('makes --owner-user-id optional on daemon start', () => {
+    const program = buildProgram();
+    const machine = program.commands.find((command) => command.name() === 'machine');
+    const daemon = machine?.commands.find((command) => command.name() === 'daemon');
+    const start = daemon?.commands.find((command) => command.name() === 'start');
+    const option = start?.options.find((candidate) => candidate.long === '--owner-user-id');
+    expect(option).toBeDefined();
+    expect(option?.mandatory).toBeFalsy();
+  });
+
   it('describes reset as the identity reset for the current deployment', () => {
     const program = buildProgram();
     const machine = program.commands.find((command) => command.name() === 'machine');

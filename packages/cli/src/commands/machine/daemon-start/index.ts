@@ -14,7 +14,7 @@ import type { StartDaemonOptions } from '../../../daemon/entry/start-daemon.js';
 /**
  * Start the full registered-machine daemon.
  */
-export async function daemonStart(options: StartDaemonOptions = {}): Promise<void> {
+export async function daemonStart(options: StartDaemonOptions): Promise<void> {
   await startDaemon(options);
 }
 

@@ -17,7 +17,7 @@ import {
 } from '../../infrastructure/machine/index.js';
 import type { MachineConfig } from '../../infrastructure/machine/types.js';
 import {
-  MACHINE_DAEMON_START_COMMAND,
+  MACHINE_DAEMON_START_HINT,
   MACHINE_RESET_COMMAND,
 } from '../../utils/cli-command-formatting.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
@@ -46,7 +46,7 @@ export async function machineReset(
   const current = await d.loadMachineConfig();
   if (!current) {
     d.out(`⚪ No machine identity for ${d.convexUrl}.`);
-    d.out(`Run "${MACHINE_DAEMON_START_COMMAND}" to create one.`);
+    d.out(`Run "${MACHINE_DAEMON_START_HINT}" to create one.`);
     return;
   }
 
@@ -77,7 +77,7 @@ export async function machineReset(
   try {
     const { next } = await d.rotateMachineIdentity();
     d.out(`✅ New machine identity: ${next.machineId}`);
-    d.out(`Run "${MACHINE_DAEMON_START_COMMAND}" to register it.`);
+    d.out(`Run "${MACHINE_DAEMON_START_HINT}" to register it.`);
   } catch (error) {
     d.err(`❌ Could not reset the machine identity: ${getErrorMessage(error)}`);
     d.exit(1);

@@ -119,7 +119,7 @@ describe('EphemeralCleanupRecovery', () => {
               <span
                 class="shrink-0 text-[9px] font-bold uppercase tracking-wide text-chatroom-text-muted"
               >
-                Archived
+                Completed
               </span>
             </div>
             <p
@@ -159,7 +159,7 @@ describe('EphemeralCleanupRecovery', () => {
       'beta-id',
     ]);
     expect(screen.getAllByTestId('ephemeral-cleanup-name')[0]).toHaveTextContent('Alpha copy');
-    expect(screen.getAllByText('Archived')).toHaveLength(2);
+    expect(screen.getAllByText('Completed')).toHaveLength(2);
     expect(screen.getAllByTestId('ephemeral-cleanup-reason')[0]).toHaveTextContent(
       'The copied workspace was not removed. The host is offline.'
     );

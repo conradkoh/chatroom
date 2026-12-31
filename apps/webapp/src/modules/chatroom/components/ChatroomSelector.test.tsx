@@ -60,6 +60,10 @@ vi.mock('@/hooks/useConnectedMachines', () => ({
   useConnectedMachines: () => machinesMock.current,
 }));
 
+vi.mock('@/modules/auth/AuthProvider', () => ({
+  useCurrentUser: () => ({ _id: 'user-1' }),
+}));
+
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mocks.push, prefetch: mocks.prefetch, back: vi.fn() }),
   usePathname: () => mocks.pathname,
@@ -285,7 +289,7 @@ describe('ChatroomSelector first-login onboarding', () => {
       )
     ).toBeTruthy();
     expect(screen.getByTestId('first-login-step1-command').textContent).toBe(
-      getDaemonStartCommand()
+      getDaemonStartCommand('user-1')
     );
     expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
     const step2 = screen.getByRole('button', { name: 'Create New Chatroom' });
@@ -308,7 +312,7 @@ describe('ChatroomSelector first-login onboarding', () => {
     expect(screen.queryByText(/No machine is connected yet/)).toBeNull();
     expect(screen.queryByText('No machines yet')).toBeNull();
     expect(screen.getByTestId('first-login-step1-command').textContent).toBe(
-      getDaemonStartCommand()
+      getDaemonStartCommand('user-1')
     );
     const step2 = screen.getByRole('button', { name: 'Create New Chatroom' });
     expect(step2).toBeDisabled();
@@ -340,7 +344,7 @@ describe('ChatroomSelector first-login onboarding', () => {
 
     expect(await screen.findByRole('button', { name: 'Copied!' })).toBeTruthy();
     expect(writeText).toHaveBeenCalledTimes(1);
-    expect(writeText).toHaveBeenCalledWith(getDaemonStartCommand());
+    expect(writeText).toHaveBeenCalledWith(getDaemonStartCommand('user-1'));
   });
 
   it('marks Step 1 done and enables Step 2 live when a machine connects, with no reload', () => {

@@ -3,13 +3,14 @@
 import { api } from '@workspace/backend/convex/_generated/api';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
 import {
-  Archive,
+  CheckCircle,
   Eye,
   EyeOff,
   GitBranch,
   Mail,
   MailOpen,
   MoreVertical,
+  Pencil,
   RotateCcw,
   type LucideIcon,
 } from 'lucide-react';
@@ -26,7 +27,9 @@ import {
 import { createChatroomMenuKeyDown, createChatroomSelectKeyDown } from '../chatroom-select-keydown';
 import { CHATROOM_MENU, CHATROOM_SENSITIVE_FEEDBACK } from '../chatroomMenuCopy';
 import { ChatroomSidebarAgentActions, type AgentControlSize } from '../ChatroomSidebarAgentActions';
+import { InlineChatroomRenameEditor } from '../InlineChatroomRenameEditor';
 import { LifecycleConfirmDialog } from '../LifecycleConfirmDialog';
+import { useInlineChatroomRename, type InlineChatroomRename } from '../useInlineChatroomRename';
 import {
   CHILD_ACTIONS,
   EPHEMERAL_CHILD_FALLBACK_NAME,
@@ -195,14 +198,23 @@ function childMenuActions(
   child: EphemeralChild,
   model: EphemeralChildRowModel,
   actions: ChildActions,
-  archive: () => void
+  archive: () => void,
+  density: EphemeralChildRowDensity,
+  onRename?: () => void
 ): MenuAction[] {
   const items: MenuAction[] = [];
+  if (density === 'nested' && model.menu.canRename && onRename)
+    items.push({ key: 'rename', label: CHATROOM_MENU.rename, Icon: Pencil, onSelect: onRename });
   if (model.menu.canToggleRead) items.push(readMenuAction(child.hasUnread, actions.toggleRead));
   if (model.menu.canMarkSensitive)
     items.push(sensitiveMenuAction(child.sensitive, actions.toggleSensitive));
   if (model.menu.canArchive)
-    items.push({ key: 'archive', label: CHATROOM_MENU.archive, Icon: Archive, onSelect: archive });
+    items.push({
+      key: 'archive',
+      label: CHATROOM_MENU.archive,
+      Icon: CheckCircle,
+      onSelect: archive,
+    });
   if (model.menu.canRetryCleanup)
     items.push({
       key: 'cleanup',
@@ -350,6 +362,41 @@ function RowRecovery({
   );
 }
 
+function RowControls({
+  isEditing,
+  child,
+  model,
+  status,
+  actions,
+  styles,
+  density,
+  menuActions,
+}: {
+  isEditing: boolean;
+  child: EphemeralChild;
+  model: EphemeralChildRowModel;
+  status: ChatroomStatus | undefined;
+  actions: ChildActions;
+  styles: RowStyles;
+  density: EphemeralChildRowDensity;
+  menuActions: MenuAction[];
+}) {
+  if (isEditing) return null;
+  return (
+    <>
+      <RowAgentControls
+        child={child}
+        model={model}
+        status={status}
+        actions={actions}
+        density={density}
+      />
+      <RowRecovery model={model} actions={actions} styles={styles} />
+      <DropdownRowMenu actions={menuActions} styles={styles} density={density} />
+    </>
+  );
+}
+
 function recoveryAction(model: EphemeralChildRowModel, actions: ChildActions) {
   if (model.showRetrySetup) return { label: CHILD_ACTIONS.retrySetup, onClick: actions.retrySetup };
   if (model.showRetryDelete)
@@ -411,27 +458,19 @@ function navigationKeyDown(menuOnRow: boolean, activate: () => void, openMenu: (
     : createChatroomSelectKeyDown(activate);
 }
 
-function RowIdentity({
-  nameRef,
+function RowIdentityView({
   name,
   child,
   model,
   styles,
-  navigation,
 }: {
-  nameRef: RefObject<HTMLDivElement | null>;
   name: string;
   child: EphemeralChild;
   model: EphemeralChildRowModel;
   styles: RowStyles;
-  navigation: ReturnType<typeof navigationProps>;
 }) {
   return (
-    <div
-      ref={nameRef}
-      {...navigation}
-      className={`flex min-w-0 flex-1 items-center gap-2 ${navigation.role ? 'cursor-pointer' : ''}`}
-    >
+    <>
       {model.branch === null ? (
         <span className={styles.name}>{name}</span>
       ) : (
@@ -457,6 +496,42 @@ function RowIdentity({
         >
           {model.word}
         </span>
+      )}
+    </>
+  );
+}
+
+function RowIdentity({
+  nameRef,
+  name,
+  child,
+  model,
+  styles,
+  navigation,
+  rename,
+}: {
+  nameRef: RefObject<HTMLDivElement | null>;
+  name: string;
+  child: EphemeralChild;
+  model: EphemeralChildRowModel;
+  styles: RowStyles;
+  navigation: ReturnType<typeof navigationProps>;
+  rename: InlineChatroomRename;
+}) {
+  return (
+    <div
+      ref={nameRef}
+      {...navigation}
+      className={`flex min-w-0 flex-1 items-center gap-2 ${navigation.role ? 'cursor-pointer' : ''}`}
+    >
+      {rename.isEditing ? (
+        <InlineChatroomRenameEditor
+          rename={rename}
+          hasBranchLine={model.branch !== null}
+          inputClassName="flex-1 min-w-0 bg-chatroom-bg-tertiary border border-chatroom-border-strong text-chatroom-text-primary px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide focus:outline-none focus:border-chatroom-accent disabled:opacity-50"
+        />
+      ) : (
+        <RowIdentityView name={name} child={child} model={model} styles={styles} />
       )}
     </div>
   );
@@ -561,6 +636,12 @@ export function EphemeralChildRow({
   const [menuAnchor, setMenuAnchor] = useState<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLDivElement>(null);
+  const rename = useInlineChatroomRename({
+    chatroomId: child.chatroomId,
+    returnFocusRef: nameRef,
+    onError: (message) => actions.show('error', message),
+    onClearError: actions.clear,
+  });
   const menuOnRow = density === 'nested' && model.hasMenu;
   const name = child.name || EPHEMERAL_CHILD_FALLBACK_NAME;
   const warningId = useId();
@@ -570,7 +651,14 @@ export function EphemeralChildRow({
     setMenuOpen(true);
   }, []);
   const navigation = navigationProps(name, model, menuOnRow, onOpen, openRowMenu, warningId);
-  const menuActions = childMenuActions(child, model, actions, () => setArchiveOpen(true));
+  const menuActions = childMenuActions(
+    child,
+    model,
+    actions,
+    () => setArchiveOpen(true),
+    density,
+    () => rename.startEdit(name)
+  );
   const handleMenuOpenChange = useCallback((open: boolean) => {
     setMenuOpen(open);
     if (!open) {
@@ -609,20 +697,20 @@ export function EphemeralChildRow({
               model={model}
               styles={styles}
               navigation={navigation}
+              rename={rename}
             />
           }
           controls={
-            <>
-              <RowAgentControls
-                child={child}
-                model={model}
-                status={status}
-                actions={actions}
-                density={density}
-              />
-              <RowRecovery model={model} actions={actions} styles={styles} />
-              <DropdownRowMenu actions={menuActions} styles={styles} density={density} />
-            </>
+            <RowControls
+              isEditing={rename.isEditing}
+              child={child}
+              model={model}
+              status={status}
+              actions={actions}
+              styles={styles}
+              density={density}
+              menuActions={menuActions}
+            />
           }
         />
       </RowContextMenu>

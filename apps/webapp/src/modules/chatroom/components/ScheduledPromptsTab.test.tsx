@@ -96,7 +96,7 @@ vi.mock('../features/scheduled-prompts/components/ScheduledPromptCard', () => {
           isActive
             ? 'Active'
             : prompt.disabledReason === 'archive'
-              ? 'Disabled by archive'
+              ? 'Disabled by completion'
               : 'Disabled'
         ),
         React.createElement(
@@ -173,7 +173,7 @@ const PROMPT_ACTIVE = {
 const PROMPT_ARCHIVE = {
   ...PROMPT_ACTIVE,
   _id: 'prompt-2',
-  name: 'Archived',
+  name: 'Completion-held prompt',
   disabledReason: 'archive',
   isRunnable: false,
   nextRunAt: undefined,
@@ -218,7 +218,7 @@ describe('ScheduledPromptsTab', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Daily Standup')).toBeDefined();
-      expect(screen.getByText('Archived')).toBeDefined();
+      expect(screen.getByText('Completion-held prompt')).toBeDefined();
       expect(screen.getByText('Paused')).toBeDefined();
     });
   });
@@ -240,12 +240,12 @@ describe('ScheduledPromptsTab', () => {
     });
   });
 
-  it('archive-disabled row has disabled Switch and shows Disabled by archive badge', async () => {
+  it('completion-disabled row has disabled Switch and shows Disabled by completion badge', async () => {
     mocks.list.mockReturnValue([PROMPT_ARCHIVE]);
     render(<ScheduledPromptsTab chatroomId="room-1" />);
 
     await waitFor(() => {
-      expect(screen.getByText('Disabled by archive')).toBeDefined();
+      expect(screen.getByText('Disabled by completion')).toBeDefined();
     });
 
     const switchEl = screen.getByRole('switch') as HTMLInputElement;

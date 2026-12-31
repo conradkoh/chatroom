@@ -3,6 +3,7 @@ import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import type { Id } from './_generated/dataModel';
 import { mutation, query, type QueryCtx } from './_generated/server';
+import { BACKEND_ERROR_CODES } from '../config/errorCodes';
 import { requireChatroomAccess } from './auth/chatroomAccess';
 import { requireMachineOwner } from './auth/cli/machineAccess';
 import { getSession, requireSession } from './auth/session';
@@ -41,6 +42,7 @@ import {
 import {
   getChatroomLifecycleImpacts,
   disableScheduledPromptsForArchive,
+  restoreScheduledPromptsFromArchive,
 } from '../src/domain/usecase/chatroom/lifecycle-impacts';
 import {
   filterMainChatrooms,
@@ -459,6 +461,7 @@ export const createEphemeralChatroom = mutation({
     runBacklogItemId: v.optional(v.id('chatroom_backlog')),
     /** The child's first user message, delivered once when setup becomes ready. */
     firstMessage: v.optional(v.string()),
+    attachedCodeSketchDraftIds: v.optional(v.array(v.id('chatroom_codesketchDrafts'))),
   },
   handler: async (ctx, args) => {
     const auth = await requireSession(ctx, args.sessionId);
@@ -468,6 +471,9 @@ export const createEphemeralChatroom = mutation({
       idempotencyKey: args.idempotencyKey,
       ...(args.runBacklogItemId === undefined ? {} : { runBacklogItemId: args.runBacklogItemId }),
       ...(args.firstMessage === undefined ? {} : { firstMessage: args.firstMessage }),
+      ...(args.attachedCodeSketchDraftIds === undefined
+        ? {}
+        : { attachedCodeSketchDraftIds: args.attachedCodeSketchDraftIds }),
       now: Date.now(),
     });
   },
@@ -645,7 +651,12 @@ export const writeEphemeralDeleteFailed = mutation({
   },
 });
 
-/** Updates the status of a chatroom. Use the archive mutation to mark a chatroom completed. */
+/**
+ * Marks a chatroom active. On a completed main chatroom, this also restores
+ * the scheduled prompts that archive disabled in the same transaction.
+ * A repeat request on an active room changes nothing. An ephemeral child is
+ * refused.
+ */
 export const updateStatus = mutation({
   args: {
     ...SessionIdArg,
@@ -653,7 +664,16 @@ export const updateStatus = mutation({
     status: v.literal('active'),
   },
   handler: async (ctx, args) => {
-    await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    if (normalizeChatroomType(chatroom.type) === 'ephemeral') {
+      throw new ConvexError({
+        code: BACKEND_ERROR_CODES.CONFLICT,
+        message: 'An ephemeral chatroom cannot be marked as current',
+      });
+    }
+    if (chatroom.status === 'active') return;
+    const now = Date.now();
+    await restoreScheduledPromptsFromArchive(ctx, args.chatroomId, now);
     await ctx.db.patch('chatroom_rooms', args.chatroomId, { status: args.status });
   },
 });

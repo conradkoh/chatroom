@@ -208,6 +208,7 @@ describe('daemonStart routing', () => {
     const fleetStop = vi.fn(async () => ({ wasRunning: true }) satisfies StopFleetResult);
 
     await daemonStart({
+      ownerUserId: 'user-host',
       fleetOwnership: { homeDir: tempDir, intervalMs: 60_000, start: fleetStart, stop: fleetStop },
     });
 

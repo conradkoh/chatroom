@@ -6,8 +6,6 @@
  * coordinator hands off to the user.
  */
 
-import { isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
-
 import { getTrioV2SharedThreadLine } from './shared-thread';
 import { buildCmdHelper, getCliInvocation } from '../../../cli/command-surface';
 import { getDocumentReadGuidance } from '../../../cli/document/guidance';
@@ -23,17 +21,9 @@ import { getSessionContinuityLine } from '../../../native/session-continuity';
 import type { PlannerGuidanceParams } from '../../../types/cli';
 import { getEntryPointCoordinationGates } from '../../entry-point-coordination-gates';
 import { REVIEWER_VERDICTS } from '../../reviewer-verification';
+import { getSpecialistTeamCompositionLine } from '../../specialist-team-composition';
 
 const [, NOT_ACHIEVED] = REVIEWER_VERDICTS;
-
-function getTrioV2TeamCompositionLine(members: string[]): string {
-  const specialists = members
-    .filter((role) => isEphemeralAgentRole(role))
-    .map((role) => `\`${role}\``)
-    .join(', ');
-
-  return `**Team composition:** Trio v2 team — you coordinate \`prime\` (who implements each work package) and \`refine\` (who reworks it with the Project Stability Pyramid), plus the optional specialists: ${specialists || 'none'}.`;
-}
 
 function getTrioV2OperatingModel(): string {
   return `**Operating model:**
@@ -89,7 +79,10 @@ Apply this section instead of the routing rules and specialist gates for adminis
 - **Send existing-change rework to \`refine\` even when it is a small edit.**
 - **Name each direct edit that affects a later work package in that package's \`## Summary\`.**
 
-${getTrioV2TeamCompositionLine(members)}
+${getSpecialistTeamCompositionLine(
+  members,
+  'Trio v2 team — you coordinate `prime` (who implements each work package) and `refine` (who reworks it with the Project Stability Pyramid), plus the optional specialists'
+)}
 
 ${AGENT_PRESENCE_NOTE}
 

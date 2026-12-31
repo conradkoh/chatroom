@@ -17,6 +17,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 import type { AuthLoginUrlDeps, CreateLoginCodeResult, LoginUrlAuthContext } from './deps.js';
 import { api } from '../../api.js';
 import { getConvexClient } from '../../infrastructure/convex/client.js';
+import { AUTH_LOGIN_HINT } from '../../utils/cli-command-formatting.js';
 import { getConvexErrorCode, getErrorMessage } from '../../utils/convex-error.js';
 import { buildLoginUrl, getWebAppUrl, isAbsoluteHttpUrl } from '../auth-shared/web-app-url.js';
 
@@ -100,7 +101,7 @@ async function requestLoginCode(
       fail(
         d,
         `\n❌ Error: Session invalid - ${getErrorMessage(error)}`,
-        `\n   Please re-authenticate:\n   $ chatroom auth login\n`
+        `\n   Please re-authenticate:\n   $ ${AUTH_LOGIN_HINT}\n`
       );
     } else if (code === 'FEATURE_DISABLED') {
       fail(d, 'Login is disabled on this deployment.');

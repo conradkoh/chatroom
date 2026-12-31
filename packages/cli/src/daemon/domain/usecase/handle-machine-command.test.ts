@@ -708,13 +708,70 @@ describe('daemon.localAction', () => {
 
     await dispatch(handler, event);
 
-    expect(spies.localActionExecute).toHaveBeenCalledWith('open-vscode', '/tmp/repo', {
-      chatroomId: undefined,
+    expect(spies.localActionExecute).toHaveBeenCalledWith({
+      action: 'open-vscode',
+      workingDir: '/tmp/repo',
     });
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining('Local action failed: no editor')
     );
     expect(spies.workspaceRefresh).not.toHaveBeenCalled();
+  });
+
+  it('passes filePath through for reveal-in-finder', async () => {
+    const { handler, spies } = createHandler();
+    const event = {
+      _id: 'evt-local-action-reveal',
+      type: 'daemon.localAction',
+      action: 'reveal-in-finder',
+      workingDir: '/tmp/repo',
+      filePath: 'src/foo.ts',
+    };
+
+    await dispatch(handler, event);
+
+    expect(spies.localActionExecute).toHaveBeenCalledWith({
+      action: 'reveal-in-finder',
+      workingDir: '/tmp/repo',
+      filePath: 'src/foo.ts',
+    });
+  });
+
+  it('warns and runs nothing for a claimed reveal-in-finder without filePath', async () => {
+    const { handler, spies } = createHandler();
+    const event = {
+      _id: 'evt-local-action-reveal-missing-path',
+      type: 'daemon.localAction',
+      action: 'reveal-in-finder',
+      workingDir: '/tmp/repo',
+    };
+
+    await dispatch(handler, event);
+
+    expect(spies.localActionExecute).not.toHaveBeenCalled();
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining('Local action failed: File path is required for reveal-in-finder')
+    );
+    expect(spies.workspaceRefresh).not.toHaveBeenCalled();
+  });
+
+  it('passes chatroomId through only for open-daemon-logs', async () => {
+    const { handler, spies } = createHandler();
+    const event = {
+      _id: 'evt-local-action-logs',
+      type: 'daemon.localAction',
+      action: 'open-daemon-logs',
+      workingDir: '/tmp/repo',
+      chatroomId: 'room-1',
+    };
+
+    await dispatch(handler, event);
+
+    expect(spies.localActionExecute).toHaveBeenCalledWith({
+      action: 'open-daemon-logs',
+      workingDir: '/tmp/repo',
+      chatroomId: 'room-1',
+    });
   });
 
   it('refreshes the workspace after a successful git action', async () => {
@@ -729,6 +786,11 @@ describe('daemon.localAction', () => {
 
     await dispatch(handler, event);
 
+    // A claimed `chatroomId` on a non-logs action does not reach the port.
+    expect(spies.localActionExecute).toHaveBeenCalledWith({
+      action: 'git-push',
+      workingDir: '/tmp/repo',
+    });
     expect(spies.workspaceRefresh).toHaveBeenCalledWith('/tmp/repo', 'local-action');
   });
 

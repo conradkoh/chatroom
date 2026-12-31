@@ -14,6 +14,8 @@ import type {
 } from '@workspace/backend/src/domain/entities/ephemeral-start';
 import type { EphemeralEligibilityReason } from '@workspace/backend/src/domain/usecase/chatroom/ephemeral-eligibility';
 
+import { CHATROOM_MENU } from '../chatroomMenuCopy';
+
 export const NEW_EPHEMERAL_CHATROOM_LABEL = 'New Ephemeral Chatroom';
 
 /** The New Ephemeral Chatroom dialog. Its failure line is `CREATE_FAILED_COPY` below. */
@@ -95,7 +97,7 @@ export const EPHEMERAL_STATE_LABELS = {
   'delete-failed': 'Delete failed',
 } as const;
 
-export const EPHEMERAL_ARCHIVED_LABEL = 'Archived';
+export const EPHEMERAL_ARCHIVED_LABEL = 'Completed';
 
 /** Host failure codes only. The row never renders raw host text. */
 const DELETE_FAILED_LABELS = {
@@ -151,7 +153,7 @@ export const CHILD_ACTIONS = {
 
 /** The child archive confirmation. Four facts, no impacts query and no Completed-tab move. */
 export const EPHEMERAL_ARCHIVE_CONFIRM = {
-  title: 'Archive this ephemeral chatroom?',
+  title: 'Mark this ephemeral chatroom as complete?',
   facts: [
     'Running agents and command runs stop. In-flight work is lost.',
     'Its copied workspace is removed.',
@@ -159,9 +161,9 @@ export const EPHEMERAL_ARCHIVE_CONFIRM = {
     'It is not moved to the Completed tab.',
   ],
   cancelled: 'Cancel',
-  confirm: 'Archive',
-  busy: 'Archiving...',
-  failed: 'Could not archive this chatroom. Try again.',
+  confirm: CHATROOM_MENU.archive,
+  busy: 'Marking as complete...',
+  failed: 'Could not mark this chatroom as complete. Try again.',
 } as const;
 
 export const CREATE_FAILED_COPY = 'Could not create the ephemeral chatroom. Try again.';

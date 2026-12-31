@@ -9,6 +9,7 @@ export const MESSAGE_ATTACHMENT_KINDS = [
   'message',
   'task',
   'document',
+  'codesketch',
 ] as const;
 export type MessageAttachmentKind = (typeof MESSAGE_ATTACHMENT_KINDS)[number];
 
@@ -19,7 +20,8 @@ export type MessageAttachmentField =
   | 'attachedSnippets'
   | 'attachedArtifactIds'
   | 'attachedFileIds'
-  | 'attachedTaskIds';
+  | 'attachedTaskIds'
+  | 'attachedCodesketches';
 
 /** Resolved attachment payloads passed to renderers. */
 export interface DeliveryBacklogItem {
@@ -86,12 +88,18 @@ export type DeliveryDocumentReference =
     }
   | { status: 'missing' | 'foreign'; _id: string };
 
+export interface DeliveryCodeSketch {
+  name: string;
+  files: { path: string; content: string }[];
+}
+
 export interface DeliveryAttachmentsInput {
   attachedBacklogItems?: DeliveryBacklogItem[] | undefined;
   attachedSnippets?: DeliverySnippet[] | undefined;
   attachedMessages?: DeliveryAttachedMessage[] | undefined;
   attachedTasks?: DeliveryTaskItem[] | undefined;
   attachedDocuments?: DeliveryDocumentReference[] | undefined;
+  attachedCodesketches?: DeliveryCodeSketch[] | undefined;
 }
 
 /**
@@ -99,7 +107,7 @@ export interface DeliveryAttachmentsInput {
  * Add new kinds here AND in PRIMARY_DELIVERY_INPUT_KEY_BY_KIND — compiler enforces exhaustiveness.
  */
 // fallow-ignore-next-line unused-export
-export const PRIMARY_DELIVERY_ATTACHMENT_KINDS = ['backlog', 'snippet', 'task', 'message'] as const;
+export const PRIMARY_DELIVERY_ATTACHMENT_KINDS = ['backlog', 'snippet', 'task', 'message', 'codesketch'] as const;
 export type PrimaryDeliveryAttachmentKind = (typeof PRIMARY_DELIVERY_ATTACHMENT_KINDS)[number];
 
 /** Maps each primary-delivery kind → DeliveryAttachmentsInput field. Must stay exhaustive. */
@@ -109,6 +117,7 @@ export const PRIMARY_DELIVERY_INPUT_KEY_BY_KIND = {
   snippet: 'attachedSnippets',
   task: 'attachedTasks',
   message: 'attachedMessages',
+  codesketch: 'attachedCodesketches',
 } as const satisfies Record<PrimaryDeliveryAttachmentKind, keyof DeliveryAttachmentsInput>;
 
 export type PrimaryDeliveryAttachments = Pick<
@@ -126,6 +135,7 @@ export const DELIVERY_ATTACHMENT_FIELD_MAP = {
   // reserved — user-facing files only (agent → user handoffs); no agent delivery renderer
   attachedFileIds: 'file',
   attachedTaskIds: 'task',
+  attachedCodesketches: 'codesketch',
 } as const satisfies Record<MessageAttachmentField, MessageAttachmentKind | 'file'>;
 
 export interface DeliveryAttachmentRenderContext {

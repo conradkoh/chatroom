@@ -15,14 +15,21 @@ import { MASKED_BRANCH } from '../ephemeral/ephemeralRowState';
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 
-const { childrenByParentId, eligibilityRef, mockRetryCleanup, mockArchive, mockMutation } =
-  vi.hoisted(() => ({
-    childrenByParentId: new Map<string, ListedEphemeralChild[]>(),
-    eligibilityRef: { current: undefined as EphemeralEligibility | undefined },
-    mockRetryCleanup: vi.fn(async () => undefined),
-    mockArchive: vi.fn(async () => ({ success: true, disabledPromptCount: 0 })),
-    mockMutation: vi.fn(async () => undefined),
-  }));
+const {
+  childrenByParentId,
+  eligibilityRef,
+  mockRetryCleanup,
+  mockArchive,
+  mockMutation,
+  mockUpdateStatus,
+} = vi.hoisted(() => ({
+  childrenByParentId: new Map<string, ListedEphemeralChild[]>(),
+  eligibilityRef: { current: undefined as EphemeralEligibility | undefined },
+  mockRetryCleanup: vi.fn(async () => undefined),
+  mockArchive: vi.fn(async () => ({ success: true, disabledPromptCount: 0 })),
+  mockMutation: vi.fn(async () => undefined),
+  mockUpdateStatus: vi.fn(async () => undefined),
+}));
 
 vi.mock('../../context/ChatroomListingContext', () => ({
   useChatroomListing: () => ({ ephemeralChildrenByParentId: childrenByParentId }),
@@ -34,6 +41,7 @@ vi.mock('convex-helpers/react/sessions', () => ({
     args === 'skip' ? undefined : eligibilityRef.current,
   useSessionMutation: (ref: { name?: string }) => {
     if (ref?.name === 'archive') return mockArchive;
+    if (ref?.name === 'chatrooms:updateStatus') return mockUpdateStatus;
     if (ref?.name === 'retryEphemeralArchiveCleanup') return mockRetryCleanup;
     return mockMutation;
   },
@@ -56,6 +64,7 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       retryEphemeralArchiveCleanup: { name: 'retryEphemeralArchiveCleanup' },
       retryEphemeralChatroom: { name: 'retryEphemeralChatroom' },
       toggleFavorite: { name: 'toggleFavorite' },
+      updateStatus: { name: 'chatrooms:updateStatus' },
     },
     agents: {
       applyTopAgentFavorites: { name: 'applyTopAgentFavorites' },
@@ -121,22 +130,31 @@ function renderTable(
 ): {
   onSelect: ReturnType<typeof vi.fn>;
   onNewEphemeralChatroom: ReturnType<typeof vi.fn>;
+  rerenderTable: (next: ChatroomWithStatus, tab?: TabType) => void;
 } {
   const onSelect = vi.fn();
   const onNewEphemeralChatroom = vi.fn();
-  const state = chatroom.status === 'completed' ? 'completed' : 'active';
-  render(
-    <PrivacyModeProvider>
-      <ChatroomTable
-        chatrooms={[chatroom]}
-        statuses={new Map([[chatroom._id, makeStatus(chatroom._id, state)]])}
-        onSelect={onSelect}
-        activeTab={activeTab}
-        onNewEphemeralChatroom={onNewEphemeralChatroom}
-      />
-    </PrivacyModeProvider>
-  );
-  return { onSelect, onNewEphemeralChatroom };
+  const tree = (c: ChatroomWithStatus, tab: TabType) => {
+    const state = c.status === 'completed' ? 'completed' : 'active';
+    return (
+      <PrivacyModeProvider>
+        <ChatroomTable
+          chatrooms={[c]}
+          statuses={new Map([[c._id, makeStatus(c._id, state)]])}
+          onSelect={onSelect}
+          activeTab={tab}
+          onNewEphemeralChatroom={onNewEphemeralChatroom}
+        />
+      </PrivacyModeProvider>
+    );
+  };
+  const { rerender } = render(tree(chatroom, activeTab));
+  return {
+    onSelect,
+    onNewEphemeralChatroom,
+    rerenderTable: (next: ChatroomWithStatus, tab: TabType = 'complete') =>
+      rerender(tree(next, tab)),
+  };
 }
 
 const ELIGIBLE: EphemeralEligibility = {
@@ -162,28 +180,82 @@ beforeEach(() => {
   mockRetryCleanup.mockResolvedValue(undefined);
   mockArchive.mockReset();
   mockArchive.mockResolvedValue({ success: true, disabledPromptCount: 0 });
+  mockUpdateStatus.mockReset();
+  mockUpdateStatus.mockResolvedValue(undefined);
 });
 
 describe('ChatroomTable actions', () => {
-  it('shows Archive Chat in the row menu for an active chatroom and no export item', async () => {
+  it('shows Mark as Complete in the row menu for an active chatroom and no export item', async () => {
     renderTable(makeChatroom());
     await openMenu();
 
-    expect(screen.getByText('Archive Chat')).toBeInTheDocument();
+    expect(screen.getByText('Mark as Complete')).toBeInTheDocument();
     expect(screen.queryByTestId('chatroom-action-export')).not.toBeInTheDocument();
   });
 
-  it('renders no actions trigger for a completed row', () => {
+  it('shows only Mark as Current for a completed row', async () => {
     renderTable(makeChatroom({ status: 'completed', name: 'Done room' }), 'complete');
 
-    expect(screen.queryByRole('button', { name: 'Chatroom actions' })).not.toBeInTheDocument();
+    const row = screen.getByTestId('chatroom-table-row');
+    expect(within(row).getByRole('button', { name: 'Chatroom actions' })).toBeInTheDocument();
+    await openMenu();
+
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Mark as Current',
+    ]);
+    expect(screen.queryByText('Mark as Complete')).toBeNull();
+    expect(screen.queryByTestId('listing-new-ephemeral-chatroom')).toBeNull();
+    expect(screen.queryByRole('separator')).toBeNull();
   });
 
-  it('renders no actions trigger for a completed row even when eligibility reads eligible', () => {
+  it('shows only Mark as Current for a completed row even when eligibility reads eligible', async () => {
     eligibilityRef.current = ELIGIBLE;
     renderTable(makeChatroom({ status: 'completed', name: 'Done room' }), 'complete');
 
-    expect(screen.queryByRole('button', { name: 'Chatroom actions' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Chatroom actions' })).toBeInTheDocument();
+    await openMenu();
+
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Mark as Current',
+    ]);
+    expect(screen.queryByTestId('listing-new-ephemeral-chatroom')).toBeNull();
+  });
+
+  it('shows the alert as the row sibling and keeps the row after a failed Mark as Current', async () => {
+    mockUpdateStatus.mockRejectedValue(new Error('secret internals'));
+    const { onSelect } = renderTable(
+      makeChatroom({ status: 'completed', name: 'Done room' }),
+      'complete'
+    );
+    const user = await openMenu();
+
+    await user.click(screen.getByTestId('listing-mark-as-current'));
+
+    const alert = await screen.findByTestId('mark-as-current-error');
+    expect(alert).toHaveAttribute('role', 'alert');
+    expect(alert).toHaveTextContent('Could not mark this chatroom as current. Try again.');
+    expect(alert).not.toHaveTextContent('secret');
+    expect(alert).toHaveClass('mx-2', 'my-1');
+    const row = screen.getByTestId('chatroom-table-row');
+    expect(row.nextElementSibling).toBe(alert);
+    expect(row).toBeInTheDocument();
+    expect(mockUpdateStatus).toHaveBeenCalledWith({ chatroomId: 'chr-1', status: 'active' });
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('removes the row after a successful Mark as Current', async () => {
+    const { onSelect, rerenderTable } = renderTable(
+      makeChatroom({ status: 'completed', name: 'Done room' }),
+      'complete'
+    );
+    const user = await openMenu();
+
+    await user.click(screen.getByTestId('listing-mark-as-current'));
+
+    expect(mockUpdateStatus).toHaveBeenCalledWith({ chatroomId: 'chr-1', status: 'active' });
+    expect(onSelect).not.toHaveBeenCalled();
+    rerenderTable(makeChatroom({ status: 'active', name: 'Done room' }), 'complete');
+    expect(screen.queryByTestId('chatroom-table-row')).toBeNull();
   });
 
   it('offers New Ephemeral Chatroom in the row menu without selecting the row', async () => {
@@ -204,7 +276,7 @@ describe('ChatroomTable actions', () => {
     const { onSelect } = renderTable(makeChatroom());
     const user = await openMenu();
 
-    await user.click(screen.getByText('Archive Chat'));
+    await user.click(screen.getByText('Mark as Complete'));
 
     expect(onSelect).not.toHaveBeenCalled();
   });
@@ -447,8 +519,8 @@ describe('ChatroomTable ephemeral children', () => {
     const group = screen.getByTestId('listing-ephemeral-children');
 
     fireEvent.click(within(group).getByRole('button', { name: 'Chatroom actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
-    expect(screen.getByText('Archive this ephemeral chatroom?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as Complete' }));
+    expect(screen.getByText('Mark this ephemeral chatroom as complete?')).toBeInTheDocument();
 
     // One commit removes the archived child row (unmounting its open dialog)
     // while the table re-renders with fresh props.
@@ -458,7 +530,7 @@ describe('ChatroomTable ephemeral children', () => {
     });
 
     await waitFor(() => expect(parentRow).toHaveFocus());
-    expect(screen.queryByText('Archive this ephemeral chatroom?')).toBeNull();
+    expect(screen.queryByText('Mark this ephemeral chatroom as complete?')).toBeNull();
     expect(parentRow).toBeInTheDocument();
   });
 });

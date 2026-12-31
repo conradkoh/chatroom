@@ -77,12 +77,11 @@ const CONVEX_URL = 'http://127.0.0.1:3210';
  * The session definition and the read rules land in role guidance, not in this
  * init. The fixed margin still leaves 163 characters spare.
  *
- * Measured again on 2026-12-29 after the entry-point branch gate: this prompt
- * renders at 26,568 characters. The shared entry-point coordination gates now
- * include the branch gate (~455 characters). The fixed margin still leaves 163
- * characters spare.
+ * Measured again on 2026-12-31 after the UI design routing rule broadened to
+ * cover reworked existing UI: this prompt renders at 27,168 characters. The
+ * fixed margin still leaves 163 characters spare.
  */
-const NATIVE_DUO_PLANNER_INIT_MEASURED_LENGTH = 26568;
+const NATIVE_DUO_PLANNER_INIT_MEASURED_LENGTH = 27168;
 const NATIVE_DUO_PLANNER_INIT_MARGIN = 163;
 const NATIVE_DUO_PLANNER_INIT_MAX_LENGTH =
   NATIVE_DUO_PLANNER_INIT_MEASURED_LENGTH + NATIVE_DUO_PLANNER_INIT_MARGIN;

@@ -22,6 +22,8 @@ vi.mock('../../lib/messageExport', async () => {
     saveTextFile: vi.fn().mockResolvedValue('saved'),
     exportMarkdownAsDocx: vi.fn().mockResolvedValue('saved'),
     exportMarkdownAsPdf: vi.fn().mockResolvedValue('saved'),
+    exportFileAsDocx: vi.fn().mockResolvedValue('saved'),
+    exportFileAsPdf: vi.fn().mockResolvedValue('saved'),
   };
 });
 

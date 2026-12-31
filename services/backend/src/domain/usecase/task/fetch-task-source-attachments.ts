@@ -18,6 +18,7 @@ export type TaskSourceAttachments = {
   attachedMessages?: (DeliveryAttachedMessage & { _creationTime: number })[] | undefined;
   attachedSnippets?:
     { reference: string; fileSource: string; selectedContent: string }[] | undefined;
+  attachedCodesketches?: { name: string; files: { path: string; content: string }[] }[] | undefined;
 };
 
 // fallow-ignore-next-line complexity
@@ -32,12 +33,13 @@ export async function fetchTaskSourceAttachments(
     backlogChatroomId?: Id<'chatroom_rooms'> | null | undefined;
   }
 ): Promise<TaskSourceAttachments> {
-  const [attachedBacklogItems, attachedSnippets, attachedTasks, attachedMessages] =
+  const [attachedBacklogItems, attachedSnippets, attachedTasks, attachedMessages, attachedCodesketches] =
     await Promise.all([
       fetchAttachedBacklogItems(ctx, task, options?.backlogChatroomId),
       fetchAttachedSnippets(ctx, task),
       fetchAttachedTasks(ctx, task),
       fetchAttachedMessages(ctx, task, options?.includeMessageSessions),
+      fetchAttachedCodeSketches(ctx, task),
     ]);
 
   const result: TaskSourceAttachments = {};
@@ -45,6 +47,7 @@ export async function fetchTaskSourceAttachments(
   if (attachedSnippets.length > 0) result.attachedSnippets = attachedSnippets;
   if (attachedTasks.length > 0) result.attachedTasks = attachedTasks;
   if (attachedMessages.length > 0) result.attachedMessages = attachedMessages;
+  if (attachedCodesketches.length > 0) result.attachedCodesketches = attachedCodesketches;
   return result;
 }
 
@@ -113,6 +116,17 @@ async function fetchAttachedSnippets(
 ): Promise<{ reference: string; fileSource: string; selectedContent: string }[]> {
   const sourceMessage = await getSourceMessage(ctx, task);
   return sourceMessage?.attachedSnippets ?? [];
+}
+
+async function fetchAttachedCodeSketches(
+  ctx: Pick<QueryCtx, 'db'>,
+  task: {
+    chatroomId: Id<'chatroom_rooms'>;
+    sourceMessageId?: Id<'chatroom_messages'> | undefined;
+  }
+): Promise<{ name: string; files: { path: string; content: string }[] }[]> {
+  const sourceMessage = await getSourceMessage(ctx, task);
+  return sourceMessage?.attachedCodesketches ?? [];
 }
 
 async function fetchAttachedTasks(

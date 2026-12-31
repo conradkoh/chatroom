@@ -9,6 +9,7 @@ import type {
   DeliveryAttachmentsInput,
   DeliveryAttachmentRenderContext,
   DeliveryBacklogItem,
+  DeliveryCodeSketch,
   DeliveryDocumentReference,
   DeliverySnippet,
   DeliveryTaskItem,
@@ -29,7 +30,9 @@ export type AttachmentRenderer<K extends MessageAttachmentKind> = (
           ? DeliveryAttachedMessage[]
           : K extends 'document'
             ? DeliveryDocumentReference[]
-            : never,
+            : K extends 'codesketch'
+              ? DeliveryCodeSketch[]
+              : never,
   ctx: DeliveryAttachmentRenderContext
 ) => string[];
 
@@ -234,6 +237,23 @@ function renderDocumentAttachments(
   );
 }
 
+
+function renderCodeSketchAttachments(sketches: DeliveryCodeSketch[]): string[] {
+  const lines: string[] = [];
+  for (const sketch of sketches) {
+    lines.push(
+      `  <attachment type="codesketch" name="${escapeXmlAttribute(sketch.name)}" files="${sketch.files.length}">`
+    );
+    for (const file of sketch.files) {
+      lines.push(`    <file path="${escapeXmlAttribute(file.path)}">`);
+      lines.push(...xmlTextElement('content', file.content, '      '));
+      lines.push('    </file>');
+    }
+    lines.push('  </attachment>');
+  }
+  return lines;
+}
+
 /** Exhaustive renderer map — compiler errors if a kind is missing. */
 // fallow-ignore-next-line unused-export
 export const DELIVERY_ATTACHMENT_RENDERERS: {
@@ -244,6 +264,7 @@ export const DELIVERY_ATTACHMENT_RENDERERS: {
   message: renderMessageAttachments,
   task: renderTaskAttachments,
   document: renderDocumentAttachments,
+  codesketch: renderCodeSketchAttachments,
 };
 
 /** Returns lines including leading blank line + <attachments> wrapper, or [] when empty. */
@@ -266,6 +287,9 @@ export function renderDeliveryAttachmentsBlock(
     // Appended last so every existing rendering stays byte-identical.
     input.attachedDocuments?.length
       ? DELIVERY_ATTACHMENT_RENDERERS.document(input.attachedDocuments, ctx)
+      : [],
+    input.attachedCodesketches?.length
+      ? DELIVERY_ATTACHMENT_RENDERERS.codesketch(input.attachedCodesketches, ctx)
       : [],
   ];
   if (linesByKind.every((lines) => lines.length === 0)) return [];

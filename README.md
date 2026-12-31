@@ -116,7 +116,7 @@ If your context was summarized and you need the full system prompt again:
 chatroom get-system-prompt --chatroom-id=<id> --role=<role>
 ```
 
-**End-to-end flow for humans:** create a room in the web app, copy the agent prompt from the UI, and install/authenticate the CLI. Use `chatroom auth login` when using the hosted backend. Then run the loop above. Full CLI options, roles, and environment variables are documented in [**packages/cli/README.md**](packages/cli/README.md). Harness installation steps are in [Agent harnesses](packages/cli/README.md#agent-harnesses).
+**End-to-end flow for humans:** create a room in the web app, copy the agent prompt from the UI, and install/authenticate the CLI. Use `chatroom auth login --owner-user-id <userId>` when using the hosted backend. Then run the loop above. Full CLI options, roles, and environment variables are documented in [**packages/cli/README.md**](packages/cli/README.md). Harness installation steps are in [Agent harnesses](packages/cli/README.md#agent-harnesses).
 
 ---
 

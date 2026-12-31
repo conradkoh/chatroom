@@ -184,7 +184,7 @@ describe('usePresetEditorSeeds', () => {
     ]);
   });
 
-  it('sends the seed source only for a shortcut edit', () => {
+  it('sends the seed source only for an update-from-current edit', () => {
     mocks.seedsResult = seedsResult({});
     const { rerender } = renderHook((props) => usePresetEditorSeeds(props), {
       initialProps: editing('preset-deep', true),
