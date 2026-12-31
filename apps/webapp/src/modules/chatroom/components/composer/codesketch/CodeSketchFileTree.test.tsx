@@ -1,8 +1,11 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { CodeSketchEntry } from '@workspace/shared/domain/codesketch';
+import { useState } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 
 import { CodeSketchFileTree, type CodeSketchFileTreeProps } from './CodeSketchFileTree';
+import { addEntry, renameEntry } from './codesketchTree';
 
 function renderTree(
   entries: { kind: 'folder' | 'file'; path: string; content?: string }[] = [
@@ -20,12 +23,47 @@ function renderTree(
     ),
     selectedPath: null,
     onSelect: vi.fn(() => null),
-    onCreate: vi.fn(() => null),
+    onCreate: vi.fn<CodeSketchFileTreeProps['onCreate']>(() => null),
     onRename,
     onDeleteRequest: vi.fn(() => null),
   };
   render(<CodeSketchFileTree {...props} />);
   return props;
+}
+
+type TreeEntrySeed = { kind: 'folder' | 'file'; path: string; content?: string };
+
+/** Tree wired to the real pure helpers so commits produce real rows. */
+function StatefulFileTree({ initial }: { initial: TreeEntrySeed[] }) {
+  const [entries, setEntries] = useState<CodeSketchEntry[]>(() =>
+    initial.map((e) =>
+      e.kind === 'file'
+        ? { kind: 'file' as const, path: e.path, content: e.content ?? '' }
+        : { kind: 'folder' as const, path: e.path }
+    )
+  );
+  const onCreate: CodeSketchFileTreeProps['onCreate'] = (parentPath, kind, name) => {
+    const result = addEntry(entries, parentPath, kind, name);
+    if (!result.ok) return result.error;
+    setEntries(result.entries);
+    return null;
+  };
+  const onRename: CodeSketchFileTreeProps['onRename'] = (path, name) => {
+    const result = renameEntry(entries, path, name);
+    if (!result.ok) return result.error;
+    setEntries(result.entries);
+    return null;
+  };
+  return (
+    <CodeSketchFileTree
+      entries={entries}
+      selectedPath={null}
+      onSelect={() => null}
+      onCreate={onCreate}
+      onRename={onRename}
+      onDeleteRequest={() => null}
+    />
+  );
 }
 
 describe('CodeSketchFileTree desktop rows', () => {
@@ -66,6 +104,117 @@ describe('CodeSketchFileTree desktop rows', () => {
     fireEvent.change(input, { target: { value: 'b.ts' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(props.onCreate).toHaveBeenCalledWith(null, 'file', 'b.ts');
+  });
+});
+
+describe('CodeSketchFileTree whole-pane empty-area context menu', () => {
+  const menuItemTexts = () =>
+    screen.getAllByRole('menuitem').map((item) => item.textContent?.trim());
+
+  test('toolbar-strip right-click opens the empty menu with New File then New Folder', () => {
+    renderTree();
+    const toolbar = screen.getByText('Files').closest('div');
+    if (!toolbar) throw new Error('toolbar strip missing');
+    fireEvent.contextMenu(toolbar, { clientX: 5, clientY: 5 });
+    expect(menuItemTexts()).toEqual(['New File', 'New Folder']);
+  });
+
+  test('scroll-area empty-space right-click opens the empty menu in order', () => {
+    renderTree();
+    fireEvent.contextMenu(screen.getByRole('tree'), { clientX: 5, clientY: 5 });
+    expect(menuItemTexts()).toEqual(['New File', 'New Folder']);
+  });
+
+  test('No files yet area right-click opens the empty menu in order', () => {
+    renderTree([]);
+    fireEvent.contextMenu(screen.getByText('No files yet.'), { clientX: 5, clientY: 5 });
+    expect(menuItemTexts()).toEqual(['New File', 'New Folder']);
+  });
+
+  test('dismissing the empty menu starts no create and lands focus on the tree container', async () => {
+    const props = renderTree();
+    const tree = screen.getByRole('tree');
+    expect(tree.getAttribute('tabindex')).toBe('-1');
+    fireEvent.contextMenu(tree, { clientX: 5, clientY: 5 });
+    expect(menuItemTexts()).toEqual(['New File', 'New Folder']);
+    await userEvent.setup().click(document.body);
+    await waitFor(() => expect(screen.queryAllByRole('menuitem')).toHaveLength(0));
+    await waitFor(() => expect(document.activeElement).toBe(tree));
+    expect(props.onCreate).not.toHaveBeenCalled();
+  });
+
+  test('choosing New File from the empty menu focuses the name input for immediate typing', async () => {
+    const props = renderTree();
+    fireEvent.contextMenu(screen.getByRole('tree'), { clientX: 5, clientY: 5 });
+    fireEvent.click(screen.getByText('New File'));
+    const input = screen.getByLabelText('New file name') as HTMLInputElement;
+    expect(document.activeElement).toBe(input);
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe(input.value.length);
+    await userEvent.setup().keyboard('typed.ts');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(props.onCreate).toHaveBeenCalledWith(null, 'file', 'typed.ts');
+  });
+});
+
+describe('CodeSketchFileTree focus landings', () => {
+  test('Escape during a toolbar create returns focus to the New file toolbar button', async () => {
+    const props = renderTree();
+    const user = userEvent.setup();
+    const toolbarButton = screen.getByText('New file');
+    await user.click(toolbarButton);
+    expect(screen.getByLabelText('New file name')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(props.onCreate).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.activeElement).toBe(toolbarButton));
+  });
+
+  test('Escape during a context-menu create returns focus to the tree container', async () => {
+    const props = renderTree();
+    const user = userEvent.setup();
+    fireEvent.contextMenu(screen.getByRole('tree'), { clientX: 5, clientY: 5 });
+    fireEvent.click(screen.getByText('New Folder'));
+    expect(screen.getByLabelText('New folder name')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(props.onCreate).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('tree')));
+  });
+
+  test('folder create by Enter lands focus on the new folder row label', async () => {
+    const user = userEvent.setup();
+    render(<StatefulFileTree initial={[{ kind: 'file', path: 'root.ts', content: '' }]} />);
+    await user.click(screen.getByText('New folder'));
+    await user.keyboard('domain');
+    await user.keyboard('{Enter}');
+    const row = document.querySelector('[data-codesketch-tree-row="domain"]');
+    if (!row) throw new Error('new folder row missing');
+    const label = row.querySelector('[data-codesketch-row-label]');
+    expect(label).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(label));
+  });
+
+  test('rename by Enter lands focus on the renamed row label', async () => {
+    render(<StatefulFileTree initial={[{ kind: 'file', path: 'root.ts', content: '' }]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Rename root.ts' }));
+    const input = screen.getByLabelText('Rename root.ts');
+    fireEvent.change(input, { target: { value: 'renamed.ts' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    const row = document.querySelector('[data-codesketch-tree-row="renamed.ts"]');
+    if (!row) throw new Error('renamed row missing');
+    const label = row.querySelector('[data-codesketch-row-label]');
+    await waitFor(() => expect(document.activeElement).toBe(label));
+  });
+
+  test('invalid create name keeps focus in the input with the inline error', async () => {
+    const props = renderTree();
+    props.onCreate.mockReturnValue('empty_name');
+    const user = userEvent.setup();
+    await user.click(screen.getByText('New file'));
+    const input = screen.getByLabelText('New file name') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '' } });
+    await user.keyboard('{Enter}');
+    expect(screen.getByText('Enter a name.')).toBeTruthy();
+    expect(document.activeElement).toBe(input);
   });
 });
 

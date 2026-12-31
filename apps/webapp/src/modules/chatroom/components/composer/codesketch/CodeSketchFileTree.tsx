@@ -18,8 +18,11 @@ import { createPortal } from 'react-dom';
 import {
   buildTreeRows,
   countFilesInside,
+  joinEntryPath,
   nextUntitledName,
   parentPathOf,
+  parseCreatePathSegments,
+  renamedEntryPath,
   type CodeSketchTreeError,
 } from './codesketchTree';
 
@@ -66,14 +69,28 @@ function hasFinePointer(): boolean {
   );
 }
 
+/** Where focus lands after an editing session ends or the menu closes. */
+type ReturnFocusTarget =
+  | { kind: 'tree' }
+  | { kind: 'toolbar'; action: 'file' | 'folder' }
+  | { kind: 'row-label'; path: string }
+  | { kind: 'row-button'; path: string; ariaLabel: string };
+
 type EditingState =
-  | { type: 'rename'; path: string; text: string; error: CodeSketchTreeError | null }
+  | {
+      type: 'rename';
+      path: string;
+      text: string;
+      error: CodeSketchTreeError | null;
+      returnFocus: ReturnFocusTarget;
+    }
   | {
       type: 'create';
       parentPath: string | null;
       kind: 'file' | 'folder';
       text: string;
       error: CodeSketchTreeError | null;
+      returnFocus: ReturnFocusTarget;
     };
 
 // fallow-ignore-next-line complexity
@@ -90,6 +107,25 @@ export function CodeSketchFileTree({
   // Bumped on every create so the name input remounts and re-selects.
   const [createSession, setCreateSession] = useState(0);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [pendingFocus, setPendingFocus] = useState<ReturnFocusTarget | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const treeScrollRef = useRef<HTMLDivElement>(null);
+
+  // Land focus once the editing row has been replaced by its commit result.
+  // The frame delay lets menu dismissal and the outside click settle first.
+  useEffect(() => {
+    if (!pendingFocus) return;
+    if (editing) {
+      setPendingFocus(null);
+      return;
+    }
+    const target = pendingFocus;
+    const frame = requestAnimationFrame(() => {
+      focusReturnFocusTarget(rootRef.current, treeScrollRef.current, target);
+      setPendingFocus(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [editing, pendingFocus]);
 
   const openContextMenu = (event: React.MouseEvent, target: ContextMenuTarget) => {
     if (!hasFinePointer()) return;
@@ -125,7 +161,11 @@ export function CodeSketchFileTree({
     return true;
   });
 
-  const startCreate = (parentPath: string | null, kind: 'file' | 'folder') => {
+  const startCreate = (
+    parentPath: string | null,
+    kind: 'file' | 'folder',
+    returnFocus: ReturnFocusTarget = { kind: 'tree' }
+  ) => {
     setCreateSession((session) => session + 1);
     setEditing({
       type: 'create',
@@ -133,6 +173,7 @@ export function CodeSketchFileTree({
       kind,
       text: nextUntitledName(entries, parentPath, kind),
       error: null,
+      returnFocus,
     });
     if (parentPath) {
       // Expand ancestors
@@ -148,10 +189,33 @@ export function CodeSketchFileTree({
     }
   };
 
-  const commitEditing = () => {
+  const startRename = (path: string, name: string) => {
+    setEditing({
+      type: 'rename',
+      path,
+      text: name,
+      error: null,
+      returnFocus: { kind: 'row-label', path },
+    });
+  };
+
+  const commitEditing = (source: 'enter' | 'blur') => {
     if (!editing) return;
+    const committed = editing;
     const error = applyEditing(editing, onCreate, onRename);
-    setEditing(error ? { ...editing, error } : null);
+    if (error) {
+      setEditing({ ...committed, error });
+      return;
+    }
+    setEditing(null);
+    // File-create commits land in the editor; the editor owns that focus.
+    setPendingFocus(source === 'enter' ? committedFocusTarget(committed) : null);
+  };
+
+  const cancelEditing = () => {
+    if (!editing) return;
+    setEditing(null);
+    setPendingFocus(editing.returnFocus);
   };
 
   const createEditing = editing?.type === 'create' ? editing : null;
@@ -176,31 +240,46 @@ export function CodeSketchFileTree({
             selectOnFocus
             onChange={(text) => setEditing({ ...createEditing, text })}
             onCommit={commitEditing}
-            onCancel={() => setEditing(null)}
+            onCancel={cancelEditing}
           />
         </div>
       </div>
     ) : null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div
+      ref={rootRef}
+      className="flex min-h-0 flex-1 flex-col"
+      onContextMenu={(event) => openContextMenu(event, { kind: 'empty' })}
+    >
       <div className="flex h-10 shrink-0 items-center gap-1 border-b border-chatroom-border px-2">
         <span className="mr-1 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted">
           Files
         </span>
-        <Button variant="ghost" size="xs" onClick={() => startCreate(null, 'file')}>
+        <Button
+          variant="ghost"
+          size="xs"
+          data-codesketch-toolbar-action="file"
+          onClick={() => startCreate(null, 'file', { kind: 'toolbar', action: 'file' })}
+        >
           <FilePlus2 size={12} aria-hidden /> New file
         </Button>
-        <Button variant="ghost" size="xs" onClick={() => startCreate(null, 'folder')}>
+        <Button
+          variant="ghost"
+          size="xs"
+          data-codesketch-toolbar-action="folder"
+          onClick={() => startCreate(null, 'folder', { kind: 'toolbar', action: 'folder' })}
+        >
           <FolderPlus size={12} aria-hidden /> New folder
         </Button>
       </div>
 
       <div
+        ref={treeScrollRef}
         role="tree"
         aria-label="codesketch files"
+        tabIndex={-1}
         className="min-h-0 flex-1 overflow-y-auto"
-        onContextMenu={(event) => openContextMenu(event, { kind: 'empty' })}
       >
         {createEditing?.parentPath === null ? renderCreateRow() : null}
         {entries.length === 0 && !editing ? (
@@ -242,13 +321,14 @@ export function CodeSketchFileTree({
                       selectionRangeEnd={renameRange[1]}
                       onChange={(text) => setEditing({ ...editing, text })}
                       onCommit={commitEditing}
-                      onCancel={() => setEditing(null)}
+                      onCancel={cancelEditing}
                     />
                   </div>
                 ) : (
                   <>
                     <button
                       type="button"
+                      data-codesketch-row-label=""
                       className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
                       onClick={() => {
                         if (row.kind === 'folder') toggle(row.path);
@@ -270,14 +350,7 @@ export function CodeSketchFileTree({
                         variant="ghost"
                         size="icon-xs"
                         aria-label={`Rename ${row.name}`}
-                        onClick={() =>
-                          setEditing({
-                            type: 'rename',
-                            path: row.path,
-                            text: row.name,
-                            error: null,
-                          })
-                        }
+                        onClick={() => startRename(row.path, row.name)}
                       >
                         <Pencil size={12} />
                       </Button>
@@ -301,7 +374,13 @@ export function CodeSketchFileTree({
                           size="icon-xs"
                           aria-label={`New file in ${row.name}`}
                           title="New file"
-                          onClick={() => startCreate(row.path, 'file')}
+                          onClick={() =>
+                            startCreate(row.path, 'file', {
+                              kind: 'row-button',
+                              path: row.path,
+                              ariaLabel: `New file in ${row.name}`,
+                            })
+                          }
                         >
                           <FilePlus2 size={12} />
                         </Button>
@@ -320,24 +399,31 @@ export function CodeSketchFileTree({
                         <DropdownMenuContent align="end">
                           {row.kind === 'folder' ? (
                             <>
-                              <DropdownMenuItem onClick={() => startCreate(row.path, 'file')}>
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  startCreate(row.path, 'file', {
+                                    kind: 'row-button',
+                                    path: row.path,
+                                    ariaLabel: `More actions for ${row.name}`,
+                                  })
+                                }
+                              >
                                 <FilePlus2 size={12} aria-hidden /> New file
                               </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => startCreate(row.path, 'folder')}>
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  startCreate(row.path, 'folder', {
+                                    kind: 'row-button',
+                                    path: row.path,
+                                    ariaLabel: `More actions for ${row.name}`,
+                                  })
+                                }
+                              >
                                 <FolderPlus size={12} aria-hidden /> New folder
                               </DropdownMenuItem>
                             </>
                           ) : null}
-                          <DropdownMenuItem
-                            onClick={() =>
-                              setEditing({
-                                type: 'rename',
-                                path: row.path,
-                                text: row.name,
-                                error: null,
-                              })
-                            }
-                          >
+                          <DropdownMenuItem onClick={() => startRename(row.path, row.name)}>
                             <Pencil size={12} aria-hidden /> Rename
                           </DropdownMenuItem>
                           <DropdownMenuItem
@@ -367,28 +453,28 @@ export function CodeSketchFileTree({
         ? createPortal(
             <FileTreeContextMenu
               state={contextMenu}
-              onClose={() => setContextMenu(null)}
+              onClose={() => {
+                setContextMenu(null);
+                setPendingFocus({ kind: 'tree' });
+              }}
               onNewFile={runContextAction(() =>
                 startCreate(
                   contextMenu.target.kind === 'empty' ? null : contextMenu.target.path,
-                  'file'
+                  'file',
+                  { kind: 'tree' }
                 )
               )}
               onNewFolder={runContextAction(() =>
                 startCreate(
                   contextMenu.target.kind === 'empty' ? null : contextMenu.target.path,
-                  'folder'
+                  'folder',
+                  { kind: 'tree' }
                 )
               )}
               onRename={runContextAction(() => {
                 if (contextMenu.target.kind === 'empty') return;
                 const path = contextMenu.target.path;
-                setEditing({
-                  type: 'rename',
-                  path,
-                  text: path.split('/').pop() ?? path,
-                  error: null,
-                });
+                startRename(path, path.split('/').pop() ?? path);
               })}
               onDelete={runContextAction(() => {
                 if (contextMenu.target.kind === 'empty') return;
@@ -468,6 +554,73 @@ function FileTreeContextMenu({
   );
 }
 
+/** Focus target after an Enter commit; file creates belong to the editor. */
+function committedFocusTarget(session: EditingState): ReturnFocusTarget | null {
+  if (session.type === 'rename') {
+    return { kind: 'row-label', path: renamedEntryPath(session.path, session.text) };
+  }
+  if (session.kind !== 'folder') return null;
+  const parsed = parseCreatePathSegments(session.text);
+  if (!parsed.ok) return null;
+  return {
+    kind: 'row-label',
+    path: joinEntryPath(session.parentPath, parsed.segments.join('/')),
+  };
+}
+
+/** The row element for one path inside this tree pane, if rendered. */
+function treeRowElement(root: HTMLElement | null, path: string): HTMLElement | null {
+  if (!root) return null;
+  return (
+    Array.from(root.querySelectorAll<HTMLElement>('[data-codesketch-tree-row]')).find(
+      (node) => node.getAttribute('data-codesketch-tree-row') === path
+    ) ?? null
+  );
+}
+
+/** The label or invoke button inside one row for a return-focus target. */
+function rowButtonElement(
+  rowEl: HTMLElement | null,
+  target:
+    { kind: 'row-label'; path: string } | { kind: 'row-button'; path: string; ariaLabel: string }
+): HTMLElement | null {
+  if (!rowEl) return null;
+  if (target.kind === 'row-label') {
+    return rowEl.querySelector<HTMLElement>('[data-codesketch-row-label]');
+  }
+  return (
+    Array.from(rowEl.querySelectorAll<HTMLElement>('button')).find(
+      (button) => button.getAttribute('aria-label') === target.ariaLabel
+    ) ?? null
+  );
+}
+
+/** The toolbar button for one create action inside this tree pane. */
+function toolbarButtonElement(
+  root: HTMLElement | null,
+  fallback: HTMLElement | null,
+  action: 'file' | 'folder'
+): HTMLElement | null {
+  return (
+    root?.querySelector<HTMLElement>(`[data-codesketch-toolbar-action="${action}"]`) ?? fallback
+  );
+}
+
+/** Move focus to the recorded target inside this tree pane. */
+function focusReturnFocusTarget(
+  root: HTMLElement | null,
+  tree: HTMLElement | null,
+  target: ReturnFocusTarget
+): void {
+  if (target.kind === 'toolbar') {
+    toolbarButtonElement(root, tree, target.action)?.focus();
+    return;
+  }
+  const el =
+    target.kind === 'tree' ? tree : rowButtonElement(treeRowElement(root, target.path), target);
+  (el ?? tree)?.focus();
+}
+
 /** Run the pending create or rename; return its inline error, if any. */
 function applyEditing(
   editing: EditingState,
@@ -522,7 +675,7 @@ function EditingInput({
   selectionRangeStart?: number;
   selectionRangeEnd?: number;
   onChange: (text: string) => void;
-  onCommit: () => void;
+  onCommit: (source: 'enter' | 'blur') => void;
   onCancel: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -544,7 +697,7 @@ function EditingInput({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') onCommit();
+          if (e.key === 'Enter') onCommit('enter');
           if (e.key === 'Escape') {
             e.stopPropagation();
             cancelledRef.current = true;
@@ -552,7 +705,7 @@ function EditingInput({
           }
         }}
         onBlur={() => {
-          if (!cancelledRef.current) onCommit();
+          if (!cancelledRef.current) onCommit('blur');
         }}
         onFocus={(e) =>
           applyNameSelection(e.target, selectionRangeStart, selectionRangeEnd, selectOnFocus)
