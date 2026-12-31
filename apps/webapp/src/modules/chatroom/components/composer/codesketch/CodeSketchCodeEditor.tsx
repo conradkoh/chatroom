@@ -48,6 +48,10 @@ export type CodeSketchCodeEditorProps = {
   onChange: (value: string) => void;
   /** Flush the pending progressive draft save now (Ctrl+S). */
   onFlushRequest?: () => void | Promise<unknown>;
+  /** Focus the textarea once on mount (set only for a just-created file). */
+  autoFocusOnMount?: boolean;
+  /** Called after the mount focus lands, so the parent clears its request. */
+  onMountFocused?: () => void;
 };
 
 type HighlightState = { source: string; html: string };
@@ -177,6 +181,25 @@ function typingGroupFor(oldValue: string, newValue: string): string | null {
   return null;
 }
 
+/**
+ * True when the textarea is laid out on screen. Desktop and mobile
+ * instances coexist in the DOM; only the visible one may take focus.
+ * Layout-free environments (jsdom) report no rects for any element, so
+ * there the textarea counts as visible.
+ */
+function isTextareaVisible(el: HTMLTextAreaElement): boolean {
+  if (el.getClientRects().length > 0) return true;
+  return document.documentElement.getClientRects().length === 0;
+}
+
+/** Focus at position 0 when the textarea may take focus; report success. */
+function focusTextareaAtStart(el: HTMLTextAreaElement | null): boolean {
+  if (!el || !isTextareaVisible(el)) return false;
+  el.focus();
+  el.setSelectionRange(0, 0);
+  return true;
+}
+
 function currentSelection(el: HTMLTextAreaElement): TextSelection {
   const start = el.selectionStart ?? el.value.length;
   return { start, end: el.selectionEnd ?? start };
@@ -189,6 +212,8 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
   sketchFilePaths,
   onChange,
   onFlushRequest,
+  autoFocusOnMount = false,
+  onMountFocused,
 }: CodeSketchCodeEditorProps) {
   const { status, highlight, highlightSync } = useHighlighter();
   const [highlightState, setHighlightState] = useState<HighlightState>({ source: '', html: '' });
@@ -250,6 +275,12 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
     }, HIGHLIGHT_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [value, source, path, status, highlight, syncHtml]);
+
+  // One-time focus for a just-created file; ordinary selection never sets
+  // autoFocusOnMount, so opening an existing file steals no focus.
+  useEffect(() => {
+    if (autoFocusOnMount && focusTextareaAtStart(textareaRef.current)) onMountFocused?.();
+  }, [autoFocusOnMount, onMountFocused]);
 
   const suggestions = useMemo(() => {
     if (!context || suppressed) return [];

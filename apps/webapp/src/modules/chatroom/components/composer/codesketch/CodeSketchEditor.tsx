@@ -95,6 +95,10 @@ export function CodeSketchEditor({
   } = useCodeSketchDraft(draftId);
 
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  // Set only by a successful file-create commit; cleared by the editor
+  // instance that takes the one-time mount focus.
+  const [pendingEditorFocusPath, setPendingEditorFocusPath] = useState<string | null>(null);
+  const clearPendingEditorFocus = useCallback(() => setPendingEditorFocusPath(null), []);
   const [mobileScreen, setMobileScreen] = useState<'structure' | 'file'>('structure');
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
@@ -140,7 +144,10 @@ export function CodeSketchEditor({
       if (kind === 'file') {
         const parsed = parseCreatePathSegments(name);
         const leafPath = parsed.ok ? parsed.segments.join('/') : name.trim();
-        setSelectedPath(joinEntryPath(parentPath, leafPath));
+        const newPath = joinEntryPath(parentPath, leafPath);
+        setSelectedPath(newPath);
+        setPendingEditorFocusPath(newPath);
+        setMobileScreen('file');
       }
       return null;
     },
@@ -382,6 +389,8 @@ export function CodeSketchEditor({
                   sketchFilePaths={sketchFilePaths}
                   onChange={handleContentChange}
                   onFlushRequest={flush}
+                  autoFocusOnMount={pendingEditorFocusPath === selectedFile.path}
+                  onMountFocused={clearPendingEditorFocus}
                 />
               ) : (
                 <div className="flex flex-1 items-center justify-center p-8 text-xs text-chatroom-text-muted">
@@ -416,6 +425,8 @@ export function CodeSketchEditor({
                   sketchFilePaths={sketchFilePaths}
                   onChange={handleContentChange}
                   onFlushRequest={flush}
+                  autoFocusOnMount={pendingEditorFocusPath === selectedFile.path}
+                  onMountFocused={clearPendingEditorFocus}
                 />
               </div>
             ) : (

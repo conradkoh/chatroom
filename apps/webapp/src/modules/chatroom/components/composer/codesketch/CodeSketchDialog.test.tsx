@@ -231,7 +231,9 @@ describe('CodeSketchDialog', () => {
     fireEvent.change(createInput, { target: { value: 'auth.ts' } });
     fireEvent.keyDown(createInput, { key: 'Enter' });
 
-    expect(await screen.findByLabelText('Edit auth.ts')).toBeInTheDocument();
+    // File create switches the mobile screen to the file, so both editor
+    // instances render a textarea for the new file; query all of them.
+    expect((await screen.findAllByLabelText('Edit auth.ts')).length).toBeGreaterThan(0);
 
     const attachButtons = screen.getAllByRole('button', { name: 'Attach to chat' });
     await userEvent.click(attachButtons[0]!);
@@ -239,6 +241,42 @@ describe('CodeSketchDialog', () => {
     expect(onAttach).toHaveBeenCalledWith(expect.objectContaining({ id: 'd1', fileCount: 1 }));
     expect(mocks.writeDraft).toHaveBeenCalled();
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it('focuses the code editor after creating a file, and never on ordinary selection', async () => {
+    await openDraftEditor();
+    const newFileButtons = screen.getAllByRole('button', { name: 'New file' });
+    await userEvent.click(newFileButtons[0]!);
+    const createInput = await screen.findByLabelText('New file name');
+    fireEvent.change(createInput, { target: { value: 'new.ts' } });
+    fireEvent.keyDown(createInput, { key: 'Enter' });
+
+    const editors = await screen.findAllByLabelText('Edit new.ts');
+    await waitFor(() => expect(editors).toContain(document.activeElement));
+    const focusedEditor = document.activeElement as HTMLTextAreaElement;
+    expect(focusedEditor.selectionStart).toBe(0);
+    await userEvent.keyboard('const x = 1;');
+    expect(focusedEditor.value).toContain('const x = 1;');
+
+    const rowButton = screen.getAllByRole('button', { name: 'a.ts' })[0]!;
+    await userEvent.click(rowButton);
+    const aEditors = await screen.findAllByLabelText('Edit a.ts');
+    expect(document.activeElement).toBe(rowButton);
+    expect(aEditors).not.toContain(document.activeElement);
+  });
+
+  it('switches to the mobile file screen and focuses its editor after creating a file there', async () => {
+    await openDraftEditor();
+    const newFileButtons = screen.getAllByRole('button', { name: 'New file' });
+    await userEvent.click(newFileButtons[newFileButtons.length - 1]!);
+    const createInput = await screen.findByLabelText('New file name');
+    fireEvent.change(createInput, { target: { value: 'mobile.ts' } });
+    fireEvent.keyDown(createInput, { key: 'Enter' });
+
+    expect(await screen.findByRole('button', { name: 'Files' })).toBeInTheDocument();
+    const editors = await screen.findAllByLabelText('Edit mobile.ts');
+    await waitFor(() => expect(editors).toContain(document.activeElement));
+    expect((document.activeElement as HTMLTextAreaElement).selectionStart).toBe(0);
   });
 
   it('shows save error and keeps local text', async () => {
@@ -250,7 +288,8 @@ describe('CodeSketchDialog', () => {
     await userEvent.click(newFileButtons[0]!);
     const createInput = await screen.findByLabelText('New file name');
     fireEvent.keyDown(createInput, { key: 'Enter' });
-    const editor = await screen.findByLabelText('Edit untitled.ts');
+    // Desktop instance first; the mobile instance mounts beside it.
+    const editor = (await screen.findAllByLabelText('Edit untitled.ts'))[0]!;
     fireEvent.change(editor, { target: { value: 'typed text' } });
     // Debounce 800ms (real timers) then saving fails
     await waitFor(() => expect(mocks.writeDraft).toHaveBeenCalled(), { timeout: 3000 });
