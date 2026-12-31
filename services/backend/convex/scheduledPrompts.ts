@@ -411,7 +411,7 @@ export const updatePolicy = mutation({
     if (row.disabledReason === 'archive') {
       throw new ConvexError({
         code: 'LIFECYCLE_DISABLED',
-        message: 'Cannot update a prompt disabled by archive',
+        message: 'Cannot update a prompt disabled by completion',
       });
     }
     assertNotFinished(row);
@@ -446,7 +446,7 @@ export const update = mutation({
     if (row.disabledReason === 'archive') {
       throw new ConvexError({
         code: 'LIFECYCLE_DISABLED',
-        message: 'Cannot update a prompt disabled by archive',
+        message: 'Cannot update a prompt disabled by completion',
       });
     }
     assertNotFinished(row);
@@ -472,7 +472,7 @@ export const setEnabled = mutation({
     if (row.disabledReason === 'archive') {
       throw new ConvexError({
         code: 'LIFECYCLE_DISABLED',
-        message: 'Cannot enable a prompt disabled by archive',
+        message: 'Cannot enable a prompt disabled by completion',
       });
     }
     assertNotFinished(row);

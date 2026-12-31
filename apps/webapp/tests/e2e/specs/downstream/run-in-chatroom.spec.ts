@@ -391,7 +391,7 @@ test.describe('run in chatroom', { tag: [TAG_DOWNSTREAM] }, () => {
         await expect(dialog.getByText('Ready', { exact: true })).toBeVisible();
         await expect(dialog.getByText('Preparing', { exact: true })).toBeVisible();
         await expect(dialog.getByTestId('run-picker-hidden')).toHaveText(
-          'Failed, deleting, and archived ephemeral chatrooms are not listed.'
+          'Failed, deleting, and completed ephemeral chatrooms are not listed.'
         );
         await expect(dialog.getByTestId('run-current-tag')).toHaveCount(0);
         await expect(dialog.getByText('Current', { exact: true })).toHaveCount(0);

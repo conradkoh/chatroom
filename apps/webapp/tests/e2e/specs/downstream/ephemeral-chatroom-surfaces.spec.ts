@@ -850,7 +850,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
       await expect(identity).not.toHaveAttribute('aria-haspopup');
       await identity.focus();
       await page.keyboard.press('Shift+F10');
-      await expect(page.getByRole('menuitem', { name: 'Archive Chat' })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: 'Mark as Complete' })).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(identity).toBeFocused();
 
@@ -896,16 +896,16 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await page.getByRole('menuitem', { name: 'Mark as Read' }).click();
     await ready.click({ button: 'right' });
     await expect(page.getByRole('menuitem', { name: 'Mark as Unread' })).toBeVisible();
-    await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
+    await page.getByRole('menuitem', { name: 'Mark as Complete' }).click();
     await expect(
       page.getByText('The chatroom leaves the list. Its history stays readable at its direct link.')
     ).toBeVisible();
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(ready).not.toHaveAttribute('data-archived', 'true');
     await ready.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
-    await page.getByRole('button', { name: 'Archive', exact: true }).click();
-    await expect(page.getByText('Archive this ephemeral chatroom?')).toHaveCount(0);
+    await page.getByRole('menuitem', { name: 'Mark as Complete' }).click();
+    await page.getByRole('button', { name: 'Mark as Complete', exact: true }).click();
+    await expect(page.getByText('Mark this ephemeral chatroom as complete?')).toHaveCount(0);
     const parentRow = group.locator('xpath=preceding-sibling::*[@role="button"][1]');
     await expect(parentRow).toBeFocused();
     await expectArchivedHidden(group, readyId, 5);
@@ -1702,11 +1702,11 @@ test.describe('ephemeral chatroom mobile listing', { tag: [TAG_DOWNSTREAM] }, ()
           await expectReadyControls(archiveTarget);
           await archiveTarget.getByRole('button', { name: 'Chatroom actions' }).click();
           await expect(page.getByRole('menuitem', { name: 'Mark as Unread' })).toBeVisible();
-          await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
-          await expect(page.getByText('Archive this ephemeral chatroom?')).toBeVisible();
+          await page.getByRole('menuitem', { name: 'Mark as Complete' }).click();
+          await expect(page.getByText('Mark this ephemeral chatroom as complete?')).toBeVisible();
           await expect(page.getByText('Its copied workspace is removed.')).toBeVisible();
-          await page.getByRole('button', { name: 'Archive', exact: true }).click();
-          await expect(page.getByText('Archive this ephemeral chatroom?')).toHaveCount(0);
+          await page.getByRole('button', { name: 'Mark as Complete', exact: true }).click();
+          await expect(page.getByText('Mark this ephemeral chatroom as complete?')).toHaveCount(0);
           await expect(reopened.sheet.getByRole('button', { name: 'Close' })).toBeFocused();
           await expectArchivedHidden(reopened.sheet, readyChatroomId!, 5);
           await expect(
@@ -2329,13 +2329,13 @@ test.describe(
       await expect(cardGroup).toBeVisible({ timeout: 15_000 });
       await expect(cardGroup.getByTestId('ephemeral-child-row')).toHaveCount(1);
       await cardGroup.getByRole('button', { name: 'Chatroom actions' }).click();
-      await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
+      await page.getByRole('menuitem', { name: 'Mark as Complete' }).click();
       await expect(
         page.getByText(
           'The chatroom leaves the list. Its history stays readable at its direct link.'
         )
       ).toBeVisible();
-      await page.getByRole('button', { name: 'Archive', exact: true }).click();
+      await page.getByRole('button', { name: 'Mark as Complete', exact: true }).click();
       await expect(cardGroup).toHaveCount(0, { timeout: 15_000 });
       const parentCardButton = page.locator(
         `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.chatroomId}"] [role="button"][data-chat-status]`
@@ -2351,8 +2351,8 @@ test.describe(
       await expect(tableGroup).toBeVisible({ timeout: 15_000 });
       await expect(tableGroup).toHaveAttribute('data-surface', 'table');
       await tableGroup.getByRole('button', { name: 'Chatroom actions' }).click();
-      await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
-      await page.getByRole('button', { name: 'Archive', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Mark as Complete' }).click();
+      await page.getByRole('button', { name: 'Mark as Complete', exact: true }).click();
       await expect(tableGroup).toHaveCount(0, { timeout: 15_000 });
       await expect(page.locator('div[role="button"][aria-busy]')).toBeFocused();
       await expectNoHorizontalScroll(page);

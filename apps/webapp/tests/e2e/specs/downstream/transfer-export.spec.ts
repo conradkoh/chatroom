@@ -47,7 +47,7 @@ async function createChatroom(page: Page): Promise<SeededChatroom> {
 test.describe('Chatroom export', { tag: [TAG_DOWNSTREAM] }, () => {
   test.use({ viewport: { width: 1440, height: 1000 } });
 
-  test('the sidebar context menu has no export item and keeps Archive', async ({
+  test('the sidebar context menu has no export item and keeps Mark as Complete', async ({
     authenticatedPage: page,
   }) => {
     const { chatroomName } = await createChatroom(page);
@@ -59,8 +59,8 @@ test.describe('Chatroom export', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(row).toBeVisible({ timeout: 15_000 });
     await row.click({ button: 'right' });
 
-    // Archive proves the menu is open, so the export count below is not a false pass.
-    await expect(page.getByText('Archive Chat')).toBeVisible();
+    // Mark as Complete proves the menu is open, so the export count below is not a false pass.
+    await expect(page.getByText('Mark as Complete')).toBeVisible();
     await expect(page.getByTestId('chatroom-action-export')).toHaveCount(0);
   });
 
