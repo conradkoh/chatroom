@@ -1,7 +1,7 @@
 /**
- * Codesketch delivery — primary proof.
+ * codesketch delivery — primary proof.
  *
- * Creates a draft, writes two files, sends a message with the sketch, and
+ * Creates a draft, writes two files, sends a message with the codesketch, and
  * asserts both the primary delivery prompt and the task read carry every
  * file path and content.
  */
@@ -100,7 +100,7 @@ describe('codesketch delivery', () => {
     expect(readJson).toContain('export const TTL = 60;');
   });
 
-  test('sent sketch is immutable after later draft edits', async () => {
+  test('sent codesketch is immutable after later draft edits', async () => {
     const { sessionId } = await createTestSession('codesketch-immutable');
     const chatroomId = await createDuoTeamChatroom(sessionId);
     await joinParticipant(sessionId, chatroomId, 'builder');
@@ -162,7 +162,7 @@ describe('codesketch delivery', () => {
 });
 
 describe('codesketch queue path', () => {
-  test('queued sketch survives promotion', async () => {
+  test('queued codesketch survives promotion', async () => {
     const { sessionId } = await createTestSession('codesketch-queue');
     const chatroomId = await createDuoTeamChatroom(sessionId);
     await joinParticipant(sessionId, chatroomId, 'planner');
@@ -199,19 +199,16 @@ describe('codesketch queue path', () => {
     });
     if (queued) {
       expect(queued.attachedCodesketches?.[0]?.files[0]?.content).toBe('queued-content');
-      const { promoteQueuedMessage } = await import(
-        '../../src/domain/usecase/task/promote-queued-message'
-      );
-      const promoted = await t.run(async (ctx) =>
-        promoteQueuedMessage(ctx, queued._id)
-      );
+      const { promoteQueuedMessage } =
+        await import('../../src/domain/usecase/task/promote-queued-message');
+      const promoted = await t.run(async (ctx) => promoteQueuedMessage(ctx, queued._id));
       expect(promoted).not.toBeNull();
       const message = await t.run(async (ctx) =>
         ctx.db.get('chatroom_messages', promoted!.messageId)
       );
       expect(message?.attachedCodesketches?.[0]?.files[0]?.path).toBe('q.ts');
     } else {
-      // If the send went straight to messages, the sketch is already there.
+      // If the send went straight to messages, the codesketch is already there.
       const message = await t.run(async (ctx) =>
         ctx.db.get('chatroom_messages', queuedId as Id<'chatroom_messages'>)
       );

@@ -22,7 +22,7 @@ export function codeSketchErrorCodeFor(reason: CodeSketchInvalidReason): Backend
 
 export function codeSketchErrorMessageFor(reason: CodeSketchInvalidReason): string {
   if (reason === 'too_large')
-    return 'The Codesketch exceeds the maximum size of 131072 characters.';
-  if (reason === 'too_many_entries') return 'A Codesketch can hold at most 100 files and folders.';
-  return 'The Codesketch structure is invalid.';
+    return 'The codesketch exceeds the maximum size of 131072 characters.';
+  if (reason === 'too_many_entries') return 'A codesketch can hold at most 100 files and folders.';
+  return 'The codesketch structure is invalid.';
 }

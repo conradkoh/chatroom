@@ -231,7 +231,7 @@ async function _sendMessageHandler(
     if (normalizedSenderRole !== 'user' || args.type !== 'message') {
       throw new ConvexError({
         code: 'VALIDATION_ERROR',
-        message: 'Codesketches can only be attached to user messages.',
+        message: 'codesketches can only be attached to user messages.',
         fields: ['attachedCodeSketchDraftIds'],
       });
     }

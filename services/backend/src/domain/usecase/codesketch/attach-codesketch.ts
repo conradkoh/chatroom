@@ -20,13 +20,13 @@ export async function resolveAttachedCodeSketches(
   if (draftIds.length > CODESKETCH_MAX_PER_MESSAGE) {
     throw new ConvexError({
       code: 'TOO_MANY_ATTACHMENTS',
-      message: 'Cannot attach more than 10 Codesketches per message.',
+      message: 'Cannot attach more than 10 codesketches per message.',
     });
   }
   if (new Set(draftIds).size !== draftIds.length) {
     throw new ConvexError({
       code: 'VALIDATION_ERROR',
-      message: 'Duplicate Codesketch draft id.',
+      message: 'Duplicate codesketch draft id.',
       fields: ['attachedCodeSketchDraftIds'],
     });
   }
@@ -37,7 +37,7 @@ export async function resolveAttachedCodeSketches(
     if (!row) {
       throw new ConvexError({
         code: 'CODESKETCH_NOT_FOUND',
-        message: 'An attached Codesketch no longer exists. Remove it and try again.',
+        message: 'An attached codesketch no longer exists. Remove it and try again.',
       });
     }
     if (row.ownerUserId !== args.userId) {
@@ -47,7 +47,7 @@ export async function resolveAttachedCodeSketches(
     if (files.length === 0) {
       throw new ConvexError({
         code: 'CODESKETCH_INVALID',
-        message: 'A Codesketch must contain at least one file.',
+        message: 'A codesketch must contain at least one file.',
       });
     }
     const validation = validateCodeSketchEntries(row.entries);
@@ -63,7 +63,7 @@ export async function resolveAttachedCodeSketches(
   if (totalChars > CODESKETCH_MAX_MESSAGE_CHARS) {
     throw new ConvexError({
       code: 'CODESKETCH_TOO_LARGE',
-      message: 'The attached Codesketches exceed the combined size of 262144 characters.',
+      message: 'The attached codesketches exceed the combined size of 262144 characters.',
     });
   }
   return snapshots;

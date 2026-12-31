@@ -1,5 +1,5 @@
 /**
- * Codesketch draft endpoints — owner-only progressive drafts.
+ * codesketch draft endpoints — owner-only progressive drafts.
  * writeDraft is a full-tree write; last write wins for two open tabs.
  */
 import {
@@ -18,7 +18,11 @@ import type { Id } from './_generated/dataModel';
 import type { MutationCtx, QueryCtx } from './_generated/server';
 import { mutation, query } from './_generated/server';
 import { requireWebCaller } from './auth/webSession';
-import { codeSketchEntryValidator, codeSketchErrorCodeFor, codeSketchErrorMessageFor } from '../src/domain/entities/codesketch';
+import {
+  codeSketchEntryValidator,
+  codeSketchErrorCodeFor,
+  codeSketchErrorMessageFor,
+} from '../src/domain/entities/codesketch';
 
 function throwValidation(reason: Parameters<typeof codeSketchErrorCodeFor>[0]): never {
   throw new ConvexError({
@@ -36,17 +40,21 @@ async function assertDraftCapacity(ctx: MutationCtx, userId: Id<'users'>) {
   if (rows.length >= CODESKETCH_MAX_DRAFTS_PER_OWNER) {
     throw new ConvexError({
       code: 'CODESKETCH_DRAFT_LIMIT_REACHED',
-      message: 'You can keep at most 50 Codesketch drafts. Delete one draft and try again.',
+      message: 'You can keep at most 50 codesketch drafts. Delete one draft and try again.',
     });
   }
 }
 
-async function loadOwnedDraft(ctx: QueryCtx | MutationCtx, draftId: Id<'chatroom_codesketchDrafts'>, userId: Id<'users'>) {
+async function loadOwnedDraft(
+  ctx: QueryCtx | MutationCtx,
+  draftId: Id<'chatroom_codesketchDrafts'>,
+  userId: Id<'users'>
+) {
   const row = await ctx.db.get('chatroom_codesketchDrafts', draftId);
   if (!row) {
     throw new ConvexError({
       code: 'CODESKETCH_NOT_FOUND',
-      message: 'This Codesketch draft no longer exists.',
+      message: 'This codesketch draft no longer exists.',
     });
   }
   if (row.ownerUserId !== userId) {
