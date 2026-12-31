@@ -65,6 +65,8 @@ export interface EphemeralChildRowModel {
     canRetryCleanup: boolean;
     /** False only for a non-archived child in deleting or delete-failed. */
     canMarkSensitive: boolean;
+    /** Same eligibility as the sensitive item. Archived children stay renameable. */
+    canRename: boolean;
   };
   /** True when at least one item exists. A row with no items attaches no menu and no `aria-haspopup`. */
   hasMenu: boolean;
@@ -289,13 +291,15 @@ export function getEphemeralChildRowModel(
   const note = archived ? cleanupNote(child) : phaseNote(child);
   const normalItems = !archived && child.phase !== 'deleting' && child.phase !== 'delete-failed';
   const canRetryCleanup = archived && child.cleanupState === 'failed';
-  // Archived rows keep the sensitive item. Non-archived deleting rows keep no menu at all.
+  // Archived rows keep the sensitive and rename items. Non-archived deleting rows keep no menu at all.
   const canMarkSensitive = archived || normalItems;
+  const canRename = canMarkSensitive;
   const menu = {
     canToggleRead: normalItems,
     canArchive: normalItems,
     canRetryCleanup,
     canMarkSensitive,
+    canRename,
   };
 
   return {
@@ -312,7 +316,12 @@ export function getEphemeralChildRowModel(
     showRetryDelete: !archived && child.phase === 'delete-failed',
     menu,
     // One rule: a row has a menu when at least one item exists.
-    hasMenu: menu.canToggleRead || menu.canArchive || menu.canRetryCleanup || menu.canMarkSensitive,
+    hasMenu:
+      menu.canToggleRead ||
+      menu.canArchive ||
+      menu.canRetryCleanup ||
+      menu.canMarkSensitive ||
+      menu.canRename,
   };
 }
 
