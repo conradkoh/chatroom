@@ -146,7 +146,46 @@ describe('PresetEditorDialog', () => {
     expect(submitBtn()).toBeDisabled();
     expect(within(row('coordinator')).getByTitle('Select harness')).toHaveTextContent('Pi (SDK)');
     expect(within(row('coordinator')).getByTitle('Select model')).toHaveTextContent(/Model A/);
-    expect(screen.getByTestId('preset-editor-dialog').className).toContain('sm:max-w-2xl');
+    expect(screen.getByTestId('preset-editor-dialog').className).toContain('sm:max-w-4xl');
+    expect(screen.getByTestId('preset-editor-dialog').className).not.toContain('sm:max-w-2xl');
+  });
+
+  it('stacks harness and model on separate full-width lines in each remote row', async () => {
+    await renderEditor();
+
+    const coordinatorRow = row('coordinator');
+    expect(coordinatorRow.className).toContain('flex-col');
+    expect(coordinatorRow.className).not.toContain('sm:grid');
+    expect(coordinatorRow.className).not.toContain('sm:grid-cols-');
+
+    const harnessSlot = within(coordinatorRow).getByTestId('preset-editor-row-harness');
+    const modelSlot = within(coordinatorRow).getByTestId('preset-editor-row-model');
+    expect(harnessSlot.className).toContain('w-full');
+    expect(harnessSlot.className).toContain('min-w-0');
+    expect(modelSlot.className).toContain('w-full');
+    expect(modelSlot.className).toContain('min-w-0');
+    expect(
+      harnessSlot.compareDocumentPosition(modelSlot) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(within(harnessSlot).getByTitle('Select harness')).toBeInTheDocument();
+    expect(within(modelSlot).getByTitle('Select model')).toBeInTheDocument();
+  });
+
+  it('stacks the broad harness above the broad model without squeezing it by Apply', async () => {
+    await renderEditor();
+
+    const broadHarness = within(broad()).getByTestId('preset-editor-broad-harness');
+    const broadModel = within(broad()).getByTestId('preset-editor-broad-model');
+    expect(broadHarness.className).toContain('w-full');
+    expect(broadHarness.parentElement?.className).toContain('flex-col');
+    expect(broadHarness.parentElement?.className).not.toContain('sm:flex-row');
+    expect(broadModel.className).toContain('flex-1');
+    expect(broadModel.className).toContain('min-w-0');
+    expect(within(broadModel).getByTitle('Select model')).toBeInTheDocument();
+    expect(applyBtn()).toHaveClass('shrink-0');
+    expect(
+      broadHarness.compareDocumentPosition(broadModel) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
   });
 
   it('seeds edit rows and prefills the edited preset name', async () => {
