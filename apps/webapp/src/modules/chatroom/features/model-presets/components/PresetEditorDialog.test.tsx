@@ -158,6 +158,7 @@ describe('PresetEditorDialog', () => {
       within(row('coordinator')).getByTitle('Select model: Provider / Model A')
     ).toHaveTextContent(/Model A/);
     expect(screen.getByTestId('preset-editor-dialog').className).toContain('sm:max-w-4xl');
+    expect(screen.getByTestId('preset-editor-dialog').className).toContain('h-[min(82dvh,40rem)]');
     expect(screen.getByTestId('preset-editor-dialog').className).not.toContain('sm:max-w-2xl');
   });
 
@@ -556,6 +557,7 @@ describe('PresetEditorDialog', () => {
     await renderEditor({ seeds: undefined });
 
     expect(screen.getByText('Loading agents...')).toBeInTheDocument();
+    expect(screen.getByTestId('preset-editor-dialog').className).toContain('h-[min(82dvh,40rem)]');
     expect(submitBtn()).toBeDisabled();
     expect(screen.getByTestId('preset-save-cancel')).toBeEnabled();
   });
