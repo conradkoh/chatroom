@@ -275,7 +275,7 @@ export function CodeSketchEditor({
             >
               <ArrowLeft size={12} aria-hidden /> Back to drafts
             </button>
-            <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex min-w-0 relative flex-1 flex-col">
               <InlineEditableTitle
                 value={sketchName}
                 editedValue={editedName}
@@ -300,13 +300,11 @@ export function CodeSketchEditor({
               {nameError ? (
                 <span
                   role="alert"
-                  className="min-h-4 text-[11px] leading-4 text-chatroom-status-error"
+                  className="absolute left-0 top-full z-10 w-full pointer-events-none bg-chatroom-bg-primary px-1 py-0.5 text-[11px] leading-4 text-chatroom-status-error"
                 >
                   {nameError}
                 </span>
-              ) : (
-                <span aria-hidden="true" className="min-h-4" />
-              )}
+              ) : null}
             </div>
             {!isEditingName ? (
               <span className="shrink-0 text-xs text-chatroom-text-muted">{saveLabel}</span>
