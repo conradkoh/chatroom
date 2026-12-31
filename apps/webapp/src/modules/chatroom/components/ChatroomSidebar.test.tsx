@@ -218,11 +218,20 @@ const renderSidebar = (chatrooms: ChatroomWithStatus[], activeChatroomId = chatr
     isLoading: false,
     ephemeralChildrenByParentId: new Map(),
   });
-  return render(
+  const result = render(
     <PrivacyModeProvider>
       <ChatroomSidebar activeChatroomId={activeChatroomId} />
     </PrivacyModeProvider>
   );
+  // Keep the provider mounted on rerender. Dropping it remounts the sidebar
+  // and resets its state, which hides highlight bugs.
+  const rerenderWithActive = (nextActiveChatroomId: string | undefined) =>
+    result.rerender(
+      <PrivacyModeProvider>
+        <ChatroomSidebar activeChatroomId={nextActiveChatroomId} />
+      </PrivacyModeProvider>
+    );
+  return { ...result, rerenderWithActive };
 };
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -436,7 +445,7 @@ describe('ChatroomSidebar', () => {
       makeChatroom({ _id: 'chr-1', name: 'First Chat' }),
       makeChatroom({ _id: 'chr-2', name: 'Second Chat' }),
     ];
-    const { rerender } = renderSidebar(chatrooms, 'chr-1');
+    const { rerenderWithActive } = renderSidebar(chatrooms, 'chr-1');
 
     const firstRow = screen.getByText('First Chat').closest('[role="button"]');
     const secondRow = screen.getByText('Second Chat').closest('[role="button"]');
@@ -454,11 +463,7 @@ describe('ChatroomSidebar', () => {
     expect(firstRow).not.toHaveClass('bg-chatroom-bg-hover');
 
     // The route commits the new active id: the clicked row stays active.
-    rerender(
-      <PrivacyModeProvider>
-        <ChatroomSidebar activeChatroomId="chr-2" />
-      </PrivacyModeProvider>
-    );
+    rerenderWithActive('chr-2');
 
     expect(screen.getByText('Second Chat').closest('[role="button"]')).toHaveClass(
       'bg-chatroom-bg-hover',
@@ -475,15 +480,11 @@ describe('ChatroomSidebar', () => {
       makeChatroom({ _id: 'chr-2', name: 'Second Chat' }),
       makeChatroom({ _id: 'chr-3', name: 'Third Chat' }),
     ];
-    const { rerender } = renderSidebar(chatrooms, 'chr-1');
+    const { rerenderWithActive } = renderSidebar(chatrooms, 'chr-1');
 
     fireEvent.click(screen.getByText('Second Chat').closest('[role="button"]')!);
 
-    rerender(
-      <PrivacyModeProvider>
-        <ChatroomSidebar activeChatroomId="chr-3" />
-      </PrivacyModeProvider>
-    );
+    rerenderWithActive('chr-3');
 
     expect(screen.getByText('Third Chat').closest('[role="button"]')).toHaveClass(
       'bg-chatroom-bg-hover',
@@ -500,15 +501,14 @@ describe('ChatroomSidebar', () => {
       makeChatroom({ _id: 'chr-2', name: 'Second Chat' }),
       makeChatroom({ _id: 'chr-3', name: 'Third Chat' }),
     ];
-    const { rerender } = renderSidebar(chatrooms, 'chr-1');
-    const rerenderWithActive = (activeChatroomId: string) =>
-      rerender(
-        <PrivacyModeProvider>
-          <ChatroomSidebar activeChatroomId={activeChatroomId} />
-        </PrivacyModeProvider>
-      );
+    const { rerenderWithActive } = renderSidebar(chatrooms, 'chr-1');
 
     fireEvent.click(screen.getByText('Second Chat').closest('[role="button"]')!);
+    // The click must set the pending highlight before navigation starts.
+    expect(screen.getByText('Second Chat').closest('[role="button"]')).toHaveClass(
+      'bg-chatroom-bg-hover',
+      'border-l-chatroom-accent'
+    );
 
     // The route commits the clicked chatroom, then the user views another
     // chatroom, then navigates back to the click-time chatroom.
