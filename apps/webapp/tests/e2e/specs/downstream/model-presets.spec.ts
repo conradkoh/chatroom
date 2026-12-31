@@ -97,7 +97,11 @@ test.describe('Model presets', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(page.getByTestId('preset-apply-dialog')).toBeHidden();
 
     // Update from current opens the editor in edit mode and clears the marker on save.
+    // The single preset in this room is active, so it carries the blue save icon.
     await presetTrigger(page).click();
+    await expect(
+      page.getByTestId(`preset-update-from-current-${PRESET_NAME}`).locator('svg.lucide-save')
+    ).toBeVisible();
     await page.getByTestId(`preset-update-from-current-${PRESET_NAME}`).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Edit preset' })).toBeVisible();
