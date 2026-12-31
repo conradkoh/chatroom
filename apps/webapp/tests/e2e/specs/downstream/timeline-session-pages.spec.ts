@@ -106,116 +106,113 @@ async function seedLongPage(page: Page): Promise<Id<'chatroom_rooms'>> {
 test.describe('timeline session pages', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
   test.describe.configure({ timeout: 120_000 });
 
-  test('walks the latest session, the first session and the pre-session page', async ({
-    authenticatedPage: page,
-  }) => {
-    const chatroomId = await seedThreePages(page);
+  for (const viewport of VIEWPORTS) {
+    test(`walks the latest session, the first session and the pre-session page at ${viewport.width}px`, async ({
+      authenticatedPage: page,
+    }) => {
+      const chatroomId = await seedThreePages(page);
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await openChatroom(page, chatroomId);
 
-    for (const viewport of VIEWPORTS) {
-      await test.step(`${viewport.width}px`, async () => {
-        await page.setViewportSize({ width: viewport.width, height: viewport.height });
-        await openChatroom(page, chatroomId);
+      const navigator = page.getByTestId('conversation-page-navigator');
+      const band = page.getByTestId('conversation-page-label');
+      const list = page.getByTestId('conversation-message-list');
+      const prevButton = page.getByRole('button', { name: PREV_NAME, exact: true });
+      const jumpButton = page.getByRole('button', { name: JUMP_NAME, exact: true });
+      const nextButton = page.getByRole('button', { name: NEXT_NAME, exact: true });
+      const firstRow = list.locator('[data-message-id]').first();
+      const lastRow = list.locator('[data-message-id]').last();
+      const firstUserRow = list.locator('[data-testid="timeline-user-message"]').first();
+      const userRows = list.locator('[data-testid="timeline-user-message"]');
 
-        const navigator = page.getByTestId('conversation-page-navigator');
-        const band = page.getByTestId('conversation-page-label');
-        const list = page.getByTestId('conversation-message-list');
-        const prevButton = page.getByRole('button', { name: PREV_NAME, exact: true });
-        const jumpButton = page.getByRole('button', { name: JUMP_NAME, exact: true });
-        const nextButton = page.getByRole('button', { name: NEXT_NAME, exact: true });
-        const firstRow = list.locator('[data-message-id]').first();
-        const lastRow = list.locator('[data-message-id]').last();
-        const firstUserRow = list.locator('[data-testid="timeline-user-message"]').first();
-        const userRows = list.locator('[data-testid="timeline-user-message"]');
+      const expectNavigatorHeight = async (expected: number) => {
+        const box = await navigator.boundingBox();
+        expect(box).not.toBeNull();
+        expect(Math.abs(box!.height - expected)).toBeLessThanOrEqual(1);
+      };
 
-        const expectNavigatorHeight = async (expected: number) => {
-          const box = await navigator.boundingBox();
-          expect(box).not.toBeNull();
-          expect(Math.abs(box!.height - expected)).toBeLessThanOrEqual(1);
-        };
+      const expectBandDoesNotWrap = async () => {
+        const bandFits = await band.evaluate(
+          (element) => element.scrollHeight <= element.clientHeight + 0.5
+        );
+        expect(bandFits).toBe(true);
+        const label = band.locator('span').first();
+        const labelFits = await label.evaluate(
+          (element) => element.scrollHeight <= element.clientHeight + 0.5
+        );
+        expect(labelFits).toBe(true);
+      };
 
-        const expectBandDoesNotWrap = async () => {
-          const bandFits = await band.evaluate(
-            (element) => element.scrollHeight <= element.clientHeight + 0.5
-          );
-          expect(bandFits).toBe(true);
-          const label = band.locator('span').first();
-          const labelFits = await label.evaluate(
-            (element) => element.scrollHeight <= element.clientHeight + 0.5
-          );
-          expect(labelFits).toBe(true);
-        };
+      // On open: the open latest session page is selected.
+      await expect(band).toHaveText('Session', { timeout: 15_000 });
+      await expect(firstUserRow).toContainText(SESSION_TWO_MESSAGE, { timeout: 15_000 });
+      await expect(firstRow.getByTestId('timeline-new-session-marker')).toBeVisible();
+      await expect(list.getByTestId('timeline-new-session-marker')).toHaveCount(1);
+      await expect(userRows).toHaveCount(1);
+      await expect(prevButton).toBeEnabled();
+      await expect(jumpButton).toBeDisabled();
+      await expect(nextButton).toBeDisabled();
+      await expect(page.getByLabel('Previous user message')).toHaveCount(0);
+      await expect(page.getByLabel('Next user message')).toHaveCount(0);
+      await expect(lastRow).toContainText(SESSION_TWO_MESSAGE);
+      await expectBottomAnchor(page);
+      await expectNavigatorHeight(viewport.navigatorHeight);
+      await expectBandDoesNotWrap();
 
-        // On open: the open latest session page is selected.
-        await expect(band).toHaveText('Session', { timeout: 15_000 });
-        await expect(firstUserRow).toContainText(SESSION_TWO_MESSAGE, { timeout: 15_000 });
-        await expect(firstRow.getByTestId('timeline-new-session-marker')).toBeVisible();
-        await expect(list.getByTestId('timeline-new-session-marker')).toHaveCount(1);
-        await expect(userRows).toHaveCount(1);
-        await expect(prevButton).toBeEnabled();
-        await expect(jumpButton).toBeDisabled();
-        await expect(nextButton).toBeDisabled();
-        await expect(page.getByLabel('Previous user message')).toHaveCount(0);
-        await expect(page.getByLabel('Next user message')).toHaveCount(0);
-        await expect(lastRow).toContainText(SESSION_TWO_MESSAGE);
-        await expectBottomAnchor(page);
-        await expectNavigatorHeight(viewport.navigatorHeight);
-        await expectBandDoesNotWrap();
+      // Previous: the first session page holds its whole session, including its marker.
+      await prevButton.click();
+      await expect(band).toHaveText('Session');
+      await expect(firstUserRow).toContainText(SESSION_ONE_MESSAGE, { timeout: 15_000 });
+      await expect(firstRow.getByTestId('timeline-new-session-marker')).toBeVisible();
+      await expect(list.getByTestId('timeline-new-session-marker')).toHaveCount(1);
+      await expect(userRows).toHaveCount(SESSION_ONE_FILLER_COUNT + 1);
+      await expect(list.getByText(SESSION_TWO_MESSAGE)).toHaveCount(0);
+      await expect(lastRow).toContainText(SESSION_ONE_LAST_MESSAGE);
+      await expectBottomAnchor(page);
+      await expect
+        .poll(() => list.evaluate((element) => element.scrollHeight))
+        .toBeGreaterThan(640);
 
-        // Previous: the first session page holds its whole session, including its marker.
-        await prevButton.click();
-        await expect(band).toHaveText('Session');
-        await expect(firstUserRow).toContainText(SESSION_ONE_MESSAGE, { timeout: 15_000 });
-        await expect(firstRow.getByTestId('timeline-new-session-marker')).toBeVisible();
-        await expect(list.getByTestId('timeline-new-session-marker')).toHaveCount(1);
-        await expect(userRows).toHaveCount(SESSION_ONE_FILLER_COUNT + 1);
-        await expect(list.getByText(SESSION_TWO_MESSAGE)).toHaveCount(0);
-        await expect(lastRow).toContainText(SESSION_ONE_LAST_MESSAGE);
-        await expectBottomAnchor(page);
-        await expect
-          .poll(() => list.evaluate((element) => element.scrollHeight))
-          .toBeGreaterThan(640);
-
-        // Scroll the long session page to the top, then Previous to the pre-session page.
-        await list.evaluate((element) => {
-          element.scrollTop = 0;
-        });
-        await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(0);
-
-        await prevButton.click();
-        await expect(band).toHaveText('Before first session');
-        await expect(firstUserRow).toContainText(PRE_SESSION_MESSAGE, { timeout: 15_000 });
-        await expect(firstRow).toContainText(PRE_SESSION_MESSAGE);
-        await expect(lastRow).toContainText(PRE_SESSION_MESSAGE);
-        await expect(userRows).toHaveCount(1);
-        await expect(page.getByTestId('timeline-new-session-marker')).toHaveCount(0);
-        await expect(prevButton).toBeDisabled();
-        await expect(jumpButton).toBeEnabled();
-        await expect(nextButton).toBeEnabled();
-        await expectBottomAnchor(page);
-        await expectNavigatorHeight(viewport.navigatorHeight);
-        await expectBandDoesNotWrap();
-
-        // Next: back to the first session page, with its marker as the first row.
-        await nextButton.click();
-        await expect(band).toHaveText('Session');
-        await expect(firstUserRow).toContainText(SESSION_ONE_MESSAGE, { timeout: 15_000 });
-        await expect(firstRow.getByTestId('timeline-new-session-marker')).toBeVisible();
-        await expect(lastRow).toContainText(SESSION_ONE_LAST_MESSAGE);
-        await expectBottomAnchor(page);
-
-        // Jump to latest: the second session page is open and selected.
-        await jumpButton.click();
-        await expect(band).toHaveText('Session');
-        await expect(firstUserRow).toContainText(SESSION_TWO_MESSAGE, { timeout: 15_000 });
-        await expect(firstRow.getByTestId('timeline-new-session-marker')).toBeVisible();
-        await expect(lastRow).toContainText(SESSION_TWO_MESSAGE);
-        await expectBottomAnchor(page);
-        await expect(prevButton).toBeEnabled();
-        await expect(jumpButton).toBeDisabled();
-        await expect(nextButton).toBeDisabled();
+      // Scroll the long session page to the top, then Previous to the pre-session page.
+      await list.evaluate((element) => {
+        element.scrollTop = 0;
       });
-    }
-  });
+      await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(0);
+
+      await prevButton.click();
+      await expect(band).toHaveText('Before first session');
+      await expect(firstUserRow).toContainText(PRE_SESSION_MESSAGE, { timeout: 15_000 });
+      await expect(firstRow).toContainText(PRE_SESSION_MESSAGE);
+      await expect(lastRow).toContainText(PRE_SESSION_MESSAGE);
+      await expect(userRows).toHaveCount(1);
+      await expect(page.getByTestId('timeline-new-session-marker')).toHaveCount(0);
+      await expect(prevButton).toBeDisabled();
+      await expect(jumpButton).toBeEnabled();
+      await expect(nextButton).toBeEnabled();
+      await expectBottomAnchor(page);
+      await expectNavigatorHeight(viewport.navigatorHeight);
+      await expectBandDoesNotWrap();
+
+      // Next: back to the first session page, with its marker as the first row.
+      await nextButton.click();
+      await expect(band).toHaveText('Session');
+      await expect(firstUserRow).toContainText(SESSION_ONE_MESSAGE, { timeout: 15_000 });
+      await expect(firstRow.getByTestId('timeline-new-session-marker')).toBeVisible();
+      await expect(lastRow).toContainText(SESSION_ONE_LAST_MESSAGE);
+      await expectBottomAnchor(page);
+
+      // Jump to latest: the second session page is open and selected.
+      await jumpButton.click();
+      await expect(band).toHaveText('Session');
+      await expect(firstUserRow).toContainText(SESSION_TWO_MESSAGE, { timeout: 15_000 });
+      await expect(firstRow.getByTestId('timeline-new-session-marker')).toBeVisible();
+      await expect(lastRow).toContainText(SESSION_TWO_MESSAGE);
+      await expectBottomAnchor(page);
+      await expect(prevButton).toBeEnabled();
+      await expect(jumpButton).toBeDisabled();
+      await expect(nextButton).toBeDisabled();
+    });
+  }
 });
 
 test.describe(
