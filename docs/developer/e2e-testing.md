@@ -36,7 +36,7 @@ Filter by tag: `--grep @upstream`, `--grep @markdown`, etc.
 - `fixtures/downstream.fixture.ts` creates the anonymous session through `auth.loginAnon`, stores its id in browser storage, and opens `/app`. Each test still gets its own user, but it skips the login page.
 - `support/chatroom-seed.ts` shares `readSessionId`, `userSession`, `createChatroom`, `openChatroom`, `documentRows` and `documentRowByLabel` across downstream specs.
 - `support/signup-disabled.ts` classifies the `SIGNUP_DISABLED` rejection that the downstream fixture skips on.
-- A viewport or team-shape matrix runs as one `test()` with a `test.step` per case. Read-only steps may share one seeded room; a step that mutates chatroom state creates a fresh room. When the matrix cases stay separate tests, `mainFlowTag` selects one case for `@main`.
+- A short viewport or team-shape matrix may run as one `test()` with a `test.step` per case. A long-running matrix splits into one independent `test()` per matrix combination so cases spread across CI workers; each case seeds its own room where the loop previously shared one, and keeps the source test's tags. Read-only steps may share one seeded room; a step that mutates chatroom state creates a fresh room. When the matrix cases stay separate tests, `mainFlowTag` selects one case for `@main`.
 - CI runs four Playwright workers (`workers: process.env.CI ? 4 : undefined`). Keep tests independent, and keep `mode: 'serial'` only for a group that shares state.
 
 ## When E2E runs
