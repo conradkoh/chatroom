@@ -300,6 +300,21 @@ describe('AgentPanel model presets', () => {
     expect(mocks.mutation).toHaveBeenCalledWith(
       expect.objectContaining({ presetId: 'preset-deep' })
     );
+    // A successful apply clears `modified`, so the deviation button unmounts
+    // in the real panel. Focus must land on the picker trigger, not the
+    // unmounting button.
+    await waitFor(() => expect(screen.getByTestId('preset-trigger')).toHaveFocus());
+  });
+
+  it('returns focus to the deviation action when the deviation apply is cancelled', async () => {
+    mocks.list = listResult({ activePreset: { ...PRESET, modified: true } });
+    mocks.plan = PLAN;
+    render(<AgentPanel {...baseProps} />);
+
+    await userEvent.click(screen.getByTestId('preset-apply-active'));
+    await userEvent.click(await screen.findByTestId('preset-apply-cancel'));
+
+    await waitFor(() => expect(screen.getByTestId('preset-apply-active')).toHaveFocus());
   });
 
   it('seeds the update-from-current editor from the current configuration and the pencil from the preset', async () => {
