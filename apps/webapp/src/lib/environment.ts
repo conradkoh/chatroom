@@ -31,12 +31,12 @@ export function getAppTitle(baseTitle = 'Chatroom'): string {
 }
 
 /** Returns the chatroom daemon start command with env vars for this environment. */
-export function getDaemonStartCommand(): string {
+export function getDaemonStartCommand(ownerUserId: string): string {
   const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
   if (!convexUrl || convexUrl === PRODUCTION_CONVEX_URL) {
-    return 'chatroom machine daemon start';
+    return `chatroom machine daemon start --owner-user-id ${ownerUserId}`;
   }
-  return `CHATROOM_CONVEX_URL=${convexUrl} chatroom machine daemon start`;
+  return `CHATROOM_CONVEX_URL=${convexUrl} chatroom machine daemon start --owner-user-id ${ownerUserId}`;
 }
 
 const DEFAULT_LOCAL_MANAGER_PORT = 3847;
@@ -62,10 +62,10 @@ export function getLocalManagerUrl(): string | null {
  */
 // Exported for environment.test.ts. Components call getAuthLoginCommandForCurrentOrigin.
 // fallow-ignore-next-line unused-export
-export function getAuthLoginCommand(webUrl: string): string {
+export function getAuthLoginCommand(webUrl: string, ownerUserId: string): string {
   const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
   if (!convexUrl || convexUrl === PRODUCTION_CONVEX_URL) {
-    return 'chatroom auth login';
+    return `chatroom auth login --owner-user-id ${ownerUserId}`;
   }
   // Local environment — webUrl is required
   if (!webUrl) {
@@ -74,10 +74,13 @@ export function getAuthLoginCommand(webUrl: string): string {
         'Pass window.location.origin from a client component.'
     );
   }
-  return `CHATROOM_WEB_URL=${webUrl} \\\nCHATROOM_CONVEX_URL=${convexUrl} \\\nchatroom auth login`;
+  return `CHATROOM_WEB_URL=${webUrl} \\\nCHATROOM_CONVEX_URL=${convexUrl} \\\nchatroom auth login --owner-user-id ${ownerUserId}`;
 }
 
 /** The login command for the origin this page is served from. */
-export function getAuthLoginCommandForCurrentOrigin(): string {
-  return getAuthLoginCommand(typeof window !== 'undefined' ? window.location.origin : '');
+export function getAuthLoginCommandForCurrentOrigin(ownerUserId: string): string {
+  return getAuthLoginCommand(
+    typeof window !== 'undefined' ? window.location.origin : '',
+    ownerUserId
+  );
 }

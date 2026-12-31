@@ -7,6 +7,7 @@ import { SetupWorkspacePrerequisitesPanel } from './SetupWorkspacePrerequisitesP
 import type { AgentHarness, UserMachine } from '../../types/machine';
 
 import { getAuthLoginCommandForCurrentOrigin, getDaemonStartCommand } from '@/lib/environment';
+import { useCurrentUser } from '@/modules/auth/AuthProvider';
 
 export interface SetupMachineSectionProps {
   /** Machines to list. Any machine not in connectedMachineIds is listed but cannot be picked. */
@@ -42,16 +43,17 @@ export function SetupMachineSection({
   );
   // In offlineSelectable mode the prerequisites panel appears only when no machine is registered.
   const showPrerequisites = offlineSelectable ? machines.length === 0 : !hasConnectedMachine;
+  const user = useCurrentUser();
 
   return (
     <>
-      {showPrerequisites && (
+      {showPrerequisites && user !== undefined && (
         <SetupWorkspacePrerequisitesPanel
           daemonDone={false}
           harnessDone={detectedHarnesses.length > 0}
           detectedHarnesses={detectedHarnesses}
-          authLoginCommand={getAuthLoginCommandForCurrentOrigin()}
-          daemonStartCommand={getDaemonStartCommand()}
+          authLoginCommand={getAuthLoginCommandForCurrentOrigin(user._id)}
+          daemonStartCommand={getDaemonStartCommand(user._id)}
         />
       )}
 

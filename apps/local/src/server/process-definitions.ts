@@ -113,6 +113,11 @@ function buildWebappDefinition(
 }
 
 function buildDaemonDefinition(repoRoot: string, convexUrl: string, webappUrl: string) {
+  const ownerUserId = process.env.CHATROOM_OWNER_USER_ID;
+  const ownerFlag =
+    ownerUserId !== undefined && /^[A-Za-z0-9]+$/.test(ownerUserId)
+      ? ` --owner-user-id ${ownerUserId}`
+      : '';
   return {
     id: 'daemon' as const,
     name: 'Chatroom Daemon',
@@ -120,7 +125,7 @@ function buildDaemonDefinition(repoRoot: string, convexUrl: string, webappUrl: s
     command: 'sh',
     args: [
       '-c',
-      'pnpm exec chatroom machine daemon stop || true; pnpm turbo run build --filter=chatroom-cli --cache=local:r,remote:r && pnpm exec chatroom machine daemon start',
+      `pnpm exec chatroom machine daemon stop || true; pnpm turbo run build --filter=chatroom-cli --cache=local:r,remote:r && pnpm exec chatroom machine daemon start${ownerFlag}`,
     ],
     env: {
       CHATROOM_CONVEX_URL: convexUrl,

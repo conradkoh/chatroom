@@ -55,18 +55,22 @@ describe('getDaemonStartCommand', () => {
 
   it('returns bare command when NEXT_PUBLIC_CONVEX_URL is not set', () => {
     vi.stubEnv('NEXT_PUBLIC_CONVEX_URL', '');
-    expect(getDaemonStartCommand()).toBe('chatroom machine daemon start');
+    expect(getDaemonStartCommand('user-1')).toBe(
+      'chatroom machine daemon start --owner-user-id user-1'
+    );
   });
 
   it('returns bare command when NEXT_PUBLIC_CONVEX_URL is production', () => {
     vi.stubEnv('NEXT_PUBLIC_CONVEX_URL', PRODUCTION_CONVEX_URL);
-    expect(getDaemonStartCommand()).toBe('chatroom machine daemon start');
+    expect(getDaemonStartCommand('user-1')).toBe(
+      'chatroom machine daemon start --owner-user-id user-1'
+    );
   });
 
   it('returns prefixed command when NEXT_PUBLIC_CONVEX_URL is local', () => {
     vi.stubEnv('NEXT_PUBLIC_CONVEX_URL', LOCAL_CONVEX_URL);
-    expect(getDaemonStartCommand()).toBe(
-      `CHATROOM_CONVEX_URL=${LOCAL_CONVEX_URL} chatroom machine daemon start`
+    expect(getDaemonStartCommand('user-1')).toBe(
+      `CHATROOM_CONVEX_URL=${LOCAL_CONVEX_URL} chatroom machine daemon start --owner-user-id user-1`
     );
   });
 });
@@ -76,25 +80,27 @@ describe('getAuthLoginCommand', () => {
 
   it('returns bare command for production URL (webUrl ignored)', () => {
     vi.stubEnv('NEXT_PUBLIC_CONVEX_URL', PRODUCTION_CONVEX_URL);
-    expect(getAuthLoginCommand('https://chatroom.example.com')).toBe('chatroom auth login');
+    expect(getAuthLoginCommand('https://chatroom.example.com', 'user-1')).toBe(
+      'chatroom auth login --owner-user-id user-1'
+    );
   });
 
   it('returns prefixed command for local URL with webUrl', () => {
     vi.stubEnv('NEXT_PUBLIC_CONVEX_URL', LOCAL_CONVEX_URL);
-    const cmd = getAuthLoginCommand('http://localhost:4000');
+    const cmd = getAuthLoginCommand('http://localhost:4000', 'user-1');
     expect(cmd).toContain('CHATROOM_WEB_URL=http://localhost:4000');
     expect(cmd).toContain(`CHATROOM_CONVEX_URL=${LOCAL_CONVEX_URL}`);
-    expect(cmd).toContain('chatroom auth login');
+    expect(cmd).toContain('chatroom auth login --owner-user-id user-1');
   });
 
   it('throws when local environment and webUrl is empty', () => {
     vi.stubEnv('NEXT_PUBLIC_CONVEX_URL', LOCAL_CONVEX_URL);
-    expect(() => getAuthLoginCommand('')).toThrow('webUrl is required');
+    expect(() => getAuthLoginCommand('', 'user-1')).toThrow('webUrl is required');
   });
 
   it('returns bare command when NEXT_PUBLIC_CONVEX_URL is not set', () => {
     vi.stubEnv('NEXT_PUBLIC_CONVEX_URL', '');
-    expect(getAuthLoginCommand('')).toBe('chatroom auth login');
+    expect(getAuthLoginCommand('', 'user-1')).toBe('chatroom auth login --owner-user-id user-1');
   });
 });
 
