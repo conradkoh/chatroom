@@ -2,19 +2,26 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 
-import { CodeSketchFileTree } from './CodeSketchFileTree';
+import { CodeSketchFileTree, type CodeSketchFileTreeProps } from './CodeSketchFileTree';
 
-function renderTree() {
+function renderTree(
+  entries: { kind: 'folder' | 'file'; path: string; content?: string }[] = [
+    { kind: 'folder', path: 'src' },
+    { kind: 'file', path: 'src/a.ts', content: '' },
+    { kind: 'file', path: 'root.ts', content: '' },
+  ]
+) {
+  const onRename = vi.fn<CodeSketchFileTreeProps['onRename']>(() => null);
   const props = {
-    entries: [
-      { kind: 'folder' as const, path: 'src' },
-      { kind: 'file' as const, path: 'src/a.ts', content: '' },
-      { kind: 'file' as const, path: 'root.ts', content: '' },
-    ],
+    entries: entries.map((e) =>
+      e.kind === 'file'
+        ? { kind: 'file' as const, path: e.path, content: e.content ?? '' }
+        : { kind: 'folder' as const, path: e.path }
+    ),
     selectedPath: null,
     onSelect: vi.fn(() => null),
     onCreate: vi.fn(() => null),
-    onRename: vi.fn(() => null),
+    onRename,
     onDeleteRequest: vi.fn(() => null),
   };
   render(<CodeSketchFileTree {...props} />);
@@ -59,6 +66,75 @@ describe('CodeSketchFileTree desktop rows', () => {
     fireEvent.change(input, { target: { value: 'b.ts' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(props.onCreate).toHaveBeenCalledWith(null, 'file', 'b.ts');
+  });
+});
+
+describe('CodeSketchFileTree rename selection and layout', () => {
+  test('renaming a file selects only the stem with the caret after it', async () => {
+    renderTree([
+      { kind: 'folder', path: 'src' },
+      { kind: 'file', path: 'src/auth/login.ts', content: '' },
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Rename login.ts' }));
+    const input = screen.getByLabelText('Rename login.ts') as HTMLInputElement;
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe(5);
+  });
+
+  test('renaming a folder selects the full name', async () => {
+    renderTree();
+    fireEvent.click(screen.getByRole('button', { name: 'Rename src' }));
+    const input = screen.getByLabelText('Rename src') as HTMLInputElement;
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe(3);
+  });
+
+  test('duplicate rename error stays in a row that grows past the fixed height', () => {
+    const props = renderTree();
+    props.onRename.mockReturnValue('duplicate_name');
+    fireEvent.click(screen.getByRole('button', { name: 'Rename root.ts' }));
+    const input = screen.getByLabelText('Rename root.ts');
+    fireEvent.change(input, { target: { value: 'src' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    const row = document.querySelector('[data-codesketch-tree-row="root.ts"]');
+    if (!row) throw new Error('row missing');
+    expect(row.textContent).toContain('A file or folder with this name already exists here.');
+    const tokens = (row.className as string).split(/\s+/);
+    expect(tokens).toContain('min-h-10');
+    expect(tokens).not.toContain('h-10');
+  });
+
+  test('Escape then blur commits nothing', () => {
+    const props = renderTree();
+    fireEvent.click(screen.getByRole('button', { name: 'Rename root.ts' }));
+    const input = screen.getByLabelText('Rename root.ts');
+    fireEvent.change(input, { target: { value: 'changed.ts' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    fireEvent.blur(input);
+    expect(props.onRename).not.toHaveBeenCalled();
+  });
+
+  test('create inside a folder renders at child depth after the folder row', () => {
+    renderTree();
+    fireEvent.click(screen.getByRole('button', { name: 'New file in src' }));
+    const input = screen.getByLabelText('New file name');
+    const folderRow = document.querySelector('[data-codesketch-tree-row="src"]');
+    if (!folderRow) throw new Error('folder row missing');
+    expect(
+      folderRow.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    const createRow = document.querySelector('[data-codesketch-create-row]');
+    if (!createRow) throw new Error('create row missing');
+    expect((createRow as HTMLElement).style.paddingLeft).toBe('24px');
+    expect((folderRow as HTMLElement).style.paddingLeft).toBe('8px');
+  });
+
+  test('desktop folder create action shares the hover visibility rule', () => {
+    renderTree();
+    const button = screen.getByRole('button', { name: 'New file in src' });
+    const group = button.closest('span');
+    expect(group?.className).toContain('lg:opacity-0');
+    expect(group?.className).toContain('lg:group-hover:opacity-100');
   });
 });
 
