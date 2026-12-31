@@ -2168,6 +2168,29 @@ describe('createEphemeralChatroom preset selection inheritance', () => {
     expect(await selectionsFor(child.chatroomId)).toHaveLength(0);
     expect(await selectionsFor(parentId)).toHaveLength(1);
   });
+
+  test('archiving the child removes its copied selection row and keeps the room', async () => {
+    const session = await owner('inherit-preset-archive');
+    const { parentId, machineId } = await seedEligibleParent(session, 'inherit-preset-archive');
+    await assignTeam(parentId, session.userId, 'duo@1');
+    const presetId = await seedPreset(session, machineId, 'Deep work');
+    await setSelection(parentId, session.userId, presetId);
+    const child = await createChild(session, parentId, 'preset-key');
+    expect(await selectionsFor(child.chatroomId)).toHaveLength(1);
+
+    const result = await t.mutation(api.chatrooms.archive, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+
+    expect(result).toMatchObject({ success: true });
+    expect(await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId))).toMatchObject({
+      status: 'completed',
+    });
+    expect(await setupFor(child.chatroomId)).toBeNull();
+    expect(await selectionsFor(child.chatroomId)).toHaveLength(0);
+    expect(await selectionsFor(parentId)).toHaveLength(1);
+  });
 });
 
 // ─── Phase, claim target and workspace categories ───────────────────────────
