@@ -7,6 +7,7 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 
 import { getSessionId, isAuthenticated, getAuthFilePath, getOtherSessionUrls } from './storage.js';
 import { api } from '../../api.js';
+import { AUTH_LOGIN_HINT } from '../../utils/cli-command-formatting.js';
 import { isNetworkError, formatConnectivityError } from '../../utils/error-formatting.js';
 import { getConvexClient, getConvexUrl } from '../convex/client.js';
 
@@ -63,7 +64,7 @@ async function checkLocalAuth(): Promise<SessionId> {
       console.error(`   CHATROOM_CONVEX_URL=${otherUrls[0]} chatroom <command>`);
       console.error(`\n   Or to authenticate for the current environment:`);
     }
-    console.error(`   $ chatroom auth login\n`);
+    console.error(`   $ ${AUTH_LOGIN_HINT}\n`);
     process.exit(1);
   }
 
@@ -71,7 +72,7 @@ async function checkLocalAuth(): Promise<SessionId> {
   if (!sessionId) {
     console.error(`\n❌ Error: Invalid auth file`);
     console.error(`   Path: ${getAuthFilePath()}`);
-    console.error(`\n   Please re-authenticate:\n   $ chatroom auth login\n`);
+    console.error(`\n   Please re-authenticate:\n   $ ${AUTH_LOGIN_HINT}\n`);
     process.exit(1);
   }
   return sessionId;
@@ -86,7 +87,7 @@ async function validateSessionWithBackend(
 
   if (!validation.valid) {
     console.error(`\n❌ Error: Session invalid - ${validation.reason}`);
-    console.error(`\n   Please re-authenticate:\n   $ chatroom auth login\n`);
+    console.error(`\n   Please re-authenticate:\n   $ ${AUTH_LOGIN_HINT}\n`);
     process.exit(1);
   }
 
@@ -98,7 +99,7 @@ function failNonNetworkError(error: unknown): never {
   const err = error as Error;
   console.error(`\n❌ Error: Could not validate session`);
   console.error(`   ${err.message}`);
-  console.error(`\n   Please re-authenticate:\n   $ chatroom auth login\n`);
+  console.error(`\n   Please re-authenticate:\n   $ ${AUTH_LOGIN_HINT}\n`);
   process.exit(1);
 }
 

@@ -83,6 +83,11 @@ vi.mock('convex-helpers/react/sessions', () => ({
   useSessionPaginatedQuery: () => undefined,
 }));
 
+vi.mock('@/modules/auth/AuthProvider', () => ({
+  useCurrentUser: () => ({ _id: 'user-1' }),
+  useAuthState: () => undefined,
+}));
+
 vi.mock('next/navigation', () => ({
   usePathname: () => '/app/machines',
 }));
@@ -166,7 +171,9 @@ describe('MachinesPage', () => {
     expect(screen.getByTestId('machines-empty-body').textContent).toBe(
       'Start the chatroom daemon on a host to register it here.'
     );
-    expect(screen.getByTestId('machines-empty-command').textContent).toBe(getDaemonStartCommand());
+    expect(screen.getByTestId('machines-empty-command').textContent).toBe(
+      getDaemonStartCommand('user-1')
+    );
     expect(within(empty).getByTitle('Copy Copy')).toBeDefined();
     expect(screen.getByTestId('machines-empty-import-hint')).toBeDefined();
   });

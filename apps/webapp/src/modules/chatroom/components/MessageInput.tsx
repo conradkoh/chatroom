@@ -9,6 +9,7 @@ import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from
 
 import {
   AttachedBacklogItemChip,
+  AttachedCodeSketchChip,
   AttachedMessageChip,
   AttachedSnippetChip,
   AttachedTaskChip,
@@ -20,9 +21,11 @@ import {
   useBacklogAttachments,
   useMessageAttachments,
   useSnippetAttachments,
+  useCodeSketchAttachments,
   useTaskAttachments,
 } from '../attachments';
 import { AttachmentSourcePicker } from './composer/AttachmentSourcePicker';
+import { CodeSketchDialog } from './composer/codesketch/CodeSketchDialog';
 import { SketchDialog } from './composer/SketchDialog';
 import { FileReferenceAutocomplete } from './FileReferenceAutocomplete';
 import type { FileEntry } from './FileSelector/useFileSelector';
@@ -195,6 +198,7 @@ interface SendFlowArgs {
   startInNewSession: boolean;
   setStartInNewSession: (value: boolean) => void;
   snippetAttachments: { id: string; fileSource: string; selectedContent: string }[];
+  codeSketchAttachments?: { id: string }[] | undefined;
   attachedTasks: { id: string }[];
   attachedBacklogItems: { id: string }[];
   attachedMessages: { id: string }[];
@@ -209,6 +213,7 @@ interface SendFlowArgs {
 }
 
 async function runSendFlow({
+  codeSketchAttachments = [],
   text,
   sending,
   chatroomId,
@@ -245,6 +250,9 @@ async function runSendFlow({
       taskEnvelope,
       type: 'message',
       ...(snippets.length > 0 && { attachedSnippets: snippets }),
+      ...(codeSketchAttachments.length > 0 && {
+        attachedCodeSketchDraftIds: codeSketchAttachments.map((s) => s.id),
+      }),
       ...(attachedTasks.length > 0 && { attachedTaskIds: attachedTasks.map((task) => task.id) }),
       ...(attachedBacklogItems.length > 0 && {
         attachedBacklogItemIds: attachedBacklogItems.map((item) => item.id),
@@ -264,7 +272,8 @@ async function runSendFlow({
       attachedTasks.length ||
       attachedBacklogItems.length ||
       attachedMessages.length ||
-      snippetAttachments.length
+      snippetAttachments.length ||
+      codeSketchAttachments.length
     )
       clearAll();
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
@@ -305,6 +314,7 @@ export function MessageInput({
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [sketchOpen, setSketchOpen] = useState(false);
+  const [codeSketchOpen, setCodeSketchOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const formContainerRef = useRef<HTMLDivElement>(null);
   const snippetRefsRef = useRef<string[]>([]);
@@ -317,12 +327,22 @@ export function MessageInput({
   // Prefill from explorer Cmd+I selection
   const { add, remove, clearAll } = useAttachments();
   const snippetAttachments = useSnippetAttachments();
+  const codeSketchAttachments = useCodeSketchAttachments();
 
+  // Focus the composer on mount so opening a chatroom lands ready to type,
+  // whichever path opened it (sidebar, listing, Cmd+K, ephemeral navigation).
+  // Only Cmd+K and run-in-chatroom request pending focus; the other paths set
+  // no flag, so mount focus must not depend on it. Drain the flag anyway so a
+  // request cannot leak to a later mount. Skip touch devices so opening a
+  // chatroom never pops the mobile keyboard.
   useLayoutEffect(() => {
-    if (takePendingComposerFocus()) {
+    takePendingComposerFocus();
+    // Focus only when the device is known to have a fine pointer. An unknown
+    // device (`undefined`) must not pop a keyboard or steal focus.
+    if (isTouchDevice === false) {
       textareaRef.current?.focus();
     }
-  }, []);
+  }, [isTouchDevice]);
 
   useEffect(() => {
     snippetRefsRef.current = snippetAttachments.map((s) => s.id);
@@ -478,6 +498,7 @@ export function MessageInput({
         startInNewSession,
         setStartInNewSession,
         snippetAttachments,
+        codeSketchAttachments,
         attachedTasks,
         attachedBacklogItems,
         attachedMessages,
@@ -499,6 +520,7 @@ export function MessageInput({
       attachedBacklogItems,
       attachedMessages,
       snippetAttachments,
+      codeSketchAttachments,
       clearAll,
       draftKey,
       onMessageSent,
@@ -537,7 +559,8 @@ export function MessageInput({
     attachedTasks.length > 0 ||
     attachedBacklogItems.length > 0 ||
     attachedMessages.length > 0 ||
-    snippetAttachments.length > 0;
+    snippetAttachments.length > 0 ||
+    codeSketchAttachments.length > 0;
 
   const handleRemoveSnippet = useCallback(
     (reference: string) => {
@@ -707,6 +730,17 @@ export function MessageInput({
               onRemove={() => handleRemoveSnippet(s.id)}
             />
           ))}
+          {codeSketchAttachments.map((s) => (
+            <AttachedCodeSketchChip
+              key={s.id}
+              mode="editable"
+              draftId={s.id}
+              name={s.name}
+              fileCount={s.fileCount}
+              contentChars={s.contentChars}
+              onRemove={() => remove('codesketch', s.id)}
+            />
+          ))}
         </div>
       )}
 
@@ -743,6 +777,7 @@ export function MessageInput({
           disabled={sending}
           onPickFile={handleAttachClick}
           onPickSketch={() => setSketchOpen(true)}
+          onPickCodeSketch={() => setCodeSketchOpen(true)}
           trigger={
             <ComposerAccessoryButton
               aria-label="Add attachment"
@@ -756,6 +791,11 @@ export function MessageInput({
           open={sketchOpen}
           onOpenChange={setSketchOpen}
           onSave={(file) => attachFiles([file])}
+        />
+        <CodeSketchDialog
+          open={codeSketchOpen}
+          onOpenChange={setCodeSketchOpen}
+          onAttach={(d) => add({ type: 'codesketch', ...d })}
         />
       </div>
 

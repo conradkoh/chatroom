@@ -125,7 +125,15 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
   const showValidation = touched && !validation.ok;
 
   const remoteRows = rows.filter((row) => row.agentType === 'remote');
-  const incompleteRows = remoteRows.filter((row) => !row.agentHarness || !row.model);
+  const isComplete = (row: PresetEditorSeedRow) => row.agentHarness !== '' && row.model !== '';
+  const completeRows = remoteRows.filter(isComplete);
+  // A permanent row must be complete. An optional row blocks only when partial.
+  const blockingRows = remoteRows.filter((row) => {
+    if (isComplete(row)) return false;
+    const isPartial = (row.agentHarness !== '') !== (row.model !== '');
+    return isPartial || !row.optional;
+  });
+  const blockingRoleList = blockingRows.map((row) => row.role).join(', ');
   const isLoading = props.seeds === undefined && props.loadError === null;
   const canSubmit =
     validation.ok &&
@@ -133,8 +141,8 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
     !saving &&
     !props.loadError &&
     (props.seeds?.length ?? 0) > 0 &&
-    remoteRows.length > 0 &&
-    incompleteRows.length === 0;
+    completeRows.length > 0 &&
+    blockingRows.length === 0;
 
   const isDirty =
     name !== initialName ||
@@ -184,7 +192,7 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
     setSaving(true);
     setActionError(null);
     try {
-      const entries = remoteRows.map((row) => ({
+      const entries = completeRows.map((row) => ({
         role: row.role,
         agentHarness: row.agentHarness,
         model: row.model,
@@ -212,21 +220,22 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
     }
   };
 
+  // Each control gets its own full-width line so long model labels stay readable.
   // fallow-ignore-next-line complexity
   const renderRow = (row: PresetEditorSeedRow) => (
     <div
       key={row.role}
       data-testid={`preset-editor-row-${row.role}`}
-      className="flex flex-col gap-2 sm:grid sm:grid-cols-[9rem_minmax(0,1fr)_minmax(0,1fr)] sm:items-start"
+      className="flex flex-col gap-2"
     >
-      <span className="text-xs font-bold text-chatroom-text-primary sm:pt-1.5">{row.role}</span>
+      <span className="text-xs font-bold text-chatroom-text-primary">{row.role}</span>
       {row.agentType === 'custom' ? (
-        <div className="border border-chatroom-border bg-chatroom-bg-tertiary px-2 py-2 text-[10px] text-chatroom-text-muted opacity-50 sm:col-span-2">
+        <div className="border border-chatroom-border bg-chatroom-bg-tertiary px-2 py-2 text-[10px] text-chatroom-text-muted opacity-50">
           Custom agent — not included in presets
         </div>
       ) : (
         <>
-          <div className="min-w-0">
+          <div data-testid="preset-editor-row-harness" className="min-w-0 w-full">
             <HarnessHarnessSelect
               harnesses={[...props.harnesses]}
               value={row.agentHarness}
@@ -234,7 +243,7 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
               disabled={saving}
             />
           </div>
-          <div className="min-w-0">
+          <div data-testid="preset-editor-row-model" className="min-w-0 w-full">
             <ModelPickerField
               machineId={props.machineId}
               harness={row.agentHarness || null}
@@ -256,8 +265,8 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
       <span className="block text-[10px] font-bold uppercase tracking-wider text-chatroom-text-secondary">
         Apply to team
       </span>
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-col gap-2">
+        <div data-testid="preset-editor-broad-harness" className="min-w-0 w-full">
           <HarnessHarnessSelect
             harnesses={[...props.harnesses]}
             value={broadHarness}
@@ -269,38 +278,40 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
             disabled={saving}
           />
         </div>
-        <div className="min-w-0 flex-1">
-          <ModelPickerField
-            machineId={props.machineId}
-            harness={broadHarness || null}
-            availableModels={[...(props.modelsByHarness[broadHarness] ?? [])]}
-            value={broadModel}
-            onValueChange={(model) => {
-              setAppliedStatus(null);
-              setBroadModel(model);
-            }}
-            isLoading={props.modelsLoading}
-            disabled={saving || !broadHarness}
-            triggerVariant="chatroom"
-          />
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div data-testid="preset-editor-broad-model" className="min-w-0 flex-1">
+            <ModelPickerField
+              machineId={props.machineId}
+              harness={broadHarness || null}
+              availableModels={[...(props.modelsByHarness[broadHarness] ?? [])]}
+              value={broadModel}
+              onValueChange={(model) => {
+                setAppliedStatus(null);
+                setBroadModel(model);
+              }}
+              isLoading={props.modelsLoading}
+              disabled={saving || !broadHarness}
+              triggerVariant="chatroom"
+            />
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={applyToTeam}
+            disabled={
+              saving ||
+              !broadHarness ||
+              !broadModel ||
+              props.seeds === undefined ||
+              props.seeds.length === 0 ||
+              remoteRows.length === 0
+            }
+            data-testid="preset-editor-apply-team"
+            className="shrink-0"
+          >
+            Apply to team
+          </Button>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={applyToTeam}
-          disabled={
-            saving ||
-            !broadHarness ||
-            !broadModel ||
-            props.seeds === undefined ||
-            props.seeds.length === 0 ||
-            remoteRows.length === 0
-          }
-          data-testid="preset-editor-apply-team"
-          className="shrink-0 sm:self-center"
-        >
-          Apply to team
-        </Button>
       </div>
       {appliedStatus ? (
         <p
@@ -335,7 +346,7 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
             setConfirmingDiscard(true);
           }
         }}
-        className="flex flex-col min-h-0 max-h-[calc(100dvh-2rem)] sm:max-w-2xl sm:max-h-[calc(100dvh-4rem)]"
+        className="flex h-[min(82dvh,40rem)] flex-col min-h-0 max-h-[calc(100dvh-2rem)] sm:max-w-4xl sm:max-h-[calc(100dvh-4rem)]"
       >
         <DialogHeader className="shrink-0">
           <DialogTitle>{props.mode === 'edit' ? 'Edit preset' : 'Create preset'}</DialogTitle>
@@ -451,13 +462,12 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
                   Agents
                 </span>
                 {rows.map(renderRow)}
-                {incompleteRows.length > 0 ? (
+                {blockingRows.length > 0 ? (
                   <p
                     data-testid="preset-editor-incomplete-hint"
                     className="text-[10px] leading-4 text-chatroom-status-warning"
                   >
-                    Select a harness and model for:{' '}
-                    {incompleteRows.map((row) => row.role).join(', ')}.
+                    Select a harness and model for: {blockingRoleList}.
                   </p>
                 ) : null}
               </div>

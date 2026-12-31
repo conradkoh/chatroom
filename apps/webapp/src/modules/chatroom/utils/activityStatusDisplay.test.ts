@@ -16,7 +16,7 @@ describe('activityStatusDisplay', () => {
     ],
     ['stuck', 'bg-chatroom-status-error', 'An agent with assigned work is offline or errored'],
     ['idle', 'bg-chatroom-text-muted', 'No agents online'],
-    ['completed', 'bg-chatroom-text-muted', 'Archived'],
+    ['completed', 'bg-chatroom-text-muted', 'Completed'],
   ] as const)(
     'maps %s status to consistent indicator and description',
     (status, colorToken, description) => {

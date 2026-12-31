@@ -31,15 +31,15 @@ export interface AgentModelPresetControlsProps {
 const SAVE_DISABLED_REASON = 'No agent on this workspace has a saved harness and model.';
 
 type PresetEditorState =
-  | { kind: 'create'; from: 'trigger' }
-  | { kind: 'edit'; preset: AgentModelPresetSummary; from: 'trigger' | 'shortcut' }
+  | { kind: 'create' }
+  | { kind: 'edit'; preset: AgentModelPresetSummary; seedFromCurrent: boolean }
   | null;
 
 /**
  * The preset row composite.
  *
- * Owns row 2, the save shortcut, the disabled-reason line, the inline summary
- * and all four dialogs. It is the only preset component `AgentPanel` imports.
+ * Owns row 2, the deviation apply action, the disabled-reason line, the inline
+ * summary and all four dialogs. It is the only preset component `AgentPanel` imports.
  */
 // fallow-ignore-next-line complexity
 export function AgentModelPresetControls({ disabled = false }: AgentModelPresetControlsProps) {
@@ -57,14 +57,21 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
     target,
     mode: editor?.kind ?? null,
     presetId: editor?.kind === 'edit' ? editor.preset.presetId : null,
+    // Update-from-current seeds from the live configuration; the pencil edits
+    // the stored preset.
+    seedFromCurrent: editor?.kind === 'edit' ? editor.seedFromCurrent : false,
   });
   const applyToMachine = useApplyToMachine(target);
 
   const triggerRef = useRef<HTMLButtonElement>(null);
   const applyTriggerRef = useRef<HTMLButtonElement>(null);
-  const saveShortcutRef = useRef<HTMLButtonElement>(null);
+  const applyActiveRef = useRef<HTMLButtonElement>(null);
   const [deletePreset, setDeletePreset] = useState<AgentModelPresetSummary | null>(null);
   const [applyPreset, setApplyPreset] = useState<AgentModelPresetSummary | null>(null);
+  // The apply dialog focus source. It outlives the dialog state because the
+  // closing render still reads it, so it resets on open and on success,
+  // never on close.
+  const [applyFromDeviation, setApplyFromDeviation] = useState(false);
   const [summary, setSummary] = useState<PresetApplySummaryModel | null>(null);
   const [applyDialogOpen, setApplyDialogOpen] = useState(false);
 
@@ -90,6 +97,7 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
   const workspaceLabel = activeWorkspace
     ? `${getWorkspaceDisplayHostname(activeWorkspace)}:${activeWorkspace.workingDir}`
     : '';
+  const activePreset = presets.activePreset;
 
   return (
     <>
@@ -105,9 +113,15 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
               canSave={canSave}
               saveDisabledReason={SAVE_DISABLED_REASON}
               disabled={disabled}
-              onSaveNew={() => setEditor({ kind: 'create', from: 'trigger' })}
-              onEdit={(preset) => setEditor({ kind: 'edit', preset, from: 'trigger' })}
-              onSelect={setApplyPreset}
+              onSaveNew={() => setEditor({ kind: 'create' })}
+              onEdit={(preset) => setEditor({ kind: 'edit', preset, seedFromCurrent: false })}
+              onUpdateFromCurrent={(preset) =>
+                setEditor({ kind: 'edit', preset, seedFromCurrent: true })
+              }
+              onSelect={(preset) => {
+                setApplyFromDeviation(false);
+                setApplyPreset(preset);
+              }}
               onRequestDelete={setDeletePreset}
             />
           </div>
@@ -117,27 +131,24 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
             onOpenDialog={() => setApplyDialogOpen(true)}
           />
         </div>
-        {presets.activePreset?.modified ? (
+        {activePreset?.modified ? (
           <button
-            ref={saveShortcutRef}
+            ref={applyActiveRef}
             type="button"
             onClick={() => {
-              if (presets.activePreset) {
-                setEditor({ kind: 'edit', preset: presets.activePreset, from: 'shortcut' });
-              }
+              setApplyFromDeviation(true);
+              setApplyPreset(activePreset);
             }}
-            disabled={!canSave || disabled}
+            disabled={disabled}
             title={
               disabled
                 ? 'Wait for the team switch to finish'
-                : canSave
-                  ? 'Save the current configuration to this preset'
-                  : SAVE_DISABLED_REASON
+                : 'Apply the active preset to this chatroom'
             }
-            data-testid="preset-save-changes"
-            className="h-[29px] shrink-0 border border-chatroom-status-warning/40 bg-chatroom-status-warning/10 px-2 text-[10px] font-bold uppercase tracking-wider text-chatroom-status-warning transition-colors enabled:hover:bg-chatroom-status-warning/20 disabled:cursor-not-allowed disabled:opacity-50"
+            data-testid="preset-apply-active"
+            className="h-[29px] shrink-0 border border-chatroom-accent bg-chatroom-accent px-2 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-on-accent transition-opacity enabled:hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Save changes
+            Apply preset
           </button>
         ) : null}
       </SidebarSection.Toolbar>
@@ -174,7 +185,7 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
         limits={presets.limits}
         presets={presets.presets}
         editingPresetId={editor?.kind === 'edit' ? editor.preset.presetId : null}
-        finalFocusRef={editor?.from === 'shortcut' ? saveShortcutRef : triggerRef}
+        finalFocusRef={triggerRef}
         onClose={() => setEditor(null)}
         onSubmit={(name, entries: readonly PresetEditorEntry[]) => {
           if (editor?.kind === 'edit') {
@@ -205,8 +216,13 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
         preset={applyPreset}
         target={target}
         onClose={() => setApplyPreset(null)}
-        onApplied={(name, slots) => setSummary({ name, slots })}
-        finalFocusRef={triggerRef}
+        onApplied={(name, slots) => {
+          setSummary({ name, slots });
+          // A successful deviation apply clears `modified`, so the deviation
+          // button unmounts. Return focus to the picker trigger instead.
+          setApplyFromDeviation(false);
+        }}
+        finalFocusRef={applyFromDeviation && activePreset?.modified ? applyActiveRef : triggerRef}
       />
 
       <ApplyToMachineDialog

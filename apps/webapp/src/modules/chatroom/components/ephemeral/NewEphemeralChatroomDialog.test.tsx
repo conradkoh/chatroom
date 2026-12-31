@@ -244,6 +244,18 @@ describe('NewEphemeralChatroomDialog', () => {
     );
   });
 
+  it('does not let the modal body flex column shrink the textarea wrapper', () => {
+    renderOpenDialog();
+
+    const textarea = getTextarea();
+    // The body is a scrollable flex column. A shrinkable wrapper is clipped
+    // below the textarea height once the textarea reaches its 160px cap, so
+    // wheel and touchpad scrolling over the clipped part never reach it.
+    expect(textarea.parentElement).toHaveClass('shrink-0');
+    expect(textarea.parentElement).toHaveClass('overflow-hidden');
+    expect(textarea).toHaveClass('overflow-y-auto');
+  });
+
   it('keeps tab focus inside the dialog', async () => {
     const user = userEvent.setup();
     renderOpenDialog();

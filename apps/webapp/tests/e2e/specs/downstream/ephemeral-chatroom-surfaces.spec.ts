@@ -850,7 +850,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
       await expect(identity).not.toHaveAttribute('aria-haspopup');
       await identity.focus();
       await page.keyboard.press('Shift+F10');
-      await expect(page.getByRole('menuitem', { name: 'Archive Chat' })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: 'Mark as Complete' })).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(identity).toBeFocused();
 
@@ -896,16 +896,16 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await page.getByRole('menuitem', { name: 'Mark as Read' }).click();
     await ready.click({ button: 'right' });
     await expect(page.getByRole('menuitem', { name: 'Mark as Unread' })).toBeVisible();
-    await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
+    await page.getByRole('menuitem', { name: 'Mark as Complete' }).click();
     await expect(
       page.getByText('The chatroom leaves the list. Its history stays readable at its direct link.')
     ).toBeVisible();
     await page.getByRole('button', { name: 'Cancel' }).click();
     await expect(ready).not.toHaveAttribute('data-archived', 'true');
     await ready.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
-    await page.getByRole('button', { name: 'Archive', exact: true }).click();
-    await expect(page.getByText('Archive this ephemeral chatroom?')).toHaveCount(0);
+    await page.getByRole('menuitem', { name: 'Mark as Complete' }).click();
+    await page.getByRole('button', { name: 'Mark as Complete', exact: true }).click();
+    await expect(page.getByText('Mark this ephemeral chatroom as complete?')).toHaveCount(0);
     const parentRow = group.locator('xpath=preceding-sibling::*[@role="button"][1]');
     await expect(parentRow).toBeFocused();
     await expectArchivedHidden(group, readyId, 5);
@@ -1702,11 +1702,11 @@ test.describe('ephemeral chatroom mobile listing', { tag: [TAG_DOWNSTREAM] }, ()
           await expectReadyControls(archiveTarget);
           await archiveTarget.getByRole('button', { name: 'Chatroom actions' }).click();
           await expect(page.getByRole('menuitem', { name: 'Mark as Unread' })).toBeVisible();
-          await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
-          await expect(page.getByText('Archive this ephemeral chatroom?')).toBeVisible();
+          await page.getByRole('menuitem', { name: 'Mark as Complete' }).click();
+          await expect(page.getByText('Mark this ephemeral chatroom as complete?')).toBeVisible();
           await expect(page.getByText('Its copied workspace is removed.')).toBeVisible();
-          await page.getByRole('button', { name: 'Archive', exact: true }).click();
-          await expect(page.getByText('Archive this ephemeral chatroom?')).toHaveCount(0);
+          await page.getByRole('button', { name: 'Mark as Complete', exact: true }).click();
+          await expect(page.getByText('Mark this ephemeral chatroom as complete?')).toHaveCount(0);
           await expect(reopened.sheet.getByRole('button', { name: 'Close' })).toBeFocused();
           await expectArchivedHidden(reopened.sheet, readyChatroomId!, 5);
           await expect(
@@ -1975,6 +1975,52 @@ test.describe('ephemeral chatroom /app listing', { tag: [TAG_DOWNSTREAM] }, () =
       }
     }
   );
+
+  test('marks a completed chatroom as current from the Complete tab at 268px', async ({
+    authenticatedPage: page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const room = await createChatroom(page);
+    const cell = page.locator(
+      `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.chatroomId}"]`
+    );
+
+    // Complete the chatroom through its card menu.
+    await page.goto('/app');
+    await expect(cell).toBeVisible({ timeout: 15_000 });
+    await cell.getByRole('button', { name: 'Chatroom actions' }).click();
+    await page.getByRole('menuitem', { name: 'Mark as Complete' }).click();
+    await expect(
+      page.getByText(
+        'This chat will be moved to the Completed tab. You can still view its history.'
+      )
+    ).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Mark as Complete', exact: true }).click();
+    await expect(cell).toHaveCount(0, { timeout: 15_000 });
+
+    // At 268px the completed card menu holds only Mark as Current, inside the viewport.
+    await page.setViewportSize({ width: 268, height: 1000 });
+    await page.getByRole('button', { name: 'Complete', exact: true }).click();
+    await expect(cell).toBeVisible({ timeout: 15_000 });
+    await cell.getByRole('button', { name: 'Chatroom actions' }).click();
+    const menu = page.getByRole('menu');
+    await expect(menu).toBeVisible();
+    await expect(page.getByRole('menuitem')).toHaveCount(1);
+    await expect(page.getByRole('menuitem', { name: 'Mark as Current' })).toBeVisible();
+    const menuBox = await menu.boundingBox();
+    expect(menuBox).not.toBeNull();
+    expect(menuBox!.x).toBeGreaterThanOrEqual(0);
+    expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(268);
+    await expectNoHorizontalScroll(page);
+
+    // Choosing it moves the chatroom back to the Current tab, with no dialog.
+    await page.getByRole('menuitem', { name: 'Mark as Current' }).click();
+    await expect(cell).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Current', exact: true }).click();
+    await expect(cell).toBeVisible({ timeout: 15_000 });
+    await expectNoHorizontalScroll(page);
+  });
 
   test(
     'opens preparing, starting and failed listing rows from card and table',
@@ -2329,13 +2375,13 @@ test.describe(
       await expect(cardGroup).toBeVisible({ timeout: 15_000 });
       await expect(cardGroup.getByTestId('ephemeral-child-row')).toHaveCount(1);
       await cardGroup.getByRole('button', { name: 'Chatroom actions' }).click();
-      await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
+      await page.getByRole('menuitem', { name: 'Mark as Complete' }).click();
       await expect(
         page.getByText(
           'The chatroom leaves the list. Its history stays readable at its direct link.'
         )
       ).toBeVisible();
-      await page.getByRole('button', { name: 'Archive', exact: true }).click();
+      await page.getByRole('button', { name: 'Mark as Complete', exact: true }).click();
       await expect(cardGroup).toHaveCount(0, { timeout: 15_000 });
       const parentCardButton = page.locator(
         `[data-testid="chatroom-card-cell"][data-chatroom-id="${room.chatroomId}"] [role="button"][data-chat-status]`
@@ -2351,8 +2397,8 @@ test.describe(
       await expect(tableGroup).toBeVisible({ timeout: 15_000 });
       await expect(tableGroup).toHaveAttribute('data-surface', 'table');
       await tableGroup.getByRole('button', { name: 'Chatroom actions' }).click();
-      await page.getByRole('menuitem', { name: 'Archive Chat' }).click();
-      await page.getByRole('button', { name: 'Archive', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Mark as Complete' }).click();
+      await page.getByRole('button', { name: 'Mark as Complete', exact: true }).click();
       await expect(tableGroup).toHaveCount(0, { timeout: 15_000 });
       await expect(page.locator('div[role="button"][aria-busy]')).toBeFocused();
       await expectNoHorizontalScroll(page);
@@ -2486,3 +2532,88 @@ test.describe('ephemeral chatroom listing breakpoint', { tag: [TAG_DOWNSTREAM, T
     await expect(page.getByTestId('ephemeral-sheet')).toBeVisible();
   });
 });
+
+/**
+ * Regression for the touchpad-scroll defect in the new-ephemeral dialog. The
+ * modal body is a scrollable flex column, so a shrinkable textarea wrapper
+ * clips below the 160px cap and the clipped part never receives wheel or
+ * touchpad scrolling. jsdom cannot observe layout, so this test measures
+ * real geometry in Chromium at the desktop dialog height.
+ */
+test.describe(
+  'ephemeral chatroom dialog textarea growth',
+  { tag: [TAG_DOWNSTREAM, TAG_MAIN] },
+  () => {
+    test.use({ viewport: { width: 1440, height: 1000 } });
+    test.describe.configure({ timeout: 120_000 });
+
+    test('keeps the capped textarea fully visible and wheel-scrollable', async ({
+      authenticatedPage: page,
+    }) => {
+      await page.evaluate(() => localStorage.removeItem('chatroom:command-usage'));
+      const room = await createChatroom(page);
+      await seedEligibility(room, 'eligible');
+      await openChatroom(page, room.chatroomId);
+      await openPalette(page);
+      await page.getByRole('option', { name: /New Ephemeral Chatroom/i }).click();
+
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toBeVisible();
+      const textarea = dialog.getByRole('textbox', { name: 'First message' });
+      await expect(textarea).toBeFocused();
+
+      const twentyLines = Array.from({ length: 20 }, (_, index) => `line ${index + 1}`).join('\n');
+      await textarea.fill(twentyLines);
+      // Wait for the autosize effect to apply the 160px cap before measuring.
+      // A one-shot evaluate can run before that effect and read a stale height.
+      await expect(textarea).toHaveCSS('height', '160px');
+
+      const geometry = await textarea.evaluate((element) => {
+        const wrapper = element.parentElement;
+        if (!wrapper) throw new Error('Textarea wrapper not found');
+        const textareaRect = element.getBoundingClientRect();
+        const wrapperRect = wrapper.getBoundingClientRect();
+        return {
+          textareaHeight: textareaRect.height,
+          wrapperHeight: wrapperRect.height,
+          scrollHeight: element.scrollHeight,
+          clientHeight: element.clientHeight,
+        };
+      });
+      // The textarea stops growing at its 160px cap and scrolls inside itself.
+      expect(geometry.textareaHeight).toBe(160);
+      expect(geometry.scrollHeight).toBeGreaterThan(geometry.clientHeight);
+      // The wrapper must cover the whole capped textarea. A flex-shrunk
+      // wrapper is shorter than the textarea and clips its lower part.
+      expect(geometry.wrapperHeight).toBeGreaterThanOrEqual(geometry.textareaHeight);
+
+      // Wheel scrolling over the visible textarea moves its lines.
+      const box = await textarea.boundingBox();
+      if (!box) throw new Error('Textarea bounding box not found');
+      await textarea.evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+      });
+      const scrollTopAtBottom = await textarea.evaluate((element) => element.scrollTop);
+      expect(scrollTopAtBottom).toBeGreaterThan(0);
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, -600);
+      await expect
+        .poll(() => textarea.evaluate((element) => element.scrollTop))
+        .toBeLessThan(scrollTopAtBottom);
+
+      // Keyboard cursor movement still works after scrolling.
+      const caretAtEnd = await textarea.evaluate(
+        (element) => (element as HTMLTextAreaElement).selectionStart
+      );
+      await page.keyboard.press('ArrowUp');
+      const caretAfterArrowUp = await textarea.evaluate(
+        (element) => (element as HTMLTextAreaElement).selectionStart
+      );
+      expect(caretAfterArrowUp).toBeLessThan(caretAtEnd ?? 0);
+
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+      await expectNoHorizontalScroll(page);
+    });
+  }
+);

@@ -45,7 +45,7 @@ test('register rejects when machineId is already owned by another user', async (
   });
   await expect(rejection).rejects.toMatchObject({
     data: {
-      message: expect.stringContaining('chatroom machine daemon start'),
+      message: expect.stringContaining('chatroom machine daemon start --owner-user-id '),
     },
   });
   await expect(rejection).rejects.not.toMatchObject({

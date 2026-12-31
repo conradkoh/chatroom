@@ -3,11 +3,26 @@
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { getPermanentRoleNames, isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
 import { Loader2, Play } from 'lucide-react';
-import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
+import {
+  describeSetupPresetResult,
+  isSetupPresetModified,
+  partitionSetupPresetEntries,
+  type SetupPresetApplicableEntry,
+  type SetupPresetEntryInput,
+  type SetupPresetOverride,
+} from './setupPresetApply';
+import { SetupPresetSection, type SetupPresetSummaryModel } from './SetupPresetSection';
 import { setupStartBlockMessage, type SetupStartBlock } from './setupStartBlockMessage';
 import { SetupStepFooter, SetupStepLayout, setupPrimaryButtonClassName } from './SetupStepLayout';
 import { SetupWorkspaceLoadingPanel } from './SetupWorkspaceLoadingPanel';
+import { useAgentModelPresetApply } from '../../features/model-presets/hooks/useAgentModelPresetApply';
+import {
+  useAgentModelPresets,
+  type AgentModelPresetTarget,
+} from '../../features/model-presets/hooks/useAgentModelPresets';
+import type { AgentModelPresetPreviewResult } from '../../features/model-presets/types/modelPresets';
 import type {
   MachineInfo,
   UserMachine,
@@ -19,15 +34,71 @@ import { getMachineDisplayName } from '../../types/machine';
 import { getFailedAgentRoles } from '../../utils/agentBulkStart';
 import { startAgentsBatch } from '../../utils/agentStart';
 import { countJoinedRoles } from '../../utils/countJoinedRoles';
+import { useChatroomWorkspaces } from '../../workspace/hooks/useChatroomWorkspaces';
 import { AgentControlDataProvider } from '../AgentPanel/AgentControlDataContext';
 import { InlineAgentCard } from '../AgentPanel/InlineAgentCard';
 
 import { useMachineCapabilities } from '@/hooks/useMachineCapabilities';
 import { useMachineModels } from '@/hooks/useMachineModels';
+import { normalizeWorkspaceWorkingDir } from '@/lib/workspaceIdentifier';
 
 /** The locked machine's display name, or its id while the machine is not in the connected list. */
 function machineNameFor(machine: MachineInfo | null, machineId: string): string {
   return machine ? getMachineDisplayName(machine) : machineId;
+}
+
+interface SelectedSetupPreset {
+  presetId: string;
+  name: string;
+}
+
+type SetupPresetPlanOutcome =
+  | { kind: 'loaded'; plan: AgentModelPresetPreviewResult }
+  | { kind: 'error' }
+  | { kind: 'unavailable'; message: string };
+
+/**
+ * Reads one preset apply plan for the setup pick and reports the outcome once.
+ * Keyed by the parent's plan nonce, so Retry remounts it and reloads the plan.
+ * A loaded plan is reported only after both machine catalogs have loaded.
+ */
+function SetupPresetPlanApplier({
+  target,
+  presetId,
+  catalogsLoaded,
+  onOutcome,
+}: {
+  target: AgentModelPresetTarget;
+  presetId: string;
+  catalogsLoaded: boolean;
+  onOutcome: (outcome: SetupPresetPlanOutcome) => void;
+}) {
+  const { plan, unavailableMessage } = useAgentModelPresetApply({
+    target,
+    presetId: presetId as Id<'chatroom_agentModelPresets'>,
+  });
+  const reportedRef = useRef(false);
+  const onOutcomeRef = useRef(onOutcome);
+  onOutcomeRef.current = onOutcome;
+
+  useEffect(() => {
+    if (reportedRef.current) return;
+    if (plan?.unavailable) {
+      reportedRef.current = true;
+      onOutcomeRef.current({ kind: 'unavailable', message: plan.unavailable.message });
+      return;
+    }
+    if (!plan && unavailableMessage) {
+      reportedRef.current = true;
+      onOutcomeRef.current({ kind: 'error' });
+      return;
+    }
+    if (!plan || !catalogsLoaded) return;
+    reportedRef.current = true;
+    onOutcomeRef.current({ kind: 'loaded', plan });
+  }, [plan, unavailableMessage, catalogsLoaded]);
+
+  return null;
 }
 
 interface Participant {
@@ -86,6 +157,16 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
   const [roleConfigs, setRoleConfigs] = useState<
     Map<string, { harness: AgentHarness; model: string }>
   >(() => new Map());
+  const [pendingPreset, setPendingPreset] = useState<SelectedSetupPreset | null>(null);
+  const [failedPreset, setFailedPreset] = useState<SelectedSetupPreset | null>(null);
+  const [planNonce, setPlanNonce] = useState(0);
+  const [appliedPreset, setAppliedPreset] = useState<SelectedSetupPreset | null>(null);
+  const [appliedEntries, setAppliedEntries] = useState<readonly SetupPresetApplicableEntry[]>([]);
+  const [presetOverrides, setPresetOverrides] = useState<Map<string, SetupPresetOverride>>(
+    () => new Map()
+  );
+  const [presetSummary, setPresetSummary] = useState<SetupPresetSummaryModel | null>(null);
+  const presetNonceRef = useRef(0);
 
   // Harnesses are only known once the machine's capabilities load. Cards wait for them, so the
   // favourite default and the initial selection never run against an empty harness list.
@@ -125,6 +206,162 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
     () => [...persistentTeamRoles, ...ephemeralTeamRoles],
     [persistentTeamRoles, ephemeralTeamRoles]
   );
+
+  // Preset target: the workspace row for the locked machine and folder, latest registered
+  // first. The list read is consumed only; setup never writes or applies a preset.
+  const { workspaces, isLoading: workspacesLoading } = useChatroomWorkspaces(chatroomId);
+  const resolvedWorkspace = useMemo(() => {
+    const wantedDir = normalizeWorkspaceWorkingDir(workingDir);
+    const matches = workspaces.filter(
+      (ws) =>
+        ws.machineId === machineId && normalizeWorkspaceWorkingDir(ws.workingDir) === wantedDir
+    );
+    const sorted = [...matches].sort((a, b) => (b.registeredAt ?? 0) - (a.registeredAt ?? 0));
+    return sorted[0] ?? null;
+  }, [workspaces, machineId, workingDir]);
+  const presetTarget = useMemo<AgentModelPresetTarget | null>(
+    () =>
+      resolvedWorkspace?._registryId
+        ? {
+            chatroomId: chatroomId as Id<'chatroom_rooms'>,
+            workspaceId: resolvedWorkspace._registryId as Id<'chatroom_workspaces'>,
+          }
+        : null,
+    [chatroomId, resolvedWorkspace]
+  );
+  const presetList = useAgentModelPresets(presetTarget);
+  const presetSectionState = !presetTarget
+    ? workspacesLoading
+      ? 'loading'
+      : 'unavailable'
+    : presetList.isLoading
+      ? 'loading'
+      : presetList.unavailableReason
+        ? 'unavailable'
+        : 'ready';
+
+  // Scope reset: a chatroom, machine, team, or workspace change clears the preset
+  // presentation. Card local values are not reverted; only overrides stop applying.
+  const presetScopeKey = `${chatroomId}|${machineId}|${teamRoles.join(',')}|${resolvedWorkspace?._registryId ?? ''}`;
+  const [previousPresetScopeKey, setPreviousPresetScopeKey] = useState(presetScopeKey);
+  if (previousPresetScopeKey !== presetScopeKey) {
+    setPreviousPresetScopeKey(presetScopeKey);
+    setPendingPreset(null);
+    setFailedPreset(null);
+    setAppliedPreset(null);
+    setAppliedEntries([]);
+    setPresetOverrides(new Map());
+    setPresetSummary(null);
+  }
+
+  const handleSelectPreset = useCallback((preset: { presetId: string; name: string }) => {
+    setFailedPreset(null);
+    setPresetSummary(null);
+    setPendingPreset({ presetId: preset.presetId, name: preset.name });
+    setPlanNonce((nonce) => nonce + 1);
+  }, []);
+
+  const handleRetryPlan = useCallback(() => {
+    if (!failedPreset) return;
+    setPendingPreset(failedPreset);
+    setFailedPreset(null);
+    setPresetSummary(null);
+    setPlanNonce((nonce) => nonce + 1);
+  }, [failedPreset]);
+
+  const handleDismissPlan = useCallback(() => {
+    setPresetSummary(null);
+  }, []);
+
+  const handlePresetPlanOutcome = useCallback(
+    // fallow-ignore-next-line complexity
+    (outcome: SetupPresetPlanOutcome) => {
+      const pending = pendingPreset;
+      if (!pending) return;
+      if (outcome.kind === 'error') {
+        setFailedPreset(pending);
+        setPendingPreset(null);
+        setPresetSummary({
+          tone: 'error',
+          message: `Could not load preset "${pending.name}".`,
+          action: 'retry',
+        });
+        return;
+      }
+      if (outcome.kind === 'unavailable') {
+        setFailedPreset(pending);
+        setPendingPreset(null);
+        setPresetSummary({ tone: 'error', message: outcome.message, action: 'retry' });
+        return;
+      }
+      const plan = outcome.plan;
+      if (!plan.preset) {
+        setPendingPreset(null);
+        setPresetSummary({
+          tone: 'error',
+          message: `Preset "${pending.name}" is no longer available.`,
+          action: 'dismiss',
+        });
+        return;
+      }
+      const entries: SetupPresetEntryInput[] = plan.slots
+        .filter((slot) => slot.kind !== 'failed')
+        .map((slot) => slot.entry);
+      const ignoredRoles = plan.slots
+        .filter((slot) => slot.kind === 'failed' && slot.reason?.code === 'role_not_in_team')
+        .map((slot) => slot.role);
+      const unavailableRoles = plan.slots
+        .filter((slot) => slot.kind === 'failed' && slot.reason?.code !== 'role_not_in_team')
+        .map((slot) => slot.role);
+      const partition = partitionSetupPresetEntries({
+        entries,
+        ignoredRoles,
+        unavailableRoles,
+        rolesToShow,
+        reportedHarnesses,
+        modelsByHarness,
+      });
+      presetNonceRef.current += 1;
+      const nonce = presetNonceRef.current;
+      setPresetOverrides(
+        new Map(
+          partition.overrides.map((entry) => [
+            entry.role.toLowerCase(),
+            // Partition proved this harness is in reportedHarnesses (AgentHarness[]),
+            // so the string entry can enter the override as an AgentHarness here.
+            {
+              agentHarness: entry.agentHarness as AgentHarness,
+              model: entry.model,
+              nonce,
+            },
+          ])
+        )
+      );
+      setAppliedEntries(partition.overrides);
+      setAppliedPreset({ presetId: pending.presetId, name: plan.preset.name });
+      setPresetSummary(
+        describeSetupPresetResult({
+          presetName: plan.preset.name,
+          partition,
+          totalRoles: rolesToShow.length,
+        })
+      );
+      setPendingPreset(null);
+      setFailedPreset(null);
+    },
+    [pendingPreset, rolesToShow, reportedHarnesses, modelsByHarness]
+  );
+
+  const presetTriggerLabel = pendingPreset
+    ? pendingPreset.name
+    : presetSectionState === 'loading'
+      ? 'Loading presets...'
+      : presetSectionState === 'unavailable'
+        ? 'Presets unavailable'
+        : (appliedPreset?.name ?? 'No preset');
+  const isPresetModified = appliedPreset
+    ? isSetupPresetModified({ appliedEntries, roleConfigs })
+    : false;
 
   const joinedCount = useMemo(
     () => countJoinedRoles(persistentTeamRoles, participants),
@@ -261,6 +498,33 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
         )}
       </div>
 
+      <SetupPresetSection
+        state={presetSectionState}
+        presets={presetList.presets}
+        triggerLabel={presetTriggerLabel}
+        appliedPresetId={appliedPreset?.presetId ?? null}
+        modified={isPresetModified}
+        isApplyingPlan={pendingPreset !== null}
+        applyingName={pendingPreset?.name ?? null}
+        disabled={isStartingAll}
+        unavailableReason={
+          presetSectionState === 'unavailable' ? presetList.unavailableReason : null
+        }
+        summary={presetSummary}
+        onSelectPreset={handleSelectPreset}
+        onRetryPlan={handleRetryPlan}
+        onDismissPlan={handleDismissPlan}
+      />
+      {pendingPreset && presetTarget ? (
+        <SetupPresetPlanApplier
+          key={planNonce}
+          target={presetTarget}
+          presetId={pendingPreset.presetId}
+          catalogsLoaded={!harnessesLoading && !modelsLoading}
+          onOutcome={handlePresetPlanOutcome}
+        />
+      ) : null}
+
       <div>
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-xs font-bold uppercase tracking-widest text-chatroom-text-muted">
@@ -303,6 +567,7 @@ export const SetupAgentTeamStep = memo(function SetupAgentTeamStep({
                     setupMode
                     lockedMachineId={machineId}
                     lockedWorkingDir={workingDir}
+                    setupPresetOverride={presetOverrides.get(role.toLowerCase())}
                     harnessesLoading={harnessesLoading}
                     onSetupConfigChange={(harness, model) =>
                       handleSetupConfigChange(role, harness, model)

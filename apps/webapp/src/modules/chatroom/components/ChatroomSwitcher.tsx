@@ -223,11 +223,12 @@ export function ChatroomSwitcher() {
             <CommandEmpty className="text-chatroom-text-muted text-xs font-bold uppercase tracking-wider px-4">
               No chatrooms found.
             </CommandEmpty>
-            {rows.some((row) => row.type === 'item') && (
+            {rows.some((row) => row.type === 'item' || row.type === 'child') && (
               <ChatroomSwitcherVirtualizedList
                 rows={rows}
                 onSelect={handleSelect}
                 scrollResetKey={searchValue}
+                isSearching={isSearching}
               />
             )}
           </CommandList>

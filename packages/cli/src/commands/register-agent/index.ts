@@ -23,8 +23,12 @@ import {
   requireSessionIdEffect,
   validateChatroomIdEffect,
 } from '../../infrastructure/services/index.js';
-import { MACHINE_DAEMON_START_COMMAND } from '../../utils/cli-command-formatting.js';
+import { MACHINE_DAEMON_START_HINT } from '../../utils/cli-command-formatting.js';
 import { getErrorMessage } from '../../utils/convex-error.js';
+import {
+  formatInvalidChatroomIdError,
+  formatNotAuthenticatedForError,
+} from '../../utils/error-formatting.js';
 
 // ─── Re-exports for testing ────────────────────────────────────────────────
 
@@ -173,24 +177,10 @@ function handleRegisterAgentError(err: RegisterAgentError): Effect.Effect<void> 
   // fallow-ignore-next-line complexity
   return Effect.sync(() => {
     if (err._tag === 'NotAuthenticated') {
-      console.error(`❌ Not authenticated for: ${err.convexUrl}`);
-
-      if (err.otherUrls.length > 0) {
-        console.error(`\n💡 You have sessions for other environments:`);
-        for (const url of err.otherUrls) {
-          console.error(`   • ${url}`);
-        }
-        console.error(`\n   To use a different environment, set CHATROOM_CONVEX_URL:`);
-        console.error(`   CHATROOM_CONVEX_URL=${err.otherUrls[0]} chatroom register-agent ...`);
-        console.error(`\n   Or to authenticate for the current environment:`);
-      }
-
-      console.error(`   chatroom auth login`);
+      formatNotAuthenticatedForError(err.convexUrl, err.otherUrls, 'register-agent');
       process.exit(1);
     } else if (err._tag === 'InvalidChatroomId') {
-      console.error(
-        `❌ Invalid chatroom ID format: ID must be 20-40 characters (got ${err.id?.length || 0})`
-      );
+      formatInvalidChatroomIdError(err.id);
       process.exit(1);
     } else if (err._tag === 'InvalidChatroomIdChars') {
       console.error(
@@ -201,7 +191,7 @@ function handleRegisterAgentError(err: RegisterAgentError): Effect.Effect<void> 
       console.error(`❌ Chatroom ${err.chatroomId} not found or access denied`);
       process.exit(1);
     } else if (err._tag === 'MachineNotRegistered') {
-      console.error(`❌ Machine not registered. Run \`${MACHINE_DAEMON_START_COMMAND}\` first.`);
+      console.error(`❌ Machine not registered. Run \`${MACHINE_DAEMON_START_HINT}\` first.`);
       process.exit(1);
     } else if (err._tag === 'RegisterFailed') {
       console.error(`❌ Registration failed: ${getErrorMessage(err.cause)}`);

@@ -74,9 +74,9 @@ describe('ephemeral child archive restores focus to the parent sidebar row', () 
 
     const childRow = screen.getByTestId('ephemeral-child-row');
     fireEvent.contextMenu(within(childRow).getByText('Child room'));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as Complete' }));
     const dialog = await screen.findByRole('alertdialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Archive' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Mark as Complete' }));
 
     await waitFor(() => {
       expect(screen.queryByText('Active')).toBeNull();

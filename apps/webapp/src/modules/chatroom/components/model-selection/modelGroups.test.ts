@@ -8,6 +8,7 @@ import {
   groupProviderOptions,
   providerOptionsToFilterModelIds,
   findModelLabel,
+  getModelFirstTriggerLabel,
   hasVisibleModels,
 } from './modelGroups';
 import type { ProviderOption } from '../../direct-harness/components/harness-selectors/types';
@@ -300,6 +301,29 @@ describe('findModelLabel', () => {
 
   it('returns undefined for empty value', () => {
     expect(findModelLabel(groups, '')).toBeUndefined();
+  });
+});
+
+describe('getModelFirstTriggerLabel', () => {
+  it('reorders a provider-first label as model-first', () => {
+    expect(getModelFirstTriggerLabel('Chatroom Local AI Gateway / Deepseek V4.1 Flash')).toBe(
+      'Deepseek V4.1 Flash / Chatroom Local AI Gateway'
+    );
+  });
+
+  it('keeps variant params with the model part', () => {
+    expect(getModelFirstTriggerLabel('Anthropic / Claude Opus 4.8 [effort=high]')).toBe(
+      'Claude Opus 4.8 [effort=high] / Anthropic'
+    );
+  });
+
+  it('leaves a label without a provider separator unchanged', () => {
+    expect(getModelFirstTriggerLabel('Sonnet')).toBe('Sonnet');
+  });
+
+  it('leaves a label with an empty provider or model part unchanged', () => {
+    expect(getModelFirstTriggerLabel(' / Sonnet')).toBe(' / Sonnet');
+    expect(getModelFirstTriggerLabel('Anthropic / ')).toBe('Anthropic / ');
   });
 });
 

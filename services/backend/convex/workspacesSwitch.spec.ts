@@ -733,6 +733,32 @@ describe('workspaces.switchWorkspace — idempotency and conflict', () => {
     expect(await snapshotTables()).toBe(before);
   });
 
+  test('expecting no active workspace succeeds when none exists and links the target as primary', async () => {
+    const { sessionId, chatroomId } = await setupChatroom('switch-link-from-none');
+    await registerMachine(sessionId, 'machine-link-from-none');
+
+    expect(await activeWorkspaces(chatroomId)).toEqual([]);
+    expect(await primaryWorkspaceId(chatroomId)).toBeNull();
+
+    const result = await switchWorkspace(sessionId, {
+      chatroomId,
+      machineId: 'machine-link-from-none',
+      workingDir: '/work/linked',
+      expectedWorkspaceId: null,
+    });
+
+    expect(result.outcome).toBe('switched');
+    expect(result.previousWorkspaceIds).toEqual([]);
+    expect(result.agentsStopRequested).toBe(false);
+    expect(result.configsMigrated).toEqual([]);
+    expect(result.configsSkipped).toEqual([]);
+
+    const active = await activeWorkspaces(chatroomId);
+    expect(active).toHaveLength(1);
+    expect(active[0]?._id).toBe(result.workspaceId);
+    expect(await primaryWorkspaceId(chatroomId)).toBe(result.workspaceId);
+  });
+
   test('rejects foreign chatrooms, foreign machines, unknown machines, and bad paths without writing', async () => {
     const { sessionId, chatroomId } = await setupChatroom('switch-auth-owner');
     const { sessionId: intruderId } = await createTestSession('switch-auth-intruder');

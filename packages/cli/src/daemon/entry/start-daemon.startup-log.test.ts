@@ -419,7 +419,11 @@ describe('daemon startup progress log', () => {
   });
 
   it('records one entry per startup phase in order and becomes ready', async () => {
-    const daemonPromise = startDaemon({ fleetOwnership: fleetPorts, commandHandlerSlot });
+    const daemonPromise = startDaemon({
+      ownerUserId: 'user-1',
+      fleetOwnership: fleetPorts,
+      commandHandlerSlot,
+    });
 
     await vi.waitFor(
       () => {
@@ -499,7 +503,11 @@ describe('daemon startup progress log', () => {
       stop: localWebStop,
     }));
 
-    const daemonPromise = startDaemon({ fleetOwnership: fleetPorts, commandHandlerSlot });
+    const daemonPromise = startDaemon({
+      ownerUserId: 'user-1',
+      fleetOwnership: fleetPorts,
+      commandHandlerSlot,
+    });
     // The runtime's signal handlers exist by now: startup is inside the
     // agent-config bootstrap step, before command readiness.
     await getHeadEntered;
@@ -532,6 +540,7 @@ describe('daemon startup progress log', () => {
   it('bounds the fleet stop when the first workspace host start attempt never resolves', async () => {
     mocks.fleetStart.mockImplementation(() => new Promise<FleetStartResult>(() => undefined));
     const daemonPromise = startDaemon({
+      ownerUserId: 'user-1',
       fleetOwnership: { ...fleetPorts, stopInFlightTimeoutMs: 20 },
       commandHandlerSlot,
     });

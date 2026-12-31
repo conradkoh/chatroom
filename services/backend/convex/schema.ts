@@ -18,6 +18,10 @@ import {
   ephemeralDeleteStateValidator,
 } from '../src/domain/entities/chatroom';
 import { workspaceAgentConfigInboxEventValidator } from '../src/domain/entities/chatroom-workspace-agent-config-inbox';
+import {
+  codeSketchEntryValidator,
+  codeSketchSnapshotValidator,
+} from '../src/domain/entities/codesketch';
 import { documentKindValidator } from '../src/domain/entities/document';
 import { ephemeralFirstMessageSkipReasonValidator } from '../src/domain/entities/ephemeral-first-message';
 import { ephemeralRunSkipReasonValidator } from '../src/domain/entities/ephemeral-run';
@@ -520,6 +524,7 @@ export default defineSchema({
     runSkipReason: v.optional(ephemeralRunSkipReasonValidator),
     /** The user-authored first message stored with the create call. Cleared on settle. */
     firstMessageContent: v.optional(v.string()),
+    firstMessageCodesketches: v.optional(v.array(codeSketchSnapshotValidator)),
     /**
      * Pending first-message marker. Set with the content on create. Cleared by
      * the one dispatch or the one skip. Independent of `runRequestedAt`.
@@ -823,6 +828,7 @@ export default defineSchema({
 
     // Explorer file snippets attached via Cmd+I (inline content, no separate table)
     attachedSnippets: v.optional(v.array(attachedSnippetValidator)),
+    attachedCodesketches: v.optional(v.array(codeSketchSnapshotValidator)),
 
     /**
      * @deprecated Legacy DAG workflow attachments. Feature removed; not written by current app
@@ -933,6 +939,7 @@ export default defineSchema({
     // Attached chatroom messages for context
     attachedMessageIds: v.optional(v.array(v.id('chatroom_messages'))),
     attachedSnippets: v.optional(v.array(attachedSnippetValidator)),
+    attachedCodesketches: v.optional(v.array(codeSketchSnapshotValidator)),
     /** @deprecated Legacy DAG workflow attachments (see chatroom_messages.attachedWorkflowIds). */
     attachedWorkflowIds: v.optional(v.array(v.id('chatroom_workflows'))),
     // Queue ordering (lower = earlier in queue, older message)
@@ -3600,4 +3607,14 @@ export default defineSchema({
     .index('by_run_createdAt', ['runId', 'createdAt'])
     .index('by_run_slot_status_createdAt', ['runId', 'slot', 'status', 'createdAt'])
     .index('by_run_chatroom', ['runId', 'chatroomId']),
+
+  chatroom_codesketchDrafts: defineTable({
+    ownerUserId: v.id('users'),
+    name: v.string(),
+    entries: v.array(codeSketchEntryValidator),
+    fileCount: v.number(),
+    contentChars: v.number(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index('by_owner_updatedAt', ['ownerUserId', 'updatedAt']),
 });

@@ -6,6 +6,7 @@ import { CopyButton } from '../../../components/CopyButton';
 
 import { Skeleton } from '@/components/ui/skeleton';
 import { getDaemonStartCommand } from '@/lib/environment';
+import { useCurrentUser } from '@/modules/auth/AuthProvider';
 
 /** Page-level loading state: three card-shaped skeleton rows. */
 export function MachinesLoadingState() {
@@ -22,7 +23,9 @@ export function MachinesLoadingState() {
 
 /** No machines yet — shows how to register a host by starting the daemon. */
 export function MachinesEmptyState() {
-  const daemonStartCommand = getDaemonStartCommand();
+  const ownerUserId = useCurrentUser()?._id;
+  const daemonStartCommand =
+    ownerUserId === undefined ? undefined : getDaemonStartCommand(ownerUserId);
 
   return (
     <div
@@ -34,20 +37,22 @@ export function MachinesEmptyState() {
       <p data-testid="machines-empty-body" className="max-w-md text-xs text-chatroom-text-muted">
         Start the chatroom daemon on a host to register it here.
       </p>
-      <div className="flex items-center gap-2">
-        <code
-          data-testid="machines-empty-command"
-          className="break-all border border-chatroom-border bg-chatroom-bg-tertiary px-2 py-1.5 font-mono text-xs text-chatroom-status-success"
-        >
-          {daemonStartCommand}
-        </code>
-        <CopyButton
-          text={daemonStartCommand}
-          label="Copy"
-          copiedLabel="Copied!"
-          variant="compact"
-        />
-      </div>
+      {daemonStartCommand !== undefined && (
+        <div className="flex items-center gap-2">
+          <code
+            data-testid="machines-empty-command"
+            className="break-all border border-chatroom-border bg-chatroom-bg-tertiary px-2 py-1.5 font-mono text-xs text-chatroom-status-success"
+          >
+            {daemonStartCommand}
+          </code>
+          <CopyButton
+            text={daemonStartCommand}
+            label="Copy"
+            copiedLabel="Copied!"
+            variant="compact"
+          />
+        </div>
+      )}
       <p
         data-testid="machines-empty-import-hint"
         className="max-w-md text-xs text-chatroom-text-muted"

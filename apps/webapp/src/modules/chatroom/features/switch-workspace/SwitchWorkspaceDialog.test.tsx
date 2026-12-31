@@ -141,6 +141,18 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+function setNoActiveWorkspace() {
+  mockUseChatroomWorkspace.mockReturnValue({
+    chatroomId: CHATROOM_ID,
+    activeWorkspace: null,
+    switchWorkspace: mockSwitch,
+    isLoading: false,
+    workspaces: [],
+    setPrimaryWorkspace: vi.fn(),
+    removeWorkspace: vi.fn(),
+  });
+}
+
 function setActiveWorkspace(workspace: typeof CURRENT) {
   mockUseChatroomWorkspace.mockReturnValue({
     chatroomId: CHATROOM_ID,
@@ -501,5 +513,61 @@ describe('SwitchWorkspaceDialog', () => {
     expect(screen.getByTestId('switch-carry-preview')).toHaveTextContent(
       'May not carry over: builder (cursor-sdk not on the new machine)'
     );
+  });
+
+  it('connect mode: chooses a machine and folder with no current workspace first', async () => {
+    const user = userEvent.setup();
+    setNoActiveWorkspace();
+    render(<SwitchWorkspaceDialog onClose={vi.fn()} />);
+
+    expect(screen.getByRole('heading', { name: 'Connect workspace' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Select a machine and folder to connect this chatroom.')
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('switch-current-summary')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /laptop/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /browse/i })).toBeEnabled();
+
+    const input = screen.getByLabelText('Workspace Folder');
+    await user.type(input, '/srv/app');
+    await user.click(screen.getByRole('button', { name: 'Review connection' }));
+
+    const review = within(screen.getByTestId('switch-review'));
+    expect(review.queryByText('From')).not.toBeInTheDocument();
+    expect(review.getByText('/srv/app')).toBeInTheDocument();
+    expect(screen.queryByText(CONSEQUENCES[0])).not.toBeInTheDocument();
+    expect(screen.queryByText(CONSEQUENCES[1])).not.toBeInTheDocument();
+    expect(
+      screen.getByText('This chatroom will use the selected machine and folder.')
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('switch-confirm')).toHaveTextContent('Connect workspace');
+    expect(screen.getByTestId('switch-confirm')).toBeDisabled();
+
+    await user.click(screen.getByTestId('switch-ack'));
+    await user.click(screen.getByTestId('switch-confirm'));
+
+    expect(mockSwitch).toHaveBeenCalledTimes(1);
+    expect(mockSwitch).toHaveBeenCalledWith('m1', '/srv/app');
+    expect(screen.getByTestId('switch-result')).toBeInTheDocument();
+    expect(screen.getByText('Workspace connected')).toBeInTheDocument();
+    expect(
+      screen.queryByText('No agents were running on the previous workspace.')
+    ).not.toBeInTheDocument();
+  });
+
+  it('connect mode: a workspace appearing during review takes the conflict path', async () => {
+    const user = userEvent.setup();
+    setNoActiveWorkspace();
+    const { rerender } = render(<SwitchWorkspaceDialog onClose={vi.fn()} />);
+
+    const input = screen.getByLabelText('Workspace Folder');
+    await user.type(input, '/srv/app');
+    await user.click(screen.getByRole('button', { name: 'Review connection' }));
+
+    setActiveWorkspace(CURRENT);
+    rerender(<SwitchWorkspaceDialog onClose={vi.fn()} />);
+
+    expect(screen.getByTestId('switch-conflict')).toBeInTheDocument();
+    expect(mockSwitch).not.toHaveBeenCalled();
   });
 });

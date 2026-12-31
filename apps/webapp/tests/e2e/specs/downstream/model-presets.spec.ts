@@ -64,17 +64,18 @@ test.describe('Model presets', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(page.getByTestId('preset-editor-dialog')).toBeVisible();
     await expect(page.getByTestId('preset-editor-row-planner')).toBeVisible();
     await page.getByTestId('preset-name-input').fill(PRESET_NAME);
+    await expect(page.getByTestId('preset-save-submit')).toBeEnabled();
     await page.getByTestId('preset-save-submit').click();
 
     await expect(presetTrigger(page)).toHaveText(PRESET_NAME);
     await expect(presetTrigger(page)).toHaveAttribute('data-modified', 'false');
-    await expect(page.getByTestId('preset-save-changes')).toHaveCount(0);
+    await expect(page.getByTestId('preset-apply-active')).toHaveCount(0);
 
     // The active preset survives a reload.
     await openChatroom(page, chatroomId);
     await expect(presetTrigger(page)).toHaveText(PRESET_NAME);
 
-    // Change one agent by hand: the marker and the save shortcut appear.
+    // Change one agent by hand: the marker and the Apply preset action appear.
     await client.mutation(api.agents.saveConfig, {
       sessionId,
       chatroomId,
@@ -87,15 +88,26 @@ test.describe('Model presets', { tag: [TAG_DOWNSTREAM] }, () => {
     });
 
     await expect(presetTrigger(page)).toHaveAttribute('data-modified', 'true');
-    await expect(page.getByTestId('preset-save-changes')).toBeVisible();
+    await expect(page.getByTestId('preset-apply-active')).toBeVisible();
 
-    // Save changes opens the editor in edit mode and clears the marker on save.
-    await page.getByTestId('preset-save-changes').click();
+    // The deviation action opens the apply preview for the stored preset.
+    await page.getByTestId('preset-apply-active').click();
+    await expect(page.getByTestId('preset-apply-dialog')).toBeVisible();
+    await page.getByTestId('preset-apply-cancel').click();
+    await expect(page.getByTestId('preset-apply-dialog')).toBeHidden();
+
+    // Update from current opens the editor in edit mode and clears the marker on save.
+    // The single preset in this room is active, so it carries the blue save icon.
+    await presetTrigger(page).click();
+    await expect(
+      page.getByTestId(`preset-update-from-current-${PRESET_NAME}`).locator('svg.lucide-save')
+    ).toBeVisible();
+    await page.getByTestId(`preset-update-from-current-${PRESET_NAME}`).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Edit preset' })).toBeVisible();
     await expect(page.getByTestId('preset-save-submit')).toHaveText('Save preset');
     await page.getByTestId('preset-save-submit').click();
-    await expect(page.getByTestId('preset-save-changes')).toHaveCount(0);
+    await expect(page.getByTestId('preset-apply-active')).toHaveCount(0);
     await expect(presetTrigger(page)).toHaveAttribute('data-modified', 'false');
 
     // The pencil action opens the same editor for the stored preset.

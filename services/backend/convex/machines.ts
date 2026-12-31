@@ -255,7 +255,7 @@ export const register = mutation({
           code: BACKEND_ERROR_CODES.MACHINE_OWNED_BY_ANOTHER_USER,
           message:
             `machineId "${args.machineId}" is already registered to another user on this deployment. ` +
-            'Run "chatroom machine reset" to create a new local machine identity, then run "chatroom machine daemon start".',
+            `Run "chatroom machine reset" to create a new local machine identity, then run "chatroom machine daemon start --owner-user-id ${userId}".`,
         });
       }
 
@@ -408,7 +408,9 @@ export const refreshCapabilities = mutation({
       .first();
 
     if (!existing) {
-      throw new Error('Machine not registered. Run `chatroom machine daemon start` first.');
+      throw new Error(
+        `Machine not registered. Run \`chatroom machine daemon start --owner-user-id ${userId}\` first.`
+      );
     }
     if (existing.userId !== userId) {
       throw new Error('Machine is registered to a different user');

@@ -36,7 +36,7 @@ function createMockDeps(overrides?: Partial<AuthStatusDeps>): AuthStatusDeps {
         if (isOwnershipEndpoint(endpoint)) {
           return Promise.resolve({ state: 'owned' });
         }
-        return Promise.resolve({ valid: true, userName: 'Test User' });
+        return Promise.resolve({ valid: true, userId: 'user-1', userName: 'Test User' });
       }),
     },
     session: {
@@ -136,14 +136,16 @@ describe('authStatus', () => {
         if (isOwnershipEndpoint(endpoint)) {
           return Promise.resolve({ state: 'owned_by_another_user' });
         }
-        return Promise.resolve({ valid: true, userName: 'Test User' });
+        return Promise.resolve({ valid: true, userId: 'user-1', userName: 'Test User' });
       });
 
       await authStatus(deps);
 
       const text = getAllLogOutput();
       expect(text).toContain('Backend: registered to another user');
-      expect(text).toContain('Run "chatroom machine reset", then "chatroom machine daemon start".');
+      expect(text).toContain(
+        'Run "chatroom machine reset", then "chatroom machine daemon start --owner-user-id user-1".'
+      );
       expect(text).not.toContain('LivelyDeer913');
       expect(text).not.toContain('j17wfnmtk2xeh036tkpbjq4bdd8k511t');
     });
@@ -154,14 +156,14 @@ describe('authStatus', () => {
         if (isOwnershipEndpoint(endpoint)) {
           return Promise.resolve({ state: 'not_registered' });
         }
-        return Promise.resolve({ valid: true, userName: 'Test User' });
+        return Promise.resolve({ valid: true, userId: 'user-1', userName: 'Test User' });
       });
 
       await authStatus(deps);
 
       const text = getAllLogOutput();
       expect(text).toContain('Backend: not registered on this deployment');
-      expect(text).toContain('Run "chatroom machine daemon start".');
+      expect(text).toContain('Run "chatroom machine daemon start --owner-user-id user-1".');
     });
 
     it('prints ownership not checked when the ownership query fails', async () => {
@@ -170,7 +172,7 @@ describe('authStatus', () => {
         if (isOwnershipEndpoint(endpoint)) {
           return Promise.reject(new Error('ownership backend down'));
         }
-        return Promise.resolve({ valid: true, userName: 'Test User' });
+        return Promise.resolve({ valid: true, userId: 'user-1', userName: 'Test User' });
       });
 
       await authStatus(deps);

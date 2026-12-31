@@ -9,6 +9,7 @@ import type { AgentModelPresetEditorSeedsResult } from '../types/modelPresets';
 const mocks = vi.hoisted(() => ({
   seedsResult: undefined as unknown,
   machineIdArg: undefined as string | undefined,
+  queryArgs: undefined as Record<string, unknown> | undefined,
 }));
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
@@ -18,7 +19,10 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
 }));
 
 vi.mock('convex/react', () => ({
-  useQueries: () => ({ seeds: mocks.seedsResult }),
+  useQueries: (queries: Record<string, { args?: Record<string, unknown> } | undefined>) => {
+    mocks.queryArgs = queries.seeds?.args;
+    return { seeds: mocks.seedsResult };
+  },
 }));
 
 vi.mock('convex-helpers/react/sessions', () => ({
@@ -67,6 +71,7 @@ function seedsResult(overrides: {
         agentHarness: (overrides.harness ??
           'pi-sdk') as AgentModelPresetEditorSeedsResult['seeds'][number]['agentHarness'],
         model: overrides.model ?? 'provider/model-a',
+        optional: false,
       },
     ],
   };
@@ -74,17 +79,19 @@ function seedsResult(overrides: {
 
 type EditorArgs = Parameters<typeof usePresetEditorSeeds>[0];
 
-const closed: EditorArgs = { target: null, mode: null, presetId: null };
-const editing = (id: string): EditorArgs => ({
+const closed: EditorArgs = { target: null, mode: null, presetId: null, seedFromCurrent: false };
+const editing = (id: string, seedFromCurrent = false): EditorArgs => ({
   target,
   mode: 'edit',
   presetId: presetId(id),
+  seedFromCurrent,
 });
 
 describe('usePresetEditorSeeds', () => {
   beforeEach(() => {
     mocks.seedsResult = undefined;
     mocks.machineIdArg = undefined;
+    mocks.queryArgs = undefined;
   });
 
   it('stays unseeded while the editor is closed, even if a result exists', () => {
@@ -175,6 +182,32 @@ describe('usePresetEditorSeeds', () => {
       'pi-sdk',
       'cursor-sdk',
     ]);
+  });
+
+  it('sends the seed source only for an update-from-current edit', () => {
+    mocks.seedsResult = seedsResult({});
+    const { rerender } = renderHook((props) => usePresetEditorSeeds(props), {
+      initialProps: editing('preset-deep', true),
+    });
+    expect(mocks.queryArgs).toMatchObject({ presetId: 'preset-deep', seedFromCurrent: true });
+
+    rerender(editing('preset-deep', false));
+    expect(mocks.queryArgs).not.toHaveProperty('seedFromCurrent');
+  });
+
+  it('repins when only the seed source changes for the same preset', () => {
+    mocks.seedsResult = seedsResult({ model: 'provider/stored' });
+    const { result, rerender } = renderHook((props) => usePresetEditorSeeds(props), {
+      initialProps: editing('preset-deep', false),
+    });
+    expect(result.current.seeds?.[0]?.model).toBe('provider/stored');
+
+    const live = seedsResult({ model: 'provider/live' });
+    mocks.seedsResult = live;
+    rerender(editing('preset-deep', true));
+
+    expect(result.current.seeds).toBe(live.seeds);
+    expect(result.current.seeds?.[0]?.model).toBe('provider/live');
   });
 
   it('surfaces a query error only while nothing is pinned', () => {

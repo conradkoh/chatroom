@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   list: undefined as unknown,
   plan: undefined as unknown,
   seeds: undefined as unknown,
+  seedsArgs: undefined as Record<string, unknown> | undefined,
   mutation: vi.fn(),
   workspaceId: 'ws-1',
 }));
@@ -25,7 +26,10 @@ vi.mock('convex/react', async (importOriginal) => {
   const actual = await importOriginal<typeof ConvexReact>();
   return {
     ...actual,
-    useQueries: (queries: Record<string, { query?: unknown } | undefined>) => {
+    useQueries: (
+      queries: Record<string, { query?: unknown; args?: Record<string, unknown> } | undefined>
+    ) => {
+      if (queries.seeds) mocks.seedsArgs = queries.seeds.args;
       const result: Record<string, unknown> = {};
       for (const [key, entry] of Object.entries(queries)) {
         if (!entry) continue;
@@ -181,6 +185,7 @@ describe('AgentPanel model presets', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.workspaceId = 'ws-1';
+    mocks.seedsArgs = undefined;
   });
 
   it('renders the preset row between the team toolbar and the agent rows', () => {
@@ -214,11 +219,29 @@ describe('AgentPanel model presets', () => {
     expect(screen.getByTestId('preset-trigger')).toBeDisabled();
   });
 
-  it('disables the Save changes shortcut while the team switch is busy', () => {
+  it('disables the Apply preset deviation action while the team switch is busy', () => {
     mocks.list = listResult({ activePreset: { ...PRESET, modified: true } });
     render(<AgentPanel {...baseProps} isTeamSwitchBusy />);
 
-    expect(screen.getByTestId('preset-save-changes')).toBeDisabled();
+    expect(screen.getByTestId('preset-apply-active')).toBeDisabled();
+  });
+
+  it('shows no deviation action for an unmodified active preset', () => {
+    mocks.list = listResult({ activePreset: { ...PRESET, modified: false } });
+    render(<AgentPanel {...baseProps} />);
+
+    expect(screen.queryByTestId('preset-apply-active')).toBeNull();
+    expect(screen.queryByTestId('preset-save-changes')).toBeNull();
+  });
+
+  it('keeps the deviation apply enabled when no current configuration is saved', () => {
+    mocks.list = listResult({
+      activePreset: { ...PRESET, modified: true },
+      hasSavedConfiguration: false,
+    });
+    render(<AgentPanel {...baseProps} />);
+
+    expect(screen.getByTestId('preset-apply-active')).toBeEnabled();
   });
 
   it('clears the inline apply summary when the active team token changes', async () => {
@@ -255,5 +278,101 @@ describe('AgentPanel model presets', () => {
     view.rerender(<AgentPanel {...baseProps} agentConfigs={[]} />);
 
     await waitFor(() => expect(screen.queryByTestId('preset-apply-summary')).toBeNull());
+  });
+
+  it('opens the apply preview from the deviation action and applies the active preset', async () => {
+    mocks.list = listResult({ activePreset: { ...PRESET, modified: true } });
+    mocks.plan = PLAN;
+    mocks.mutation.mockResolvedValue(COMPLETE);
+    render(<AgentPanel {...baseProps} />);
+
+    const applyActive = screen.getByTestId('preset-apply-active');
+    expect(applyActive).toHaveTextContent('Apply preset');
+    await userEvent.click(applyActive);
+
+    expect(await screen.findByTestId('preset-apply-dialog')).toBeInTheDocument();
+    expect(screen.getByText('Apply preset “Deep work”?')).toBeInTheDocument();
+    expect(screen.queryByTestId('preset-editor-dialog')).toBeNull();
+
+    await userEvent.click(await screen.findByTestId('preset-apply-confirm'));
+
+    expect(await screen.findByTestId('preset-apply-summary')).toBeInTheDocument();
+    expect(mocks.mutation).toHaveBeenCalledWith(
+      expect.objectContaining({ presetId: 'preset-deep' })
+    );
+    // A successful apply clears `modified`, so the deviation button unmounts
+    // in the real panel. Focus must land on the picker trigger, not the
+    // unmounting button.
+    await waitFor(() => expect(screen.getByTestId('preset-trigger')).toHaveFocus());
+  });
+
+  it('returns focus to the deviation action when the deviation apply is cancelled', async () => {
+    mocks.list = listResult({ activePreset: { ...PRESET, modified: true } });
+    mocks.plan = PLAN;
+    render(<AgentPanel {...baseProps} />);
+
+    await userEvent.click(screen.getByTestId('preset-apply-active'));
+    await userEvent.click(await screen.findByTestId('preset-apply-cancel'));
+
+    await waitFor(() => expect(screen.getByTestId('preset-apply-active')).toHaveFocus());
+  });
+
+  it('seeds the update-from-current editor from the current configuration and the pencil from the preset', async () => {
+    mocks.list = listResult({
+      presets: [PRESET, { presetId: 'preset-fast', name: 'Fast' }],
+      activePreset: { ...PRESET, modified: true },
+    });
+    mocks.seeds = {
+      machineId: 'machine-1',
+      preset: { presetId: 'preset-deep', name: 'Deep work', updatedAt: 9 },
+      seeds: [
+        {
+          role: 'planner',
+          agentType: 'remote',
+          agentHarness: 'opencode-sdk',
+          model: 'claude-opus-4-8',
+          optional: false,
+        },
+        {
+          role: 'builder',
+          agentType: 'remote',
+          agentHarness: 'opencode-sdk',
+          model: 'claude-opus-4-8',
+          optional: false,
+        },
+      ],
+    };
+    mocks.mutation.mockResolvedValue({
+      outcome: 'saved',
+      presetId: 'preset-deep',
+      name: 'Deep work',
+      replaced: false,
+    });
+    render(<AgentPanel {...baseProps} />);
+
+    await userEvent.click(screen.getByTestId('preset-trigger'));
+    const updateButton = await screen.findByTestId('preset-update-from-current-Deep work');
+    // The save action appears only on the active preset row.
+    expect(screen.queryByTestId('preset-update-from-current-Fast')).toBeNull();
+    expect(updateButton.querySelector('svg')).toHaveClass('lucide-save');
+    await userEvent.click(updateButton);
+    await waitFor(() =>
+      expect(mocks.seedsArgs).toMatchObject({ presetId: 'preset-deep', seedFromCurrent: true })
+    );
+    expect(await screen.findByTestId('preset-editor-dialog')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId('preset-save-submit'));
+    await waitFor(() =>
+      expect(mocks.mutation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Deep work',
+          edit: { presetId: 'preset-deep', expectedUpdatedAt: 9 },
+        })
+      )
+    );
+
+    await userEvent.click(screen.getByTestId('preset-trigger'));
+    await userEvent.click(await screen.findByTestId('preset-edit-Deep work'));
+    await waitFor(() => expect(mocks.seedsArgs).not.toHaveProperty('seedFromCurrent'));
   });
 });

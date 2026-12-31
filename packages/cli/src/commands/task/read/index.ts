@@ -37,6 +37,7 @@ import {
   TaskReadGatewayService,
   validateChatroomIdEffect,
 } from '../../../infrastructure/services/index.js';
+import { AUTH_LOGIN_HINT } from '../../../utils/cli-command-formatting.js';
 import { LocalDaemonServerError } from '../../diagnostics/local-daemon.js';
 
 // ─── Re-exports for testing ────────────────────────────────────────────────
@@ -176,6 +177,9 @@ function buildTaskPromptFromReadResult(
         }))
       : undefined,
     attachedSnippets: Array.isArray(result.attachedSnippets) ? result.attachedSnippets : undefined,
+    attachedCodesketches: Array.isArray(result.attachedCodesketches)
+      ? result.attachedCodesketches
+      : undefined,
     attachedTasks: Array.isArray(result.attachedTasks) ? result.attachedTasks : undefined,
     attachedMessages: Array.isArray(result.attachedMessages) ? result.attachedMessages : undefined,
   });
@@ -252,7 +256,7 @@ const taskReadErrorHandlers: Record<string, (err: TaskReadError) => void> = {
       console.error(`   CHATROOM_CONVEX_URL=${e.otherUrls[0]} chatroom task read ...`);
       console.error(`\n   Or to authenticate for the current environment:`);
     }
-    console.error(`   chatroom auth login`);
+    console.error(`   ${AUTH_LOGIN_HINT}`);
     process.exit(1);
   },
   InvalidChatroomId: (err) => {

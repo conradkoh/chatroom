@@ -44,6 +44,7 @@ interface SourceMessageAttachmentFields {
   chatroomId: Id<'chatroom_rooms'>;
   attachedSnippets?:
     { reference: string; fileSource: string; selectedContent: string }[] | undefined;
+  attachedCodesketches?: { name: string; files: { path: string; content: string }[] }[] | undefined;
   attachedTaskIds?: Id<'chatroom_tasks'>[] | undefined;
   attachedBacklogItemIds?: Id<'chatroom_backlog'>[] | undefined;
   attachedMessageIds?: Id<'chatroom_messages'>[] | undefined;

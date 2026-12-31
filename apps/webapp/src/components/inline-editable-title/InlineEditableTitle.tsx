@@ -1,6 +1,6 @@
 'use client';
 
-import type { ClipboardEvent, KeyboardEvent, Ref } from 'react';
+import { useEffect, useRef, type ClipboardEvent, type KeyboardEvent, type Ref } from 'react';
 
 import {
   inlineEditableTitleDisplayClassName,
@@ -8,6 +8,8 @@ import {
 } from './inline-editable-title-styles';
 import { InlineEditableTitleDisplay } from './InlineEditableTitleDisplay';
 import { InlineEditableTitleEditing } from './InlineEditableTitleEditing';
+
+export type InlineEditableTitleInputSelection = 'select-all' | 'caret-end';
 
 export interface InlineEditableTitleProps {
   value: string;
@@ -18,6 +20,8 @@ export interface InlineEditableTitleProps {
   onCancel: () => void;
   onSave: () => void;
   isPending?: boolean;
+  /** Opt-in save disable while editing (e.g. realtime validation). Default false. */
+  isSaveDisabled?: boolean;
   inputRef?: Ref<HTMLInputElement>;
   maxLength?: number;
   placeholder?: string;
@@ -30,6 +34,10 @@ export interface InlineEditableTitleProps {
   containerClassName?: string;
   onPaste?: (event: ClipboardEvent<HTMLInputElement>) => void;
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
+  /** Render the whole display as one button. Default false keeps the passive span + pencil button. */
+  clickableDisplay?: boolean;
+  /** Text selection on edit entry. Default 'select-all' preserves current behaviour. */
+  inputSelection?: InlineEditableTitleInputSelection;
 }
 
 export function InlineEditableTitle({
@@ -41,6 +49,7 @@ export function InlineEditableTitle({
   onCancel,
   onSave,
   isPending = false,
+  isSaveDisabled = false,
   inputRef,
   maxLength,
   placeholder,
@@ -53,7 +62,17 @@ export function InlineEditableTitle({
   containerClassName,
   onPaste,
   onKeyDown,
+  clickableDisplay = false,
+  inputSelection = 'select-all',
 }: InlineEditableTitleProps) {
+  const displayButtonRef = useRef<HTMLButtonElement>(null);
+  const wasEditingRef = useRef(isEditing);
+  useEffect(() => {
+    const wasEditing = wasEditingRef.current;
+    wasEditingRef.current = isEditing;
+    if (wasEditing && !isEditing) displayButtonRef.current?.focus();
+  }, [isEditing]);
+
   if (isEditing) {
     return (
       <InlineEditableTitleEditing
@@ -62,6 +81,7 @@ export function InlineEditableTitle({
         onCancel={onCancel}
         onSave={onSave}
         isPending={isPending}
+        isSaveDisabled={isSaveDisabled}
         inputRef={inputRef}
         maxLength={maxLength}
         placeholder={placeholder}
@@ -72,6 +92,7 @@ export function InlineEditableTitle({
         containerClassName={containerClassName}
         onPaste={onPaste}
         onKeyDown={onKeyDown}
+        inputSelection={inputSelection}
       />
     );
   }
@@ -83,6 +104,8 @@ export function InlineEditableTitle({
       containerClassName={containerClassName}
       editButtonTitle={editButtonTitle}
       onStartEdit={onStartEdit}
+      clickableDisplay={clickableDisplay}
+      buttonRef={displayButtonRef}
     />
   );
 }

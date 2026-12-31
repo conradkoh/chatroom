@@ -34,6 +34,14 @@ export type MessageAttachment = {
   senderRole: string;
 };
 
+export type CodeSketchAttachment = {
+  type: 'codesketch';
+  id: Id<'chatroom_codesketchDrafts'>;
+  name: string;
+  fileCount: number;
+  contentChars: number;
+};
+
 export type SnippetAttachment = {
   type: 'snippet';
   id: string;
@@ -42,7 +50,8 @@ export type SnippetAttachment = {
 };
 
 /** Discriminated union of all supported attachment types. */
-export type Attachment = TaskAttachment | BacklogAttachment | MessageAttachment | SnippetAttachment;
+export type Attachment =
+  TaskAttachment | BacklogAttachment | MessageAttachment | SnippetAttachment | CodeSketchAttachment;
 
 // ── Context interface ──────────────────────────────────────────────────────
 
@@ -118,7 +127,7 @@ export function AttachmentsProvider({ children }: { children: React.ReactNode })
     setAttachments((prev) =>
       prev.map((a) => {
         if (a.type !== type || a.id !== id) return a;
-        if (a.type === 'snippet') return a;
+        if (a.type === 'snippet' || a.type === 'codesketch') return a;
         return { ...a, content };
       })
     );
@@ -189,4 +198,9 @@ export function useMessageAttachments(): MessageAttachment[] {
 export function useSnippetAttachments(): SnippetAttachment[] {
   const { attachments } = useAttachments();
   return attachments.filter((a): a is SnippetAttachment => a.type === 'snippet');
+}
+
+export function useCodeSketchAttachments(): CodeSketchAttachment[] {
+  const { attachments } = useAttachments();
+  return attachments.filter((a): a is CodeSketchAttachment => a.type === 'codesketch');
 }

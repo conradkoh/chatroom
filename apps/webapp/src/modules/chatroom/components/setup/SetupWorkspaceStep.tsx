@@ -15,6 +15,7 @@ import { getMachineDisplayName } from '../../types/machine';
 import { useMachineCapabilities } from '@/hooks/useMachineCapabilities';
 import { getErrorMessage } from '@/lib/convexError';
 import { getAuthLoginCommandForCurrentOrigin, getDaemonStartCommand } from '@/lib/environment';
+import { useCurrentUser } from '@/modules/auth/AuthProvider';
 
 interface SetupWorkspaceStepProps {
   connectedMachines: UserMachine[];
@@ -22,6 +23,18 @@ interface SetupWorkspaceStepProps {
   onConfirm: (machineId: string, workingDir: string) => Promise<void>;
 }
 
+function commandsForOwner(ownerUserId: string | undefined): {
+  daemonStartCommand?: string;
+  authLoginCommand?: string;
+} {
+  if (ownerUserId === undefined) return {};
+  return {
+    daemonStartCommand: getDaemonStartCommand(ownerUserId),
+    authLoginCommand: getAuthLoginCommandForCurrentOrigin(ownerUserId),
+  };
+}
+
+// fallow-ignore-next-line complexity
 export const SetupWorkspaceStep = memo(function SetupWorkspaceStep({
   connectedMachines,
   isLoadingMachines,
@@ -32,8 +45,7 @@ export const SetupWorkspaceStep = memo(function SetupWorkspaceStep({
   const [isConfirming, setIsConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
 
-  const daemonStartCommand = getDaemonStartCommand();
-  const authLoginCommand = getAuthLoginCommandForCurrentOrigin();
+  const { daemonStartCommand, authLoginCommand } = commandsForOwner(useCurrentUser()?._id);
 
   // A single connected machine is selected by default. Once a machine is chosen, by the user or by
   // this default, it stays chosen, so a second machine connecting later does not clear it. The
@@ -101,8 +113,8 @@ export const SetupWorkspaceStep = memo(function SetupWorkspaceStep({
           daemonDone={false}
           harnessDone={false}
           detectedHarnesses={[]}
-          authLoginCommand={authLoginCommand}
-          daemonStartCommand={daemonStartCommand}
+          {...(authLoginCommand === undefined ? {} : { authLoginCommand })}
+          {...(daemonStartCommand === undefined ? {} : { daemonStartCommand })}
         />
       </SetupStepLayout>
     );

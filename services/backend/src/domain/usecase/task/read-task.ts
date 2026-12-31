@@ -70,6 +70,7 @@ export interface ReadTaskResult {
         selectedContent: string;
       }[]
     | undefined;
+  attachedCodesketches?: TaskSourceAttachments['attachedCodesketches'];
   attachedTasks?:
     | {
         _id: string;

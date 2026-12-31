@@ -618,7 +618,7 @@ describe('archive cleanup recovery', () => {
     ).rejects.toMatchObject({
       data: {
         code: 'CONFLICT',
-        message: 'This chatroom is not archived; retry the delete instead',
+        message: 'This chatroom is not completed; retry the delete instead',
       },
     });
     expect(await setupFor(child.chatroomId)).toMatchObject({
@@ -636,7 +636,7 @@ describe('archive cleanup recovery', () => {
     ).rejects.toMatchObject({
       data: {
         code: 'CONFLICT',
-        message: 'This chatroom is not archived; retry the delete instead',
+        message: 'This chatroom is not completed; retry the delete instead',
       },
     });
     expect(await setupFor(child.chatroomId)).toMatchObject({

@@ -62,6 +62,9 @@ export async function promoteQueuedMessage(
     ...(queueRecord.attachedSnippets?.length && {
       attachedSnippets: queueRecord.attachedSnippets,
     }),
+    ...(queueRecord.attachedCodesketches?.length && {
+      attachedCodesketches: queueRecord.attachedCodesketches,
+    }),
     // DEPRECATED: pass through legacy workflow attachments if present on queued rows.
     ...(queueRecord.attachedWorkflowIds?.length && {
       attachedWorkflowIds: queueRecord.attachedWorkflowIds,

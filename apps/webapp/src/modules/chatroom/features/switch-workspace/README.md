@@ -1,8 +1,10 @@
 # Switch workspace
 
-Move a chatroom from one machine + folder to another. The user confirms the consequences, and the
-result screen reports exactly what happened. The backend contract is
-`workspaces.switchWorkspace` (`services/backend/convex/workspaces.ts`), delivered separately.
+Move a chatroom from one machine + folder to another, or connect a chatroom that has no workspace
+yet. The user confirms the consequences, and the result screen reports exactly what happened. The
+backend contract is `workspaces.switchWorkspace` (`services/backend/convex/workspaces.ts`),
+delivered separately. Connect mode (`flow.mode === 'connect'`) shows no current-workspace summary,
+no From row, and no stop/remove consequences; its confirm reads "Connect workspace".
 
 ## Stages
 
@@ -25,9 +27,10 @@ result screen reports exactly what happened. The backend contract is
 
 ## Conflict rule
 
-At Review, the flow freezes the current workspace registry id in `from.registryId`. `submit()` reads
+At Review, the flow freezes the current workspace in `frozenFrom` (`{ kind: 'switch', from }`). `submit()` reads
 the live id from the context and refuses to call the mutation when they differ; the Review stage
-then shows the conflict panel (`switch-conflict`). `WORKSPACE_SWITCH_CONFLICT` and
+then shows the conflict panel (`switch-conflict`). In connect mode Review freezes the absence of a
+workspace instead, so a workspace appearing while the connect review is open is the same conflict. `WORKSPACE_SWITCH_CONFLICT` and
 `WORKSPACE_ALREADY_BOUND` from the backend map to the same panel and change nothing.
 `INVALID_WORKING_DIR` returns to Choose with the path marked invalid; machine and generic errors stay
 inline on Review with confirm still available.
@@ -40,6 +43,9 @@ inline on Review with confirm still available.
   (`switch-workspace-action-mobile`).
 - Both mount `SwitchWorkspaceDialog.tsx`; closing it returns focus to the trigger that is mounted for
   the current breakpoint.
+- No workspace connected: the bottom bar keeps its shell and shows a `Connect a workspace` call to
+  action (`connect-workspace-action`) on desktop and mobile. It opens the same dialog in connect
+  mode. While the workspace list is loading, the bar renders nothing.
 
 ## Checklist routing
 

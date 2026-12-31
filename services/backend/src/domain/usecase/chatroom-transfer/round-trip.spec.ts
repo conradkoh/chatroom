@@ -692,6 +692,12 @@ async function insertFixtureRows(
         attachedSnippets: [
           { reference: 'src/index.ts:1', fileSource: 'explorer', selectedContent: 'const x = 1;' },
         ],
+        attachedCodesketches: [
+          {
+            name: 'Auth redesign',
+            files: [{ path: 'src/auth/login.ts', content: 'export function login() {}' }],
+          },
+        ],
       })
     );
     remember(
@@ -742,6 +748,12 @@ async function insertFixtureRows(
         sourcePlatform: 'scheduled',
         attachedSnippets: [
           { reference: 'src/release.ts:1', fileSource: 'explorer', selectedContent: 'ship();' },
+        ],
+        attachedCodesketches: [
+          {
+            name: 'Queued sketch',
+            files: [{ path: 'src/queued.ts', content: 'ship();' }],
+          },
         ],
         plannerEnhancerEnabled: false,
         conversationMode: 'code',

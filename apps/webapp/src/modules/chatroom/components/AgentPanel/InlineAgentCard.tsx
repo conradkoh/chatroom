@@ -22,8 +22,10 @@ import {
   type WorkspaceAgentStatus,
 } from '../../hooks/useWorkspaceAgentQueries';
 import { useChatroomWorkspaces } from '../../workspace/hooks/useChatroomWorkspaces';
+import type { SetupPresetOverride } from '../setup/setupPresetApply';
 
 import { getDaemonStartCommand } from '@/lib/environment';
+import { useCurrentUser } from '@/modules/auth/AuthProvider';
 
 // Re-export helpers that are still imported from this file elsewhere
 export { formatLastSeen } from './AgentStatusRow';
@@ -80,6 +82,8 @@ export interface InlineAgentCardProps {
   /** Setup wizard: the locked machine's harness list is still loading. */
   harnessesLoading?: boolean;
   onSetupConfigChange?: (harness: AgentHarness | null, model: string | null) => void;
+  /** Setup mode only: preset-picked harness and model for this card. Applied once per nonce. */
+  setupPresetOverride?: SetupPresetOverride;
   teamId?: string;
 }
 
@@ -160,6 +164,7 @@ export const InlineAgentCard = memo(function InlineAgentCard({
   lockedWorkingDir,
   harnessesLoading,
   onSetupConfigChange,
+  setupPresetOverride,
   teamId,
 }: InlineAgentCardProps) {
   const { machines, agentConfigs: fallbackAgentConfigs, sendCommand } = useAgentControlData();
@@ -233,6 +238,7 @@ export const InlineAgentCard = memo(function InlineAgentCard({
     lockedWorkingDir,
     defaultHarnessAllowed,
     harnessesLoading,
+    setupPresetOverride,
     teamId,
   });
 
@@ -252,7 +258,8 @@ export const InlineAgentCard = memo(function InlineAgentCard({
     return s;
   }, [chatroomWorkspaces]);
 
-  const daemonStartCommand = getDaemonStartCommand();
+  const ownerUserId = useCurrentUser()?._id;
+  const daemonStartCommand = ownerUserId === undefined ? '' : getDaemonStartCommand(ownerUserId);
 
   // Resolve machineId from agentConfigs for restart stats query (used for machine-specific stats modal)
   const statsMachineId = useMemo(() => {

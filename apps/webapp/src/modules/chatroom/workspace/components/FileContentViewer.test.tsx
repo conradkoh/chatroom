@@ -17,7 +17,23 @@ vi.mock('../hooks/useRequestWorkspaceFileContent', () => ({
 vi.mock('../file-renderers', () => ({
   isMarkdownFile: () => false,
   isCsvFile: () => false,
-  SyntaxHighlighter: () => <pre data-testid="syntax-highlighter" />,
+  SyntaxHighlighter: ({
+    code,
+    wrapLines,
+    className,
+  }: {
+    code: string;
+    wrapLines?: boolean;
+    className?: string;
+  }) => (
+    <pre
+      data-testid="syntax-highlighter"
+      data-wrap-lines={String(Boolean(wrapLines))}
+      data-class-name={className ?? ''}
+    >
+      {code}
+    </pre>
+  ),
 }));
 
 vi.mock('../../components/FileSelector/binaryDetection', () => ({
@@ -75,6 +91,23 @@ describe('FileContentViewer', () => {
     expect(screen.getByText('test.md')).toBeInTheDocument();
     expect(screen.queryByText(FILE_NOT_FOUND_PLACEHOLDER)).not.toBeInTheDocument();
     expect(screen.queryByTestId('syntax-highlighter')).not.toBeInTheDocument();
+  });
+
+  it('renders file content with wrapping enabled and no horizontal scroll classes', () => {
+    mockUseRequestWorkspaceFileContent.mockReturnValue({
+      content: 'const longLine = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";',
+      truncated: false,
+    });
+
+    render(
+      <FileContentViewer machineId="machine-1" workingDir="/workspace" filePath="index.html" />
+    );
+
+    const highlighter = screen.getByTestId('syntax-highlighter');
+    expect(highlighter).toHaveAttribute('data-wrap-lines', 'true');
+    const className = highlighter.getAttribute('data-class-name') ?? '';
+    expect(className).not.toContain('whitespace-pre');
+    expect(className).not.toContain('overflow-x-auto');
   });
 
   it('shows creating while optimistic file has not-found content', () => {

@@ -134,6 +134,8 @@ interface PortOptions {
   preflightError?: unknown;
   /** Aborts after the first chunk of the first entry lands. */
   abortAfterFirstChunk?: AbortController;
+  /** Rollback deletes nothing and never drains, so the run reports rollback-failed. */
+  failRollback?: boolean;
 }
 
 interface ScriptedPort {
@@ -201,6 +203,7 @@ function scriptedPort(options: PortOptions = {}): ScriptedPort {
     rollback: async (args) => {
       state.calls.push('rollback');
       state.rollbackCalls.push(args.chatroomId);
+      if (options.failRollback) return { drained: false, deleted: 0 };
       return { drained: true, deleted: 0 };
     },
   };
@@ -275,6 +278,27 @@ describe('runSelectedImports — independent imports', () => {
       rolledBack: true,
     });
     expect(scripted.rollbackCalls).toEqual(['imported-2']);
+  });
+
+  it('names the orphan room and the Mark as Complete action when rollback fails', async () => {
+    const { listing, keys } = await fixture(1);
+    const scripted = scriptedPort({ failApplyOnBeginCall: 1, failRollback: true });
+
+    const summary = await runSelectedImports(scripted.port, {
+      listing,
+      keys,
+      machineId: 'machine-1',
+      dryRun: false,
+    });
+
+    expect(statuses(summary)).toEqual(['failed']);
+    expect(resultFor(summary, keys[0])).toMatchObject({
+      code: TRANSFER_ERROR_CODES.IMPORT_ROLLBACK_FAILED,
+      rolledBack: false,
+      orphanChatroomId: 'imported-1',
+      message:
+        'Rollback did not finish. Chatroom imported-1 may still exist and may be active. Mark it as complete or delete it in the webapp.',
+    });
   });
 
   it('fails an entry that was listed as not importable without calling the port', async () => {
