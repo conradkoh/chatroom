@@ -44,8 +44,14 @@ import {
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-const sketchNameDisplayClassName = cn(inlineEditableTitleDisplayClassName, 'text-sm min-w-0');
-const sketchNameInputClassName = cn(inlineEditableTitleInputClassName, 'text-sm w-full min-w-0');
+const sketchNameDisplayClassName = cn(
+  inlineEditableTitleDisplayClassName,
+  'text-xs leading-4 min-w-0'
+);
+const sketchNameInputClassName = cn(
+  inlineEditableTitleInputClassName,
+  'text-xs leading-4 w-full min-w-0'
+);
 
 /** Draft passed to the attach callback when the user attaches a codesketch. */
 export type CodeSketchAttachDraft = {

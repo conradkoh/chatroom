@@ -366,6 +366,9 @@ describe('CodeSketchDialog', () => {
     expect(nameInput.className).toContain('w-full');
     expect(nameInput.className).toContain('min-w-0');
     expect(nameInput.className.split(/\s+/)).not.toContain('w-32');
+    expect(nameInput.className.split(/\s+/)).toContain('text-xs');
+    expect(nameInput.className.split(/\s+/)).toContain('leading-4');
+    expect(nameInput.className.split(/\s+/)).not.toContain('text-sm');
     expect(screen.queryByText('Saved')).not.toBeInTheDocument();
     expect(screen.getByTitle('Save name')).toBeInTheDocument();
     expect(screen.getByTitle('Cancel')).toBeInTheDocument();
@@ -383,6 +386,9 @@ describe('CodeSketchDialog', () => {
     expect(editButton.className).toContain('self-start');
     expect(editButton.className).toContain('gap-1.5');
     const nameSpan = screen.getByText('Auth redesign');
+    expect(nameSpan.className.split(/\s+/)).toContain('text-xs');
+    expect(nameSpan.className.split(/\s+/)).toContain('leading-4');
+    expect(nameSpan.className.split(/\s+/)).not.toContain('text-sm');
     expect(nameSpan.className.split(/\s+/)).not.toContain('flex-1');
     const pencilSlot = nameSpan.nextElementSibling;
     expect(pencilSlot).not.toBeNull();
