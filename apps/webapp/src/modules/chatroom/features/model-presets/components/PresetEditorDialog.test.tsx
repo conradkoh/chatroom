@@ -158,6 +158,7 @@ describe('PresetEditorDialog', () => {
       within(row('coordinator')).getByTitle('Select model: Provider / Model A')
     ).toHaveTextContent(/Model A/);
     expect(screen.getByTestId('preset-editor-dialog').className).toContain('sm:max-w-4xl');
+    expect(screen.getByTestId('preset-editor-dialog').className).toContain('h-[min(82dvh,40rem)]');
     expect(screen.getByTestId('preset-editor-dialog').className).not.toContain('sm:max-w-2xl');
   });
 
@@ -556,6 +557,8 @@ describe('PresetEditorDialog', () => {
     await renderEditor({ seeds: undefined });
 
     expect(screen.getByText('Loading agents...')).toBeInTheDocument();
+    expect(screen.getByTestId('preset-editor-dialog').className).toContain('h-[min(82dvh,40rem)]');
+    expect(screen.getByTestId('preset-editor-dialog').className).toContain('sm:max-w-4xl');
     expect(submitBtn()).toBeDisabled();
     expect(screen.getByTestId('preset-save-cancel')).toBeEnabled();
   });
@@ -564,6 +567,8 @@ describe('PresetEditorDialog', () => {
     await renderEditor({ seeds: [] });
 
     expect(screen.getByTestId('preset-editor-empty')).toHaveTextContent('No agents in this team.');
+    expect(screen.getByTestId('preset-editor-dialog').className).toContain('h-[min(82dvh,40rem)]');
+    expect(screen.getByTestId('preset-editor-dialog').className).toContain('sm:max-w-4xl');
     expect(submitBtn()).toBeDisabled();
   });
 
@@ -573,6 +578,8 @@ describe('PresetEditorDialog', () => {
     const alert = screen.getByTestId('preset-editor-error');
     expect(alert).toHaveTextContent('This preset is no longer available.');
     expect(alert).toHaveAttribute('role', 'alert');
+    expect(screen.getByTestId('preset-editor-dialog').className).toContain('h-[min(82dvh,40rem)]');
+    expect(screen.getByTestId('preset-editor-dialog').className).toContain('sm:max-w-4xl');
     expect(submitBtn()).toBeDisabled();
     expect(screen.getByTestId('preset-save-cancel')).toBeEnabled();
   });

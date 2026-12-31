@@ -346,7 +346,7 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
             setConfirmingDiscard(true);
           }
         }}
-        className="flex flex-col min-h-0 max-h-[calc(100dvh-2rem)] sm:max-w-4xl sm:max-h-[calc(100dvh-4rem)]"
+        className="flex h-[min(82dvh,40rem)] flex-col min-h-0 max-h-[calc(100dvh-2rem)] sm:max-w-4xl sm:max-h-[calc(100dvh-4rem)]"
       >
         <DialogHeader className="shrink-0">
           <DialogTitle>{props.mode === 'edit' ? 'Edit preset' : 'Create preset'}</DialogTitle>

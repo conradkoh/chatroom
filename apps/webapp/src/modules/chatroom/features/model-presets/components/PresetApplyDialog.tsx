@@ -152,7 +152,7 @@ export function PresetApplyDialog(props: PresetApplyDialogProps) {
     >
       <AlertDialogContent
         data-testid="preset-apply-dialog"
-        className="flex min-h-0 max-h-[calc(100dvh-2rem)] flex-col gap-4 overflow-hidden data-[size=default]:max-w-[calc(100%-2rem)] data-[size=default]:sm:max-w-md"
+        className="flex h-[min(82dvh,36rem)] min-h-0 max-h-[calc(100dvh-2rem)] flex-col gap-4 overflow-hidden data-[size=default]:max-w-[calc(100%-2rem)] data-[size=default]:sm:max-w-2xl"
         initialFocus={cancelRef}
         finalFocus={props.finalFocusRef}
       >
