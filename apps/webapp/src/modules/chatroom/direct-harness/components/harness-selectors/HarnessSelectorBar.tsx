@@ -1,21 +1,13 @@
 'use client';
 
-import { useCallback, useMemo } from 'react';
-
 import { HarnessAgentSelect } from './HarnessAgentSelect';
 import { HarnessHarnessSelect } from './HarnessHarnessSelect';
 import {
   ModelSelect,
   ModelFilterButton,
-  groupProviderOptions,
-  harnessModelKey,
-  getHarnessModelLabel,
-  getUnresolvedHarnessModelLabel,
-  findModelLabel,
+  useHarnessModelSelect,
 } from '../../../components/model-selection';
 import type { UseMachineModelFilterResult } from '../../../components/model-selection';
-import type { ModelGroup } from '../../../components/model-selection/types';
-import { isLocalGatewayModel } from '../../../utils/modelProviders';
 import type { HarnessOption, UseHarnessConfigResult } from '../../hooks/useHarnessConfig';
 
 export interface HarnessSelectorBarProps {
@@ -49,24 +41,9 @@ export function HarnessSelectorBar({
 
   const showFilter = filter && filter.enabled;
 
-  const groups = useMemo(
-    () => groupProviderOptions(providers, { modelKey: harnessModelKey }),
-    [providers]
-  );
-
-  const selectedUnavailable =
-    isLocalGatewayModel(selectedModel) && getHarnessModelLabel(providers, selectedModel) === null;
-
-  const getTriggerLabel = useCallback(
-    (_groups: ModelGroup[], val: string) => {
-      if (!val) return undefined;
-      const label =
-        getHarnessModelLabel(providers, val) ??
-        findModelLabel(_groups, val) ??
-        getUnresolvedHarnessModelLabel(val);
-      return label ? { label } : undefined;
-    },
-    [providers]
+  const { groups, selectedUnavailable, getTriggerLabel } = useHarnessModelSelect(
+    providers,
+    selectedModel
   );
 
   return (
