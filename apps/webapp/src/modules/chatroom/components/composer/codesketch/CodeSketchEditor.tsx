@@ -44,8 +44,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-const sketchNameDisplayClassName = cn(inlineEditableTitleDisplayClassName, 'text-sm');
-const sketchNameInputClassName = cn(inlineEditableTitleInputClassName, 'text-sm');
+const sketchNameDisplayClassName = cn(inlineEditableTitleDisplayClassName, 'text-sm min-w-0');
+const sketchNameInputClassName = cn(inlineEditableTitleInputClassName, 'text-sm w-full min-w-0');
 
 /** Draft passed to the attach callback when the user attaches a sketch. */
 export type CodeSketchAttachDraft = {
@@ -272,17 +272,28 @@ export function CodeSketchEditor({
                 saveButtonTitle="Save name"
                 cancelButtonTitle="Cancel"
                 inputAriaLabel="Sketch name"
+                clickableDisplay
+                inputSelection="caret-end"
                 displayClassName={sketchNameDisplayClassName}
                 inputClassName={sketchNameInputClassName}
                 containerClassName="min-w-0"
               />
-              {nameError ? (
-                <span role="alert" className="text-[11px] text-chatroom-status-error">
-                  {nameError}
-                </span>
+              {isEditingName ? (
+                nameError ? (
+                  <span
+                    role="alert"
+                    className="min-h-4 text-[11px] leading-4 text-chatroom-status-error"
+                  >
+                    {nameError}
+                  </span>
+                ) : (
+                  <span aria-hidden="true" className="min-h-4" />
+                )
               ) : null}
             </div>
-            <span className="shrink-0 text-xs text-chatroom-text-muted">{saveLabel}</span>
+            {!isEditingName ? (
+              <span className="shrink-0 text-xs text-chatroom-text-muted">{saveLabel}</span>
+            ) : null}
             <Button
               className="hidden h-9 lg:inline-flex"
               disabled={!canAttach}
@@ -304,12 +315,29 @@ export function CodeSketchEditor({
       {/* Body */}
       {status === 'loading' ? (
         <div
-          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8"
+          className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]"
           aria-label="Loading draft"
         >
-          <div className="h-3 w-40 animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
-          <div className="h-3 w-32 animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
-          <div className="h-3 w-36 animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
+          <div className="flex flex-col border-chatroom-border lg:border-r-2">
+            <div className="flex h-10 shrink-0 items-center border-b border-chatroom-border px-2">
+              <div className="h-3 w-20 animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
+            </div>
+            <div className="h-10 lg:h-6">
+              <div className="mx-2 my-1 h-3 w-[60%] animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
+            </div>
+            <div className="h-10 lg:h-6">
+              <div className="mx-2 my-1 h-3 w-[80%] animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
+            </div>
+            <div className="h-10 lg:h-6">
+              <div className="mx-2 my-1 h-3 w-[45%] animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
+            </div>
+            <div className="px-4 pt-4 lg:hidden">
+              <LoadingTextBars />
+            </div>
+          </div>
+          <div className="hidden px-4 pt-4 lg:block">
+            <LoadingTextBars />
+          </div>
         </div>
       ) : status === 'error' ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
@@ -374,7 +402,6 @@ export function CodeSketchEditor({
                   <span className="min-w-0 flex-1 truncate text-xs text-chatroom-text-primary">
                     {mobileFilePath}
                   </span>
-                  <span className="text-xs text-chatroom-text-muted">{saveLabel}</span>
                 </div>
                 <CodeSketchCodeEditor
                   key={selectedFile.path}
@@ -443,6 +470,17 @@ export function CodeSketchEditor({
         }}
       />
     </div>
+  );
+}
+
+function LoadingTextBars() {
+  return (
+    <>
+      <div className="mb-2 h-3 w-40 animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
+      <div className="mb-2 h-3 w-32 animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
+      <div className="mb-2 h-3 w-36 animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
+      <div className="mb-2 h-3 w-28 animate-pulse bg-chatroom-text-muted/30 motion-reduce:animate-none" />
+    </>
   );
 }
 

@@ -269,15 +269,92 @@ describe('CodeSketchDialog', () => {
     expect(screen.queryByLabelText('Sketch name')).not.toBeInTheDocument();
   });
 
-  it('opening edit focuses the input and selects the current name text', async () => {
+  it('clicking the sketch name text focuses the input with the caret at the end', async () => {
     await openDraftEditor();
     const nameInput = await startNameEdit();
     expect(nameInput.value).toBe('Auth redesign');
     expect(document.activeElement).toBe(nameInput);
-    expect(nameInput.selectionStart).toBe(0);
+    expect(nameInput.selectionStart).toBe('Auth redesign'.length);
     expect(nameInput.selectionEnd).toBe('Auth redesign'.length);
+    expect(nameInput.className).toContain('focus:border-chatroom-accent');
+    expect(nameInput.className).toContain('w-full');
+    expect(nameInput.className).toContain('min-w-0');
+    expect(nameInput.className.split(/\s+/)).not.toContain('w-32');
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
     expect(screen.getByTitle('Save name')).toBeInTheDocument();
     expect(screen.getByTitle('Cancel')).toBeInTheDocument();
+    const editButtons = screen.queryAllByRole('button', { name: 'Edit sketch name' });
+    expect(editButtons).toHaveLength(0);
+  });
+
+  it('Enter on the focused title button starts editing with the caret at the end', async () => {
+    await openDraftEditor();
+    const editButton = screen.getByRole('button', { name: 'Edit sketch name' });
+    expect(editButton.className).toContain('cursor-pointer');
+    editButton.focus();
+    await userEvent.keyboard('{Enter}');
+    const nameInput = (await screen.findByLabelText('Sketch name')) as HTMLInputElement;
+    expect(document.activeElement).toBe(nameInput);
+    expect(nameInput.selectionStart).toBe('Auth redesign'.length);
+    expect(nameInput.selectionEnd).toBe('Auth redesign'.length);
+  });
+
+  it('an invalid rename keeps the focused input, then a valid rename saves and refocuses the title button', async () => {
+    await openDraftEditor();
+    const nameInput = await startNameEdit();
+    fireEvent.change(nameInput, { target: { value: '   ' } });
+    fireEvent.keyDown(nameInput, { key: 'Enter' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a sketch name.');
+    expect(document.activeElement).toBe(nameInput);
+    fireEvent.change(nameInput, { target: { value: 'Fixed name' } });
+    fireEvent.keyDown(nameInput, { key: 'Enter' });
+    expect(await screen.findByText('Fixed name')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit sketch name' })).toHaveFocus();
+  });
+
+  it('disables the name input and action buttons while the save flush is pending', async () => {
+    let resolveWrite: (value: {
+      updatedAt: number;
+      fileCount: number;
+      contentChars: number;
+    }) => void = () => {};
+    mocks.writeDraft.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveWrite = resolve;
+        })
+    );
+    await openDraftEditor();
+    const nameInput = await startNameEdit();
+    fireEvent.change(nameInput, { target: { value: 'Pending name' } });
+    fireEvent.keyDown(nameInput, { key: 'Enter' });
+    await waitFor(() => expect(nameInput.disabled).toBe(true));
+    expect((screen.getByTitle('Save name') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTitle('Cancel') as HTMLButtonElement).disabled).toBe(true);
+    resolveWrite({ updatedAt: 2, fileCount: 1, contentChars: 1 });
+    expect(await screen.findByText('Pending name')).toBeInTheDocument();
+  });
+
+  it('shows the save word at most once on the mobile file screen', async () => {
+    await openDraftEditor();
+    const fileButtons = screen.getAllByRole('button', { name: /a\.ts/ });
+    await userEvent.click(fileButtons[0]!);
+    expect(await screen.findAllByLabelText('Edit a.ts')).not.toHaveLength(0);
+    expect(screen.queryAllByText('Saved').length).toBeLessThanOrEqual(1);
+  });
+
+  it('loading body has no interactive control and mirrors the pane layout', async () => {
+    mocks.drafts = [
+      { _id: 'd1', name: 'Auth redesign', fileCount: 1, contentChars: 1, updatedAt: 1 },
+    ];
+    mocks.draftById['d1'] = undefined;
+    renderDialog();
+    await userEvent.click(await screen.findByRole('button', { name: 'Open' }));
+    const loading = await screen.findByLabelText('Loading draft');
+    expect(loading.className).toContain('lg:grid');
+    expect(loading.className).toContain('lg:grid-cols-[17rem_minmax(0,1fr)]');
+    expect(loading.querySelectorAll('button')).toHaveLength(0);
+    expect(loading.querySelectorAll('input, textarea')).toHaveLength(0);
   });
 
   it('Enter commits the trimmed name through the draft save path and closes editing', async () => {
@@ -301,6 +378,7 @@ describe('CodeSketchDialog', () => {
     fireEvent.keyDown(nameInput, { key: 'Escape' });
     expect(screen.queryByLabelText('Sketch name')).not.toBeInTheDocument();
     expect(screen.getByText('Auth redesign')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit sketch name' })).toHaveFocus();
     expect(mocks.writeDraft).not.toHaveBeenCalled();
   });
 
