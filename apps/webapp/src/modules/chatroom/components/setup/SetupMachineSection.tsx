@@ -47,13 +47,17 @@ export function SetupMachineSection({
 
   return (
     <>
-      {showPrerequisites && user !== undefined && (
+      {showPrerequisites && (
         <SetupWorkspacePrerequisitesPanel
           daemonDone={false}
           harnessDone={detectedHarnesses.length > 0}
           detectedHarnesses={detectedHarnesses}
-          authLoginCommand={getAuthLoginCommandForCurrentOrigin(user._id)}
-          daemonStartCommand={getDaemonStartCommand(user._id)}
+          {...(user === undefined
+            ? {}
+            : {
+                authLoginCommand: getAuthLoginCommandForCurrentOrigin(user._id),
+                daemonStartCommand: getDaemonStartCommand(user._id),
+              })}
         />
       )}
 

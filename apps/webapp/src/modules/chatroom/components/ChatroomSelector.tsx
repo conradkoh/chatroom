@@ -16,6 +16,7 @@ import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 import { useConnectedMachines } from '@/hooks/useConnectedMachines';
 import type { UseConnectedMachinesResult } from '@/hooks/useConnectedMachines';
 import { getDaemonStartCommand } from '@/lib/environment';
+import { useCurrentUser } from '@/modules/auth/AuthProvider';
 
 interface ChatroomSelectorProps {
   onSelect: (chatroomId: string) => void;
@@ -60,9 +61,13 @@ const STEP1_BODY: Record<FirstLoginStep1State, string> = {
 function ChatroomEmptyState({ onCreate }: { onCreate: () => void }) {
   const machinesSnapshot = useConnectedMachines();
   const step1State = resolveFirstLoginStep1State(machinesSnapshot);
-  const daemonStartCommand = getDaemonStartCommand();
+  const ownerUserId = useCurrentUser()?._id;
+  const daemonStartCommand =
+    ownerUserId === undefined ? undefined : getDaemonStartCommand(ownerUserId);
   const step2Enabled = step1State === 'done';
-  const showDaemonCommand = step1State === 'no-machine' || step1State === 'registered-offline';
+  const showDaemonCommand =
+    daemonStartCommand !== undefined &&
+    (step1State === 'no-machine' || step1State === 'registered-offline');
 
   return (
     <div className="chatroom-root min-h-screen bg-chatroom-bg-primary text-chatroom-text-primary p-6">
@@ -99,7 +104,7 @@ function ChatroomEmptyState({ onCreate }: { onCreate: () => void }) {
 
           <p className="mt-2 text-xs text-chatroom-text-muted">{STEP1_BODY[step1State]}</p>
 
-          {showDaemonCommand && (
+          {showDaemonCommand && daemonStartCommand !== undefined && (
             <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
               <code
                 data-testid="first-login-step1-command"
