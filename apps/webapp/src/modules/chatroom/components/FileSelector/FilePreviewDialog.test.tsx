@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FilePreviewDialog } from './FilePreviewDialog';
 import { exportFileAsDocx } from '../../lib/messageExport';
+import type * as FileRenderersModule from '../../workspace/file-renderers';
 
 const mockUseSessionQuery = vi.hoisted(() => vi.fn());
 const mockRequestContent = vi.hoisted(() => vi.fn());
@@ -33,7 +34,7 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
 }));
 
 vi.mock('../../workspace/file-renderers', async (importOriginal) => {
-  const actual = (await importOriginal()) as Record<string, unknown>;
+  const actual = await importOriginal<typeof FileRenderersModule>();
   return {
     ...actual,
     SyntaxHighlighter: ({
@@ -136,6 +137,11 @@ describe('FilePreviewDialog raw source wrapping', () => {
     expect(highlighter).toHaveAttribute('data-wrap-lines', 'true');
     expect(highlighter).toHaveAttribute('data-line-numbers', 'true');
     const className = highlighter.getAttribute('data-class-name') ?? '';
+    // Padding sits on the wrapper itself, not only on the inner shiki
+    // `pre`, so the plain fallback render (where the wrapper is the
+    // `pre`) keeps the same inset as the highlighted render.
+    expect(className.split(/\s+/)).toContain('p-4');
+    expect(className).not.toContain('[&>pre]:p-4');
     expect(className).not.toContain('[&>pre]:whitespace-pre ');
     expect(className).not.toContain('[&>pre]:whitespace-pre]');
     expect(className).not.toContain('[&>pre]:overflow-x-auto');

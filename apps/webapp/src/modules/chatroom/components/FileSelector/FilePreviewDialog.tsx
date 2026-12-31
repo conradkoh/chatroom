@@ -487,7 +487,7 @@ const FileContentPanel = memo(function FileContentPanel({
             path={filePath}
             lineNumbers
             wrapLines
-            className="text-[13px] leading-relaxed [&>pre]:p-4 [&>pre]:text-[13px] [&>pre]:leading-relaxed [&>pre]:font-mono [&>pre]:text-chatroom-text-primary [&_code]:font-mono flex-1 min-w-0 overflow-auto block"
+            className="p-4 text-[13px] leading-relaxed [&>pre]:text-[13px] [&>pre]:leading-relaxed [&>pre]:font-mono [&>pre]:text-chatroom-text-primary [&_code]:font-mono flex-1 min-w-0 overflow-auto block"
           />
         )}
       </div>
