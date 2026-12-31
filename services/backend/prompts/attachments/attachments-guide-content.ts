@@ -14,15 +14,15 @@ End-to-end steps for adding a new message attachment type to Chatroom.
 
 ## 1. Attachment kinds
 
-| Kind     | Schema field             | Compose (webapp)                            | Primary delivery                                          | Task read |
-| -------- | ------------------------ | ------------------------------------------- | --------------------------------------------------------- | --------- |
-| task     | \`attachedTaskIds\`        | ✅ chip                                     | ✅ \`<attachments>\` XML                                    | ✅ XML    |
-| backlog  | \`attachedBacklogItemIds\` | ✅ chip                                     | ✅ \`<attachments>\` XML                                    | ✅ XML    |
-| message  | \`attachedMessageIds\`     | ✅ chip                                     | ✅ \`<attachments>\` XML                                    | ✅ XML    |
-| snippet  | \`attachedSnippets\`       | ✅ chip + Cmd+I                             | ✅ \`<attachments>\` XML                                    | ✅ XML    |
-| document | \`attachedArtifactIds\`    | ❌ (agent → agent; CLI \`--attach-document\`) | ✅ \`<attachments>\` XML (identity + read command, no body) | ❌        |
-| file     | \`attachedFileIds\`        | ❌ (agent → user only; CLI \`--attach-file\`) | ❌ reserved                                               | ❌        |
-| codesketch | \`attachedCodesketches\` | ✅ chip + editor dialog                   | ✅ \`<attachments>\` XML (appended last)                    | ✅ XML    |
+| Kind       | Schema field             | Compose (webapp)                            | Primary delivery                                          | Task read |
+| ---------- | ------------------------ | ------------------------------------------- | --------------------------------------------------------- | --------- |
+| task       | \`attachedTaskIds\`        | ✅ chip                                     | ✅ \`<attachments>\` XML                                    | ✅ XML    |
+| backlog    | \`attachedBacklogItemIds\` | ✅ chip                                     | ✅ \`<attachments>\` XML                                    | ✅ XML    |
+| message    | \`attachedMessageIds\`     | ✅ chip                                     | ✅ \`<attachments>\` XML                                    | ✅ XML    |
+| snippet    | \`attachedSnippets\`       | ✅ chip + Cmd+I                             | ✅ \`<attachments>\` XML                                    | ✅ XML    |
+| document   | \`attachedArtifactIds\`    | ❌ (agent → agent; CLI \`--attach-document\`) | ✅ \`<attachments>\` XML (identity + read command, no body) | ❌        |
+| file       | \`attachedFileIds\`        | ❌ (agent → user only; CLI \`--attach-file\`) | ❌ reserved                                               | ❌        |
+| codesketch | \`attachedCodesketches\`   | ✅ chip + editor dialog                     | ✅ \`<attachments>\` XML (appended last)                    | ✅ XML    |
 
 **Policy notes**
 
