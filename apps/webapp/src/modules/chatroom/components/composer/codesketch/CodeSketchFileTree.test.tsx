@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 
 import { CodeSketchFileTree } from './CodeSketchFileTree';
@@ -58,5 +59,44 @@ describe('CodeSketchFileTree desktop rows', () => {
     fireEvent.change(input, { target: { value: 'b.ts' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(props.onCreate).toHaveBeenCalledWith(null, 'file', 'b.ts');
+  });
+});
+
+describe('CodeSketchFileTree create-name selection', () => {
+  test('New file focuses the input with the placeholder fully selected; typing replaces it', async () => {
+    const user = userEvent.setup();
+    renderTree();
+    await user.click(screen.getByText('New file'));
+    const input = screen.getByLabelText('New file name') as HTMLInputElement;
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe('untitled.ts');
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe(input.value.length);
+    await user.keyboard('x');
+    expect(input.value).toBe('x');
+  });
+
+  test('New folder focuses the input with the placeholder fully selected', async () => {
+    const user = userEvent.setup();
+    renderTree();
+    await user.click(screen.getByText('New folder'));
+    const input = screen.getByLabelText('New folder name') as HTMLInputElement;
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe('Untitled folder');
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe(input.value.length);
+  });
+
+  test('starting create again re-selects the fresh placeholder', () => {
+    renderTree();
+    fireEvent.click(screen.getByText('New file'));
+    const first = screen.getByLabelText('New file name') as HTMLInputElement;
+    fireEvent.change(first, { target: { value: 'abc.ts' } });
+    fireEvent.click(screen.getByText('New file'));
+    const second = screen.getByLabelText('New file name') as HTMLInputElement;
+    expect(second.value).toBe('untitled.ts');
+    expect(document.activeElement).toBe(second);
+    expect(second.selectionStart).toBe(0);
+    expect(second.selectionEnd).toBe(second.value.length);
   });
 });

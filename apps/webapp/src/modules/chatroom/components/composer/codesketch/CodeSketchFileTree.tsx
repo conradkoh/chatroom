@@ -12,7 +12,7 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import {
@@ -87,6 +87,8 @@ export function CodeSketchFileTree({
 }: CodeSketchFileTreeProps) {
   const rows = useMemo(() => buildTreeRows(entries), [entries]);
   const [editing, setEditing] = useState<EditingState | null>(null);
+  // Bumped on every create so the name input remounts and re-selects.
+  const [createSession, setCreateSession] = useState(0);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   const openContextMenu = (event: React.MouseEvent, target: ContextMenuTarget) => {
@@ -124,6 +126,7 @@ export function CodeSketchFileTree({
   });
 
   const startCreate = (parentPath: string | null, kind: 'file' | 'folder') => {
+    setCreateSession((session) => session + 1);
     setEditing({
       type: 'create',
       parentPath,
@@ -168,9 +171,11 @@ export function CodeSketchFileTree({
       {editing?.type === 'create' ? (
         <div className="border-b border-chatroom-border px-2 py-1">
           <EditingInput
+            key={createSession}
             label={editing.kind === 'file' ? 'New file name' : 'New folder name'}
             value={editing.text}
             error={editing.error}
+            selectOnFocus
             onChange={(text) => setEditing({ ...editing, text })}
             onCommit={commitEditing}
             onCancel={() => setEditing(null)}
@@ -475,9 +480,18 @@ function EditingInput({
   onCommit: () => void;
   onCancel: () => void;
 }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Select on mount as well as on focus so every create invocation (the
+  // input remounts per create session) starts with its text selected.
+  useEffect(() => {
+    if (!selectOnFocus) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [selectOnFocus]);
   return (
     <>
       <Input
+        ref={inputRef}
         aria-label={label}
         autoFocus
         value={value}
