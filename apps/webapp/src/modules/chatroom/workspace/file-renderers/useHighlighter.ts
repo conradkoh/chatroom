@@ -3,7 +3,7 @@ import { createHighlighter, type Highlighter } from 'shiki';
 
 import { detectLanguage, MAX_FILE_SIZE } from './language-detection';
 
-type HighlighterStatus = 'idle' | 'loading' | 'ready' | 'error';
+export type HighlighterStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 let highlighterPromise: Promise<Highlighter> | null = null;
 

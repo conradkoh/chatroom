@@ -2,15 +2,22 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { CodeSketchCodeEditor } from './CodeSketchCodeEditor';
+import {
+  CodeSketchCodeEditor,
+  SYNC_HIGHLIGHT_MAX_CHARS,
+  isWithinSyncHighlightLimit,
+} from './CodeSketchCodeEditor';
 
 const highlightMock = vi.fn<(code: string, path: string) => Promise<string>>();
+const highlightSyncMock = vi.fn<(code: string, path: string) => string>();
+let mockHighlighterStatus = 'ready';
 let highlightDeferred: { promise: Promise<string>; resolve: (v: string) => void } | null = null;
 
 vi.mock('@/modules/chatroom/workspace/file-renderers/useHighlighter', () => ({
   useHighlighter: () => ({
-    status: 'ready',
+    status: mockHighlighterStatus,
     highlight: (code: string, path: string) => highlightMock(code, path),
+    highlightSync: (code: string, path: string) => highlightSyncMock(code, path),
   }),
 }));
 
@@ -55,6 +62,9 @@ async function flushFrames() {
 }
 
 beforeEach(() => {
+  mockHighlighterStatus = 'ready';
+  highlightSyncMock.mockReset();
+  highlightSyncMock.mockImplementation((code) => `<pre>${code}</pre>`);
   highlightMock.mockReset();
   highlightMock.mockImplementation(
     () =>
@@ -65,13 +75,17 @@ beforeEach(() => {
 });
 
 describe('CodeSketchCodeEditor typing visibility', () => {
-  test('typed text stays visible while highlight is delayed', async () => {
-    render(<Harness initial="const a = 1;" />);
+  test('typed text stays visible while highlight is delayed (above sync threshold)', async () => {
+    const initial = 'const a = 1;\n'.repeat(200);
+    expect(initial.length).toBeGreaterThan(SYNC_HIGHLIGHT_MAX_CHARS);
+    render(<Harness initial={initial} />);
     const textarea = screen.getByLabelText('Edit main.ts') as HTMLTextAreaElement;
-    fireEvent.change(textarea, { target: { value: 'const ab = 2;' } });
-    expect(textarea.value).toBe('const ab = 2;');
+    const typed = initial + 'b';
+    fireEvent.change(textarea, { target: { value: typed } });
+    expect(textarea.value).toBe(typed);
     expect(textarea.className).not.toContain('text-transparent');
     expect(textarea).not.toBeDisabled();
+    expect(highlightSyncMock).not.toHaveBeenCalled();
     // Let the debounce fire; the highlight promise is still pending.
     await act(async () => {
       await new Promise((r) => setTimeout(r, 350));
@@ -80,9 +94,56 @@ describe('CodeSketchCodeEditor typing visibility', () => {
     expect(textarea.className).not.toContain('text-transparent');
     // Once HTML for the current content arrives, the highlight layer shows.
     await act(async () => {
-      highlightDeferred?.resolve('<pre>const ab = 2;</pre>');
+      highlightDeferred?.resolve('<pre>highlighted</pre>');
     });
     await waitFor(() => expect(textarea.className).toContain('text-transparent'));
+  });
+
+  test('small file gets fresh highlight in the same update as the keystroke', () => {
+    render(<Harness initial="const a = 1;" />);
+    const textarea = screen.getByLabelText('Edit main.ts') as HTMLTextAreaElement;
+    highlightSyncMock.mockClear();
+    highlightMock.mockClear();
+    fireEvent.change(textarea, { target: { value: 'const ab = 1;' } });
+    // No debounce wait: the highlight layer already matches the new text.
+    expect(highlightSyncMock).toHaveBeenCalledWith('const ab = 1;', 'main.ts');
+    expect(highlightMock).not.toHaveBeenCalled();
+    expect(textarea.className).toContain('text-transparent');
+    expect(document.querySelector('pre')?.textContent).toBe('const ab = 1;');
+  });
+
+  test('sync size predicate includes the threshold and excludes one char above', () => {
+    expect(SYNC_HIGHLIGHT_MAX_CHARS).toBe(2_000);
+    expect(isWithinSyncHighlightLimit(1_999)).toBe(true);
+    expect(isWithinSyncHighlightLimit(2_000)).toBe(true);
+    expect(isWithinSyncHighlightLimit(2_001)).toBe(false);
+  });
+
+  test('just below the threshold paints sync highlight immediately', () => {
+    render(<Harness initial={'a'.repeat(1_999)} />);
+    const textarea = screen.getByLabelText('Edit main.ts') as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: 'a'.repeat(2_000) } });
+    expect(textarea.className).toContain('text-transparent');
+  });
+
+  test('just above the threshold has no sync highlight and stays visible', () => {
+    render(<Harness initial={'a'.repeat(2_000)} />);
+    const textarea = screen.getByLabelText('Edit main.ts') as HTMLTextAreaElement;
+    highlightSyncMock.mockClear();
+    fireEvent.change(textarea, { target: { value: 'a'.repeat(2_001) } });
+    expect(highlightSyncMock).not.toHaveBeenCalledWith('a'.repeat(2_001), 'main.ts');
+    expect(textarea.className).not.toContain('text-transparent');
+    expect(textarea.value).toBe('a'.repeat(2_001));
+  });
+
+  test('typed text stays visible in plain form while the highlighter loads', () => {
+    mockHighlighterStatus = 'loading';
+    render(<Harness initial="const a = 1;" />);
+    const textarea = screen.getByLabelText('Edit main.ts') as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: 'const ab = 1;' } });
+    expect(textarea.value).toBe('const ab = 1;');
+    expect(textarea.className).not.toContain('text-transparent');
+    expect(highlightSyncMock).not.toHaveBeenCalledWith('const ab = 1;', 'main.ts');
   });
 
   test('Enter after an open brace adds an indented line', () => {

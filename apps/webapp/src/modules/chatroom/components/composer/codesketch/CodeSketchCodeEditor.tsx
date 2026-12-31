@@ -36,7 +36,10 @@ import { applyEnterIndentation } from './codesketchIndent';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { MAX_FILE_SIZE } from '@/modules/chatroom/workspace/file-renderers/language-detection';
-import { useHighlighter } from '@/modules/chatroom/workspace/file-renderers/useHighlighter';
+import {
+  useHighlighter,
+  type HighlighterStatus,
+} from '@/modules/chatroom/workspace/file-renderers/useHighlighter';
 
 export type CodeSketchCodeEditorProps = {
   path: string;
@@ -52,6 +55,64 @@ type CaretAnchor = { top: number; left: number };
 
 /** Debounce highlight work so typing never waits on a full re-highlight. */
 const HIGHLIGHT_DEBOUNCE_MS = 300;
+
+/**
+ * Synchronous highlighting for small files kills the flicker.
+ *
+ * Why synchronous is safe here: `codeToHtml` is a pure synchronous call
+ * once the language is loaded. For a small file it finishes inside the
+ * keystroke render, so the fresh HTML lands in the same state update as
+ * the text change and no plain-text frame paints. For large files the
+ * cost grows linearly, so they keep the 300 ms debounced path below.
+ *
+ * Assumption: sketch files stay small, short-lived design proposals,
+ * not production files. Nobody pastes a production file into a sketch
+ * and types in it for hours.
+ *
+ * Cost bought: one full re-highlight per keystroke, on the main thread,
+ * during render. Measured with the app's dual-theme `codeToHtml`
+ * (github-light + github-dark, Node, interleaved medians): ~1.7 ms at
+ * 250 chars, ~5.5 ms at 1,000, ~11 ms at 2,000, ~22 ms at 4,000,
+ * ~45 ms at 8,000. 2,000 chars is the largest round size whose p90
+ * (~14 ms) stays under one 16.7 ms frame; 4,000 already exceeds it.
+ *
+ * Removal condition: challenge the assumption above — sketches grow
+ * (large pasted files), typing stutters, or sketches become a primary
+ * editing surface — and delete this branch: this comment block,
+ * `SYNC_HIGHLIGHT_MAX_CHARS`, `isWithinSyncHighlightLimit`, the
+ * `syncHtml` memo, the `syncHtml !== null` guard in the highlight
+ * effect, and the `effectiveHighlight` derivation (keep only
+ * `highlightState`). Return to debounce-only, or escalate to token
+ * splicing or a real editor component (Monaco/CodeMirror).
+ */
+// fallow-ignore-next-line unused-export
+export const SYNC_HIGHLIGHT_MAX_CHARS = 2_000;
+
+/** Pure size predicate for the synchronous branch above. */
+// fallow-ignore-next-line unused-export
+export function isWithinSyncHighlightLimit(charCount: number): boolean {
+  return charCount <= SYNC_HIGHLIGHT_MAX_CHARS;
+}
+
+/**
+ * Pure gate for the debounced path: run it only when the synchronous
+ * branch produced nothing, the highlighter is ready, the file is within
+ * the highlight cap, and the stored HTML is stale.
+ */
+function shouldDebounceHighlight(args: {
+  syncHtml: string | null;
+  status: HighlighterStatus;
+  valueLength: number;
+  storedSource: string;
+  source: string;
+}): boolean {
+  return (
+    args.syncHtml === null &&
+    args.status === 'ready' &&
+    args.valueLength <= MAX_FILE_SIZE &&
+    args.storedSource !== args.source
+  );
+}
 const LINE_HEIGHT_PX = 24;
 const CHAR_WIDTH_PX = 7.81;
 const EDITOR_PADDING_PX = 16;
@@ -129,7 +190,7 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
   onChange,
   onFlushRequest,
 }: CodeSketchCodeEditorProps) {
-  const { status, highlight } = useHighlighter();
+  const { status, highlight, highlightSync } = useHighlighter();
   const [highlightState, setHighlightState] = useState<HighlightState>({ source: '', html: '' });
   const [context, setContext] = useState<ImportContext | null>(null);
   const [suppressed, setSuppressed] = useState(false);
@@ -151,9 +212,32 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
 
   const source = value.endsWith('\n') ? value + ' ' : value;
 
+  // Synchronous branch (see `SYNC_HIGHLIGHT_MAX_CHARS`): compute fresh
+  // highlight HTML during render for small files so it lands in the same
+  // update as the text change. `null` (loading, unloaded language, too
+  // large, or render failure) falls through to the debounced effect.
+  const syncHtml = useMemo(() => {
+    if (status !== 'ready' || !isWithinSyncHighlightLimit(source.length)) return null;
+    return highlightSync(source, path);
+  }, [status, source, path, highlightSync]);
+
   useEffect(() => {
-    if (status !== 'ready' || value.length > MAX_FILE_SIZE) return;
-    if (highlightStateRef.current.source === source) return;
+    if (syncHtml !== null) {
+      // Synchronous HTML is already on screen; invalidate any in-flight
+      // debounced result for an older source.
+      highlightTokenRef.current += 1;
+    }
+    if (
+      !shouldDebounceHighlight({
+        syncHtml,
+        status,
+        valueLength: value.length,
+        storedSource: highlightStateRef.current.source,
+        source,
+      })
+    ) {
+      return;
+    }
     const token = ++highlightTokenRef.current;
     const timer = setTimeout(() => {
       void highlight(source, path)
@@ -165,7 +249,7 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
         });
     }, HIGHLIGHT_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [value, source, path, status, highlight]);
+  }, [value, source, path, status, highlight, syncHtml]);
 
   const suggestions = useMemo(() => {
     if (!context || suppressed) return [];
@@ -443,7 +527,8 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
     handlePlainEditingKeys(e);
   };
 
-  const isFresh = highlightState.source === source && highlightState.html.length > 0;
+  const effectiveHighlight = syncHtml !== null ? { source, html: syncHtml } : highlightState;
+  const isFresh = effectiveHighlight.source === source && effectiveHighlight.html.length > 0;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -452,7 +537,7 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
           <pre
             ref={preRef}
             aria-hidden="true"
-            dangerouslySetInnerHTML={{ __html: highlightState.html }}
+            dangerouslySetInnerHTML={{ __html: effectiveHighlight.html }}
             className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre p-4 font-mono text-[13px] leading-6 text-chatroom-text-primary [&_.shiki]:bg-transparent"
           />
         ) : null}
