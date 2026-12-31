@@ -45,10 +45,10 @@ beforeAll(() => {
   });
 });
 
-function renderComposer() {
+function renderComposer(onMessageSent?: () => void) {
   return render(
     <AttachmentsProvider>
-      <MessageInput chatroomId="room-1" />
+      <MessageInput chatroomId="room-1" onMessageSent={onMessageSent} />
     </AttachmentsProvider>
   );
 }
@@ -70,6 +70,16 @@ describe('MessageInput direct send', () => {
     expect(mocks.query).not.toHaveBeenCalled();
     expect(screen.queryByTestId('start-favourites-dialog')).toBeNull();
     expect(screen.queryByTestId('composer-favourites-not-checked')).toBeNull();
+  });
+
+  it('notifies onMessageSent exactly once on a successful send', async () => {
+    const onMessageSent = vi.fn();
+    renderComposer(onMessageSent);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'hello team' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+
+    await waitFor(() => expect(mocks.send).toHaveBeenCalledTimes(1));
+    expect(onMessageSent).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the Send button idle-labelled while a send is pending', async () => {
