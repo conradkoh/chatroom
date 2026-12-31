@@ -362,12 +362,20 @@ describe('deploy-prod workflow wiring', () => {
     const guardRun = typeof guard.run === 'string' ? guard.run : '';
     expect(guardRun).toContain('commits/master');
     expect(guardRun).toContain('github.sha');
+    // Pin both outputs and the output file: the deploy step below reads
+    // `superseded` from GITHUB_OUTPUT, so writing it anywhere else, or
+    // writing only the `true` branch, would silently change the guard.
     expect(guardRun).toContain('superseded=true');
+    expect(guardRun).toContain('superseded=false');
+    expect(guardRun).toContain('GITHUB_OUTPUT');
 
     const deployIndex = steps.findIndex(
       (step) => typeof step.run === 'string' && step.run.includes('vercel deploy --prebuilt --prod')
     );
-    expect(deployIndex).toBeGreaterThan(guardIndex);
+    // The guard must sit immediately before the deploy step. Any step
+    // inserted between them widens the race window in which a newer
+    // push can land after the check but before the upload starts.
+    expect(deployIndex).toBe(guardIndex + 1);
     expect(String(steps[deployIndex]?.if ?? '')).toContain(
       "steps.supersede.outputs.superseded != 'true'"
     );
