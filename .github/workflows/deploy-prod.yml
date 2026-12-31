@@ -352,10 +352,9 @@ jobs:
           git config user.email "$VERCEL_USER_EMAIL"
           HUSKY=0 git commit --amend --no-edit --author="${author_name} <${VERCEL_USER_EMAIL}>"
 
-      # Supersede guard: one prebuilt deploy uploads roughly 2,000-2,500
-      # files, so a run whose commit a newer push already replaced must
-      # not spend uploads. This check sits immediately before the deploy
-      # step to keep the race window small: a push that lands during the
+      # Supersede guard: a run whose commit a newer push already replaced
+      # must not deploy stale code over the newer run. This check sits
+      # immediately before the deploy step to keep the race window small: a push that lands during the
       # upload itself can still spend part of one deploy. The guard runs
       # only for push events; workflow_dispatch always deploys. A newer
       # master commit that did not trigger this workflow also skips the
@@ -382,8 +381,10 @@ jobs:
             echo "superseded=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # `--archive=tgz` uploads one tarball, so the deploy stays under the
+      # free-plan `api-upload-free` cap (more than 5000 upload requests per day).
       - name: Deploy Vercel production artifacts
         if: steps.supersede.outputs.superseded != 'true'
         run: >-
-          pnpm exec vercel deploy --prebuilt --prod --yes --non-interactive
+          pnpm exec vercel deploy --prebuilt --prod --yes --non-interactive --archive=tgz
           --project "$VERCEL_PROJECT_ID"
