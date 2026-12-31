@@ -576,6 +576,75 @@ describe('CodeSketchDialog', () => {
     expect(screen.queryByRole('button', { name: 'Edit codesketch name' })).not.toBeInTheDocument();
   });
 
+  it('refusal shows on its row only, and a retry attach on that row succeeds and clears it', async () => {
+    mocks.drafts = [
+      { _id: 'd1', name: 'Auth redesign', fileCount: 1, contentChars: 1, updatedAt: 1 },
+      { _id: 'd2', name: 'Second sketch', fileCount: 2, contentChars: 3, updatedAt: 1 },
+    ];
+    let attachCalls = 0;
+    const onAttach = vi.fn(() => {
+      attachCalls += 1;
+      return attachCalls > 1;
+    });
+    const { onOpenChange } = renderDialog(onAttach);
+    const [firstAttach, secondAttach] = await screen.findAllByRole('button', {
+      name: 'Attach to chat',
+    });
+    await userEvent.click(firstAttach!);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'This codesketch is already attached, or the attachment limit was reached.'
+    );
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(alert.parentElement).toContainElement(firstAttach!);
+    expect(alert.parentElement).not.toContainElement(secondAttach!);
+    expect(firstAttach).toBeEnabled();
+    expect(secondAttach).toBeEnabled();
+    await userEvent.click(firstAttach!);
+    expect(onAttach).toHaveBeenCalledTimes(2);
+    expect(onAttach).toHaveBeenLastCalledWith({
+      id: 'd1',
+      name: 'Auth redesign',
+      fileCount: 1,
+      contentChars: 1,
+    });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('list attach trims the stored draft name in the payload', async () => {
+    mocks.drafts = [
+      { _id: 'd1', name: '  Auth redesign  ', fileCount: 1, contentChars: 1, updatedAt: 1 },
+    ];
+    const onAttach = vi.fn(() => true);
+    renderDialog(onAttach);
+    await userEvent.click(await screen.findByRole('button', { name: 'Attach to chat' }));
+    expect(onAttach).toHaveBeenCalledWith({
+      id: 'd1',
+      name: 'Auth redesign',
+      fileCount: 1,
+      contentChars: 1,
+    });
+  });
+
+  it('draft with a file but zero content chars can still attach', async () => {
+    mocks.drafts = [
+      { _id: 'd1', name: 'Empty file sketch', fileCount: 1, contentChars: 0, updatedAt: 1 },
+    ];
+    const onAttach = vi.fn(() => true);
+    const { onOpenChange } = renderDialog(onAttach);
+    const attachButton = await screen.findByRole('button', { name: 'Attach to chat' });
+    expect(attachButton).toBeEnabled();
+    await userEvent.click(attachButton);
+    expect(onAttach).toHaveBeenCalledWith({
+      id: 'd1',
+      name: 'Empty file sketch',
+      fileCount: 1,
+      contentChars: 0,
+    });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
   it('header is min-h-[48px] with an empty reserved slot under the title in display mode', async () => {
     await openDraftEditor();
     const editButton = screen.getByRole('button', { name: 'Edit codesketch name' });
