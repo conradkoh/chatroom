@@ -454,7 +454,11 @@ describe('ChatroomSidebar', () => {
     expect(firstRow).not.toHaveClass('bg-chatroom-bg-hover');
 
     // The route commits the new active id: the clicked row stays active.
-    rerender(<ChatroomSidebar activeChatroomId="chr-2" />);
+    rerender(
+      <PrivacyModeProvider>
+        <ChatroomSidebar activeChatroomId="chr-2" />
+      </PrivacyModeProvider>
+    );
 
     expect(screen.getByText('Second Chat').closest('[role="button"]')).toHaveClass(
       'bg-chatroom-bg-hover',
@@ -475,7 +479,11 @@ describe('ChatroomSidebar', () => {
 
     fireEvent.click(screen.getByText('Second Chat').closest('[role="button"]')!);
 
-    rerender(<ChatroomSidebar activeChatroomId="chr-3" />);
+    rerender(
+      <PrivacyModeProvider>
+        <ChatroomSidebar activeChatroomId="chr-3" />
+      </PrivacyModeProvider>
+    );
 
     expect(screen.getByText('Third Chat').closest('[role="button"]')).toHaveClass(
       'bg-chatroom-bg-hover',
@@ -484,6 +492,37 @@ describe('ChatroomSidebar', () => {
     expect(screen.getByText('Second Chat').closest('[role="button"]')).toHaveClass(
       'border-l-transparent'
     );
+  });
+
+  it('does not resurrect the pending highlight after back navigation to the source chatroom', () => {
+    const chatrooms = [
+      makeChatroom({ _id: 'chr-1', name: 'First Chat' }),
+      makeChatroom({ _id: 'chr-2', name: 'Second Chat' }),
+      makeChatroom({ _id: 'chr-3', name: 'Third Chat' }),
+    ];
+    const { rerender } = renderSidebar(chatrooms, 'chr-1');
+    const rerenderWithActive = (activeChatroomId: string) =>
+      rerender(
+        <PrivacyModeProvider>
+          <ChatroomSidebar activeChatroomId={activeChatroomId} />
+        </PrivacyModeProvider>
+      );
+
+    fireEvent.click(screen.getByText('Second Chat').closest('[role="button"]')!);
+
+    // The route commits the clicked chatroom, then the user views another
+    // chatroom, then navigates back to the click-time chatroom.
+    rerenderWithActive('chr-2');
+    rerenderWithActive('chr-3');
+    rerenderWithActive('chr-1');
+
+    expect(screen.getByText('First Chat').closest('[role="button"]')).toHaveClass(
+      'bg-chatroom-bg-hover',
+      'border-l-chatroom-accent'
+    );
+    const secondRow = screen.getByText('Second Chat').closest('[role="button"]');
+    expect(secondRow).toHaveClass('border-l-transparent');
+    expect(secondRow).not.toHaveClass('bg-chatroom-bg-hover');
   });
 
   it('highlights a clicked ephemeral child row at once', () => {
