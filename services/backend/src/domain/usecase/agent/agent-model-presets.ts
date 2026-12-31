@@ -910,3 +910,23 @@ export async function upsertPresetSelection(
     updatedAt: input.now,
   });
 }
+
+/**
+ * Copy one chatroom's active preset selection to another chatroom.
+ *
+ * The copy keeps the parent row's `presetId` and `userId` and stamps the
+ * create time as `updatedAt`. A source with no selection copies nothing.
+ */
+export async function copyPresetSelection(
+  ctx: MutationCtx,
+  input: { parentChatroomId: ChatroomId; chatroomId: ChatroomId; now: number }
+): Promise<void> {
+  const parent = await readSelection(ctx, input.parentChatroomId);
+  if (parent === null) return;
+  await upsertPresetSelection(ctx, {
+    chatroomId: input.chatroomId,
+    userId: parent.userId,
+    presetId: parent.presetId,
+    now: input.now,
+  });
+}

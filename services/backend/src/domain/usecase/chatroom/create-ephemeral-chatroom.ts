@@ -1,10 +1,11 @@
 /**
  * Create and retry an ephemeral chatroom.
  *
- * Create is one transaction: the chatroom row, its inherited team assignment and
- * standing instruction snapshot, its setup facts and the slice 4 start request
- * either all commit or none. The call returns the chatroom id and the request id
- * at once; readiness takes minutes and is watched through the request.
+ * Create is one transaction: the chatroom row, its inherited team assignment,
+ * standing instruction snapshot and active agent model preset selection, its
+ * setup facts and the slice 4 start request either all commit or none. The
+ * call returns the chatroom id and the request id at once; readiness takes
+ * minutes and is watched through the request.
  *
  * A repeat call with the same `(user, idempotencyKey)` returns the stored ids.
  * A retry reuses the same chatroom and setup row and replaces the request.
@@ -25,6 +26,7 @@ import {
   isValidIdempotencyKey,
 } from '../../entities/ephemeral-start';
 import { getActiveStandingInstructions } from '../../entities/standing-instructions';
+import { copyPresetSelection } from '../agent/agent-model-presets';
 import { validateAttachedBacklogItems } from '../backlog/attached-backlog-items';
 import { requestEphemeralStart } from '../ephemeral-start/request';
 import {
@@ -219,6 +221,14 @@ export async function createEphemeralChatroom(
     chatroomId,
     teamStructureId: inherited.teamStructureId,
     updatedBy: input.userId,
+    now: input.now,
+  });
+
+  // The child also starts under its parent's active agent model preset. The
+  // copy is a snapshot: a later parent change never reaches the child.
+  await copyPresetSelection(ctx, {
+    parentChatroomId: parent._id,
+    chatroomId,
     now: input.now,
   });
 
