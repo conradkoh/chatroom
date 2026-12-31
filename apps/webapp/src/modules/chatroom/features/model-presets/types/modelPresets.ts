@@ -41,17 +41,15 @@ export type AgentModelPresetEditorSeedsResult = FunctionReturnType<
   typeof api.agentModelPresets.getAgentModelPresetEditorSeeds
 >;
 /**
- * One editor row, seeded per active team role in team order. The backend
- * seed narrows `agentHarness` to its known harness union; the editor widens
- * it to a plain string because the harness picker also offers machine-
- * reported harnesses. The write mutation re-validates the value.
+ * One editor row, seeded per active team role in team order. The row shape
+ * comes from the backend seed; the editor only widens `agentHarness` from
+ * its known harness union to a plain string because the harness picker also
+ * offers machine-reported harnesses. The write mutation re-validates it.
  */
-export interface PresetEditorSeedRow {
-  role: string;
-  agentType: 'remote' | 'custom';
-  agentHarness: string;
-  model: string;
-}
+export type PresetEditorSeedRow = Omit<
+  AgentModelPresetEditorSeedsResult['seeds'][number],
+  'agentHarness'
+> & { agentHarness: string };
 
 type WriteAgentModelPresetArgs = FunctionArgs<typeof api.agentModelPresets.writeAgentModelPreset>;
 

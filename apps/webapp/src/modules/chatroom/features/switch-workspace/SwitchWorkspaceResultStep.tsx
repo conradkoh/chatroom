@@ -35,6 +35,7 @@ export function SwitchWorkspaceResultStep({
   const headingRef = useRef<HTMLHeadingElement>(null);
   useFocusOnMount(headingRef);
   const machineLabel = flow.target?.machineLabel ?? result.machineId;
+  const connect = flow.mode === 'connect';
   return (
     <SetupStepLayout
       autoFocusFirstControl={false}
@@ -66,9 +67,11 @@ export function SwitchWorkspaceResultStep({
               feedback={{
                 id: 1,
                 tone: 'success',
-                title: 'Workspace switched',
+                title: connect ? 'Workspace connected' : 'Workspace switched',
                 message: `This chatroom now uses ${machineLabel} · ${result.workingDir}.`,
-                items: [stopSummaryLine(result.agentsStopRequested), NOT_STARTED_LINE],
+                items: connect
+                  ? [NOT_STARTED_LINE]
+                  : [stopSummaryLine(result.agentsStopRequested), NOT_STARTED_LINE],
               }}
             />
             {result.configsMigrated.length > 0 && (

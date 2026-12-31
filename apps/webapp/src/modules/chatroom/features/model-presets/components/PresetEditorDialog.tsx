@@ -125,7 +125,15 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
   const showValidation = touched && !validation.ok;
 
   const remoteRows = rows.filter((row) => row.agentType === 'remote');
-  const incompleteRows = remoteRows.filter((row) => !row.agentHarness || !row.model);
+  const isComplete = (row: PresetEditorSeedRow) => row.agentHarness !== '' && row.model !== '';
+  const completeRows = remoteRows.filter(isComplete);
+  // A permanent row must be complete. An optional row blocks only when partial.
+  const blockingRows = remoteRows.filter((row) => {
+    if (isComplete(row)) return false;
+    const isPartial = (row.agentHarness !== '') !== (row.model !== '');
+    return isPartial || !row.optional;
+  });
+  const blockingRoleList = blockingRows.map((row) => row.role).join(', ');
   const isLoading = props.seeds === undefined && props.loadError === null;
   const canSubmit =
     validation.ok &&
@@ -133,8 +141,8 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
     !saving &&
     !props.loadError &&
     (props.seeds?.length ?? 0) > 0 &&
-    remoteRows.length > 0 &&
-    incompleteRows.length === 0;
+    completeRows.length > 0 &&
+    blockingRows.length === 0;
 
   const isDirty =
     name !== initialName ||
@@ -184,7 +192,7 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
     setSaving(true);
     setActionError(null);
     try {
-      const entries = remoteRows.map((row) => ({
+      const entries = completeRows.map((row) => ({
         role: row.role,
         agentHarness: row.agentHarness,
         model: row.model,
@@ -454,13 +462,12 @@ export function PresetEditorDialog(props: PresetEditorDialogProps) {
                   Agents
                 </span>
                 {rows.map(renderRow)}
-                {incompleteRows.length > 0 ? (
+                {blockingRows.length > 0 ? (
                   <p
                     data-testid="preset-editor-incomplete-hint"
                     className="text-[10px] leading-4 text-chatroom-status-warning"
                   >
-                    Select a harness and model for:{' '}
-                    {incompleteRows.map((row) => row.role).join(', ')}.
+                    Select a harness and model for: {blockingRoleList}.
                   </p>
                 ) : null}
               </div>

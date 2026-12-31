@@ -25,13 +25,18 @@ export interface SwitchWorkspaceDialogProps {
 // fallow-ignore-next-line complexity
 export function SwitchWorkspaceDialog({ onClose }: SwitchWorkspaceDialogProps) {
   const flow = useSwitchWorkspaceFlow();
+  const connect = flow.mode === 'connect';
   const conflict = flow.stale || flow.error?.kind === 'conflict';
   const subtitle = flow.busy
-    ? 'Switching…'
+    ? connect
+      ? 'Connecting…'
+      : 'Switching…'
     : flow.stage === 'done'
       ? 'Done'
       : flow.stage === 'choose'
-        ? 'Step 1 of 2 · Choose a target'
+        ? connect
+          ? 'Step 1 of 2 · Choose a workspace'
+          : 'Step 1 of 2 · Choose a target'
         : conflict
           ? 'Workspace changed'
           : 'Step 2 of 2 · Review and confirm';
@@ -44,16 +49,27 @@ export function SwitchWorkspaceDialog({ onClose }: SwitchWorkspaceDialogProps) {
       <FixedModalContent data-testid="switch-workspace-dialog">
         <FixedModalHeader onClose={flow.busy ? undefined : requestClose}>
           <div className="flex items-center gap-3 min-w-0">
-            <ArrowRightLeft size={18} className="text-chatroom-status-warning flex-shrink-0" />
+            <ArrowRightLeft
+              size={18}
+              className={
+                connect
+                  ? 'text-chatroom-text-primary flex-shrink-0'
+                  : 'text-chatroom-status-warning flex-shrink-0'
+              }
+            />
             <div className="min-w-0">
-              <FixedModalTitle>Switch Workspace</FixedModalTitle>
+              <FixedModalTitle>
+                {connect ? 'Connect workspace' : 'Switch Workspace'}
+              </FixedModalTitle>
               <p className="text-xs text-chatroom-text-muted mt-0.5 min-h-[1rem]">{subtitle}</p>
             </div>
           </div>
         </FixedModalHeader>
         <div className="flex shrink-0 items-center border-b-2 border-chatroom-border bg-chatroom-bg-tertiary px-4 py-2 sm:px-6">
           <p className="text-xs text-chatroom-text-secondary">
-            Move this chatroom to a different machine or folder.
+            {connect
+              ? 'Select a machine and folder to connect this chatroom.'
+              : 'Move this chatroom to a different machine or folder.'}
           </p>
         </div>
         <FixedModalBody className="flex flex-col overflow-hidden">

@@ -365,6 +365,7 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
 
     const childOption = screen.getAllByRole('option')[1];
     expect(childOption.style.height).toBe('32px');
+    expect(childOption.querySelector('svg.lucide-corner-down-right')).not.toBeNull();
     expect(childOption.querySelector('.ml-4')).not.toBeNull();
     expect(childOption.querySelector('.text-xs')?.textContent).toBe('chr-alpha-2 copy');
   });
@@ -431,18 +432,42 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
     expect(takePendingComposerFocus()).toBe(true);
   });
 
-  it('matches a child by name, keeps the parent row as the anchor and navigates to the child', () => {
+  it('matches a child by name, omits the non-matching parent row and navigates to the child', () => {
     ({ unmount } = renderSwitcher());
     cmdK();
 
     fireEvent.change(commandInput(), { target: { value: 'alpha-2' } });
 
-    expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-2']);
+    expect(optionValues()).toEqual(['chr-alpha-2']);
+    expect(selectedValues()).toEqual(['chr-alpha-2']);
 
-    fireEvent.keyDown(commandInput(), { key: 'ArrowDown' });
     fireEvent.keyDown(commandInput(), { key: 'Enter' });
 
     expect(mocks.push).toHaveBeenCalledWith('/app/chatroom?id=chr-alpha-2');
+  });
+
+  it('hides the child icon and indentation for a child row while a search is active', () => {
+    ({ unmount } = renderSwitcher());
+    cmdK();
+
+    fireEvent.change(commandInput(), { target: { value: 'alpha-2' } });
+
+    expect(optionValues()).toEqual(['chr-alpha-2']);
+    const childOption = screen.getAllByRole('option')[0]!;
+    expect(childOption.querySelector('svg.lucide-corner-down-right')).toBeNull();
+    expect(childOption.querySelector('.ml-4')).toBeNull();
+  });
+
+  it('shows the child icon and indentation when the search text is only whitespace', () => {
+    ({ unmount } = renderSwitcher());
+    cmdK();
+
+    fireEvent.change(commandInput(), { target: { value: '   ' } });
+
+    expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-2', 'chr-beta']);
+    const childOption = screen.getAllByRole('option')[1]!;
+    expect(childOption.querySelector('svg.lucide-corner-down-right')).not.toBeNull();
+    expect(childOption.querySelector('.ml-4')).not.toBeNull();
   });
 
   it('lists preparing, starting and failed child rows at 32px with the glyph and word', () => {
@@ -777,19 +802,18 @@ describe('ChatroomSwitcher branch labels', () => {
     expect(screen.getByRole('option', { name: 'chr-failed copy Failed' })).toBeInTheDocument();
   });
 
-  it('matches a child by its displayed branch, keeps the parent anchor and opens the child', () => {
+  it('matches a child by its displayed branch, omits the non-matching parent row and opens the child', () => {
     renderChildRow({ branch: 'feat/invoices' });
 
     fireEvent.change(commandInput(), { target: { value: 'invoices' } });
 
-    expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-2']);
+    expect(optionValues()).toEqual(['chr-alpha-2']);
     const option = optionFor('chr-alpha-2');
     expect(within(option).getByTestId('chatroom-switcher-child-branch')).toHaveTextContent(
       'feat/invoices'
     );
     expect(option.style.height).toBe('46px');
 
-    fireEvent.keyDown(commandInput(), { key: 'ArrowDown' });
     expect(selectedValues()).toEqual(['chr-alpha-2']);
     fireEvent.keyDown(commandInput(), { key: 'Enter' });
 
@@ -810,7 +834,7 @@ describe('ChatroomSwitcher branch labels', () => {
     expect(optionValues()).toEqual([]);
 
     fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
-    expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-2']);
+    expect(optionValues()).toEqual(['chr-alpha-2']);
     expect(
       within(optionFor('chr-alpha-2')).getByTestId('chatroom-switcher-child-branch')
     ).toHaveTextContent('feat/invoices');
@@ -824,7 +848,7 @@ describe('ChatroomSwitcher branch labels', () => {
 
     fireEvent.change(commandInput(), { target: { value: 'detached' } });
 
-    expect(optionValues()).toEqual(['chr-parent', 'chr-alpha-2']);
+    expect(optionValues()).toEqual(['chr-alpha-2']);
     expect(
       within(optionFor('chr-alpha-2')).getByTestId('chatroom-switcher-child-branch')
     ).toHaveTextContent('detached HEAD');

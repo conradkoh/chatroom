@@ -77,6 +77,8 @@ export const getAgentModelPresetEditorSeeds = query({
     chatroomId: v.id('chatroom_rooms'),
     workspaceId: v.id('chatroom_workspaces'),
     presetId: v.optional(v.id('chatroom_agentModelPresets')),
+    /** true: seed the live configuration; the preset revision stays in the result. */
+    seedFromCurrent: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const { session } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
@@ -84,6 +86,7 @@ export const getAgentModelPresetEditorSeeds = query({
       chatroomId: args.chatroomId,
       workspaceId: args.workspaceId,
       ...(args.presetId === undefined ? {} : { presetId: args.presetId }),
+      ...(args.seedFromCurrent === undefined ? {} : { seedFromCurrent: args.seedFromCurrent }),
       requestedBy: session.userId,
     });
   },

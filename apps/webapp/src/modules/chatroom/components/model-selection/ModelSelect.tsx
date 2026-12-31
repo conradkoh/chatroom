@@ -7,7 +7,12 @@ import { MODEL_PICKER_SCROLL_MAX_H, MODELS_LOADING_LABEL } from './constants';
 import { findModelLabel, hasVisibleModels } from './modelGroups';
 import { ModelPickerMeta } from './ModelPickerMeta';
 import { ModelSelectList } from './ModelSelectList';
-import type { ModelGroup, ModelSelectTriggerVariant, ModelFilterState } from './types';
+import type {
+  ModelGroup,
+  ModelSelectTriggerVariant,
+  ModelFilterState,
+  ModelTriggerLabel,
+} from './types';
 import {
   ResponsivePickerShell,
   PickerSearch,
@@ -37,8 +42,12 @@ export interface ModelSelectProps {
   filter?: ModelFilterState | null;
   allowDeselect?: boolean;
   emptyLabel?: string;
-  /** Override trigger label lookup. Defaults to findModelLabel. */
-  getTriggerLabel?: (groups: ModelGroup[], value: string) => string | undefined;
+  /**
+   * Override trigger label lookup. Defaults to findModelLabel. Return `fullLabel` when the
+   * visible `label` is a shortened or reordered form, so the trigger title and accessible name
+   * keep the full label.
+   */
+  getTriggerLabel?: (groups: ModelGroup[], value: string) => ModelTriggerLabel | undefined;
 }
 
 export function ModelSelect({
@@ -62,7 +71,9 @@ export function ModelSelect({
   const [open, setOpen] = useState(false);
   const { searchTerm, setSearchTerm, handleOpenChange } = usePickerSearchState(setOpen);
 
-  const selectedLabel = getTriggerLabel?.(groups, value) ?? findModelLabel(groups, value);
+  const triggerLabelOverride = getTriggerLabel?.(groups, value);
+  const selectedLabel = triggerLabelOverride?.label ?? findModelLabel(groups, value);
+  const fullSelectedLabel = triggerLabelOverride?.fullLabel ?? selectedLabel;
   const anyVisible = hasVisibleModels(groups, isHidden);
   const isDisabled = isLoading || !anyVisible || disabled;
   const loadingLabel = placeholder ?? MODELS_LOADING_LABEL;
@@ -72,7 +83,9 @@ export function ModelSelect({
   const triggerTitle = isLoading
     ? loadingLabel
     : anyVisible
-      ? 'Select model'
+      ? fullSelectedLabel
+        ? `Select model: ${fullSelectedLabel}`
+        : 'Select model'
       : 'No models available yet';
   const showUnavailable = selectedUnavailable && !isLoading;
 

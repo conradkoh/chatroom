@@ -60,11 +60,11 @@ export function HarnessSelectorBar({
   const getTriggerLabel = useCallback(
     (_groups: ModelGroup[], val: string) => {
       if (!val) return undefined;
-      return (
+      const label =
         getHarnessModelLabel(providers, val) ??
         findModelLabel(_groups, val) ??
-        getUnresolvedHarnessModelLabel(val)
-      );
+        getUnresolvedHarnessModelLabel(val);
+      return label ? { label } : undefined;
     },
     [providers]
   );

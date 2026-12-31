@@ -318,11 +318,20 @@ export function MessageInput({
   const { add, remove, clearAll } = useAttachments();
   const snippetAttachments = useSnippetAttachments();
 
+  // Focus the composer on mount so opening a chatroom lands ready to type,
+  // whichever path opened it (sidebar, listing, Cmd+K, ephemeral navigation).
+  // Only Cmd+K and run-in-chatroom request pending focus; the other paths set
+  // no flag, so mount focus must not depend on it. Drain the flag anyway so a
+  // request cannot leak to a later mount. Skip touch devices so opening a
+  // chatroom never pops the mobile keyboard.
   useLayoutEffect(() => {
-    if (takePendingComposerFocus()) {
+    takePendingComposerFocus();
+    // Focus only when the device is known to have a fine pointer. An unknown
+    // device (`undefined`) must not pop a keyboard or steal focus.
+    if (isTouchDevice === false) {
       textareaRef.current?.focus();
     }
-  }, []);
+  }, [isTouchDevice]);
 
   useEffect(() => {
     snippetRefsRef.current = snippetAttachments.map((s) => s.id);

@@ -5,7 +5,9 @@ import { useSwitchWorkspaceFlow, type SwitchTarget } from './useSwitchWorkspaceF
 
 const mockSwitch = vi.fn();
 /** The live workspace the mocked context returns. Tests mutate it to simulate a rebind. */
-const mockActive = { current: makeWorkspace('ws_1') };
+const mockActive: { current: ReturnType<typeof makeWorkspace> | null } = {
+  current: makeWorkspace('ws_1'),
+};
 
 vi.mock('@/modules/chatroom/context/ChatroomWorkspaceContext', () => ({
   useChatroomWorkspace: () => ({
@@ -79,11 +81,14 @@ describe('useSwitchWorkspaceFlow', () => {
 
     startAcknowledgedReview(result);
     expect(result.current.stage).toBe('review');
-    expect(result.current.from).toEqual({
-      registryId: 'ws_1',
-      machineId: 'm1',
-      machineLabel: 'laptop',
-      workingDir: '/code/app',
+    expect(result.current.frozenFrom).toEqual({
+      kind: 'switch',
+      from: {
+        registryId: 'ws_1',
+        machineId: 'm1',
+        machineLabel: 'laptop',
+        workingDir: '/code/app',
+      },
     });
 
     let submitDone: Promise<void> | undefined;
@@ -172,6 +177,46 @@ describe('useSwitchWorkspaceFlow', () => {
     expect(result.current.stage).toBe('review');
   });
 
+  it('connects from no workspace: freezes no previous workspace and submits', async () => {
+    mockActive.current = null;
+    const { result } = renderFlow();
+
+    expect(result.current.mode).toBe('connect');
+    act(() => result.current.startReview(TARGET));
+    expect(result.current.stage).toBe('review');
+    expect(result.current.mode).toBe('connect');
+    expect(result.current.frozenFrom).toEqual({ kind: 'connect' });
+
+    act(() => result.current.setAcknowledged(true));
+    await act(async () => {
+      await result.current.submit();
+    });
+
+    expect(mockSwitch).toHaveBeenCalledTimes(1);
+    expect(mockSwitch).toHaveBeenCalledWith('m2', '/srv/app');
+    expect(result.current.stage).toBe('done');
+    expect(result.current.mode).toBe('connect');
+  });
+
+  it('goes stale and refuses to submit when a workspace appears during a connect review', async () => {
+    mockActive.current = null;
+    const { result, rerender } = renderFlow();
+
+    act(() => result.current.startReview(TARGET));
+    act(() => result.current.setAcknowledged(true));
+
+    mockActive.current = makeWorkspace('ws_9');
+    rerender();
+
+    expect(result.current.stale).toBe(true);
+    await act(async () => {
+      await result.current.submit();
+    });
+
+    expect(mockSwitch).not.toHaveBeenCalled();
+    expect(result.current.stage).toBe('review');
+  });
+
   it('reviewCurrent clears the target and returns to choose', () => {
     const { result } = renderFlow();
 
@@ -180,6 +225,6 @@ describe('useSwitchWorkspaceFlow', () => {
 
     expect(result.current.stage).toBe('choose');
     expect(result.current.target).toBeNull();
-    expect(result.current.from).toBeNull();
+    expect(result.current.frozenFrom).toBeNull();
   });
 });

@@ -22,6 +22,7 @@ import {
   type WorkspaceAgentStatus,
 } from '../../hooks/useWorkspaceAgentQueries';
 import { useChatroomWorkspaces } from '../../workspace/hooks/useChatroomWorkspaces';
+import type { SetupPresetOverride } from '../setup/setupPresetApply';
 
 import { getDaemonStartCommand } from '@/lib/environment';
 
@@ -80,6 +81,8 @@ export interface InlineAgentCardProps {
   /** Setup wizard: the locked machine's harness list is still loading. */
   harnessesLoading?: boolean;
   onSetupConfigChange?: (harness: AgentHarness | null, model: string | null) => void;
+  /** Setup mode only: preset-picked harness and model for this card. Applied once per nonce. */
+  setupPresetOverride?: SetupPresetOverride;
   teamId?: string;
 }
 
@@ -160,6 +163,7 @@ export const InlineAgentCard = memo(function InlineAgentCard({
   lockedWorkingDir,
   harnessesLoading,
   onSetupConfigChange,
+  setupPresetOverride,
   teamId,
 }: InlineAgentCardProps) {
   const { machines, agentConfigs: fallbackAgentConfigs, sendCommand } = useAgentControlData();
@@ -233,6 +237,7 @@ export const InlineAgentCard = memo(function InlineAgentCard({
     lockedWorkingDir,
     defaultHarnessAllowed,
     harnessesLoading,
+    setupPresetOverride,
     teamId,
   });
 
