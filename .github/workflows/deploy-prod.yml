@@ -365,9 +365,17 @@ jobs:
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          # Runner context reaches the shell through env only, so the
+          # run script below never embeds expression values directly.
+          RUN_REPOSITORY: ${{ github.repository }}
+          RUN_SHA: ${{ github.sha }}
         run: |
-          latest_sha="$(gh api "repos/${{ github.repository }}/commits/master" --jq .sha)"
-          if [[ "${latest_sha}" != "${{ github.sha }}" ]]; then
+          latest_sha="$(gh api "repos/${RUN_REPOSITORY}/commits/master" --jq .sha)"
+          if [[ -z "${latest_sha}" ]]; then
+            echo "::error::Could not read the latest master SHA; refusing to guess whether this run was superseded."
+            exit 1
+          fi
+          if [[ "${latest_sha}" != "${RUN_SHA}" ]]; then
             echo "::notice::A newer push (${latest_sha}) superseded this run; skipping the frontend deploy."
             echo "superseded=true" >> "$GITHUB_OUTPUT"
           else

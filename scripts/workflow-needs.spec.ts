@@ -358,10 +358,22 @@ describe('deploy-prod workflow wiring', () => {
     // Only push runs are superseded. A manual workflow_dispatch always
     // deploys, even when its ref is no longer the tip of master.
     expect(String(guard.if ?? '')).toContain("github.event_name == 'push'");
-    expect(asRecord(guard.env)).toEqual({ GH_TOKEN: '${{ github.token }}' });
+    // Runner context reaches the shell through env only: the run script
+    // must not embed ${{ ... }} expressions directly.
+    expect(asRecord(guard.env)).toEqual({
+      GH_TOKEN: '${{ github.token }}',
+      RUN_REPOSITORY: '${{ github.repository }}',
+      RUN_SHA: '${{ github.sha }}',
+    });
     const guardRun = typeof guard.run === 'string' ? guard.run : '';
+    expect(guardRun).not.toContain('${{');
     expect(guardRun).toContain('commits/master');
-    expect(guardRun).toContain('github.sha');
+    expect(guardRun).toContain('RUN_SHA');
+    // An empty latest SHA is an unreadable API response, not proof of
+    // supersession: the guard must fail visibly instead of skipping
+    // the deploy while reporting success.
+    expect(guardRun).toContain('-z "${latest_sha}"');
+    expect(guardRun).toContain('exit 1');
     // Pin both outputs and the output file: the deploy step below reads
     // `superseded` from GITHUB_OUTPUT, so writing it anywhere else, or
     // writing only the `true` branch, would silently change the guard.
