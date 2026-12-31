@@ -54,7 +54,12 @@ export function MessageAttachmentChips({ message }: MessageAttachmentChipsProps)
         />
       ))}
       {message.attachedCodesketches?.map((s, i) => (
-        <AttachedCodeSketchChip key={`${s.name}-${i}`} mode="view" name={s.name} files={s.files} />
+        <AttachedCodeSketchChip
+          key={`${s.name}-${i}`}
+          mode="view"
+          name={s.name}
+          files={s.files}
+        />
       ))}
       {message.attachedSnippets?.map((s) => (
         <AttachedSnippetChip

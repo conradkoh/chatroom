@@ -248,9 +248,7 @@ export async function createEphemeralChatroom(
       ? {
           firstMessageContent,
           firstMessageRequestedAt: input.now,
-          ...(attachedCodesketches?.length
-            ? { firstMessageCodesketches: attachedCodesketches }
-            : {}),
+          ...(attachedCodesketches?.length ? { firstMessageCodesketches: attachedCodesketches } : {}),
         }
       : {}),
     createdAt: input.now,

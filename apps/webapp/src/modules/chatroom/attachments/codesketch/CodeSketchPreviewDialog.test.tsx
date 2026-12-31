@@ -50,7 +50,9 @@ describe('CodeSketchPreviewDialog', () => {
   it('copy success shows confirmation and disables button', async () => {
     render(<CodeSketchPreviewDialog open onClose={vi.fn()} name="Auth redesign" files={FILES} />);
     await userEvent.click(screen.getByRole('button', { name: /Copy to my drafts/ }));
-    await waitFor(() => expect(screen.getByText('A copy is in your drafts.')).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByText('A copy is in your drafts.')).toBeInTheDocument()
+    );
     expect(screen.getByRole('button', { name: /Copy to my drafts/ })).toBeDisabled();
     expect(mocks.createDraft).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Auth redesign (copy)' })

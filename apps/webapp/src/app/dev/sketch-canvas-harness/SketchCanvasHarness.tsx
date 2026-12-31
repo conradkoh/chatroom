@@ -45,11 +45,7 @@ export function SketchCanvasHarness() {
         }
       />
       <SketchDialog open={sketchOpen} onOpenChange={setSketchOpen} onSave={handleSave} />
-      <CodeSketchDialog
-        open={codeSketchOpen}
-        onOpenChange={setCodeSketchOpen}
-        onAttach={() => true}
-      />
+      <CodeSketchDialog open={codeSketchOpen} onOpenChange={setCodeSketchOpen} onAttach={() => true} />
       {savedFileName ? (
         <div className="space-y-2" data-testid="saved-sketch-panel">
           <p data-testid="saved-sketch-filename">{savedFileName}</p>
