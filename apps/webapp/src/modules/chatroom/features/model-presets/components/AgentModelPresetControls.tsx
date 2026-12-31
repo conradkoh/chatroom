@@ -32,7 +32,11 @@ const SAVE_DISABLED_REASON = 'No agent on this workspace has a saved harness and
 
 type PresetEditorState =
   | { kind: 'create'; from: 'trigger' }
-  | { kind: 'edit'; preset: AgentModelPresetSummary; from: 'trigger' | 'shortcut' }
+  | {
+      kind: 'edit';
+      preset: AgentModelPresetSummary;
+      from: 'trigger' | 'from-current' | 'shortcut';
+    }
   | null;
 
 /**
@@ -57,8 +61,9 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
     target,
     mode: editor?.kind ?? null,
     presetId: editor?.kind === 'edit' ? editor.preset.presetId : null,
-    // The shortcut saves the current configuration; the pencil edits the stored preset.
-    seedFromCurrent: editor?.kind === 'edit' && editor.from === 'shortcut',
+    // Update-from-current and the shortcut seed from the live configuration;
+    // the pencil edits the stored preset.
+    seedFromCurrent: editor?.kind === 'edit' && editor.from !== 'trigger',
   });
   const applyToMachine = useApplyToMachine(target);
 
@@ -109,6 +114,9 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
               disabled={disabled}
               onSaveNew={() => setEditor({ kind: 'create', from: 'trigger' })}
               onEdit={(preset) => setEditor({ kind: 'edit', preset, from: 'trigger' })}
+              onUpdateFromCurrent={(preset) =>
+                setEditor({ kind: 'edit', preset, from: 'from-current' })
+              }
               onSelect={setApplyPreset}
               onRequestDelete={setDeletePreset}
             />
