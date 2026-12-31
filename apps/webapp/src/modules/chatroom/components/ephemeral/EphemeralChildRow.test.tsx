@@ -17,6 +17,7 @@ const {
   mockSetSensitive,
   mockRetryCleanup,
   mockArchive,
+  mockRename,
 } = vi.hoisted(() => ({
   // The real session mutations return promises, so the doubles must too.
   mockRetrySetup: vi.fn(async () => undefined),
@@ -26,6 +27,7 @@ const {
   mockSetSensitive: vi.fn(async () => ({ sensitive: true })),
   mockRetryCleanup: vi.fn(async () => undefined),
   mockArchive: vi.fn(async () => ({ success: true, disabledPromptCount: 0 })),
+  mockRename: vi.fn(async () => ({ success: true, name: 'Beta copy' })),
 }));
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
@@ -36,6 +38,7 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       markAsRead: { name: 'markAsRead' },
       markAsUnread: { name: 'markAsUnread' },
       setSensitive: { name: 'setSensitive' },
+      rename: { name: 'rename' },
       archive: { name: 'archive' },
       getLifecycleImpacts: { name: 'getLifecycleImpacts' },
       retryEphemeralArchiveCleanup: { name: 'retryEphemeralArchiveCleanup' },
@@ -56,6 +59,7 @@ const SESSION_MUTATIONS = {
   markAsRead: mockMarkAsRead,
   markAsUnread: mockMarkAsUnread,
   setSensitive: mockSetSensitive,
+  rename: mockRename,
   retryEphemeralArchiveCleanup: mockRetryCleanup,
   archive: mockArchive,
   stopAllCommandRunsForChatroom: vi.fn(async () => undefined),
@@ -787,6 +791,81 @@ describe('EphemeralChildRow', () => {
     fireEvent.contextMenu(screen.getByText('Alpha copy'));
     expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Archive Chat' })).toBeNull();
+  });
+
+  describe('right-click rename', () => {
+    async function openRenameEditor() {
+      openContextMenu();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Rename Chat' }));
+      return screen.getByLabelText('Chatroom name') as HTMLInputElement;
+    }
+
+    it('nested menu shows rename first', () => {
+      renderRow();
+      openContextMenu();
+      expect(screen.getByRole('menuitem', { name: 'Rename Chat' })).toBeInTheDocument();
+      expect(screen.getAllByRole('menuitem')[0]).toHaveTextContent('Rename Chat');
+    });
+
+    it('nested rename saves without opening', async () => {
+      const { onOpen } = renderRow();
+      const input = await openRenameEditor();
+      expect(document.activeElement).toBe(input);
+      fireEvent.change(input, { target: { value: 'Beta copy' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() =>
+        expect(mockRename).toHaveBeenCalledWith({ chatroomId: 'child-1', name: 'Beta copy' })
+      );
+      expect(mockRename).toHaveBeenCalledTimes(1);
+      expect(onOpen).not.toHaveBeenCalled();
+      await waitFor(() => expect(screen.queryByLabelText('Chatroom name')).toBeNull());
+    });
+
+    it('archived child renames with no archive item', () => {
+      renderRow({ archived: true });
+      openContextMenu();
+      expect(screen.getByRole('menuitem', { name: 'Rename Chat' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Archive Chat' })).toBeNull();
+    });
+
+    it('deleting child has no rename', () => {
+      renderRow({ phase: 'deleting' });
+      openContextMenu();
+      expect(screen.queryByRole('menuitem', { name: 'Rename Chat' })).toBeNull();
+      expect(screen.queryByRole('menuitem')).toBeNull();
+    });
+
+    it('panel dropdown has no rename', () => {
+      renderRow({ phase: 'ready' }, { density: 'panel', status: status() });
+      fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
+      expect(screen.queryByRole('menuitem', { name: 'Rename Chat' })).toBeNull();
+      expect(screen.getByRole('menuitem', { name: 'Mark as Unread' })).toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: 'Archive Chat' })).toBeInTheDocument();
+    });
+
+    it('failed child rename shows the inline error and keeps the typed value', async () => {
+      mockRename.mockRejectedValueOnce(new Error('boom'));
+      renderRow({ phase: 'ready' }, { status: status() });
+      const input = await openRenameEditor();
+      fireEvent.change(input, { target: { value: 'Beta copy' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() => {
+        const feedback = screen.getByTestId('ephemeral-child-feedback');
+        expect(feedback).toHaveAttribute('role', 'alert');
+        expect(feedback).toHaveTextContent('Could not rename the chatroom. Try again.');
+      });
+      expect(screen.getByLabelText('Chatroom name')).toHaveValue('Beta copy');
+    });
+
+    it('child escape cancels without opening', async () => {
+      const { onOpen } = renderRow();
+      const input = await openRenameEditor();
+      fireEvent.change(input, { target: { value: 'Changed' } });
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect(screen.queryByLabelText('Chatroom name')).toBeNull();
+      expect(mockRename).not.toHaveBeenCalled();
+      expect(onOpen).not.toHaveBeenCalled();
+    });
   });
 
   it('archives only after the dialog confirms', async () => {
