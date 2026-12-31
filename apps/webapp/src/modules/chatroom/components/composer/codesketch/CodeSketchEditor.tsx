@@ -16,6 +16,7 @@ import {
   deleteEntry,
   isPathInside,
   joinEntryPath,
+  parseCreatePathSegments,
   remapSelectionAfterRename,
   renamedEntryPath,
   renameEntry,
@@ -110,7 +111,9 @@ export function CodeSketchEditor({
       if (!result.ok) return result.error;
       setEntries(result.entries);
       if (kind === 'file') {
-        setSelectedPath(joinEntryPath(parentPath, name.trim()));
+        const parsed = parseCreatePathSegments(name);
+        const leafPath = parsed.ok ? parsed.segments.join('/') : name.trim();
+        setSelectedPath(joinEntryPath(parentPath, leafPath));
       }
       return null;
     },

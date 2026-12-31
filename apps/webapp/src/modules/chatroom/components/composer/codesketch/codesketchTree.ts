@@ -131,19 +131,66 @@ function withParentChain(
   return next;
 }
 
+/**
+ * Parse a create name into path segments. A slash-separated path such as
+ * `src/domain/x.ts` creates every parent folder. Empty segments (leading,
+ * trailing, or doubled slashes) and invalid segments are rejected.
+ */
+// fallow-ignore-next-line complexity
+export function parseCreatePathSegments(
+  name: string
+): { ok: true; segments: string[] } | { ok: false; error: CodeSketchTreeError } {
+  if (name.trim().length === 0) return { ok: false, error: 'empty_name' };
+  const segments: string[] = [];
+  for (const raw of name.split('/')) {
+    if (raw.trim().length === 0) return { ok: false, error: 'invalid_name' };
+    const err = validateSegmentName(raw);
+    if (err) return { ok: false, error: err };
+    segments.push(raw.trim());
+  }
+  return { ok: true, segments };
+}
+
+/**
+ * Push every intermediate folder in `segments` into `next`. Reuse an
+ * existing folder and reject a file that blocks the path.
+ * Return the error, or the deepest intermediate path.
+ */
+// fallow-ignore-next-line complexity
+function ensureIntermediateFolders(
+  next: CodeSketchEntry[],
+  parentPath: string | null,
+  segments: readonly string[]
+): { ok: true; deepestPath: string | null } | { ok: false; error: CodeSketchTreeError } {
+  let currentPath = parentPath;
+  for (const segment of segments.slice(0, -1)) {
+    currentPath = joinEntryPath(currentPath, segment);
+    const existing = next.find((e) => e.path === currentPath);
+    if (existing?.kind !== 'folder') {
+      if (existing) return { ok: false, error: 'duplicate_name' };
+      next.push({ kind: 'folder', path: currentPath });
+    }
+  }
+  return { ok: true, deepestPath: currentPath };
+}
+
+// fallow-ignore-next-line complexity
 export function addEntry(
   entries: readonly CodeSketchEntry[],
   parentPath: string | null,
   kind: 'file' | 'folder',
   name: string
 ): CodeSketchTreeResult {
-  const err = validateSegmentName(name);
-  if (err) return { ok: false, error: err };
-  const trimmed = name.trim();
-  if (hasDuplicateSibling(entries, parentPath, trimmed))
-    return { ok: false, error: 'duplicate_name' };
-  const path = joinEntryPath(parentPath, trimmed);
+  const parsed = parseCreatePathSegments(name);
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+  const { segments } = parsed;
   const next = withParentChain(entries, parentPath);
+  const ensured = ensureIntermediateFolders(next, parentPath, segments);
+  if (!ensured.ok) return { ok: false, error: ensured.error };
+  const leaf = segments[segments.length - 1] ?? '';
+  const path = joinEntryPath(ensured.deepestPath, leaf);
+  if (hasDuplicateSibling(entries, parentPathOf(path), leaf) || next.some((e) => e.path === path))
+    return { ok: false, error: 'duplicate_name' };
   next.push(kind === 'file' ? { kind: 'file', path, content: '' } : { kind: 'folder', path });
   return { ok: true, entries: next };
 }

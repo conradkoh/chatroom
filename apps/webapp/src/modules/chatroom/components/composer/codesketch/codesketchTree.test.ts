@@ -65,7 +65,70 @@ describe('codesketchTree', () => {
   });
 
   test('invalid name rejected', () => {
-    expect(addEntry([], null, 'file', 'a/b')).toEqual({ ok: false, error: 'invalid_name' });
+    expect(addEntry([], null, 'file', 'a\\b')).toEqual({ ok: false, error: 'invalid_name' });
+    expect(addEntry([], null, 'file', '/a.ts')).toEqual({ ok: false, error: 'invalid_name' });
+    expect(addEntry([], null, 'file', 'a.ts/')).toEqual({ ok: false, error: 'invalid_name' });
+    expect(addEntry([], null, 'file', 'src//a.ts')).toEqual({ ok: false, error: 'invalid_name' });
+    expect(addEntry([], null, 'file', 'src/')).toEqual({ ok: false, error: 'invalid_name' });
+  });
+
+  test('create nested folder path creates every parent', () => {
+    const r = addEntry([], null, 'folder', 'src/domain');
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.entries).toContainEqual({ kind: 'folder', path: 'src' });
+    expect(r.entries).toContainEqual({ kind: 'folder', path: 'src/domain' });
+    expect(validateCodeSketchEntries(r.entries)).toEqual({ ok: true });
+    expect(buildTreeRows(r.entries).map((row) => row.path)).toEqual(['src', 'src/domain']);
+  });
+
+  test('create nested file path creates its parents', () => {
+    const r = addEntry([], null, 'file', 'src/domain/x.ts');
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.entries).toContainEqual({ kind: 'folder', path: 'src' });
+    expect(r.entries).toContainEqual({ kind: 'folder', path: 'src/domain' });
+    expect(r.entries).toContainEqual({ kind: 'file', path: 'src/domain/x.ts', content: '' });
+    expect(validateCodeSketchEntries(r.entries)).toEqual({ ok: true });
+  });
+
+  test('create nested path reuses an existing folder and trims segments', () => {
+    const first = addEntry([], null, 'folder', 'src');
+    if (!first.ok) throw new Error('add src');
+    const r = addEntry(first.entries, null, 'file', ' src / domain / x.ts ');
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.entries.filter((e) => e.path === 'src')).toHaveLength(1);
+    expect(r.entries).toContainEqual({ kind: 'file', path: 'src/domain/x.ts', content: '' });
+    expect(validateCodeSketchEntries(r.entries)).toEqual({ ok: true });
+  });
+
+  test('create nested path rejects duplicate leaf and a file blocking a folder', () => {
+    const entries = [
+      { kind: 'folder' as const, path: 'src' },
+      { kind: 'file' as const, path: 'src/x.ts', content: '' },
+      { kind: 'file' as const, path: 'blocker', content: '' },
+    ];
+    expect(addEntry(entries, null, 'file', 'src/x.ts')).toEqual({
+      ok: false,
+      error: 'duplicate_name',
+    });
+    expect(addEntry(entries, null, 'file', 'blocker/y.ts')).toEqual({
+      ok: false,
+      error: 'duplicate_name',
+    });
+    expect(addEntry(entries, null, 'folder', 'src/domain/deep/bad\\name')).toEqual({
+      ok: false,
+      error: 'invalid_name',
+    });
+  });
+
+  test('rename stays a single name', () => {
+    const entries = [{ kind: 'file' as const, path: 'a.ts', content: '' }];
+    expect(renameEntry(entries, 'a.ts', 'src/b.ts')).toEqual({
+      ok: false,
+      error: 'invalid_name',
+    });
   });
 
   test('path helpers split and join segments', () => {
