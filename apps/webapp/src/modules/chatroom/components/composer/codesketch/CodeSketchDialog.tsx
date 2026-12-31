@@ -22,12 +22,13 @@ export function CodeSketchDialog({ open, onOpenChange, onAttach }: CodeSketchDia
 
   // Closing the dialog for any reason returns the next open to the draft list.
   // The editor dismiss flow decides when a close may happen; this only resets after `open` is false.
-  useEffect(() => {
-    if (open) return;
+  useResetOnClose(open, () => {
     setScreen('list');
     setOpenedDraftId(null);
     setAttachError(null);
-    requestDismissRef.current = () => onOpenChange(false);
+  });
+  useEffect(() => {
+    if (!open) requestDismissRef.current = () => onOpenChange(false);
   }, [open, onOpenChange]);
 
   const handleOpenChange = useCallback(
@@ -86,4 +87,13 @@ export function CodeSketchDialog({ open, onOpenChange, onAttach }: CodeSketchDia
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Adjust state during render when `open` flips to false; React discards the in-progress render. */
+function useResetOnClose(open: boolean, onReset: () => void) {
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (!open) onReset();
+  }
 }
