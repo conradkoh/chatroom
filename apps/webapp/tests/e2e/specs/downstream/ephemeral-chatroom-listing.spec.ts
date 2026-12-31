@@ -16,6 +16,7 @@ import {
   setTheme,
   waitForAppListingReady,
   type ListingSurface,
+  type ListingTheme,
 } from '../../support/ephemeral-chatroom-surfaces';
 import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 
@@ -28,7 +29,9 @@ import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
  */
 
 test.describe('ephemeral chatroom /app listing', { tag: [TAG_DOWNSTREAM] }, () => {
-  test.describe.configure({ timeout: 240_000 });
+  // Each case above seeds one room and checks one viewport/view pair, so the
+  // suite-wide 120s bound applies. The 240s bound belonged to the old mega-test.
+  test.describe.configure({ timeout: 120_000 });
   for (const viewport of APP_LISTING_VIEWPORTS) {
     for (const view of ['grid', 'table'] as const) {
       test(
@@ -43,8 +46,16 @@ test.describe('ephemeral chatroom /app listing', { tag: [TAG_DOWNSTREAM] }, () =
           await page.goto('/app');
 
           const group = page.getByTestId('listing-ephemeral-children');
-          const themeColors: Record<string, { border: string; name: string }> = {};
-          const rowBoxes: Record<string, { width: number; height: number }> = {};
+          type ThemeColors = { border: string; name: string };
+          type RowBox = { width: number; height: number };
+          const themeColors: Record<ListingTheme, ThemeColors | undefined> = {
+            light: undefined,
+            dark: undefined,
+          };
+          const rowBoxes: Record<ListingTheme, RowBox | undefined> = {
+            light: undefined,
+            dark: undefined,
+          };
 
           for (const theme of ['light', 'dark'] as const) {
             await setTheme(page, theme);
@@ -78,21 +89,22 @@ test.describe('ephemeral chatroom /app listing', { tag: [TAG_DOWNSTREAM] }, () =
               await expectListingRowsAttached(group, table, parentName, viewport.width);
             }
 
-            const key = `${theme}-${view}`;
-            themeColors[key] = await listingThemeColors(group, surface);
+            themeColors[theme] = await listingThemeColors(group, surface);
             const box = await group
               .locator('[data-testid="ephemeral-child-row"][data-phase="ready"]')
               .boundingBox();
             expect(box).not.toBeNull();
-            rowBoxes[key] = { width: Math.round(box!.width), height: Math.round(box!.height) };
+            rowBoxes[theme] = { width: Math.round(box!.width), height: Math.round(box!.height) };
             await expectNoHorizontalScroll(page);
           }
 
-          const light = themeColors[`light-${view}`];
-          const dark = themeColors[`dark-${view}`];
-          expect(dark.border).not.toBe(light.border);
-          expect(dark.name).not.toBe(light.name);
-          expect(rowBoxes[`dark-${view}`]).toEqual(rowBoxes[`light-${view}`]);
+          const light = themeColors.light;
+          const dark = themeColors.dark;
+          expect(light).toBeDefined();
+          expect(dark).toBeDefined();
+          expect(dark!.border).not.toBe(light!.border);
+          expect(dark!.name).not.toBe(light!.name);
+          expect(rowBoxes.dark).toEqual(rowBoxes.light);
         }
       );
     }
@@ -189,7 +201,10 @@ test.describe('ephemeral chatroom /app listing', { tag: [TAG_DOWNSTREAM] }, () =
           await page.setViewportSize({ width: viewport.width, height: viewport.height });
           await page.goto('/app');
 
-          const sizes: Record<string, { width: number; height: number }> = {};
+          const sizes: Record<ListingTheme, { width: number; height: number } | undefined> = {
+            light: undefined,
+            dark: undefined,
+          };
           for (const theme of ['light', 'dark'] as const) {
             await setTheme(page, theme);
             await page.getByTitle(view === 'grid' ? 'Grid view' : 'Table view').click();
@@ -226,13 +241,13 @@ test.describe('ephemeral chatroom /app listing', { tag: [TAG_DOWNSTREAM] }, () =
             );
             const box = await recovery.boundingBox();
             expect(box).not.toBeNull();
-            sizes[`${theme}-${view}`] = {
+            sizes[theme] = {
               width: Math.round(box!.width),
               height: Math.round(box!.height),
             };
             await expectNoHorizontalScroll(page);
           }
-          expect(sizes[`dark-${view}`]).toEqual(sizes[`light-${view}`]);
+          expect(sizes.dark).toEqual(sizes.light);
         }
       );
     }
