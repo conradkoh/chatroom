@@ -87,7 +87,11 @@ function matchesAttachment(attachment: Attachment, type: Attachment['type'], id:
 }
 
 function hasUpdatableContent(attachment: Attachment): attachment is ContentUpdatableAttachment {
-  return attachment.type !== 'snippet' && attachment.type !== 'codesketch';
+  // Positive membership: a future attachment type defaults to not updatable
+  // until it is added here, instead of claiming it carries `content`.
+  return (
+    attachment.type === 'task' || attachment.type === 'backlog' || attachment.type === 'message'
+  );
 }
 
 // ── Provider ───────────────────────────────────────────────────────────────
