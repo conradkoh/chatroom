@@ -113,11 +113,11 @@ function buildWebappDefinition(
 }
 
 function buildDaemonDefinition(repoRoot: string, convexUrl: string, webappUrl: string) {
-  const ownerUserId = process.env.CHATROOM_OWNER_USER_ID;
-  const ownerFlag =
-    ownerUserId !== undefined && /^[A-Za-z0-9]+$/.test(ownerUserId)
-      ? ` --owner-user-id ${ownerUserId}`
-      : '';
+  // The local launcher is a single-user dev process manager. It never learns
+  // the webapp sign-in user, so it cannot supply `--owner-user-id`. Daemon
+  // start therefore runs without the flag here: the daemon falls back to the
+  // stored credential for its backend URL and prints the backend-recorded
+  // credential owner prominently at startup.
   return {
     id: 'daemon' as const,
     name: 'Chatroom Daemon',
@@ -125,7 +125,7 @@ function buildDaemonDefinition(repoRoot: string, convexUrl: string, webappUrl: s
     command: 'sh',
     args: [
       '-c',
-      `pnpm exec chatroom machine daemon stop || true; pnpm turbo run build --filter=chatroom-cli --cache=local:r,remote:r && pnpm exec chatroom machine daemon start${ownerFlag}`,
+      `pnpm exec chatroom machine daemon stop || true; pnpm turbo run build --filter=chatroom-cli --cache=local:r,remote:r && pnpm exec chatroom machine daemon start`,
     ],
     env: {
       CHATROOM_CONVEX_URL: convexUrl,

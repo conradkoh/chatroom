@@ -127,18 +127,17 @@ flowchart TD
 | Convex (local)      | `pnpm exec convex dev --env-file services/backend/.convex/local-dev.env`                                                                                          |
 | Convex (hosted dev) | `pnpm --filter @workspace/backend dev`                                                                                                                            |
 | Webapp              | `pnpm turbo run build --filter=@workspace/webapp --cache=local:r,remote:r && PORT={port} pnpm --filter @workspace/webapp exec dotenv -e .env.local -- pnpm start` |
-| Daemon              | `pnpm turbo run build --filter=chatroom-cli --cache=local:r,remote:r && pnpm exec chatroom machine daemon start --owner-user-id <userId>`                         |
+| Daemon              | `pnpm turbo run build --filter=chatroom-cli --cache=local:r,remote:r && pnpm exec chatroom machine daemon start`                                                  |
 
 Env injected per child:
 
-| Var                      | Source                                                  |
-| ------------------------ | ------------------------------------------------------- |
-| `NEXT_PUBLIC_CONVEX_URL` | `resolveConvexUrl(config)`                              |
-| `CHATROOM_CONVEX_URL`    | `resolveConvexUrl(config)`                              |
-| `CHATROOM_WEB_URL`       | `webappUrl`                                             |
-| `PORT`                   | `config.webappPort`                                     |
-| `NODE_ENV`               | `production` (webapp build)                             |
-| `CHATROOM_OWNER_USER_ID` | Daemon process environment, when set to a valid user ID |
+| Var                      | Source                      |
+| ------------------------ | --------------------------- |
+| `NEXT_PUBLIC_CONVEX_URL` | `resolveConvexUrl(config)`  |
+| `CHATROOM_CONVEX_URL`    | `resolveConvexUrl(config)`  |
+| `CHATROOM_WEB_URL`       | `webappUrl`                 |
+| `PORT`                   | `config.webappPort`         |
+| `NODE_ENV`               | `production` (webapp build) |
 
 ## WebSocket protocol
 

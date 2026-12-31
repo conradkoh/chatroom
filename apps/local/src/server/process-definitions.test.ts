@@ -132,49 +132,6 @@ describe('buildProcessDefinitions', () => {
     expect(defs.find((def) => def.id === 'daemon')?.args[1]).toContain(
       'chatroom machine daemon stop'
     );
-  });
-
-  it('adds --owner-user-id when CHATROOM_OWNER_USER_ID is valid', () => {
-    const previous = process.env.CHATROOM_OWNER_USER_ID;
-    process.env.CHATROOM_OWNER_USER_ID = 'user123';
-    try {
-      const repoRoot = mkdtempSync(join(tmpdir(), 'chatroom-local-'));
-      const defs = buildProcessDefinitions(repoRoot, {
-        webappPort: 6249,
-        convexBackendMode: 'hosted',
-        convexPort: 3210,
-        convexUrl: 'https://example.convex.cloud',
-      });
-      expect(defs.find((def) => def.id === 'daemon')?.args[1]).toContain(
-        'chatroom machine daemon start --owner-user-id user123'
-      );
-    } finally {
-      if (previous === undefined) delete process.env.CHATROOM_OWNER_USER_ID;
-      else process.env.CHATROOM_OWNER_USER_ID = previous;
-    }
-  });
-
-  it('omits --owner-user-id when CHATROOM_OWNER_USER_ID is absent or invalid', () => {
-    const previous = process.env.CHATROOM_OWNER_USER_ID;
-    try {
-      for (const value of [undefined, 'bad-id!', 'has space']) {
-        if (value === undefined) delete process.env.CHATROOM_OWNER_USER_ID;
-        else process.env.CHATROOM_OWNER_USER_ID = value;
-        const repoRoot = mkdtempSync(join(tmpdir(), 'chatroom-local-'));
-        const defs = buildProcessDefinitions(repoRoot, {
-          webappPort: 6249,
-          convexBackendMode: 'hosted',
-          convexPort: 3210,
-          convexUrl: 'https://example.convex.cloud',
-        });
-        expect(defs.find((def) => def.id === 'daemon')?.args[1]).toContain(
-          'chatroom machine daemon start'
-        );
-        expect(defs.find((def) => def.id === 'daemon')?.args[1]).not.toContain('--owner-user-id');
-      }
-    } finally {
-      if (previous === undefined) delete process.env.CHATROOM_OWNER_USER_ID;
-      else process.env.CHATROOM_OWNER_USER_ID = previous;
-    }
+    expect(defs.find((def) => def.id === 'daemon')?.args[1]).not.toContain('--owner-user-id');
   });
 });
