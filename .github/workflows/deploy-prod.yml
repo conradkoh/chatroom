@@ -44,6 +44,12 @@ on:
 permissions:
   contents: read
 
+# cancel-in-progress stays false: a newer run must never cancel this
+# run while deploy_backend or migrate is in progress. Migrations keep
+# running on the Convex server after migrations:runAll starts them, so
+# a cancelled runner would not stop them, and an overlapping second
+# run could strand newer migrations. Superseded runs are instead
+# stopped at the deploy_frontend upload by the supersede guard there.
 concurrency:
   group: production-deployment
   cancel-in-progress: false
@@ -346,7 +352,30 @@ jobs:
           git config user.email "$VERCEL_USER_EMAIL"
           HUSKY=0 git commit --amend --no-edit --author="${author_name} <${VERCEL_USER_EMAIL}>"
 
+      # Supersede guard: one prebuilt deploy uploads roughly 2,000-2,500
+      # files, so a run whose commit a newer push already replaced must
+      # not spend uploads. This check sits immediately before the deploy
+      # step to keep the race window small: a push that lands during the
+      # upload itself can still spend part of one deploy. The guard runs
+      # only for push events; workflow_dispatch always deploys. A newer
+      # master commit that did not trigger this workflow also skips the
+      # upload; the next qualifying push then deploys the accumulated code.
+      - name: Check whether a newer push superseded this run
+        id: supersede
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest_sha="$(gh api "repos/${{ github.repository }}/commits/master" --jq .sha)"
+          if [[ "${latest_sha}" != "${{ github.sha }}" ]]; then
+            echo "::notice::A newer push (${latest_sha}) superseded this run; skipping the frontend deploy."
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "superseded=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Deploy Vercel production artifacts
+        if: steps.supersede.outputs.superseded != 'true'
         run: >-
           pnpm exec vercel deploy --prebuilt --prod --yes --non-interactive
           --project "$VERCEL_PROJECT_ID"
