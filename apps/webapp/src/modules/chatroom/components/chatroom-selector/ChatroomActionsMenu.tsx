@@ -9,6 +9,7 @@ import type React from 'react';
 import { useRef } from 'react';
 
 import type { NewEphemeralChatroomHandler } from './chatroomSelectorModel';
+import { CHATROOM_MENU } from '../chatroomMenuCopy';
 import { NEW_EPHEMERAL_CHATROOM_LABEL } from '../ephemeral/ephemeralCopy';
 import { listingNewEphemeralEntryState } from '../ephemeral/newEphemeralEntry';
 
@@ -99,7 +100,7 @@ export function ChatroomActionsMenu({
         {canArchive && (
           <DropdownMenuItem onClick={onArchive}>
             <CheckCircle size={14} className="mr-2" />
-            Mark as Complete
+            {CHATROOM_MENU.archive}
           </DropdownMenuItem>
         )}
       </DropdownMenuContent>

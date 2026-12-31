@@ -6,6 +6,7 @@ import type { FunctionArgs, FunctionReturnType } from 'convex/server';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
 import { memo, useCallback, useEffect, useState, type RefObject } from 'react';
 
+import { CHATROOM_MENU } from './chatroomMenuCopy';
 import { EPHEMERAL_ARCHIVE_CONFIRM } from './ephemeral/ephemeralCopy';
 
 import { InlineFeedback } from '@/components/inline-feedback';
@@ -34,7 +35,7 @@ export type LifecycleDialogVariant = 'chatroom' | 'ephemeral-child';
 const CHATROOM_ARCHIVE_CONFIRM = {
   title: 'Mark this chat as complete?',
   cancelled: 'Cancel',
-  confirm: 'Mark as Complete',
+  confirm: CHATROOM_MENU.archive,
   busy: 'Marking as complete...',
   failed: 'Could not mark this chatroom as complete. Try again.',
 } as const;
