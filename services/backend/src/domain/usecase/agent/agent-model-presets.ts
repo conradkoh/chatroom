@@ -930,3 +930,17 @@ export async function copyPresetSelection(
     now: input.now,
   });
 }
+
+/** Remove every preset selection row for one chatroom. Bounded fan-out. */
+export async function deletePresetSelectionsForChatroom(
+  ctx: MutationCtx,
+  chatroomId: ChatroomId
+): Promise<void> {
+  const selections = await ctx.db
+    .query('chatroom_agentModelPresetSelections')
+    .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+    .take(AGENT_MODEL_PRESET_SELECTION_CLEANUP_LIMIT);
+  for (const selection of selections) {
+    await ctx.db.delete('chatroom_agentModelPresetSelections', selection._id);
+  }
+}

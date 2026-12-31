@@ -2148,6 +2148,26 @@ describe('createEphemeralChatroom preset selection inheritance', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ userId: session.userId, presetId });
   });
+
+  test('deleting the child removes its copied selection row', async () => {
+    const session = await owner('inherit-preset-delete');
+    const { parentId, machineId } = await seedEligibleParent(session, 'inherit-preset-delete');
+    await assignTeam(parentId, session.userId, 'duo@1');
+    const presetId = await seedPreset(session, machineId, 'Deep work');
+    await setSelection(parentId, session.userId, presetId);
+    const child = await createChild(session, parentId, 'preset-key');
+    expect(await selectionsFor(child.chatroomId)).toHaveLength(1);
+
+    const result = await t.mutation(api.chatrooms.deleteEphemeralChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+
+    expect(result).toEqual({ status: 'deleted' });
+    expect(await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId))).toBeNull();
+    expect(await selectionsFor(child.chatroomId)).toHaveLength(0);
+    expect(await selectionsFor(parentId)).toHaveLength(1);
+  });
 });
 
 // ─── Phase, claim target and workspace categories ───────────────────────────
