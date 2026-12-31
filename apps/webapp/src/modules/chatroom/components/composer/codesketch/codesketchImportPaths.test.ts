@@ -37,8 +37,17 @@ describe('detectImportContext', () => {
 });
 
 describe('suggestImportPaths', () => {
-  test('matches sketch file, prefix first, excludes current, cap 5', () => {
-    const files = ['src/auth/session.ts', 'src/auth/token.ts', 'a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts'];
+  test('matches codesketch file, prefix first, excludes current, cap 5', () => {
+    const files = [
+      'src/auth/session.ts',
+      'src/auth/token.ts',
+      'a.ts',
+      'b.ts',
+      'c.ts',
+      'd.ts',
+      'e.ts',
+      'f.ts',
+    ];
     const out = suggestImportPaths(files, './se', 'a.ts');
     expect(out[0]).toBe('src/auth/session.ts');
     expect(out).not.toContain('a.ts');
