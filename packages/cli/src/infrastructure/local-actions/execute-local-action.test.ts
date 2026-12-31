@@ -39,7 +39,10 @@ describe('executeLocalAction', () => {
   it('spawns detached shell commands with ignored stdio for open-finder', async () => {
     mockSpawnChild();
 
-    const result = await executeLocalAction('open-finder', '/tmp/workspace');
+    const result = await executeLocalAction({
+      action: 'open-finder',
+      workingDir: '/tmp/workspace',
+    });
 
     expect(result).toEqual({ success: true });
     expect(spawn).toHaveBeenCalledWith(
@@ -53,7 +56,10 @@ describe('executeLocalAction', () => {
     mockSpawnChild(0);
     const secondChild = mockSpawnChild();
 
-    const result = await executeLocalAction('open-vscode', '/tmp/workspace');
+    const result = await executeLocalAction({
+      action: 'open-vscode',
+      workingDir: '/tmp/workspace',
+    });
 
     expect(result).toEqual({ success: true });
     expect(spawn).toHaveBeenCalledTimes(2);
@@ -63,7 +69,10 @@ describe('executeLocalAction', () => {
   it('returns error when vscode CLI is unavailable', async () => {
     mockSpawnChild(1);
 
-    const result = await executeLocalAction('open-vscode', '/tmp/workspace');
+    const result = await executeLocalAction({
+      action: 'open-vscode',
+      workingDir: '/tmp/workspace',
+    });
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -76,7 +85,10 @@ describe('executeLocalAction', () => {
     mockSpawnChild(0);
     const secondChild = mockSpawnChild();
 
-    const result = await executeLocalAction('open-cursor', '/tmp/workspace');
+    const result = await executeLocalAction({
+      action: 'open-cursor',
+      workingDir: '/tmp/workspace',
+    });
 
     expect(result).toEqual({ success: true });
     expect(spawn).toHaveBeenCalledTimes(2);
@@ -86,7 +98,10 @@ describe('executeLocalAction', () => {
   it('returns error when cursor CLI is unavailable', async () => {
     mockSpawnChild(1);
 
-    const result = await executeLocalAction('open-cursor', '/tmp/workspace');
+    const result = await executeLocalAction({
+      action: 'open-cursor',
+      workingDir: '/tmp/workspace',
+    });
 
     expect(result.success).toBe(false);
     if (!result.success) {
@@ -100,7 +115,9 @@ describe('executeLocalAction', () => {
     const previous = process.env.CHATROOM_LOCAL_WEB_PORT;
     process.env.CHATROOM_LOCAL_WEB_PORT = '12345';
     try {
-      const result = await executeLocalAction('open-daemon-logs', '/tmp/workspace', {
+      const result = await executeLocalAction({
+        action: 'open-daemon-logs',
+        workingDir: '/tmp/workspace',
         chatroomId: 'room-1',
       });
 
@@ -120,7 +137,10 @@ describe('executeLocalAction', () => {
     const previous = process.env.CHATROOM_LOCAL_WEB_PORT;
     process.env.CHATROOM_LOCAL_WEB_PORT = '12345';
     try {
-      const result = await executeLocalAction('open-ai-gateway', '/nonexistent/workspace');
+      const result = await executeLocalAction({
+        action: 'open-ai-gateway',
+        workingDir: '/nonexistent/workspace',
+      });
 
       expect(result).toEqual({ success: true });
       expect(access).not.toHaveBeenCalled();
@@ -154,7 +174,9 @@ describe('executeLocalAction reveal-in-finder', () => {
     mockSpawnChild();
     const platformSpy = mockPlatform('darwin');
     try {
-      const result = await executeLocalAction('reveal-in-finder', '/workspace', {
+      const result = await executeLocalAction({
+        action: 'reveal-in-finder',
+        workingDir: '/workspace',
         filePath: 'src/foo.ts',
       });
       expect(result).toEqual({ success: true });
@@ -171,7 +193,9 @@ describe('executeLocalAction reveal-in-finder', () => {
     mockSpawnChild();
     const platformSpy = mockPlatform('win32');
     try {
-      const result = await executeLocalAction('reveal-in-finder', '/workspace', {
+      const result = await executeLocalAction({
+        action: 'reveal-in-finder',
+        workingDir: '/workspace',
         filePath: 'src/foo.ts',
       });
       expect(result).toEqual({ success: true });
@@ -188,7 +212,9 @@ describe('executeLocalAction reveal-in-finder', () => {
     mockSpawnChild();
     const platformSpy = mockPlatform('linux');
     try {
-      const result = await executeLocalAction('reveal-in-finder', '/workspace', {
+      const result = await executeLocalAction({
+        action: 'reveal-in-finder',
+        workingDir: '/workspace',
         filePath: 'src/foo.ts',
       });
       expect(result).toEqual({ success: true });
@@ -208,7 +234,9 @@ describe('executeLocalAction reveal-in-finder', () => {
     });
     const platformSpy = mockPlatform('darwin');
     try {
-      const result = await executeLocalAction('reveal-in-finder', '/workspace', {
+      const result = await executeLocalAction({
+        action: 'reveal-in-finder',
+        workingDir: '/workspace',
         filePath: 'src/foo.ts',
       });
       expect(result).toEqual({
@@ -223,7 +251,9 @@ describe('executeLocalAction reveal-in-finder', () => {
 
   it('returns an error and spawns nothing for a traversal filePath', async () => {
     mockSpawnChild();
-    const result = await executeLocalAction('reveal-in-finder', '/workspace', {
+    const result = await executeLocalAction({
+      action: 'reveal-in-finder',
+      workingDir: '/workspace',
       filePath: '../secret.txt',
     });
 
@@ -233,7 +263,9 @@ describe('executeLocalAction reveal-in-finder', () => {
 
   it('returns an error and spawns nothing for an absolute filePath', async () => {
     mockSpawnChild();
-    const result = await executeLocalAction('reveal-in-finder', '/workspace', {
+    const result = await executeLocalAction({
+      action: 'reveal-in-finder',
+      workingDir: '/workspace',
       filePath: '/etc/passwd',
     });
 
@@ -241,9 +273,13 @@ describe('executeLocalAction reveal-in-finder', () => {
     expect(spawn).not.toHaveBeenCalled();
   });
 
-  it('returns an error and spawns nothing when filePath is missing', async () => {
+  it('returns an error and spawns nothing when filePath is empty', async () => {
     mockSpawnChild();
-    const result = await executeLocalAction('reveal-in-finder', '/workspace');
+    const result = await executeLocalAction({
+      action: 'reveal-in-finder',
+      workingDir: '/workspace',
+      filePath: '',
+    });
 
     expect(result).toEqual({
       success: false,

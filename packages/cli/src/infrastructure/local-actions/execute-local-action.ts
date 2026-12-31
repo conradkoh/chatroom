@@ -24,10 +24,19 @@ import {
 
 /** Re-export from the canonical backend config definition. */
 export type { LocalActionType };
-export type LocalActionOptions = {
-  chatroomId?: string | undefined;
-  filePath?: string | undefined;
-};
+/**
+ * One local action to run, keyed by `action`.
+ *
+ * Only `reveal-in-finder` carries a `filePath`, and only `open-daemon-logs`
+ * may carry a `chatroomId`. Invalid combinations fail to compile.
+ */
+export type LocalActionRequest =
+  | { action: 'reveal-in-finder'; workingDir: string; filePath: string }
+  | { action: 'open-daemon-logs'; workingDir: string; chatroomId?: string | undefined }
+  | {
+      action: Exclude<LocalActionType, 'reveal-in-finder' | 'open-daemon-logs'>;
+      workingDir: string;
+    };
 
 /** Result of executing a local action. */
 export type LocalActionResult =
@@ -127,11 +136,11 @@ function isSafeRevealFilePath(filePath: string): boolean {
 }
 
 // fallow-ignore-next-line complexity
-async function revealInFinder(
-  workingDir: string,
-  options?: LocalActionOptions
-): Promise<LocalActionResult> {
-  const filePath = options?.filePath;
+async function revealInFinder(request: LocalActionRequest): Promise<LocalActionResult> {
+  if (request.action !== 'reveal-in-finder') {
+    return { success: false, error: 'File path is required for reveal-in-finder' };
+  }
+  const { workingDir, filePath } = request;
   if (!filePath) {
     return { success: false, error: 'File path is required for reveal-in-finder' };
   }
@@ -215,11 +224,9 @@ function openLocalWebUrl(url: string, logTag: string): LocalActionResult {
   return { success: true };
 }
 
-async function openDaemonLogs(
-  _workingDir: string,
-  options?: LocalActionOptions
-): Promise<LocalActionResult> {
-  const url = `http://127.0.0.1:${resolveLocalWebPort()}/${daemonLogsQuery(options?.chatroomId)}`;
+async function openDaemonLogs(request: LocalActionRequest): Promise<LocalActionResult> {
+  const chatroomId = request.action === 'open-daemon-logs' ? request.chatroomId : undefined;
+  const url = `http://127.0.0.1:${resolveLocalWebPort()}/${daemonLogsQuery(chatroomId)}`;
   return openLocalWebUrl(url, 'open-daemon-logs');
 }
 
@@ -283,7 +290,7 @@ async function gitSyncAction(workingDir: string): Promise<LocalActionResult> {
  * Validates the directory exists, checks CLI availability where needed,
  * and fires the appropriate shell command.
  */
-type LocalActionHandler = (dir: string, options?: LocalActionOptions) => Promise<LocalActionResult>;
+type LocalActionHandler = (request: LocalActionRequest) => Promise<LocalActionResult>;
 
 const earlyActionHandlers: Partial<Record<LocalActionType, LocalActionHandler>> = {
   'open-daemon-logs': openDaemonLogs,
@@ -291,33 +298,29 @@ const earlyActionHandlers: Partial<Record<LocalActionType, LocalActionHandler>> 
 };
 
 const actionHandlers: Partial<Record<LocalActionType, LocalActionHandler>> = {
-  'open-vscode': openVscode,
-  'open-finder': openFinder,
-  'open-cursor': openCursor,
-  'open-github-desktop': openGithubDesktop,
-  'git-discard-file': gitDiscardFileAction,
-  'git-discard-all': gitDiscardAllAction,
-  'git-pull': gitPullAction,
-  'git-push': gitPushAction,
-  'git-sync': gitSyncAction,
+  'open-vscode': (request) => openVscode(request.workingDir),
+  'open-finder': (request) => openFinder(request.workingDir),
+  'open-cursor': (request) => openCursor(request.workingDir),
+  'open-github-desktop': (request) => openGithubDesktop(request.workingDir),
+  'git-discard-file': (request) => gitDiscardFileAction(request.workingDir),
+  'git-discard-all': (request) => gitDiscardAllAction(request.workingDir),
+  'git-pull': (request) => gitPullAction(request.workingDir),
+  'git-push': (request) => gitPushAction(request.workingDir),
+  'git-sync': (request) => gitSyncAction(request.workingDir),
   'reveal-in-finder': revealInFinder,
 };
 
-export async function executeLocalAction(
-  action: LocalActionType,
-  workingDir: string,
-  options?: LocalActionOptions
-): Promise<LocalActionResult> {
-  const earlyHandler = earlyActionHandlers[action];
-  if (earlyHandler) return earlyHandler(workingDir, options);
+export async function executeLocalAction(request: LocalActionRequest): Promise<LocalActionResult> {
+  const earlyHandler = earlyActionHandlers[request.action];
+  if (earlyHandler) return earlyHandler(request);
   try {
-    await access(workingDir);
+    await access(request.workingDir);
   } catch {
-    return { success: false, error: `Directory not found: ${workingDir}` };
+    return { success: false, error: `Directory not found: ${request.workingDir}` };
   }
 
-  const handler = actionHandlers[action];
-  if (handler) return handler(workingDir, options);
+  const handler = actionHandlers[request.action];
+  if (handler) return handler(request);
 
-  return { success: false, error: `Unknown action: ${action}` };
+  return { success: false, error: `Unknown action: ${request.action}` };
 }

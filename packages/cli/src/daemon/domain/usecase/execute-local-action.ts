@@ -9,12 +9,22 @@ import type { ClaimedLocalAction } from '../entities/claimed-machine-command.js'
 
 export type LocalActionOutcome = { success: true } | { success: false; error: string };
 
+/**
+ * One local action to run, keyed by `action`.
+ *
+ * Only `reveal-in-finder` carries a `filePath`, and only `open-daemon-logs`
+ * may carry a `chatroomId`. Invalid combinations fail to compile.
+ */
+export type LocalActionRequest =
+  | { action: 'reveal-in-finder'; workingDir: string; filePath: string }
+  | { action: 'open-daemon-logs'; workingDir: string; chatroomId?: string | undefined }
+  | {
+      action: Exclude<ClaimedLocalAction, 'reveal-in-finder' | 'open-daemon-logs'>;
+      workingDir: string;
+    };
+
 export interface LocalActionPort {
-  execute(
-    action: ClaimedLocalAction,
-    workingDir: string,
-    options: { chatroomId?: string | undefined; filePath?: string | undefined }
-  ): Promise<LocalActionOutcome>;
+  execute(request: LocalActionRequest): Promise<LocalActionOutcome>;
 }
 
 export interface ExecuteLocalActionDeps extends RefreshWorkspaceDeps {
@@ -23,12 +33,8 @@ export interface ExecuteLocalActionDeps extends RefreshWorkspaceDeps {
   warn?: ((message: string) => void) | undefined;
 }
 
-export interface LocalActionEvent {
-  action: ClaimedLocalAction;
-  workingDir: string;
-  chatroomId?: string | undefined;
-  filePath?: string | undefined;
-}
+/** The local action the machine command handler asks the use case to run. */
+export type LocalActionEvent = LocalActionRequest;
 
 /** Git actions that change the working tree, so the workspace monitor must refresh. */
 const GIT_PUSH_ACTIONS: ReadonlySet<string> = new Set([
@@ -46,10 +52,7 @@ export async function executeLocalAction(
   const log = deps.log ?? console.log;
   const warn = deps.warn ?? console.warn;
   log(`[${formatTimestamp()}] 🖥️  Local action: ${event.action} → ${event.workingDir}`);
-  const result = await deps.localAction.execute(event.action, event.workingDir, {
-    chatroomId: event.chatroomId,
-    filePath: event.filePath,
-  });
+  const result = await deps.localAction.execute(event);
   if (!result.success) {
     warn(`[${formatTimestamp()}] ⚠️  Local action failed: ${result.error}`);
   } else if (GIT_PUSH_ACTIONS.has(event.action)) {
