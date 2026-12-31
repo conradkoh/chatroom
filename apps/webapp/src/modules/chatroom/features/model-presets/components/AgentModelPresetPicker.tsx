@@ -44,14 +44,16 @@ interface PresetRowActionsProps {
   onRequestDelete: (preset: AgentModelPresetSummary) => void;
 }
 
-/** The blue save action that updates the active preset from the current configuration. */
-function PresetUpdateFromCurrentButton(props: {
+interface PresetUpdateFromCurrentButtonProps {
   preset: AgentModelPresetSummary;
   canSave: boolean;
   saveDisabledReason: string;
   disabled?: boolean;
   onClick: () => void;
-}) {
+}
+
+/** The blue save action that updates the active preset from the current configuration. */
+function PresetUpdateFromCurrentButton(props: PresetUpdateFromCurrentButtonProps) {
   const title = props.disabled
     ? 'Wait for the team switch to finish'
     : props.canSave
