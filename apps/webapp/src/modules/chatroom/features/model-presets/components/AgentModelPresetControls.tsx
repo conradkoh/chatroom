@@ -31,8 +31,8 @@ export interface AgentModelPresetControlsProps {
 const SAVE_DISABLED_REASON = 'No agent on this workspace has a saved harness and model.';
 
 type PresetEditorState =
-  | { kind: 'create'; from: 'trigger' }
-  | { kind: 'edit'; preset: AgentModelPresetSummary; from: 'trigger' | 'from-current' }
+  | { kind: 'create' }
+  | { kind: 'edit'; preset: AgentModelPresetSummary; seedFromCurrent: boolean }
   | null;
 
 /**
@@ -59,7 +59,7 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
     presetId: editor?.kind === 'edit' ? editor.preset.presetId : null,
     // Update-from-current seeds from the live configuration; the pencil edits
     // the stored preset.
-    seedFromCurrent: editor?.kind === 'edit' && editor.from === 'from-current',
+    seedFromCurrent: editor?.kind === 'edit' ? editor.seedFromCurrent : false,
   });
   const applyToMachine = useApplyToMachine(target);
 
@@ -68,7 +68,9 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
   const applyActiveRef = useRef<HTMLButtonElement>(null);
   const [deletePreset, setDeletePreset] = useState<AgentModelPresetSummary | null>(null);
   const [applyPreset, setApplyPreset] = useState<AgentModelPresetSummary | null>(null);
-  // Focus returns to the deviation action only when it opened the apply dialog.
+  // The apply dialog focus source. It outlives the dialog state because the
+  // closing render still reads it, so it resets on open and on success,
+  // never on close.
   const [applyFromDeviation, setApplyFromDeviation] = useState(false);
   const [summary, setSummary] = useState<PresetApplySummaryModel | null>(null);
   const [applyDialogOpen, setApplyDialogOpen] = useState(false);
@@ -95,6 +97,7 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
   const workspaceLabel = activeWorkspace
     ? `${getWorkspaceDisplayHostname(activeWorkspace)}:${activeWorkspace.workingDir}`
     : '';
+  const activePreset = presets.activePreset;
 
   return (
     <>
@@ -110,10 +113,10 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
               canSave={canSave}
               saveDisabledReason={SAVE_DISABLED_REASON}
               disabled={disabled}
-              onSaveNew={() => setEditor({ kind: 'create', from: 'trigger' })}
-              onEdit={(preset) => setEditor({ kind: 'edit', preset, from: 'trigger' })}
+              onSaveNew={() => setEditor({ kind: 'create' })}
+              onEdit={(preset) => setEditor({ kind: 'edit', preset, seedFromCurrent: false })}
               onUpdateFromCurrent={(preset) =>
-                setEditor({ kind: 'edit', preset, from: 'from-current' })
+                setEditor({ kind: 'edit', preset, seedFromCurrent: true })
               }
               onSelect={(preset) => {
                 setApplyFromDeviation(false);
@@ -128,15 +131,13 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
             onOpenDialog={() => setApplyDialogOpen(true)}
           />
         </div>
-        {presets.activePreset?.modified ? (
+        {activePreset?.modified ? (
           <button
             ref={applyActiveRef}
             type="button"
             onClick={() => {
-              if (presets.activePreset) {
-                setApplyFromDeviation(true);
-                setApplyPreset(presets.activePreset);
-              }
+              setApplyFromDeviation(true);
+              setApplyPreset(activePreset);
             }}
             disabled={disabled}
             title={
@@ -214,12 +215,14 @@ export function AgentModelPresetControls({ disabled = false }: AgentModelPresetC
       <PresetApplyDialog
         preset={applyPreset}
         target={target}
-        onClose={() => {
-          setApplyPreset(null);
+        onClose={() => setApplyPreset(null)}
+        onApplied={(name, slots) => {
+          setSummary({ name, slots });
+          // A successful deviation apply clears `modified`, so the deviation
+          // button unmounts. Return focus to the picker trigger instead.
           setApplyFromDeviation(false);
         }}
-        onApplied={(name, slots) => setSummary({ name, slots })}
-        finalFocusRef={applyFromDeviation ? applyActiveRef : triggerRef}
+        finalFocusRef={applyFromDeviation && activePreset?.modified ? applyActiveRef : triggerRef}
       />
 
       <ApplyToMachineDialog

@@ -49,23 +49,24 @@ interface PresetRowActionsProps {
  */
 function PresetRowActions(props: PresetRowActionsProps) {
   const { preset } = props;
+  const updateTitle = props.disabled
+    ? 'Wait for the team switch to finish'
+    : props.canSave
+      ? 'Update preset from current configuration'
+      : props.saveDisabledReason;
+  // Every row action closes the picker before it calls its callback.
+  const run = (action: (preset: AgentModelPresetSummary) => void) => () => {
+    props.onClosePicker();
+    action(preset);
+  };
   return (
     <div className="flex shrink-0 items-center self-center pr-2">
       <button
         type="button"
-        onClick={() => {
-          props.onClosePicker();
-          props.onUpdateFromCurrent(preset);
-        }}
+        onClick={run(props.onUpdateFromCurrent)}
         disabled={!props.canSave || props.disabled}
         aria-label={`Update preset ${preset.name} from current configuration`}
-        title={
-          props.disabled
-            ? 'Wait for the team switch to finish'
-            : props.canSave
-              ? 'Update preset from current configuration'
-              : props.saveDisabledReason
-        }
+        title={updateTitle}
         data-testid={`preset-update-from-current-${preset.name}`}
         className="inline-flex h-8 w-8 items-center justify-center text-chatroom-status-info transition-opacity enabled:hover:opacity-70 disabled:cursor-not-allowed disabled:opacity-50"
       >
@@ -73,10 +74,7 @@ function PresetRowActions(props: PresetRowActionsProps) {
       </button>
       <button
         type="button"
-        onClick={() => {
-          props.onClosePicker();
-          props.onEdit(preset);
-        }}
+        onClick={run(props.onEdit)}
         aria-label={`Edit preset ${preset.name}`}
         title="Edit preset"
         data-testid={`preset-edit-${preset.name}`}
@@ -86,10 +84,7 @@ function PresetRowActions(props: PresetRowActionsProps) {
       </button>
       <button
         type="button"
-        onClick={() => {
-          props.onClosePicker();
-          props.onRequestDelete(preset);
-        }}
+        onClick={run(props.onRequestDelete)}
         aria-label={`Delete preset ${preset.name}`}
         title="Delete preset"
         data-testid={`preset-delete-${preset.name}`}
