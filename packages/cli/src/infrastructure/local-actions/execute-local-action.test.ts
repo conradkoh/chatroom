@@ -221,6 +221,26 @@ describe('executeLocalAction reveal-in-finder', () => {
     }
   });
 
+  it('returns an error and spawns nothing for a traversal filePath', async () => {
+    mockSpawnChild();
+    const result = await executeLocalAction('reveal-in-finder', '/workspace', {
+      filePath: '../secret.txt',
+    });
+
+    expect(result).toEqual({ success: false, error: 'Invalid file path: ../secret.txt' });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('returns an error and spawns nothing for an absolute filePath', async () => {
+    mockSpawnChild();
+    const result = await executeLocalAction('reveal-in-finder', '/workspace', {
+      filePath: '/etc/passwd',
+    });
+
+    expect(result).toEqual({ success: false, error: 'Invalid file path: /etc/passwd' });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
   it('returns an error and spawns nothing when filePath is missing', async () => {
     mockSpawnChild();
     const result = await executeLocalAction('reveal-in-finder', '/workspace');

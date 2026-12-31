@@ -7,7 +7,7 @@
 
 import { spawn } from 'node:child_process';
 import { access } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 
 import type { LocalActionType } from '@workspace/backend/config/localActions.js';
 
@@ -117,6 +117,16 @@ function resolveRevealCommand(
   }
 }
 
+/**
+ * A reveal target must stay inside the working directory. The backend rejects
+ * unsafe paths first; this guard keeps a payload that bypasses it from
+ * revealing a file outside the workspace.
+ */
+function isSafeRevealFilePath(filePath: string): boolean {
+  return !isAbsolute(filePath) && !filePath.split(/[\\/]/).includes('..');
+}
+
+// fallow-ignore-next-line complexity
 async function revealInFinder(
   workingDir: string,
   options?: LocalActionOptions
@@ -124,6 +134,9 @@ async function revealInFinder(
   const filePath = options?.filePath;
   if (!filePath) {
     return { success: false, error: 'File path is required for reveal-in-finder' };
+  }
+  if (!isSafeRevealFilePath(filePath)) {
+    return { success: false, error: `Invalid file path: ${filePath}` };
   }
   const absoluteFilePath = join(workingDir, filePath);
   try {
