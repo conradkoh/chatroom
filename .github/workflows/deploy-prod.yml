@@ -44,6 +44,12 @@ on:
 permissions:
   contents: read
 
+# cancel-in-progress stays false: a newer run must never cancel this
+# run while deploy_backend or migrate is in progress. Migrations keep
+# running on the Convex server after migrations:runAll starts them, so
+# a cancelled runner would not stop them, and an overlapping second
+# run could strand newer migrations. Superseded runs are instead
+# stopped at the deploy_frontend upload by the supersede guard there.
 concurrency:
   group: production-deployment
   cancel-in-progress: false
@@ -346,7 +352,40 @@ jobs:
           git config user.email "$VERCEL_USER_EMAIL"
           HUSKY=0 git commit --amend --no-edit --author="${author_name} <${VERCEL_USER_EMAIL}>"
 
+      # Supersede guard: a run whose commit a newer push already replaced
+      # must not deploy stale code over the newer run. This check sits
+      # immediately before the deploy step to keep the race window small: a push that lands during the
+      # upload itself can still spend part of one deploy. The guard runs
+      # only for push events; workflow_dispatch always deploys. A newer
+      # master commit that did not trigger this workflow also skips the
+      # upload; the next qualifying push then deploys the accumulated code.
+      - name: Check whether a newer push superseded this run
+        id: supersede
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Runner context reaches the shell through env only, so the
+          # run script below never embeds expression values directly.
+          RUN_REPOSITORY: ${{ github.repository }}
+          RUN_SHA: ${{ github.sha }}
+        run: |
+          latest_sha="$(gh api "repos/${RUN_REPOSITORY}/commits/master" --jq .sha)"
+          if [[ -z "${latest_sha}" ]]; then
+            echo "::error::Could not read the latest master SHA; refusing to guess whether this run was superseded."
+            exit 1
+          fi
+          if [[ "${latest_sha}" != "${RUN_SHA}" ]]; then
+            echo "::notice::A newer push (${latest_sha}) superseded this run; skipping the frontend deploy."
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "superseded=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # `--archive=tgz` packs the deployment into a tarball instead of
+      # uploading each file, so the deploy stays under the free-plan
+      # `api-upload-free` cap of 5000 upload requests per day.
       - name: Deploy Vercel production artifacts
+        if: steps.supersede.outputs.superseded != 'true'
         run: >-
-          pnpm exec vercel deploy --prebuilt --prod --yes --non-interactive
+          pnpm exec vercel deploy --prebuilt --prod --yes --non-interactive --archive=tgz
           --project "$VERCEL_PROJECT_ID"

@@ -81,12 +81,17 @@ function findWorkflowNeedsErrors(root: string): WorkflowNeedsError[] {
   return errors;
 }
 
-/** Reads one checked-in workflow file from this repository. */
-function readRepoWorkflowJobs(file: string): WorkflowRecord {
+/** Reads one whole checked-in workflow file from this repository. */
+function readRepoWorkflow(file: string): WorkflowRecord {
   const parsed: unknown = Bun.YAML.parse(
     readFileSync(join(repoRoot, WORKFLOWS_DIRECTORY_RELATIVE_PATH, file), 'utf8')
   );
-  return asRecord(asRecord(parsed)?.jobs) ?? {};
+  return asRecord(parsed) ?? {};
+}
+
+/** Reads the `jobs` record of one checked-in workflow file from this repository. */
+function readRepoWorkflowJobs(file: string): WorkflowRecord {
+  return asRecord(readRepoWorkflow(file).jobs) ?? {};
 }
 
 /** Returns the normalized `needs` list for one job in one checked-in workflow. */
@@ -97,6 +102,18 @@ function repoJobNeeds(file: string, job: string): string[] {
 /** Reads one job record from a checked-in workflow, or an empty record. */
 function repoJobRecord(file: string, job: string): WorkflowRecord {
   return asRecord(readRepoWorkflowJobs(file)[job]) ?? {};
+}
+
+/** Returns the step records of one job in one checked-in workflow, in step order. */
+function repoJobSteps(file: string, job: string): WorkflowRecord[] {
+  const steps = repoJobRecord(file, job).steps;
+  if (!Array.isArray(steps)) {
+    return [];
+  }
+  return steps.flatMap((step) => {
+    const record = asRecord(step);
+    return record ? [record] : [];
+  });
 }
 
 /** Returns the string-valued `env` entries for one job in one checked-in workflow. */
@@ -116,15 +133,10 @@ function repoJobEnv(file: string, job: string): Record<string, string> {
 
 /** Returns the `uses` actions of one job's steps, in step order. */
 function repoJobStepUses(file: string, job: string): string[] {
-  const steps = repoJobRecord(file, job).steps;
-  if (!Array.isArray(steps)) {
-    return [];
-  }
   const uses: string[] = [];
-  for (const step of steps) {
-    const used = asRecord(step)?.uses;
-    if (typeof used === 'string') {
-      uses.push(used);
+  for (const step of repoJobSteps(file, job)) {
+    if (typeof step.uses === 'string') {
+      uses.push(step.uses);
     }
   }
   return uses;
@@ -132,15 +144,10 @@ function repoJobStepUses(file: string, job: string): string[] {
 
 /** Returns the `run` commands of one job's steps, in step order. */
 function repoJobStepRuns(file: string, job: string): string[] {
-  const steps = repoJobRecord(file, job).steps;
-  if (!Array.isArray(steps)) {
-    return [];
-  }
   const runs: string[] = [];
-  for (const step of steps) {
-    const run = asRecord(step)?.run;
-    if (typeof run === 'string') {
-      runs.push(run);
+  for (const step of repoJobSteps(file, job)) {
+    if (typeof step.run === 'string') {
+      runs.push(step.run);
     }
   }
   return runs;
@@ -307,6 +314,10 @@ describe('deploy-prod workflow wiring', () => {
     const packageTokens = (packageRun ?? '').split(/\s+/);
     expect(packageTokens).toContain('apps/webapp/.vercel/output');
     expect(packageTokens).not.toContain('.vercel/output');
+    // The .next tree must stay in the tar: prebuilt function configs
+    // reference server files under it, and the deploy job reads them
+    // from disk. Only .next/cache is excluded.
+    expect(packageTokens).toContain('apps/webapp/.next');
     expect(runs.some((run) => run.includes('vercel-prebuilt.tgz'))).toBe(true);
     expect(repoJobStepUses('deploy-prod.yml', 'build_frontend')).toContain(
       'actions/upload-artifact@v4'
@@ -322,6 +333,74 @@ describe('deploy-prod workflow wiring', () => {
     expect(runs.some((run) => run.includes('vercel deploy --prebuilt --prod'))).toBe(true);
     // The old server-side deploy is gone: no plain `vercel deploy --prod` run.
     expect(runs.some((run) => run.includes('vercel deploy --prod'))).toBe(false);
+  });
+
+  it('keeps whole-run concurrency serial so a backend deploy or migration is never cancelled mid-run', () => {
+    // cancel-in-progress stays false on purpose. Migrations run on the
+    // Convex server after `migrations:runAll` starts them, so cancelling
+    // the runner would not stop a migration that is already running. A
+    // newer run could then deploy new backend code and start a second
+    // migration series while the first is still in progress; the
+    // migration runner no-ops a series that overlaps an in-progress
+    // migration, so newer migrations could stay unstarted while the
+    // migrate job waits for them. The deploy_frontend supersede guard
+    // below prevents wasted uploads without that overlap.
+    const concurrency = asRecord(readRepoWorkflow('deploy-prod.yml').concurrency);
+    expect(concurrency?.group).toBe('production-deployment');
+    expect(concurrency?.['cancel-in-progress']).toBe(false);
+  });
+
+  it('skips the frontend upload when a newer push superseded this run', () => {
+    const steps = repoJobSteps('deploy-prod.yml', 'deploy_frontend');
+    const guardIndex = steps.findIndex((step) => step.id === 'supersede');
+    expect(guardIndex).toBeGreaterThanOrEqual(0);
+    const guard = steps[guardIndex] ?? {};
+    // Only push runs are superseded. A manual workflow_dispatch always
+    // deploys, even when its ref is no longer the tip of master.
+    expect(String(guard.if ?? '')).toContain("github.event_name == 'push'");
+    // Runner context reaches the shell through env only: the run script
+    // must not embed ${{ ... }} expressions directly.
+    expect(asRecord(guard.env)).toEqual({
+      GH_TOKEN: '${{ github.token }}',
+      RUN_REPOSITORY: '${{ github.repository }}',
+      RUN_SHA: '${{ github.sha }}',
+    });
+    const guardRun = typeof guard.run === 'string' ? guard.run : '';
+    expect(guardRun).not.toContain('${{');
+    expect(guardRun).toContain('commits/master');
+    expect(guardRun).toContain('RUN_SHA');
+    // An empty latest SHA is an unreadable API response, not proof of
+    // supersession: the guard must fail visibly instead of skipping
+    // the deploy while reporting success.
+    expect(guardRun).toContain('-z "${latest_sha}"');
+    expect(guardRun).toContain('exit 1');
+    // Pin both outputs and the output file: the deploy step below reads
+    // `superseded` from GITHUB_OUTPUT, so writing it anywhere else, or
+    // writing only the `true` branch, would silently change the guard.
+    expect(guardRun).toContain('superseded=true');
+    expect(guardRun).toContain('superseded=false');
+    expect(guardRun).toContain('GITHUB_OUTPUT');
+
+    const deployIndex = steps.findIndex(
+      (step) => typeof step.run === 'string' && step.run.includes('vercel deploy --prebuilt --prod')
+    );
+    // The guard must sit immediately before the deploy step. Any step
+    // inserted between them widens the race window in which a newer
+    // push can land after the check but before the upload starts.
+    expect(deployIndex).toBe(guardIndex + 1);
+    expect(String(steps[deployIndex]?.if ?? '')).toContain(
+      "steps.supersede.outputs.superseded != 'true'"
+    );
+  });
+
+  it('uploads the deploy as one tgz archive to stay under the upload request cap', () => {
+    // This spec pins only the active deploy_frontend job. The commented
+    // upstream jobs are out of scope here; their wiring is not executed.
+    const runs = repoJobStepRuns('deploy-prod.yml', 'deploy_frontend');
+    const deployRun = runs.find((run) => run.includes('vercel deploy --prebuilt --prod'));
+    expect(deployRun).toBeDefined();
+    const tokens = (deployRun ?? '').split(/\s+/);
+    expect(tokens).toContain('--archive=tgz');
   });
 
   it('rewrites the latest commit author email for Vercel before deploying', () => {
