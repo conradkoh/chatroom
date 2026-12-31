@@ -81,25 +81,22 @@ function findWorkflowNeedsErrors(root: string): WorkflowNeedsError[] {
   return errors;
 }
 
-/** Reads one checked-in workflow file from this repository. */
-function readRepoWorkflowJobs(file: string): WorkflowRecord {
-  const parsed: unknown = Bun.YAML.parse(
-    readFileSync(join(repoRoot, WORKFLOWS_DIRECTORY_RELATIVE_PATH, file), 'utf8')
-  );
-  return asRecord(asRecord(parsed)?.jobs) ?? {};
-}
-
-/** Returns the normalized `needs` list for one job in one checked-in workflow. */
-function repoJobNeeds(file: string, job: string): string[] {
-  return normalizeNeeds(asRecord(readRepoWorkflowJobs(file)[job])?.needs);
-}
-
 /** Reads one whole checked-in workflow file from this repository. */
 function readRepoWorkflow(file: string): WorkflowRecord {
   const parsed: unknown = Bun.YAML.parse(
     readFileSync(join(repoRoot, WORKFLOWS_DIRECTORY_RELATIVE_PATH, file), 'utf8')
   );
   return asRecord(parsed) ?? {};
+}
+
+/** Reads the `jobs` record of one checked-in workflow file from this repository. */
+function readRepoWorkflowJobs(file: string): WorkflowRecord {
+  return asRecord(readRepoWorkflow(file).jobs) ?? {};
+}
+
+/** Returns the normalized `needs` list for one job in one checked-in workflow. */
+function repoJobNeeds(file: string, job: string): string[] {
+  return normalizeNeeds(asRecord(readRepoWorkflowJobs(file)[job])?.needs);
 }
 
 /** Reads one job record from a checked-in workflow, or an empty record. */
@@ -136,15 +133,10 @@ function repoJobEnv(file: string, job: string): Record<string, string> {
 
 /** Returns the `uses` actions of one job's steps, in step order. */
 function repoJobStepUses(file: string, job: string): string[] {
-  const steps = repoJobRecord(file, job).steps;
-  if (!Array.isArray(steps)) {
-    return [];
-  }
   const uses: string[] = [];
-  for (const step of steps) {
-    const used = asRecord(step)?.uses;
-    if (typeof used === 'string') {
-      uses.push(used);
+  for (const step of repoJobSteps(file, job)) {
+    if (typeof step.uses === 'string') {
+      uses.push(step.uses);
     }
   }
   return uses;
@@ -152,15 +144,10 @@ function repoJobStepUses(file: string, job: string): string[] {
 
 /** Returns the `run` commands of one job's steps, in step order. */
 function repoJobStepRuns(file: string, job: string): string[] {
-  const steps = repoJobRecord(file, job).steps;
-  if (!Array.isArray(steps)) {
-    return [];
-  }
   const runs: string[] = [];
-  for (const step of steps) {
-    const run = asRecord(step)?.run;
-    if (typeof run === 'string') {
-      runs.push(run);
+  for (const step of repoJobSteps(file, job)) {
+    if (typeof step.run === 'string') {
+      runs.push(step.run);
     }
   }
   return runs;
