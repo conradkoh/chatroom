@@ -63,6 +63,12 @@ export function ChatroomBrowser({
     searchInputRef.current?.focus();
   }, []);
 
+  // A successful mark-as-current unmounts its card or row. Focus the search
+  // input, which lives outside the list, instead of losing focus to the body.
+  const focusSearchInput = useCallback(() => {
+    searchInputRef.current?.focus();
+  }, []);
+
   const handleNewEphemeralChatroom = useCallback<NewEphemeralChatroomHandler>(
     (chatroomId, trigger) => {
       newEphemeralTriggerRef.current = trigger;
@@ -139,6 +145,7 @@ export function ChatroomBrowser({
           onSelect={onSelect}
           activeTab={activeTab}
           onNewEphemeralChatroom={handleNewEphemeralChatroom}
+          focusListingFallback={focusSearchInput}
         />
       )}
       {newEphemeralParentId !== null && (

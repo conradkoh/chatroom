@@ -15,6 +15,7 @@ import {
 import { ChatroomStatusIndicator } from './ChatroomStatusIndicator';
 import { ListingEphemeralChildren } from './ListingEphemeralChildren';
 import { useChatroomOpening } from './useChatroomOpening';
+import { useMarkAsCurrent } from './useMarkAsCurrent';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
 import { usePrivacyModeActive } from '../../context/PrivacyModeContext';
 import { useChatroomStatus } from '../../hooks/useChatroomStatus';
@@ -24,6 +25,7 @@ import { ChatroomBranchLine } from '../ChatroomBranchLine';
 import { getMainChatroomBranch } from '../ephemeral/ephemeralRowState';
 import { LifecycleConfirmDialog } from '../LifecycleConfirmDialog';
 
+import { InlineFeedback } from '@/components/inline-feedback';
 import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 import { cn } from '@/lib/utils';
 
@@ -32,6 +34,8 @@ export interface ChatroomCardProps {
   onSelect: (chatroomId: string) => void;
   activeTab: TabType;
   onNewEphemeralChatroom: NewEphemeralChatroomHandler;
+  /** Focus target outside the card for a successful mark-as-current. Only the Complete tab passes it. */
+  focusListingFallback?: () => void;
 }
 
 /** Live activity and state for one chatroom. Both are undefined until the status arrives. */
@@ -47,9 +51,16 @@ export const ChatroomCard = memo(function ChatroomCard({
   onSelect,
   activeTab,
   onNewEphemeralChatroom,
+  focusListingFallback,
 }: ChatroomCardProps) {
   const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
   const { opening, handleSelect } = useChatroomOpening(onSelect, chatroom._id);
+  const {
+    pending: markAsCurrentPending,
+    feedback: markAsCurrentFeedback,
+    clearFeedback: clearMarkAsCurrentFeedback,
+    markAsCurrent,
+  } = useMarkAsCurrent(chatroom._id);
   const toggleFavorite = useSessionMutation(api.chatrooms.toggleFavorite);
   const { activityStatus, state } = useCardStatus(chatroom._id);
   const completed = isChatroomCompleted(chatroom, state);
@@ -132,10 +143,14 @@ export const ChatroomCard = memo(function ChatroomCard({
               <ChatroomActionsMenu
                 chatroomId={chatroom._id}
                 canArchive={!completed}
+                canMarkAsCurrent={completed}
+                markAsCurrentPending={markAsCurrentPending}
                 allowNewEphemeral={!completed}
                 triggerHoverClassName="hover:bg-chatroom-bg-hover"
                 onArchive={handleArchive}
+                onMarkAsCurrent={markAsCurrent}
                 onNewEphemeralChatroom={onNewEphemeralChatroom}
+                focusListingFallback={focusListingFallback}
               />
             </div>
           </div>
@@ -150,6 +165,13 @@ export const ChatroomCard = memo(function ChatroomCard({
           finalFocus={selectRef}
         />
       </div>
+
+      <InlineFeedback
+        feedback={markAsCurrentFeedback}
+        onDismiss={clearMarkAsCurrentFeedback}
+        data-testid="mark-as-current-error"
+        className="mt-2"
+      />
 
       <LifecycleConfirmDialog
         open={archiveDialogOpen}

@@ -17,11 +17,14 @@ export function ChatroomCardGrid({
   onSelect,
   activeTab,
   onNewEphemeralChatroom,
+  focusListingFallback,
 }: {
   chatrooms: ChatroomWithStatus[];
   onSelect: (chatroomId: string) => void;
   activeTab: TabType;
   onNewEphemeralChatroom: NewEphemeralChatroomHandler;
+  /** Focus target outside the grid for a successful mark-as-current. Only the Complete tab passes it. */
+  focusListingFallback?: () => void;
 }) {
   return (
     // `items-start` keeps every cell top-aligned when a cell grows.
@@ -33,6 +36,7 @@ export function ChatroomCardGrid({
           onSelect={onSelect}
           activeTab={activeTab}
           onNewEphemeralChatroom={onNewEphemeralChatroom}
+          focusListingFallback={focusListingFallback}
         />
       ))}
     </div>
