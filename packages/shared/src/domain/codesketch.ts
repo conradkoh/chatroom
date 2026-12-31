@@ -33,48 +33,120 @@ export type CodeSketchInvalidReason =
   | 'null_byte';
 export type CodeSketchValidation = { ok: true } | { ok: false; reason: CodeSketchInvalidReason };
 
+/** First failed check in table order, or null when every check passes. */
+function firstFailure(
+  checks: readonly (readonly [failed: boolean, reason: CodeSketchInvalidReason])[]
+): CodeSketchInvalidReason | null {
+  for (const [failed, reason] of checks) {
+    if (failed) return reason;
+  }
+  return null;
+}
+
+function toValidation(reason: CodeSketchInvalidReason | null): CodeSketchValidation {
+  return reason ? { ok: false, reason } : { ok: true };
+}
+
 export function validateCodeSketchName(name: string): CodeSketchValidation {
   const trimmed = name.trim();
-  if (trimmed.length === 0) return { ok: false, reason: 'empty_name' };
-  if (trimmed.length > CODESKETCH_MAX_NAME_LENGTH) return { ok: false, reason: 'name_too_long' };
-  if (trimmed.includes('\u0000')) return { ok: false, reason: 'null_byte' };
-  if (!isValidAttachmentFilename(trimmed)) return { ok: false, reason: 'invalid_name' };
-  return { ok: true };
+  return toValidation(
+    firstFailure([
+      [trimmed.length === 0, 'empty_name'],
+      [trimmed.length > CODESKETCH_MAX_NAME_LENGTH, 'name_too_long'],
+      [trimmed.includes('\u0000'), 'null_byte'],
+      [!isValidAttachmentFilename(trimmed), 'invalid_name'],
+    ])
+  );
+}
+
+function entryPathFailure(path: string): CodeSketchInvalidReason | null {
+  const pathFailure = firstFailure([
+    [path.length === 0, 'invalid_path'],
+    [path.length > CODESKETCH_MAX_PATH_LENGTH, 'path_too_long'],
+    [path.startsWith('/'), 'invalid_path'],
+    [path.endsWith('/'), 'invalid_path'],
+  ]);
+  if (pathFailure) return pathFailure;
+  for (const segment of path.split('/')) {
+    const segmentFailure = firstFailure([
+      [segment.length === 0, 'invalid_path'],
+      [segment.length > CODESKETCH_MAX_NAME_LENGTH, 'path_too_long'],
+      [!isValidAttachmentFilename(segment), 'invalid_path'],
+    ]);
+    if (segmentFailure) return segmentFailure;
+  }
+  return null;
+}
+
+function entryContentFailure(entry: CodeSketchEntry): CodeSketchInvalidReason | null {
+  if (entry.kind !== 'file') return null;
+  return entry.content.includes('\u0000') ? 'null_byte' : null;
+}
+
+/** Accumulates the duplicate and total-size checks across one entries scan. */
+interface EntryScanState {
+  seenPaths: Set<string>;
+  totalChars: number;
+}
+
+function addEntryContentChars(entry: CodeSketchEntry, state: EntryScanState): void {
+  if (entry.kind === 'file') state.totalChars += entry.content.length;
+}
+
+function scanEntry(entry: CodeSketchEntry, state: EntryScanState): CodeSketchInvalidReason | null {
+  const failure = entryPathFailure(entry.path) ?? entryContentFailure(entry);
+  if (failure) return failure;
+  if (state.seenPaths.has(entry.path)) return 'duplicate_path';
+  state.seenPaths.add(entry.path);
+  addEntryContentChars(entry, state);
+  return null;
+}
+
+function scanEntries(
+  entries: readonly CodeSketchEntry[],
+  state: EntryScanState
+): CodeSketchInvalidReason | null {
+  for (const entry of entries) {
+    const failure = scanEntry(entry, state);
+    if (failure) return failure;
+  }
+  return null;
+}
+
+function totalContentFailure(state: EntryScanState): CodeSketchInvalidReason | null {
+  return state.totalChars > CODESKETCH_MAX_CONTENT_CHARS ? 'too_large' : null;
+}
+
+function fileParentFailureForEntry(
+  entry: CodeSketchEntry,
+  filePaths: readonly string[]
+): CodeSketchInvalidReason | null {
+  for (const filePath of filePaths) {
+    if (entry.path === filePath) continue;
+    if (entry.path.startsWith(filePath + '/')) return 'file_parent';
+  }
+  return null;
+}
+
+function fileParentFailure(entries: readonly CodeSketchEntry[]): CodeSketchInvalidReason | null {
+  const filePaths = entries.filter((e) => e.kind === 'file').map((e) => e.path);
+  for (const entry of entries) {
+    const failure = fileParentFailureForEntry(entry, filePaths);
+    if (failure) return failure;
+  }
+  return null;
 }
 
 export function validateCodeSketchEntries(
   entries: readonly CodeSketchEntry[]
 ): CodeSketchValidation {
-  if (entries.length > CODESKETCH_MAX_ENTRIES) return { ok: false, reason: 'too_many_entries' };
-  const seen = new Set<string>();
-  let totalChars = 0;
-  for (const entry of entries) {
-    const path = entry.path;
-    if (path.length === 0) return { ok: false, reason: 'invalid_path' };
-    if (path.length > CODESKETCH_MAX_PATH_LENGTH) return { ok: false, reason: 'path_too_long' };
-    if (path.startsWith('/') || path.endsWith('/')) return { ok: false, reason: 'invalid_path' };
-    const segments = path.split('/');
-    for (const seg of segments) {
-      if (seg.length === 0) return { ok: false, reason: 'invalid_path' };
-      if (seg.length > CODESKETCH_MAX_NAME_LENGTH) return { ok: false, reason: 'path_too_long' };
-      if (!isValidAttachmentFilename(seg)) return { ok: false, reason: 'invalid_path' };
-    }
-    if (entry.kind === 'file') {
-      if (entry.content.includes('\u0000')) return { ok: false, reason: 'null_byte' };
-      totalChars += entry.content.length;
-    }
-    if (seen.has(path)) return { ok: false, reason: 'duplicate_path' };
-    seen.add(path);
-  }
-  if (totalChars > CODESKETCH_MAX_CONTENT_CHARS) return { ok: false, reason: 'too_large' };
-  const filePaths = entries.filter((e) => e.kind === 'file').map((e) => e.path);
-  for (const entry of entries) {
-    for (const fp of filePaths) {
-      if (entry.path === fp) continue;
-      if (entry.path.startsWith(fp + '/')) return { ok: false, reason: 'file_parent' };
-    }
-  }
-  return { ok: true };
+  const state: EntryScanState = { seenPaths: new Set<string>(), totalChars: 0 };
+  const failure =
+    firstFailure([[entries.length > CODESKETCH_MAX_ENTRIES, 'too_many_entries']]) ??
+    scanEntries(entries, state) ??
+    totalContentFailure(state) ??
+    fileParentFailure(entries);
+  return toValidation(failure);
 }
 
 export function codeSketchFiles(entries: readonly CodeSketchEntry[]): CodeSketchFile[] {
