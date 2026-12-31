@@ -231,9 +231,15 @@ function attachedSnippetField(
   return snippets.length > 0 ? { attachedSnippets: snippets } : {};
 }
 
+type AttachedIdsFieldName =
+  | 'attachedCodeSketchDraftIds'
+  | 'attachedTaskIds'
+  | 'attachedBacklogItemIds'
+  | 'attachedMessageIds';
+
 function attachedIdsField(
   items: readonly { id: string }[],
-  field: string
+  field: AttachedIdsFieldName
 ): Record<string, unknown> {
   return items.length > 0 ? { [field]: items.map((item) => item.id) } : {};
 }
