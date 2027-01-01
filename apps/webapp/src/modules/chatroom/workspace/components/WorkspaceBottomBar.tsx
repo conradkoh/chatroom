@@ -32,7 +32,13 @@ import type { ComponentType, CSSProperties, MouseEvent as ReactMouseEvent, React
 import { memo, useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { SiGithub, SiGitlab, SiBitbucket } from 'react-icons/si';
 
-import { CommitStatusIndicator } from './CommitStatusIndicator';
+import {
+  CommitStatusIndicator,
+  getConclusionIcon,
+  getConclusionLabel,
+  getStatusIcon,
+  isFailingCheckRun,
+} from './CommitStatusIndicator';
 import { GitDiffStatClickable, InlineDiffStat } from './shared';
 import { formatBranchLabel } from '../../components/ephemeral/ephemeralRowState';
 import { getChatroomMobileFooterSafeAreaStyle } from '../../components/shared/chatroomMobileSafeArea';
@@ -568,6 +574,77 @@ const MobileStatusContent = memo(function MobileStatusContent({
   );
 });
 
+// ─── MobileChecksSection ──────────────────────────────────────────────────────
+
+function getChecksSummaryText(status: CommitStatusSummary, failingCount: number): string {
+  if (status.checkRuns.length === 0 && status.totalCount === 0) return 'No checks';
+  const checkWord = status.totalCount === 1 ? 'check' : 'checks';
+  if (failingCount > 0) return `${failingCount} failing · ${status.totalCount} ${checkWord}`;
+  return `${status.state} · ${status.totalCount} ${checkWord}`;
+}
+
+function isFailureCheckState(state: string, failingCount: number): boolean {
+  return state === 'failure' || state === 'error' || failingCount > 0;
+}
+
+/**
+ * Inline checks block for the mobile workspace modal.
+ * Shows the summary and every failing check run with no popover or inner scroll.
+ */
+const MobileChecksSection = memo(function MobileChecksSection({
+  status,
+}: {
+  status: CommitStatusSummary;
+}) {
+  const failingRuns = status.checkRuns.filter(isFailingCheckRun);
+  const summaryText = getChecksSummaryText(status, failingRuns.length);
+  const showNoDetails = status.checkRuns.length === 0 && status.totalCount > 0;
+
+  return (
+    <div data-testid="mobile-checks-section" className="flex flex-col gap-0.5 px-2 py-1">
+      <div className="flex items-center gap-1.5 min-w-0 min-h-6">
+        <span className="inline-flex shrink-0">{getStatusIcon(status.state)}</span>
+        <span
+          data-testid="mobile-checks-summary"
+          className={cn(
+            'text-[10px] font-bold uppercase tracking-wider truncate min-w-0',
+            isFailureCheckState(status.state, failingRuns.length)
+              ? 'text-chatroom-status-error'
+              : 'text-chatroom-text-secondary'
+          )}
+        >
+          {summaryText}
+        </span>
+      </div>
+
+      {failingRuns.map((run, index) => (
+        <div
+          key={`${run.name}-${index}`}
+          data-testid="mobile-failing-check"
+          className="flex items-center gap-1.5 min-w-0 min-h-6 pl-[19px]"
+        >
+          {getConclusionIcon(run.conclusion, run.status)}
+          <span className="text-[12px] text-chatroom-text-primary truncate flex-1 min-w-0">
+            {run.name}
+          </span>
+          <span className="text-[10px] text-chatroom-status-error uppercase tracking-wider shrink-0">
+            {getConclusionLabel(run.conclusion, run.status)}
+          </span>
+        </div>
+      ))}
+
+      {showNoDetails && (
+        <span
+          data-testid="mobile-checks-no-details"
+          className="pl-[19px] min-h-4 text-[11px] leading-4 text-chatroom-text-muted"
+        >
+          No check runs found
+        </span>
+      )}
+    </div>
+  );
+});
+
 // ─── MobileWorkspaceModal ─────────────────────────────────────────────────────
 
 /**
@@ -906,71 +983,71 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
                       </span>
                     </div>
                   )}
-                  {branchExpanded && (
+                  {(headCommitStatus || (hasBranchActions && branchExpanded)) && (
                     <div className="flex flex-col gap-0.5 ml-3 pl-4 border-l-2 border-chatroom-border-strong mb-1">
-                      {headCommitStatus && (
-                        <div className="px-2 py-1">
-                          <CommitStatusIndicator status={headCommitStatus} />
-                        </div>
-                      )}
-                      {isLocal && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void sendAction(
-                              workspace.machineId,
-                              'open-github-desktop',
-                              workspace.workingDir
-                            );
-                            onClose();
-                          }}
-                          className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-chatroom-text-secondary hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover/50 rounded-none transition-colors w-full text-left"
-                        >
-                          <SiGithub size={12} className="shrink-0" />
-                          Open in GitHub Desktop
-                        </button>
-                      )}
-                      {repoHttpsUrl &&
-                        (hasPR ? (
-                          <a
-                            href={openPullRequests[0]!.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-chatroom-text-secondary hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover/50 rounded-none transition-colors"
-                            onClick={onClose}
-                          >
-                            {isGitHubRepo ? (
+                      {headCommitStatus && <MobileChecksSection status={headCommitStatus} />}
+                      {hasBranchActions && branchExpanded && (
+                        <>
+                          {isLocal && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void sendAction(
+                                  workspace.machineId,
+                                  'open-github-desktop',
+                                  workspace.workingDir
+                                );
+                                onClose();
+                              }}
+                              className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-chatroom-text-secondary hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover/50 rounded-none transition-colors w-full text-left"
+                            >
                               <SiGithub size={12} className="shrink-0" />
-                            ) : (
-                              <ExternalLink size={12} className="shrink-0" />
-                            )}
-                            {`View PR #${openPullRequests[0]!.prNumber} on GitHub`}
-                          </a>
-                        ) : (
-                          <span className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-chatroom-text-muted cursor-not-allowed rounded-none">
-                            {isGitHubRepo ? (
-                              <SiGithub size={12} className="shrink-0 opacity-50" />
-                            ) : (
-                              <ExternalLink size={12} className="shrink-0 opacity-50" />
-                            )}
-                            View PR on GitHub
-                          </span>
-                        ))}
-                      {repoHttpsUrl && (
-                        <a
-                          href={repoHttpsUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-chatroom-text-secondary hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover/50 rounded-none transition-colors"
-                          onClick={onClose}
-                        >
-                          {isGitHubRepo ? (
-                            <SiGithub size={12} className="shrink-0" />
-                          ) : (
-                            <ExternalLink size={12} className="shrink-0" />
+                              Open in GitHub Desktop
+                            </button>
                           )}
-                          {`${platformLabel}: View Repository`}
-                        </a>
+                          {repoHttpsUrl &&
+                            (hasPR ? (
+                              <a
+                                href={openPullRequests[0]!.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-chatroom-text-secondary hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover/50 rounded-none transition-colors"
+                                onClick={onClose}
+                              >
+                                {isGitHubRepo ? (
+                                  <SiGithub size={12} className="shrink-0" />
+                                ) : (
+                                  <ExternalLink size={12} className="shrink-0" />
+                                )}
+                                {`View PR #${openPullRequests[0]!.prNumber} on GitHub`}
+                              </a>
+                            ) : (
+                              <span className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-chatroom-text-muted cursor-not-allowed rounded-none">
+                                {isGitHubRepo ? (
+                                  <SiGithub size={12} className="shrink-0 opacity-50" />
+                                ) : (
+                                  <ExternalLink size={12} className="shrink-0 opacity-50" />
+                                )}
+                                View PR on GitHub
+                              </span>
+                            ))}
+                          {repoHttpsUrl && (
+                            <a
+                              href={repoHttpsUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-chatroom-text-secondary hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover/50 rounded-none transition-colors"
+                              onClick={onClose}
+                            >
+                              {isGitHubRepo ? (
+                                <SiGithub size={12} className="shrink-0" />
+                              ) : (
+                                <ExternalLink size={12} className="shrink-0" />
+                              )}
+                              {`${platformLabel}: View Repository`}
+                            </a>
+                          )}
+                        </>
                       )}
                     </div>
                   )}
