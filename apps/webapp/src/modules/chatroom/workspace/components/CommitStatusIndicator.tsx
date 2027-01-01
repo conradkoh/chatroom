@@ -9,6 +9,7 @@ import { Check, XCircle, Clock, MinusCircle } from 'lucide-react';
 import { memo } from 'react';
 
 import type { CommitStatusSummary } from '../types/git';
+import { getCheckStatusLabel } from '../utils/statusChecks';
 
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
@@ -112,14 +113,14 @@ export const CommitStatusIndicator = memo(function CommitStatusIndicator({
                   {getConclusionIcon(run.conclusion, run.status)}
                   <span className="text-chatroom-text-primary truncate flex-1">{run.name}</span>
                   <span className="text-chatroom-text-muted text-[10px] shrink-0">
-                    {getConclusionLabel(run.conclusion, run.status)}
+                    {getCheckStatusLabel(run)}
                   </span>
                 </div>
               ))}
             </div>
           ) : (
             <span className="text-[10px] text-chatroom-text-muted px-1 py-0.5">
-              No check runs found
+              No check runs reported
             </span>
           )}
         </div>
