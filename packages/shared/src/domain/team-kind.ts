@@ -17,3 +17,8 @@ const RETIRED_TEAM_PRESET_ID_SET: ReadonlySet<TeamPresetId> = new Set<TeamPreset
 export const SELECTABLE_TEAM_PRESET_IDS: readonly SelectableTeamPresetId[] = TEAM_PRESET_IDS.filter(
   (id): id is SelectableTeamPresetId => !RETIRED_TEAM_PRESET_ID_SET.has(id)
 );
+
+/** True for a builtin team preset a picker may offer (`duo`, `solo`, `trio-v2`). */
+export function isSelectableTeamPresetId(value: string): value is SelectableTeamPresetId {
+  return (SELECTABLE_TEAM_PRESET_IDS as readonly string[]).includes(value);
+}
