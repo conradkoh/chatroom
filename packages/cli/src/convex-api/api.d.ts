@@ -39,6 +39,7 @@ import type * as chatrooms from '../chatrooms.js';
 import type * as checklists from '../checklists.js';
 import type * as cleanupTasks from '../cleanupTasks.js';
 import type * as cliAuth from '../cliAuth.js';
+import type * as codesketches from '../codesketches.js';
 import type * as commands from '../commands.js';
 import type * as commands_fsm from '../commands/fsm.js';
 import type * as commands_mutations from '../commands/mutations.js';
@@ -203,6 +204,7 @@ declare const fullApi: ApiFromModules<{
   checklists: typeof checklists;
   cleanupTasks: typeof cleanupTasks;
   cliAuth: typeof cliAuth;
+  codesketches: typeof codesketches;
   commands: typeof commands;
   'commands/fsm': typeof commands_fsm;
   'commands/mutations': typeof commands_mutations;
