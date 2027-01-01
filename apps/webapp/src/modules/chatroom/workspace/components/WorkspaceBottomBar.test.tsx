@@ -10,7 +10,7 @@ import {
 } from './WorkspaceBottomBar';
 import { MASKED_BRANCH } from '../../components/ephemeral/ephemeralRowState';
 import type { Workspace } from '../../types/workspace';
-import type { GitPullRequest, WorkspaceGitState } from '../types/git';
+import type { CommitStatusSummary, GitPullRequest, WorkspaceGitState } from '../types/git';
 
 const mockUseIsDesktop = vi.fn();
 const mockUseKeyboardInset = vi.fn(); // raw visualViewport inset (Android)
@@ -18,6 +18,7 @@ const mockUseViewportOffsetTop = vi.fn(); // raw visualViewport offsetTop (iOS)
 const mockUseViewportScale = vi.fn(); // visualViewport.scale (pinch-zoom factor)
 const mockUseChatroomWorkspace = vi.fn();
 const mockUseWorkspaceGit = vi.fn<() => WorkspaceGitState>();
+const mockUseDaemonConnected = vi.fn();
 
 vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => mockUseIsDesktop() }));
 vi.mock('../../features/switch-workspace/SwitchWorkspaceDialog', () => ({
@@ -33,7 +34,7 @@ vi.mock('../../context/ChatroomWorkspaceContext', () => ({
   useChatroomWorkspace: () => mockUseChatroomWorkspace(),
 }));
 vi.mock('@/hooks/useDaemonConnected', () => ({
-  useDaemonConnected: () => ({ isConnected: true }),
+  useDaemonConnected: () => mockUseDaemonConnected(),
 }));
 vi.mock('@/hooks/useSendLocalAction', () => ({
   useSendLocalAction: () => vi.fn(),
@@ -54,6 +55,8 @@ vi.mock('@/hooks/useMobileKeyboard', async (importOriginal) => {
 });
 
 beforeEach(() => {
+  mockUseDaemonConnected.mockReset();
+  mockUseDaemonConnected.mockReturnValue({ isConnected: true });
   mockUseWorkspaceGit.mockReset();
   mockUseWorkspaceGit.mockReturnValue({ status: 'loading' });
 });
@@ -347,7 +350,6 @@ describe('WorkspaceBottomBar workspace-path copy', () => {
     render(<WorkspaceBottomBar onCopied={onCopied} onCopyError={onCopyError} />);
 
     fireEvent.click(screen.getByTitle('View workspace details'));
-    fireEvent.click(await screen.findByRole('button', { name: /host-a/i }));
     fireEvent.click(await screen.findByText('Copy workspace path'));
 
     await vi.waitFor(() => {
@@ -522,6 +524,60 @@ function gitAvailable(overrides: Partial<AvailableGitState> = {}): AvailableGitS
     updatedAt: 1,
     ...overrides,
   };
+}
+
+const secondWorkspaceFixture: Workspace = {
+  ...workspaceFixture,
+  id: 'm2::/code/other',
+  machineId: 'm2',
+  hostname: 'host-b',
+  workingDir: '/code/other',
+};
+
+const multiRemoteFixture = [
+  { name: 'origin', url: 'git@github.com:acme/app.git' },
+  { name: 'upstream', url: 'git@github.com:acme/upstream.git' },
+];
+
+const checkRunFixture = (name: string, status: string, conclusion: string | null) => ({
+  name,
+  status,
+  conclusion,
+});
+
+const failingChecksFixture: CommitStatusSummary = {
+  state: 'failure',
+  totalCount: 5,
+  checkRuns: [
+    checkRunFixture('test', 'completed', 'success'),
+    checkRunFixture('build', 'completed', 'failure'),
+    checkRunFixture('e2e (ubuntu)', 'completed', 'timed_out'),
+    checkRunFixture('lint', 'completed', 'skipped'),
+    checkRunFixture('docs', 'in_progress', null),
+  ],
+};
+
+function setupMobileModal(overrides: { workspaces?: Workspace[]; isLoading?: boolean } = {}) {
+  const setPrimaryWorkspace = vi.fn().mockResolvedValue(undefined);
+  mockUseIsDesktop.mockReturnValue(false);
+  mockUseKeyboardInset.mockReturnValue(0);
+  mockUseViewportOffsetTop.mockReturnValue(0);
+  mockUseViewportScale.mockReturnValue(1);
+  mockUseChatroomWorkspace.mockReturnValue({
+    chatroomId: 'chatroom-1',
+    workspaces: overrides.workspaces ?? [workspaceFixture],
+    activeWorkspace: workspaceFixture,
+    isLoading: overrides.isLoading ?? false,
+    setPrimaryWorkspace,
+    removeWorkspace: vi.fn().mockResolvedValue(undefined),
+    switchWorkspace: vi.fn(),
+  });
+  return { setPrimaryWorkspace };
+}
+
+function openMobileModal(): void {
+  render(<WorkspaceBottomBar />);
+  fireEvent.click(screen.getByTitle('View workspace details'));
 }
 
 describe('WorkspaceBottomBar branch display', () => {
@@ -998,5 +1054,121 @@ describe('MobileStatusContent workspace identity', () => {
     expect(screen.getByText('Workspace')).toBeInTheDocument();
     expect(screen.getAllByText('app').length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText('host-a').length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('MobileWorkspaceModal default expansion', () => {
+  beforeEach(() => {
+    setupMobileModal({ workspaces: [workspaceFixture, secondWorkspaceFixture] });
+    mockUseWorkspaceGit.mockReturnValue(
+      gitAvailable({
+        remotes: multiRemoteFixture,
+        openPullRequests: [prFixture],
+        headCommitStatus: failingChecksFixture,
+      })
+    );
+  });
+
+  it('opens with all three headers expanded and their chevrons rotated', () => {
+    openMobileModal();
+
+    const headers = [
+      screen.getByTestId('mobile-workspace-header'),
+      screen.getByTestId('mobile-remote-header'),
+      screen.getByTestId('mobile-branch-header'),
+    ];
+
+    for (const header of headers) {
+      expect(header).toHaveAttribute('data-expanded', 'true');
+      expect(header.querySelector('.lucide-chevron-down')).toHaveClass('rotate-180');
+    }
+  });
+
+  it('renders the row 1, remote and branch expansion content on open with no tap', () => {
+    openMobileModal();
+
+    expect(screen.getByText('Open workspace details')).toBeInTheDocument();
+    expect(screen.getByText('Copy workspace path')).toBeInTheDocument();
+    expect(screen.getByText('Open in Finder')).toBeInTheDocument();
+    expect(screen.getByText('Open in VS Code')).toBeInTheDocument();
+    expect(screen.getByText('Open in Cursor')).toBeInTheDocument();
+    expect(screen.getByText('other')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'upstream' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open in GitHub Desktop' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View PR #42 on GitHub' })).toBeInTheDocument();
+  });
+
+  it('collapses only the branch action links and keeps the checks section', () => {
+    openMobileModal();
+
+    const branchHeader = screen.getByTestId('mobile-branch-header');
+    expect(screen.getByRole('button', { name: 'Open in GitHub Desktop' })).toBeInTheDocument();
+
+    fireEvent.click(branchHeader);
+
+    expect(branchHeader).toHaveAttribute('data-expanded', 'false');
+    expect(branchHeader.querySelector('.lucide-chevron-down')).not.toHaveClass('rotate-180');
+    expect(
+      screen.queryByRole('button', { name: 'Open in GitHub Desktop' })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'View PR #42 on GitHub' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('mobile-checks-section')).toBeInTheDocument();
+    expect(screen.getAllByTestId('mobile-failing-check')).toHaveLength(2);
+
+    fireEvent.click(branchHeader);
+
+    expect(branchHeader).toHaveAttribute('data-expanded', 'true');
+    expect(branchHeader.querySelector('.lucide-chevron-down')).toHaveClass('rotate-180');
+    expect(screen.getByRole('button', { name: 'Open in GitHub Desktop' })).toBeInTheDocument();
+  });
+
+  it('resets all headers to expanded when the modal reopens after a close', () => {
+    openMobileModal();
+
+    fireEvent.click(screen.getByTestId('mobile-workspace-header'));
+    fireEvent.click(screen.getByTestId('mobile-remote-header'));
+    fireEvent.click(screen.getByTestId('mobile-branch-header'));
+    expect(screen.getByTestId('mobile-workspace-header')).toHaveAttribute('data-expanded', 'false');
+    expect(screen.getByTestId('mobile-remote-header')).toHaveAttribute('data-expanded', 'false');
+    expect(screen.getByTestId('mobile-branch-header')).toHaveAttribute('data-expanded', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('mobile-branch-header')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTitle('View workspace details'));
+    expect(screen.getByTestId('mobile-workspace-header')).toHaveAttribute('data-expanded', 'true');
+    expect(screen.getByTestId('mobile-remote-header')).toHaveAttribute('data-expanded', 'true');
+    expect(screen.getByTestId('mobile-branch-header')).toHaveAttribute('data-expanded', 'true');
+  });
+
+  it('keeps the workspace header expanded after switching workspace from the row 1 list', () => {
+    const { setPrimaryWorkspace } = setupMobileModal({
+      workspaces: [workspaceFixture, secondWorkspaceFixture],
+    });
+    openMobileModal();
+
+    fireEvent.click(screen.getByRole('button', { name: /other/i }));
+
+    expect(setPrimaryWorkspace).toHaveBeenCalledWith('m2::/code/other');
+    expect(screen.getByTestId('mobile-workspace-header')).toHaveAttribute('data-expanded', 'true');
+    expect(screen.getByText('Copy workspace path')).toBeInTheDocument();
+  });
+
+  it('keeps rows without actions static while the checks block still renders', () => {
+    mockUseDaemonConnected.mockReturnValue({ isConnected: false });
+    setupMobileModal();
+    mockUseWorkspaceGit.mockReturnValue(
+      gitAvailable({ remotes: [], headCommitStatus: failingChecksFixture })
+    );
+    openMobileModal();
+
+    expect(screen.queryByTestId('mobile-workspace-header')).toBeNull();
+    expect(screen.queryByTestId('mobile-remote-header')).toBeNull();
+    expect(screen.queryByTestId('mobile-branch-header')).toBeNull();
+    expect(document.querySelectorAll('.lucide-chevron-down')).toHaveLength(0);
+    expect(screen.queryByText('Open workspace details')).toBeNull();
+    expect(screen.getByTestId('mobile-checks-section')).toBeInTheDocument();
+    expect(screen.getByTestId('mobile-checks-summary').textContent).toBe('2 failing · 5 checks');
+    expect(screen.getAllByTestId('mobile-failing-check')).toHaveLength(2);
   });
 });
