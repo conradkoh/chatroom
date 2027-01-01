@@ -4,15 +4,12 @@ import { ChatroomCardGrid } from './ChatroomCardGrid';
 import type { NewEphemeralChatroomHandler, TabType, ViewMode } from './chatroomSelectorModel';
 import { ChatroomTable } from './ChatroomTable';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
-import { RECENCY_SECTIONS } from '../../utils/partitionChatroomListing';
+import {
+  RECENCY_SECTIONS,
+  type PartitionedChatroomListing,
+} from '../../utils/partitionChatroomListing';
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
-
-interface PartitionedChatrooms {
-  active: ChatroomWithStatus[];
-  recentByRecency: Record<string, ChatroomWithStatus[]>;
-  completed: ChatroomWithStatus[];
-}
 
 interface ChatroomListProps {
   viewMode: ViewMode;
@@ -62,7 +59,7 @@ export function CurrentChatroomList({
   favoritesExplainEmptyTab,
   focusAfterFavoriteToggle,
 }: ChatroomListProps & {
-  partitioned: PartitionedChatrooms;
+  partitioned: PartitionedChatroomListing;
   orderedCurrent: ChatroomWithStatus[];
 }) {
   const emptyMessage = currentEmptyMessage(searchQuery, favoritesExplainEmptyTab);

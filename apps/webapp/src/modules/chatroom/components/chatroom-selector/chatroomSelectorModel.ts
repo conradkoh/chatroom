@@ -48,15 +48,17 @@ export function isChatroomShownInTab(
   return activeTab === 'current' ? !completed : completed;
 }
 
+export interface FavoriteSplit {
+  favorites: ChatroomWithStatus[];
+  nonFavorites: ChatroomWithStatus[];
+}
+
 /**
  * Splits a filtered listing into the pinned favourites and the rows for the tab lists.
  * The tab lists, the table view and the empty-tab message read `nonFavorites`,
  * so a favourite renders only in the Favorites section of /app.
  */
-export function splitFavorites(chatrooms: ChatroomWithStatus[]): {
-  favorites: ChatroomWithStatus[];
-  nonFavorites: ChatroomWithStatus[];
-} {
+export function splitFavorites(chatrooms: ChatroomWithStatus[]): FavoriteSplit {
   const favorites: ChatroomWithStatus[] = [];
   const nonFavorites: ChatroomWithStatus[] = [];
   for (const chatroom of chatrooms) {
@@ -68,7 +70,8 @@ export function splitFavorites(chatrooms: ChatroomWithStatus[]): {
 
 /**
  * True when the Favorites section holds the rooms the active tab list is missing.
- * A search query counts any matched favourite, because Favorites is tab-independent.
+ * Callers pass the favorites that the search query already filtered.
+ * A search query counts any favourite, because Favorites is tab-independent.
  * Without a search query, the favourite must belong to the active tab.
  */
 export function favoritesExplainEmptyTab(
