@@ -10,11 +10,12 @@ import { ConvexError } from 'convex/values';
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
 
-import { WRITING_STANDARD } from '../prompts/sections/writing-standard';
-import { t } from '../test.setup';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { getChatroomIdLine } from '../prompts/sections/chatroom-id-line';
+import { WRITING_STANDARD } from '../prompts/sections/writing-standard';
 import { DEVELOPMENT_WORKFLOW_CUSTOMIZATION_TYPE } from '../src/domain/types/skills';
+import { t } from '../test.setup';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -455,8 +456,9 @@ describe('chatroomSkillCustomizations saved workflow with the writing standard',
         type: DEVELOPMENT_WORKFLOW_TYPE,
       });
 
+    const idLine = getChatroomIdLine(chatroomId);
     await expect(t.query(api.prompts.webapp.getAgentPrompt, promptArgs)).resolves.toBe(
-      `${content}\n\n${WRITING_STANDARD}`
+      `${content}\n\n${WRITING_STANDARD}\n\n${idLine}`
     );
     expect((await getStored())?.content).toBe(content);
 
@@ -468,8 +470,9 @@ describe('chatroomSkillCustomizations saved workflow with the writing standard',
       content: withRule,
     });
     const prompt = await t.query(api.prompts.webapp.getAgentPrompt, promptArgs);
-    expect(prompt).toBe(withRule);
+    expect(prompt).toBe(`${withRule}\n\n${idLine}`);
     expect(prompt.match(/^## Writing standard$/gm)).toHaveLength(1);
+    expect(prompt.split(idLine)).toHaveLength(2);
     expect((await getStored())?.content).toBe(withRule);
   });
 });

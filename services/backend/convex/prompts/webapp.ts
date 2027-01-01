@@ -5,6 +5,7 @@ import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import { generateAgentPrompt } from '../../prompts/base/webapp/init/generator';
 import { composeRoleGuidance } from '../../prompts/role-guidance';
+import { getChatroomIdLine } from '../../prompts/sections/chatroom-id-line';
 import { WRITING_STANDARD } from '../../prompts/sections/writing-standard';
 import { DEVELOPMENT_WORKFLOW_CUSTOMIZATION_TYPE } from '../../src/domain/types/skills';
 import { getAgentConfig } from '../../src/domain/usecase/agent/get-agent-config';
@@ -50,10 +51,13 @@ export const getAgentPrompt = query({
     });
 
     if (customization && customization.isEnabled) {
-      // Saved workflow text replaces the base prompt; the shared writing standard is appended once.
-      return customization.content.includes(WRITING_STANDARD)
-        ? customization.content
-        : `${customization.content}\n\n${WRITING_STANDARD}`;
+      // Saved workflow text replaces the base prompt; the writing standard and the
+      // chatroom id line are each appended once.
+      const parts = [customization.content];
+      if (!customization.content.includes(WRITING_STANDARD)) parts.push(WRITING_STANDARD);
+      const chatroomIdLine = getChatroomIdLine(args.chatroomId);
+      if (!customization.content.includes(chatroomIdLine)) parts.push(chatroomIdLine);
+      return parts.join('\n\n');
     }
 
     return basePrompt;
