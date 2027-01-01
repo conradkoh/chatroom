@@ -59,8 +59,10 @@ export function getConclusionLabel(conclusion: string | null, status: string): s
   return conclusion ?? 'unknown';
 }
 
+type CommitStatusCheckRun = CommitStatusSummary['checkRuns'][number];
+
 /** A run is failing only when it has completed with a failure conclusion. */
-export function isFailingCheckRun(run: { status: string; conclusion: string | null }): boolean {
+export function isFailingCheckRun(run: CommitStatusCheckRun): boolean {
   return (
     run.status === 'completed' && (run.conclusion === 'failure' || run.conclusion === 'timed_out')
   );
