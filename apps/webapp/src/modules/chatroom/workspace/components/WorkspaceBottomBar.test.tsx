@@ -196,7 +196,7 @@ describe('WorkspaceBottomBarShell', () => {
     expect(inner.className).toContain('min-h-[32px]');
     expect(inner.className).toContain('flex');
     expect(inner.className).toContain('items-center');
-    expect(inner.className).not.toMatch(/\bpx-/);
+    expect(inner.className).not.toMatch(/\b(?:px|pl|pr)-/);
   });
 
   it('desktop: keeps px-2 on the content row and no shell horizontal inset', () => {
@@ -205,8 +205,8 @@ describe('WorkspaceBottomBarShell', () => {
     const outer = screen.getByTestId('workspace-bottom-bar');
     const inner = outer.firstElementChild as HTMLElement;
     expect(inner.className).toContain('px-2');
-    expect(outer.style.paddingLeft).toBe('');
-    expect(outer.style.paddingRight).toBe('');
+    // jsdom drops max() and env() values, so assert the style object, not the DOM style.
+    expect(getWorkspaceBottomBarShellStyle(false, false)).toEqual({});
   });
 
   it('mobile: applies the 8px floor and safe-area inset as shell horizontal padding', () => {
@@ -710,7 +710,7 @@ describe('WorkspaceBottomBar branch display', () => {
 
     const trigger = screen.getByTitle('View workspace details');
     const status = trigger.firstElementChild as HTMLElement;
-    expect(status.className).not.toMatch(/\bpx-/);
+    expect(status.className).not.toMatch(/\b(?:px|pl|pr)-/);
   });
 });
 
