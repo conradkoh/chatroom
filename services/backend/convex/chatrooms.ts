@@ -462,6 +462,10 @@ export const createEphemeralChatroom = mutation({
     /** The child's first user message, delivered once when setup becomes ready. */
     firstMessage: v.optional(v.string()),
     attachedCodeSketchDraftIds: v.optional(v.array(v.id('chatroom_codesketchDrafts'))),
+    /** A selectable builtin team preset id. Absent inherits the parent active team. */
+    teamPresetId: v.optional(v.string()),
+    /** Absent inherits the parent selection; `none` writes no selection; an id selects one preset. */
+    agentModelPresetId: v.optional(v.union(v.id('chatroom_agentModelPresets'), v.literal('none'))),
   },
   handler: async (ctx, args) => {
     const auth = await requireSession(ctx, args.sessionId);
@@ -474,6 +478,10 @@ export const createEphemeralChatroom = mutation({
       ...(args.attachedCodeSketchDraftIds === undefined
         ? {}
         : { attachedCodeSketchDraftIds: args.attachedCodeSketchDraftIds }),
+      ...(args.teamPresetId === undefined ? {} : { teamPresetId: args.teamPresetId }),
+      ...(args.agentModelPresetId === undefined
+        ? {}
+        : { agentModelPresetId: args.agentModelPresetId }),
       now: Date.now(),
     });
   },

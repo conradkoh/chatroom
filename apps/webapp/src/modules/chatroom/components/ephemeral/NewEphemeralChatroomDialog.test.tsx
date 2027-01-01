@@ -1,15 +1,22 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import type { EphemeralCreatePresetOptionsResult } from '@workspace/backend/src/domain/usecase/agent/agent-model-presets';
 import type { EphemeralEligibility } from '@workspace/backend/src/domain/usecase/chatroom/ephemeral-eligibility';
+import { SELECTABLE_TEAM_PRESET_IDS } from '@workspace/shared/domain/team-kind';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CREATE_FAILED_COPY, NEW_EPHEMERAL_CHATROOM_DIALOG } from './ephemeralCopy';
+import {
+  CREATE_FAILED_COPY,
+  EPHEMERAL_CREATE_FIELD_COPY,
+  NEW_EPHEMERAL_CHATROOM_DIALOG,
+} from './ephemeralCopy';
 import { NewEphemeralChatroomDialog } from './NewEphemeralChatroomDialog';
 import type {
   CreateEphemeralChatroomArgs,
   CreateEphemeralChatroomResponse,
 } from './useCreateEphemeralChatroom';
+import { TEAMS_CONFIG } from '../../config/teams';
 import { CommandDialogProvider } from '../../context/CommandDialogContext';
 import {
   getActiveContextManagedDialog,
@@ -22,6 +29,9 @@ const PARENT_ID = 'parent-1' as Id<'chatroom_rooms'>;
 const CHILD_ID = 'child-1' as Id<'chatroom_rooms'>;
 const CURRENT_EPHEMERAL_ID = 'ephemeral-1' as Id<'chatroom_rooms'>;
 const MAIN_PARENT_ID = 'main-1' as Id<'chatroom_rooms'>;
+const PRESET_RELEASE_ID = 'preset-release' as Id<'chatroom_agentModelPresets'>;
+const PRESET_FAST_ID = 'preset-fast' as Id<'chatroom_agentModelPresets'>;
+const PRESET_DUO_ID = 'preset-duo' as Id<'chatroom_agentModelPresets'>;
 
 type Create = (args: CreateEphemeralChatroomArgs) => Promise<CreateEphemeralChatroomResponse>;
 type UploadFile = ReturnType<typeof useWorkspaceFileUpload>['uploadFile'];
@@ -32,10 +42,12 @@ const mocks = vi.hoisted(() => ({
   push: vi.fn(),
   uploadArgs: [] as { machineId: string | null; workingDir: string | null }[],
   eligibilityQueryArgs: [] as unknown[],
+  presetOptionsArgs: [] as unknown[],
+  presetOptions: undefined as EphemeralCreatePresetOptionsResult | undefined,
   isDesktop: true,
   keyboardInsetPx: 0,
   // Every test sets the eligibility it needs in `beforeEach`.
-  eligibility: {} as EphemeralEligibility,
+  eligibility: undefined as EphemeralEligibility | undefined,
 }));
 
 const ELIGIBLE: EphemeralEligibility = {
@@ -46,18 +58,51 @@ const ELIGIBLE: EphemeralEligibility = {
   sourceWorkingDir: '/repo',
 };
 
+const TRIO_OPTIONS: EphemeralCreatePresetOptionsResult = {
+  available: true,
+  teamKind: 'trio-v2',
+  parentTeamKind: 'trio-v2',
+  inheritAvailable: true,
+  inheritedPreset: { presetId: PRESET_RELEASE_ID, name: 'Release' },
+  presets: [
+    { presetId: PRESET_RELEASE_ID, name: 'Release' },
+    { presetId: PRESET_FAST_ID, name: 'Fast trio' },
+  ],
+};
+
+const DUO_OPTIONS: EphemeralCreatePresetOptionsResult = {
+  available: true,
+  teamKind: 'duo',
+  parentTeamKind: 'trio-v2',
+  inheritAvailable: false,
+  inheritedPreset: null,
+  presets: [{ presetId: PRESET_DUO_ID, name: 'Duo pair' }],
+};
+
+const UNAVAILABLE_OPTIONS: EphemeralCreatePresetOptionsResult = {
+  available: false,
+  reason: 'workspace-missing',
+};
+
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
     chatrooms: {
       getEphemeralEligibility: { name: 'getEphemeralEligibility' },
       createEphemeralChatroom: { name: 'createEphemeralChatroom' },
     },
+    agentModelPresets: {
+      listEphemeralCreatePresetOptions: { name: 'listEphemeralCreatePresetOptions' },
+    },
   },
 }));
 
 vi.mock('convex-helpers/react/sessions', () => ({
-  useSessionQuery: (_ref: unknown, args: unknown) => {
+  useSessionQuery: (ref: { name?: string }, args: unknown) => {
     if (args === 'skip') return undefined;
+    if (ref?.name === 'listEphemeralCreatePresetOptions') {
+      mocks.presetOptionsArgs.push(args);
+      return mocks.presetOptions;
+    }
     mocks.eligibilityQueryArgs.push(args);
     return mocks.eligibility;
   },
@@ -111,16 +156,35 @@ function renderOpenDialog(
   options: { onAfterClose?: () => void; parentChatroomId?: Id<'chatroom_rooms'> } = {}
 ) {
   const onAfterClose = options.onAfterClose ?? vi.fn();
-  openContextManagedDialog('new-ephemeral-chatroom');
-  const view = render(
+  const parentChatroomId = options.parentChatroomId ?? PARENT_ID;
+  const renderTree = () => (
     <CommandDialogProvider>
-      <NewEphemeralChatroomDialog
-        parentChatroomId={options.parentChatroomId ?? PARENT_ID}
-        onAfterClose={onAfterClose}
-      />
+      <NewEphemeralChatroomDialog parentChatroomId={parentChatroomId} onAfterClose={onAfterClose} />
     </CommandDialogProvider>
   );
-  return { onAfterClose, ...view };
+  openContextManagedDialog('new-ephemeral-chatroom');
+  const view = render(renderTree());
+  return { onAfterClose, ...view, rerenderDialog: () => view.rerender(renderTree()) };
+}
+
+function getTeamTrigger(): HTMLElement {
+  return screen.getByTestId('new-ephemeral-team-trigger');
+}
+
+function getPresetTrigger(): HTMLElement {
+  return screen.getByTestId('new-ephemeral-preset-trigger');
+}
+
+function getSubmit(): HTMLElement {
+  return screen.getByRole('button', { name: 'Create Chatroom' });
+}
+
+async function openTeamPanel(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(getTeamTrigger());
+}
+
+async function openPresetPanel(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(getPresetTrigger());
 }
 
 function getTextarea(): HTMLTextAreaElement {
@@ -174,8 +238,10 @@ describe('NewEphemeralChatroomDialog', () => {
     mocks.isDesktop = true;
     mocks.keyboardInsetPx = 0;
     mocks.eligibility = ELIGIBLE;
+    mocks.presetOptions = undefined;
     mocks.uploadArgs.length = 0;
     mocks.eligibilityQueryArgs.length = 0;
+    mocks.presetOptionsArgs.length = 0;
     mocks.create.mockReset();
     mocks.create.mockResolvedValue({ chatroomId: CHILD_ID });
     mocks.push.mockReset();
@@ -295,7 +361,8 @@ describe('NewEphemeralChatroomDialog', () => {
 
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveClass('max-w-xl');
-    expect(dialog).toHaveClass('sm:h-[340px]');
+    expect(dialog).toHaveClass('sm:h-[26rem]');
+    expect(dialog).not.toHaveClass('sm:h-[340px]');
     expect(document.querySelector('[data-slot="fixed-modal-header"]')).not.toBeNull();
     expect(document.querySelector('[data-slot="fixed-modal-body"]')).not.toBeNull();
 
@@ -379,6 +446,8 @@ describe('NewEphemeralChatroomDialog', () => {
     expect(attach).toBeDisabled();
     expect(attach).toHaveClass('disabled:opacity-50');
     expect(textarea).toBeDisabled();
+    expect(getTeamTrigger()).toBeDisabled();
+    expect(getPresetTrigger()).toBeDisabled();
 
     fireEvent.keyDown(window, { key: 'Escape' });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -471,9 +540,10 @@ describe('NewEphemeralChatroomDialog', () => {
   });
 
   it.each(['Cancel', 'Escape', 'Close', 'backdrop'] as const)(
-    'discards the text and the uploads on %s',
+    'discards the text, the uploads and the choices on %s',
     async (path) => {
       const user = userEvent.setup();
+      mocks.presetOptions = DUO_OPTIONS;
       renderOpenDialog();
 
       const textarea = getTextarea();
@@ -481,6 +551,11 @@ describe('NewEphemeralChatroomDialog', () => {
       pickFile('notes.txt');
       await screen.findByText('Upload complete');
       expect(textarea.value).toContain('notes.txt');
+
+      await openTeamPanel(user);
+      await user.click(screen.getByRole('option', { name: /Duo/ }));
+      expect(getTeamTrigger()).toHaveAttribute('aria-label', 'Team: Duo');
+      expect(getPresetTrigger()).toHaveAttribute('aria-label', 'Model preset: No preset');
 
       if (path === 'Cancel') {
         await user.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -499,6 +574,8 @@ describe('NewEphemeralChatroomDialog', () => {
       expect(getTextarea()).toHaveValue('');
       expect(document.querySelectorAll('[data-testid^="upload-job-"]')).toHaveLength(0);
       expect(screen.queryByRole('alert')).toBeNull();
+      expect(getTeamTrigger()).toHaveAttribute('aria-label', 'Team: Inherit from parent');
+      expect(getPresetTrigger()).toHaveAttribute('aria-label', 'Model preset: Inherit from parent');
       expect(mocks.create).not.toHaveBeenCalled();
     }
   );
@@ -677,5 +754,467 @@ describe('NewEphemeralChatroomDialog', () => {
     expect(mocks.create).toHaveBeenCalledTimes(1);
     expect(onAfterClose).toHaveBeenCalledTimes(1);
     expect(getActiveContextManagedDialog()).toBeNull();
+  });
+
+  it('shows the eligibility placeholder before the choices load', () => {
+    mocks.eligibility = undefined;
+    renderOpenDialog();
+
+    const placeholder = screen.getByTestId('new-ephemeral-choices-loading');
+    expect(placeholder).toHaveAttribute('role', 'status');
+    expect(placeholder).toHaveAttribute('aria-label', 'Loading chatroom options');
+    expect(placeholder).toHaveAttribute('aria-busy', 'true');
+    expect(placeholder).toHaveClass(
+      'grid',
+      'shrink-0',
+      'gap-2',
+      'border-t',
+      'border-chatroom-border',
+      'pt-2',
+      'sm:grid-cols-2'
+    );
+    expect(placeholder.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(4);
+    expect(screen.queryByTestId('new-ephemeral-team-trigger')).toBeNull();
+    expect(screen.queryByTestId('new-ephemeral-preset-trigger')).toBeNull();
+  });
+
+  it('renders the two choice triggers after the empty note once eligibility resolves', () => {
+    renderOpenDialog();
+
+    const region = screen.getByTestId('new-ephemeral-choices');
+    expect(region).toHaveClass(
+      'grid',
+      'shrink-0',
+      'gap-2',
+      'border-t',
+      'border-chatroom-border',
+      'pt-2',
+      'sm:grid-cols-2'
+    );
+    expect(screen.queryByTestId('new-ephemeral-choices-loading')).toBeNull();
+    expect(screen.getByText('Team', { exact: true })).toBeInTheDocument();
+    expect(screen.getByText('Model preset', { exact: true })).toBeInTheDocument();
+    expect(getTeamTrigger()).toHaveAttribute('aria-label', 'Team: Inherit from parent');
+    expect(getPresetTrigger()).toHaveAttribute('aria-label', 'Model preset: Inherit from parent');
+    expect(getTeamTrigger()).toHaveClass('h-9', 'sm:h-8');
+    expect(getPresetTrigger()).toHaveClass('h-9', 'sm:h-8');
+    expect(getTeamTrigger().querySelector('.truncate')).not.toBeNull();
+    expect(getPresetTrigger().querySelector('.truncate')).not.toBeNull();
+
+    const note = screen.getByText(NEW_EPHEMERAL_CHATROOM_DIALOG.emptyNote);
+    expect(note.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(mocks.presetOptionsArgs.at(-1)).toEqual({ parentChatroomId: PARENT_ID });
+  });
+
+  it('lists the team options in order with their roles and marks the inherit default', async () => {
+    const user = userEvent.setup();
+    mocks.presetOptions = TRIO_OPTIONS;
+    renderOpenDialog();
+
+    await openTeamPanel(user);
+
+    const options = screen.getAllByRole('option');
+    expect(options).toHaveLength(1 + SELECTABLE_TEAM_PRESET_IDS.length);
+    expect(options[0]).toHaveTextContent('Inherit from parent');
+    expect(options[0]).toHaveTextContent('Parent: Trio v2');
+    expect(options[0]).toHaveAttribute('aria-selected', 'true');
+    SELECTABLE_TEAM_PRESET_IDS.forEach((id, index) => {
+      const option = options[index + 1]!;
+      expect(option).toHaveTextContent(TEAMS_CONFIG.teams[id].name);
+      expect(option).toHaveTextContent(TEAMS_CONFIG.teams[id].roles.join(' · '));
+    });
+    expect(screen.queryByRole('option', { name: /create|save|delete|edit/i })).toBeNull();
+  });
+
+  it('keeps create available for the inherit team choice while options load, and locks it for a chosen team', async () => {
+    const user = userEvent.setup();
+    renderOpenDialog();
+
+    expect(getPresetTrigger()).toHaveAttribute('aria-label', 'Model preset: Inherit from parent');
+    expect(getPresetTrigger()).toBeEnabled();
+    expect(getSubmit()).toBeEnabled();
+
+    await openTeamPanel(user);
+    await user.click(screen.getByRole('option', { name: /Duo/ }));
+
+    expect(getPresetTrigger()).toHaveAttribute('aria-label', 'Model preset: Loading presets...');
+    expect(getPresetTrigger()).toBeDisabled();
+    expect(getPresetTrigger()).toHaveAttribute('aria-busy', 'true');
+    expect(getSubmit()).toBeDisabled();
+    expect(mocks.presetOptionsArgs.at(-1)).toEqual({
+      parentChatroomId: PARENT_ID,
+      teamPresetId: 'duo',
+    });
+
+    await openTeamPanel(user);
+    await user.click(screen.getByRole('option', { name: /Inherit from parent/ }));
+
+    expect(getPresetTrigger()).toHaveAttribute('aria-label', 'Model preset: Inherit from parent');
+    expect(getSubmit()).toBeEnabled();
+    expect(mocks.presetOptionsArgs.at(-1)).toEqual({ parentChatroomId: PARENT_ID });
+  });
+
+  it('sends the inherit default with no choice arguments', async () => {
+    const user = userEvent.setup();
+    mocks.presetOptions = TRIO_OPTIONS;
+    renderOpenDialog();
+
+    await user.click(getSubmit());
+
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+    expect(mocks.create.mock.calls[0]?.[0]).toEqual({
+      parentChatroomId: PARENT_ID,
+      idempotencyKey: expect.any(String),
+    });
+    expect(mocks.create.mock.calls[0]?.[0]).not.toHaveProperty('teamPresetId');
+    expect(mocks.create.mock.calls[0]?.[0]).not.toHaveProperty('agentModelPresetId');
+  });
+
+  it('sends the picked preset id and filters the named presets with the search input', async () => {
+    const user = userEvent.setup();
+    mocks.presetOptions = TRIO_OPTIONS;
+    renderOpenDialog();
+
+    await openPresetPanel(user);
+    expect(screen.getByPlaceholderText('Search presets...')).toBeInTheDocument();
+    expect(document.querySelector('[data-picker-scroll-body]')).toHaveClass('max-h-60');
+    expect(screen.getByRole('option', { name: /Inherit from parent/ })).toHaveTextContent(
+      'Parent: Release'
+    );
+    expect(screen.getByRole('option', { name: 'Release' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Fast trio' })).toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText('Search presets...'), 'fast');
+    expect(screen.queryByRole('option', { name: 'Release' })).toBeNull();
+    expect(screen.getByRole('option', { name: 'Fast trio' })).toBeInTheDocument();
+
+    await user.clear(screen.getByPlaceholderText('Search presets...'));
+    await user.type(screen.getByPlaceholderText('Search presets...'), 'zzz');
+    expect(screen.getByTestId('new-ephemeral-preset-note')).toHaveTextContent('No presets match.');
+
+    await user.clear(screen.getByPlaceholderText('Search presets...'));
+    await user.click(screen.getByRole('option', { name: 'Release' }));
+    expect(getPresetTrigger()).toHaveAttribute('aria-label', 'Model preset: Release');
+    expect(screen.queryByPlaceholderText('Search presets...')).toBeNull();
+    expect(getPresetTrigger()).toHaveFocus();
+
+    await user.click(getSubmit());
+
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+    expect(mocks.create.mock.calls[0]?.[0]).toEqual({
+      parentChatroomId: PARENT_ID,
+      idempotencyKey: expect.any(String),
+      agentModelPresetId: PRESET_RELEASE_ID,
+    });
+    expect(mocks.create.mock.calls[0]?.[0]).not.toHaveProperty('teamPresetId');
+  });
+
+  it('sends none for the No preset choice', async () => {
+    const user = userEvent.setup();
+    mocks.presetOptions = TRIO_OPTIONS;
+    renderOpenDialog();
+
+    await openPresetPanel(user);
+    await user.click(screen.getByRole('option', { name: 'No preset' }));
+    expect(getPresetTrigger()).toHaveAttribute('aria-label', 'Model preset: No preset');
+
+    await user.click(getSubmit());
+
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+    expect(mocks.create.mock.calls[0]?.[0]).toEqual({
+      parentChatroomId: PARENT_ID,
+      idempotencyKey: expect.any(String),
+      agentModelPresetId: 'none',
+    });
+  });
+
+  it('sends the chosen team and none when the team kind has no inherit choice', async () => {
+    const user = userEvent.setup();
+    const { rerenderDialog } = renderOpenDialog();
+
+    await openTeamPanel(user);
+    await user.click(screen.getByRole('option', { name: /Duo/ }));
+    mocks.presetOptions = DUO_OPTIONS;
+    rerenderDialog();
+
+    expect(getTeamTrigger()).toHaveAttribute('aria-label', 'Team: Duo');
+    expect(getPresetTrigger()).toHaveAttribute('aria-label', 'Model preset: No preset');
+
+    await openPresetPanel(user);
+    expect(screen.queryByRole('option', { name: /Inherit from parent/ })).toBeNull();
+    expect(screen.getByRole('option', { name: 'No preset' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    expect(screen.getByRole('option', { name: 'Duo pair' })).toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'No preset' }));
+
+    await user.click(getSubmit());
+
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+    expect(mocks.create.mock.calls[0]?.[0]).toEqual({
+      parentChatroomId: PARENT_ID,
+      idempotencyKey: expect.any(String),
+      teamPresetId: 'duo',
+      agentModelPresetId: 'none',
+    });
+  });
+
+  it('resets the preset to the new team kind default in both directions', async () => {
+    const user = userEvent.setup();
+    mocks.presetOptions = TRIO_OPTIONS;
+    const { rerenderDialog } = renderOpenDialog();
+
+    await openPresetPanel(user);
+    await user.click(screen.getByRole('option', { name: 'Release' }));
+    expect(getPresetTrigger()).toHaveAttribute('aria-label', 'Model preset: Release');
+
+    await openTeamPanel(user);
+    await user.click(screen.getByRole('option', { name: /Duo/ }));
+    mocks.presetOptions = DUO_OPTIONS;
+    rerenderDialog();
+    expect(getPresetTrigger()).toHaveAttribute('aria-label', 'Model preset: No preset');
+
+    await openTeamPanel(user);
+    await user.click(screen.getByRole('option', { name: /^Trio v2/ }));
+    mocks.presetOptions = TRIO_OPTIONS;
+    rerenderDialog();
+
+    expect(getTeamTrigger()).toHaveAttribute('aria-label', 'Team: Trio v2');
+    expect(getPresetTrigger()).toHaveAttribute('aria-label', 'Model preset: Inherit from parent');
+
+    await user.click(getSubmit());
+
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+    expect(mocks.create.mock.calls[0]?.[0]).toEqual({
+      parentChatroomId: PARENT_ID,
+      idempotencyKey: expect.any(String),
+      teamPresetId: 'trio-v2',
+    });
+    expect(mocks.create.mock.calls[0]?.[0]).not.toHaveProperty('agentModelPresetId');
+  });
+
+  it('drops a picked preset id that leaves the current options list', async () => {
+    const user = userEvent.setup();
+    mocks.presetOptions = TRIO_OPTIONS;
+    const { rerenderDialog } = renderOpenDialog();
+
+    await openPresetPanel(user);
+    await user.click(screen.getByRole('option', { name: 'Release' }));
+    expect(getPresetTrigger()).toHaveAttribute('aria-label', 'Model preset: Release');
+
+    mocks.presetOptions = {
+      ...TRIO_OPTIONS,
+      inheritedPreset: null,
+      presets: [{ presetId: PRESET_FAST_ID, name: 'Fast trio' }],
+    };
+    rerenderDialog();
+
+    expect(getPresetTrigger()).toHaveAttribute('aria-label', 'Model preset: Inherit from parent');
+    await openPresetPanel(user);
+    expect(screen.queryByRole('option', { name: 'Release' })).toBeNull();
+    await user.click(screen.getByRole('option', { name: /Inherit from parent/ }));
+
+    await user.click(getSubmit());
+
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+    expect(mocks.create.mock.calls[0]?.[0]).not.toHaveProperty('agentModelPresetId');
+    expect(mocks.create.mock.calls[0]?.[0]).not.toHaveProperty('teamPresetId');
+  });
+
+  it('shows the no-saved-presets note without a search input and keeps create available', async () => {
+    const user = userEvent.setup();
+    mocks.presetOptions = {
+      available: true,
+      teamKind: 'trio-v2',
+      parentTeamKind: 'trio-v2',
+      inheritAvailable: true,
+      inheritedPreset: null,
+      presets: [],
+    };
+    renderOpenDialog();
+
+    await openPresetPanel(user);
+
+    expect(screen.getByRole('option', { name: /Inherit from parent/ })).toHaveTextContent(
+      'Parent has no preset'
+    );
+    expect(screen.getByRole('option', { name: 'No preset' })).toBeInTheDocument();
+    expect(screen.getByTestId('new-ephemeral-preset-note')).toHaveTextContent(
+      'No saved presets for this team.'
+    );
+    expect(screen.queryByPlaceholderText('Search presets...')).toBeNull();
+    expect(getSubmit()).toBeEnabled();
+
+    await user.click(getSubmit());
+
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+    expect(mocks.create.mock.calls[0]?.[0]).toEqual({
+      parentChatroomId: PARENT_ID,
+      idempotencyKey: expect.any(String),
+    });
+  });
+
+  it('shows the unavailable note, keeps the team choice working, and sends no preset argument', async () => {
+    const user = userEvent.setup();
+    mocks.presetOptions = UNAVAILABLE_OPTIONS;
+    renderOpenDialog();
+
+    await openPresetPanel(user);
+    expect(screen.getByRole('option', { name: /Inherit from parent/ })).toHaveTextContent(
+      'Parent has no preset'
+    );
+    expect(screen.getByRole('option', { name: 'No preset' })).toBeInTheDocument();
+    expect(screen.getByTestId('new-ephemeral-preset-note')).toHaveTextContent(
+      'Presets are unavailable for this chatroom.'
+    );
+    expect(screen.queryByPlaceholderText('Search presets...')).toBeNull();
+    await user.click(screen.getByRole('option', { name: /Inherit from parent/ }));
+
+    await openTeamPanel(user);
+    await user.click(screen.getByRole('option', { name: /Duo/ }));
+    expect(getTeamTrigger()).toHaveAttribute('aria-label', 'Team: Duo');
+    expect(getPresetTrigger()).toHaveAttribute('aria-label', 'Model preset: Inherit from parent');
+    expect(getSubmit()).toBeEnabled();
+
+    await user.click(getSubmit());
+
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
+    expect(mocks.create.mock.calls[0]?.[0]).toEqual({
+      parentChatroomId: PARENT_ID,
+      idempotencyKey: expect.any(String),
+      teamPresetId: 'duo',
+    });
+    expect(mocks.create.mock.calls[0]?.[0]).not.toHaveProperty('agentModelPresetId');
+  });
+
+  it.each([
+    {
+      name: 'agentModelPresetId',
+      fields: ['agentModelPresetId'],
+      copy: EPHEMERAL_CREATE_FIELD_COPY.agentModelPresetId,
+    },
+    {
+      name: 'teamPresetId',
+      fields: ['teamPresetId'],
+      copy: EPHEMERAL_CREATE_FIELD_COPY.teamPresetId,
+    },
+  ] as const)(
+    'keeps the dialog open and every input when create rejects with %s',
+    async ({ fields, copy }) => {
+      const user = userEvent.setup();
+      mocks.presetOptions = DUO_OPTIONS;
+      mocks.create.mockRejectedValueOnce({
+        data: { code: 'VALIDATION_ERROR', fields },
+      });
+      renderOpenDialog();
+
+      const textarea = getTextarea();
+      await user.type(textarea, 'Review the diff');
+      pickFile('notes.txt');
+      await screen.findByText('Upload complete');
+
+      await openTeamPanel(user);
+      await user.click(screen.getByRole('option', { name: /Duo/ }));
+      await openPresetPanel(user);
+      await user.click(screen.getByRole('option', { name: 'Duo pair' }));
+      expect(getPresetTrigger()).toHaveAttribute('aria-label', 'Model preset: Duo pair');
+
+      await user.click(getSubmit());
+
+      const feedback = await screen.findByTestId('new-ephemeral-create-feedback');
+      expect(feedback).toHaveAttribute('role', 'alert');
+      expect(feedback).toHaveTextContent(copy);
+      expect(getActiveContextManagedDialog()).toBe('new-ephemeral-chatroom');
+      expect(getTextarea().value).toContain('Review the diff');
+      expect(getTextarea().value).toContain('notes.txt');
+      expect(screen.getByText('Upload complete')).toBeInTheDocument();
+      expect(getTeamTrigger()).toHaveAttribute('aria-label', 'Team: Duo');
+      expect(getPresetTrigger()).toHaveAttribute('aria-label', 'Model preset: Duo pair');
+      expect(getSubmit()).toBeEnabled();
+      expect(mocks.push).not.toHaveBeenCalled();
+      expect(mocks.create.mock.calls[0]?.[0]).toMatchObject({
+        parentChatroomId: PARENT_ID,
+        teamPresetId: 'duo',
+        agentModelPresetId: PRESET_DUO_ID,
+      });
+    }
+  );
+
+  it.each(['team', 'preset', 'dismiss'] as const)(
+    'clears the field failure line on the next %s action',
+    async (action) => {
+      const user = userEvent.setup();
+      mocks.presetOptions = TRIO_OPTIONS;
+      mocks.create.mockRejectedValueOnce({
+        data: { code: 'VALIDATION_ERROR', fields: ['agentModelPresetId'] },
+      });
+      renderOpenDialog();
+
+      await user.click(getSubmit());
+      expect(
+        await screen.findByText(EPHEMERAL_CREATE_FIELD_COPY.agentModelPresetId)
+      ).toBeInTheDocument();
+
+      if (action === 'team') {
+        await openTeamPanel(user);
+        await user.click(screen.getByRole('option', { name: /Solo/ }));
+      } else if (action === 'preset') {
+        await openPresetPanel(user);
+        await user.click(screen.getByRole('option', { name: 'No preset' }));
+      } else {
+        await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+      }
+
+      expect(screen.queryByText(EPHEMERAL_CREATE_FIELD_COPY.agentModelPresetId)).toBeNull();
+    }
+  );
+
+  it('clears a field failure line on the next message edit', async () => {
+    const user = userEvent.setup();
+    mocks.create.mockRejectedValueOnce({
+      data: { code: 'VALIDATION_ERROR', fields: ['teamPresetId'] },
+    });
+    renderOpenDialog();
+
+    await user.click(getSubmit());
+    expect(await screen.findByText(EPHEMERAL_CREATE_FIELD_COPY.teamPresetId)).toBeInTheDocument();
+
+    await user.type(getTextarea(), 'more');
+
+    expect(screen.queryByText(EPHEMERAL_CREATE_FIELD_COPY.teamPresetId)).toBeNull();
+  });
+
+  it('keeps the documented tab order through the dialog controls', async () => {
+    const user = userEvent.setup();
+    renderOpenDialog();
+
+    expect(getTextarea()).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Add attachment' })).toHaveFocus();
+    await user.tab();
+    expect(getTeamTrigger()).toHaveFocus();
+    await user.tab();
+    expect(getPresetTrigger()).toHaveFocus();
+    await user.tab();
+    expect(getSubmit()).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.tab();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus());
+  });
+
+  it('closes the team panel on Escape and keeps the dialog open', async () => {
+    const user = userEvent.setup();
+    renderOpenDialog();
+
+    await openTeamPanel(user);
+    expect(screen.getAllByRole('option').length).toBeGreaterThan(0);
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('option')).toBeNull());
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(getActiveContextManagedDialog()).toBe('new-ephemeral-chatroom');
   });
 });
