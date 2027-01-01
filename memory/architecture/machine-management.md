@@ -36,12 +36,12 @@ status: stable
   and clears `copyCompletedAt` and `copyHostId`. Every host that may hold an
   earlier copied folder stays in `staleCopyHostIds`. A new copy on the same host
   removes that host from the list.
-- Delete and archive queue host cleanup for every recorded host (current copy
+- Delete and completion queue host cleanup for every recorded host (current copy
   host, claimed request host and stale retry hosts). Each host removes every
   `workspaces/` folder for the chatroom id: legacy `<chatroomId>` and any
   `<project>-<chatroomId>`. The first host acknowledges, then the queue moves to
   the next host through `remainingCleanupHostIds`. The final acknowledgement
-  removes the setup and workspace facts. Archive keeps the completed room;
+  removes the setup and workspace facts. Completion keeps the completed room;
   delete removes it.
 - `writeEphemeralWorkspaceCopied` validates an existing primary workspace against
   the reported source machine and normalized path. A matching primary is

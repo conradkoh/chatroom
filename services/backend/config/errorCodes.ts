@@ -639,7 +639,7 @@ export const BACKEND_ERROR_CODES = {
   EMPTY_PROMPT: 'EMPTY_PROMPT',
   /** The schedule is invalid, for example an interval below the minimum */
   INVALID_SCHEDULE: 'INVALID_SCHEDULE',
-  /** The item was disabled by a lifecycle event (for example archive) and cannot be changed */
+  /** The item was disabled by a lifecycle event (for example completion) and cannot be changed */
   LIFECYCLE_DISABLED: 'LIFECYCLE_DISABLED',
   /** A field-level update was called without any fields to change */
   NOTHING_TO_UPDATE: 'NOTHING_TO_UPDATE',
