@@ -1,8 +1,8 @@
 /**
  * Mark the current ephemeral chatroom complete.
  *
- * Calls `chatrooms.archive` with `ephemeralOnly: true`, so a main chatroom is
- * refused atomically and an active ephemeral child archives, stops its agents,
+ * Calls `chatrooms.complete` with `ephemeralOnly: true`, so a main chatroom is
+ * refused atomically and an active ephemeral child completes, stops its agents,
  * and retires its copied workspace. The command prints one success line that
  * names the chatroom and the workspace cleanup state; a repeat prints one short
  * line.
@@ -30,10 +30,10 @@ export interface CompleteChatroomOptions {
   role: string;
 }
 
-interface ArchiveChatroomResult {
+interface CompleteChatroomResult {
   success: boolean;
   disabledPromptCount: number;
-  /** Workspace cleanup state of an ephemeral archive; null when no new work ran. */
+  /** Workspace cleanup state of an ephemeral completion; null when no new work ran. */
   cleanup: 'requested' | 'finished' | null;
 }
 
@@ -59,7 +59,7 @@ function completeChatroomEffect(
     const backend = yield* BackendService;
 
     const result = yield* backend
-      .mutation<ArchiveChatroomResult>(api.chatrooms.archive, {
+      .mutation<CompleteChatroomResult>(api.chatrooms.complete, {
         sessionId,
         chatroomId: chatroomId as Id<'chatroom_rooms'>,
         ephemeralOnly: true,

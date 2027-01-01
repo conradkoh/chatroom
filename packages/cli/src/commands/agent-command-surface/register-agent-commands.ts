@@ -1064,7 +1064,8 @@ export function registerAgentCommands(parent: Command, deps: AgentCommandDeps): 
 
   registerChatroomRoleCommand(parent, {
     name: 'complete',
-    description: 'Mark this ephemeral chatroom as complete (archives it and stops its agents)',
+    description:
+      'Mark this ephemeral chatroom as complete (stops its agents and cleans up its workspace)',
     prepare,
     run: async (chatroomId, { role }) => {
       const { completeChatroom } = await import('../complete/index.js');

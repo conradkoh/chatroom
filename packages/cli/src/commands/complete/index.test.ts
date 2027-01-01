@@ -17,13 +17,13 @@ import type { ConvexCommandDeps } from '../../infrastructure/deps/create-convex-
 const TEST_CHATROOM_ID = 'test_chatroom_id_12345678';
 const TEST_SESSION_ID = 'test-session-id';
 
-function archiveResult(cleanup: 'requested' | 'finished' | null) {
+function completeResult(cleanup: 'requested' | 'finished' | null) {
   return { success: true, disabledPromptCount: 0, cleanup };
 }
 
 function createMockDeps(
   mutationImpl: (endpoint: unknown, args: unknown) => Promise<unknown> = async () =>
-    archiveResult('requested'),
+    completeResult('requested'),
   sessionId: string | null = TEST_SESSION_ID
 ): ConvexCommandDeps {
   return {
@@ -69,7 +69,7 @@ describe('completeChatroom', () => {
 
     expect(exitSpy).not.toHaveBeenCalled();
     expect(deps.backend.mutation).toHaveBeenCalledTimes(1);
-    expect(deps.backend.mutation).toHaveBeenCalledWith(api.chatrooms.archive, {
+    expect(deps.backend.mutation).toHaveBeenCalledWith(api.chatrooms.complete, {
       sessionId: TEST_SESSION_ID,
       chatroomId: TEST_CHATROOM_ID,
       ephemeralOnly: true,
@@ -80,7 +80,7 @@ describe('completeChatroom', () => {
   });
 
   test('prints the finished cleanup state', async () => {
-    const deps = createMockDeps(async () => archiveResult('finished'));
+    const deps = createMockDeps(async () => completeResult('finished'));
 
     await completeChatroom(TEST_CHATROOM_ID, { role: 'builder' }, deps);
 
@@ -91,7 +91,7 @@ describe('completeChatroom', () => {
   });
 
   test('prints one repeat line when cleanup is null', async () => {
-    const deps = createMockDeps(async () => archiveResult(null));
+    const deps = createMockDeps(async () => completeResult(null));
 
     await completeChatroom(TEST_CHATROOM_ID, { role: 'builder' }, deps);
 
@@ -149,7 +149,7 @@ describe('completeChatroom', () => {
   });
 
   test('fails before the backend call when signed out', async () => {
-    const deps = createMockDeps(async () => archiveResult('requested'), null);
+    const deps = createMockDeps(async () => completeResult('requested'), null);
 
     await completeChatroom(TEST_CHATROOM_ID, { role: 'builder' }, deps);
 
