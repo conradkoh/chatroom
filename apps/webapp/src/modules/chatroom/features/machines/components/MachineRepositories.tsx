@@ -60,6 +60,7 @@ export interface MachineRepositoriesProps {
 }
 
 type IdleView = Extract<LedgerView, { kind: 'idle' }>;
+type AskingView = Extract<LedgerView, { kind: 'asking' }>;
 
 /** Idle copy: the blocking condition wins, then expiry, then the neutral introduction. */
 function idleCopy(view: IdleView): string {
@@ -91,7 +92,7 @@ function LedgerAsking({
   onCancel,
 }: {
   displayName: string;
-  phase: 'starting' | 'asking';
+  phase: AskingView['phase'];
   onCancel: () => void;
 }) {
   return (
