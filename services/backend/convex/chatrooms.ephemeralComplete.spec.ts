@@ -488,6 +488,32 @@ describe('complete guards', () => {
     // The refusal comes before the stop step, so no agent stop is queued.
     expect(await stopCommands(seed.machineId)).toEqual([]);
   });
+
+  test('a missing setup row still throws CONFLICT with its own message', async () => {
+    const session = await owner('complete-no-setup');
+    const seed = await seedParent(session, 'complete-no-setup');
+    const childId = await t.run((ctx) =>
+      ctx.db.insert('chatroom_rooms', {
+        status: 'active',
+        ownerId: session.userId,
+        type: 'ephemeral',
+        parentChatroomId: seed.parentId,
+        name: 'No setup child',
+      })
+    );
+
+    await expect(
+      t.mutation(api.chatrooms.complete, {
+        sessionId: session.sessionId,
+        chatroomId: childId,
+      })
+    ).rejects.toMatchObject({
+      data: {
+        code: 'CONFLICT',
+        message: 'The ephemeral chatroom has no setup record',
+      },
+    });
+  });
 });
 
 // ─── Cleanup pending, failure and retry ─────────────────────────────────────

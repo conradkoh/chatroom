@@ -496,6 +496,7 @@ describe('chatroom type and listing', () => {
     });
     expect(before.find((child) => child.chatroomId === created.chatroomId)?.phase).toBe('ready');
     expect(before.find((child) => child.chatroomId === completedId)?.completed).toBe(true);
+    expect(before.find((child) => child.chatroomId === completedId)?.archived).toBe(true);
     expect(before.find((child) => child.chatroomId === unreadId)?.hasUnread).toBe(true);
     expect(before.every((child) => child.missingParent === false)).toBe(true);
 
