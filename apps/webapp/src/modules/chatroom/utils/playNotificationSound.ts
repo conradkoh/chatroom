@@ -9,7 +9,16 @@ export interface PlayNotificationSoundOptions {
   preview?: { profile: NotificationSoundProfile; volume: number };
 }
 
-let sharedContext: AudioContext | null = null;
+interface SharedAudio {
+  context: AudioContext;
+  masterGain: GainNode;
+}
+
+const MASTER_GAIN = 0.8;
+const MIN_SOUND_INTERVAL_MS = 750;
+
+let sharedAudio: SharedAudio | null = null;
+let lastPlayedAt: number | null = null;
 let gestureUnlockAttached = false;
 
 function getAudioContextConstructor(): typeof AudioContext | null {
@@ -21,13 +30,17 @@ function getAudioContextConstructor(): typeof AudioContext | null {
   );
 }
 
-function ensureSharedContext(): AudioContext | null {
-  if (sharedContext) return sharedContext;
+function ensureSharedAudio(): SharedAudio | null {
+  if (sharedAudio) return sharedAudio;
   const AudioContextCtor = getAudioContextConstructor();
   if (!AudioContextCtor) return null;
   try {
-    sharedContext = new AudioContextCtor();
-    return sharedContext;
+    const context = new AudioContextCtor();
+    const masterGain = context.createGain();
+    masterGain.gain.value = MASTER_GAIN;
+    masterGain.connect(context.destination);
+    sharedAudio = { context, masterGain };
+    return sharedAudio;
   } catch {
     return null;
   }
@@ -39,8 +52,8 @@ function resumeIfSuspended(ctx: AudioContext): void {
 }
 
 function unlockAudioOnFirstGesture(): void {
-  const ctx = ensureSharedContext();
-  if (ctx) resumeIfSuspended(ctx);
+  const audio = ensureSharedAudio();
+  if (audio) resumeIfSuspended(audio.context);
 }
 
 function attachGestureUnlock(): void {
@@ -67,11 +80,19 @@ export function playNotificationSound(options?: PlayNotificationSoundOptions): v
   const volume = options?.preview?.volume ?? settings.volume;
   if (volume <= 0) return;
 
+  const isPreview = options?.preview !== undefined;
+  const now = Date.now();
+  const elapsed = lastPlayedAt === null ? Infinity : now - lastPlayedAt;
+  if (!isPreview && elapsed >= 0 && elapsed < MIN_SOUND_INTERVAL_MS) {
+    return;
+  }
+
   try {
-    const ctx = ensureSharedContext();
-    if (!ctx) return;
-    resumeIfSuspended(ctx);
-    synthesizeNotificationSound(ctx, profile, volume);
+    const audio = ensureSharedAudio();
+    if (!audio) return;
+    resumeIfSuspended(audio.context);
+    synthesizeNotificationSound(audio.context, profile, volume, audio.masterGain);
+    if (!isPreview) lastPlayedAt = now;
   } catch {
     // Audio unavailable in this environment
   }

@@ -84,7 +84,8 @@ function getToneEnvelope(duration: number): ToneEnvelope {
 export function synthesizeNotificationSound(
   ctx: AudioContext,
   profile: NotificationSoundProfile,
-  volume: number
+  volume: number,
+  output: AudioNode = ctx.destination
 ): void {
   const schedules = getNotificationSoundSchedules(profile, volume);
   if (schedules.length === 0 || volume <= 0) return;
@@ -105,7 +106,7 @@ export function synthesizeNotificationSound(
     gain.gain.setTargetAtTime(0, releaseStart, envelope.releaseTimeConstant);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(output);
     osc.start(t0);
     osc.stop(t0 + envelope.stopTime);
   }
