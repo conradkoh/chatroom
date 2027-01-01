@@ -64,7 +64,7 @@ describe('chatroom archive lifecycle', () => {
       sessionId,
       chatroomId,
     });
-    expect(result).toEqual({ success: true, disabledPromptCount: 2 });
+    expect(result).toEqual({ success: true, disabledPromptCount: 2, cleanup: null });
 
     // Verify prompts are archived
     const prompts = await t.run(async (ctx) => {
@@ -143,6 +143,73 @@ describe('chatroom archive lifecycle', () => {
       status: 'completed',
     });
     await expect(promise).rejects.toThrow();
+  });
+});
+
+describe('ephemeralOnly guard', () => {
+  async function captureError(promise: Promise<unknown>) {
+    const error = await promise.then(
+      () => null,
+      (reason: unknown) => reason
+    );
+    expect(error).toBeInstanceOf(ConvexError);
+    return error as { data: { code: string; message: string } };
+  }
+
+  test('refuses an owned main chatroom and writes nothing', async () => {
+    const { sessionId, userId } = await createTestSession('archive-ephemeral-only-main');
+    const chatroomId = await createChatroom(sessionId);
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert('chatroom_scheduledPrompts', {
+        chatroomId,
+        prompt: 'active prompt',
+        scheduleKind: 'interval',
+        intervalMinutes: 30,
+        disabledReason: undefined,
+        isRunnable: true,
+        nextRunAt: now + 60_000,
+        createdBy: userId,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+
+    const error = await captureError(
+      t.mutation(api.chatrooms.archive, { sessionId, chatroomId, ephemeralOnly: true })
+    );
+    expect(error.data).toEqual({
+      code: 'CONFLICT',
+      message: 'The chatroom is not ephemeral',
+    });
+
+    const room = await t.run((ctx) => ctx.db.get('chatroom_rooms', chatroomId));
+    expect(room!.status).toBe('active');
+    const prompts = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_scheduledPrompts')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .collect()
+    );
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]?.disabledReason).toBeUndefined();
+    expect(prompts[0]?.isRunnable).toBe(true);
+    const inbox = await t.run((ctx) => ctx.db.query('chatroom_machineCommandInbox').collect());
+    expect(inbox).toEqual([]);
+  });
+
+  test('refuses a completed main chatroom', async () => {
+    const { sessionId } = await createTestSession('archive-ephemeral-only-completed-main');
+    const chatroomId = await createChatroom(sessionId);
+    await t.run((ctx) => ctx.db.patch('chatroom_rooms', chatroomId, { status: 'completed' }));
+
+    const error = await captureError(
+      t.mutation(api.chatrooms.archive, { sessionId, chatroomId, ephemeralOnly: true })
+    );
+    expect(error.data).toEqual({
+      code: 'CONFLICT',
+      message: 'The chatroom is not ephemeral',
+    });
   });
 });
 

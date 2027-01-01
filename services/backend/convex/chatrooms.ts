@@ -702,29 +702,42 @@ export const getLifecycleImpacts = query({
  * Atomically archives a chatroom: disables all active scheduled prompts
  * and marks the chatroom as completed. An ephemeral child also stops its
  * agents and retires its copied workspace through the host cleanup queue.
+ *
+ * `ephemeralOnly` refuses a main chatroom before any write. `cleanup` reports
+ * the workspace cleanup state of an ephemeral archive; it is null when no new
+ * archive work ran (a repeat or a main-room archive).
  */
 export const archive = mutation({
   args: {
     ...SessionIdArg,
     chatroomId: v.id('chatroom_rooms'),
+    /** Refuse a main chatroom instead of archiving it. Set by `chatroom complete`. */
+    ephemeralOnly: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    const type = normalizeChatroomType(chatroom.type);
+    if (args.ephemeralOnly === true && type === 'main') {
+      throw new ConvexError({
+        code: BACKEND_ERROR_CODES.CONFLICT,
+        message: 'The chatroom is not ephemeral',
+      });
+    }
     if (chatroom.status === 'completed') {
-      return { success: true, disabledPromptCount: 0 };
+      return { success: true, disabledPromptCount: 0, cleanup: null };
     }
     const now = Date.now();
     const disabledPromptCount = await disableScheduledPromptsForArchive(ctx, args.chatroomId, now);
-    if (normalizeChatroomType(chatroom.type) === 'ephemeral') {
-      await archiveEphemeralChatroomUseCase(ctx, {
+    if (type === 'ephemeral') {
+      const { cleanup } = await archiveEphemeralChatroomUseCase(ctx, {
         userId: chatroom.ownerId,
         chatroomId: args.chatroomId,
         now,
       });
-    } else {
-      await ctx.db.patch('chatroom_rooms', args.chatroomId, { status: 'completed' });
+      return { success: true, disabledPromptCount, cleanup };
     }
-    return { success: true, disabledPromptCount };
+    await ctx.db.patch('chatroom_rooms', args.chatroomId, { status: 'completed' });
+    return { success: true, disabledPromptCount, cleanup: null };
   },
 });
 

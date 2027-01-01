@@ -244,7 +244,7 @@ describe('archive a ready child', () => {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
     });
-    expect(result).toEqual({ success: true, disabledPromptCount: 0 });
+    expect(result).toEqual({ success: true, disabledPromptCount: 0, cleanup: 'requested' });
 
     // One stop command for the child's own workspace, not a room-wide barrier.
     const stops = await stopCommands(seed.machineId);
@@ -299,7 +299,7 @@ describe('archive a ready child', () => {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
       })
-    ).resolves.toEqual({ success: true, disabledPromptCount: 0 });
+    ).resolves.toEqual({ success: true, disabledPromptCount: 0, cleanup: null });
 
     expect(await setupFor(child.chatroomId)).toMatchObject({
       deleteState: 'claimed',
@@ -356,6 +356,31 @@ describe('archive a ready child', () => {
     expect(view?.cleanupState).toBeUndefined();
   });
 
+  test('an ephemeralOnly archive returns the cleanup state and a repeat returns null', async () => {
+    const session = await owner('archive-ephemeral-only');
+    const seed = await seedParent(session, 'archive-ephemeral-only');
+    const child = await readyChild(session, seed, 'key-ephemeral-only');
+
+    await expect(
+      t.mutation(api.chatrooms.archive, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+        ephemeralOnly: true,
+      })
+    ).resolves.toEqual({ success: true, disabledPromptCount: 0, cleanup: 'requested' });
+    expect((await roomFor(child.chatroomId))?.status).toBe('completed');
+    expect(await stopCommands(seed.machineId)).toHaveLength(1);
+
+    await expect(
+      t.mutation(api.chatrooms.archive, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+        ephemeralOnly: true,
+      })
+    ).resolves.toEqual({ success: true, disabledPromptCount: 0, cleanup: null });
+    expect(await stopCommands(seed.machineId)).toHaveLength(1);
+  });
+
   test('a repeat archive after the finished cleanup is still a success', async () => {
     const session = await owner('archive-repeat-finished');
     const seed = await seedParent(session, 'archive-repeat-finished');
@@ -375,7 +400,7 @@ describe('archive a ready child', () => {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
       })
-    ).resolves.toEqual({ success: true, disabledPromptCount: 0 });
+    ).resolves.toEqual({ success: true, disabledPromptCount: 0, cleanup: null });
 
     expect((await roomFor(child.chatroomId))?.status).toBe('completed');
     expect(await setupFor(child.chatroomId)).toBeNull();
@@ -407,7 +432,7 @@ describe('archive a failed child', () => {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
       })
-    ).resolves.toEqual({ success: true, disabledPromptCount: 0 });
+    ).resolves.toEqual({ success: true, disabledPromptCount: 0, cleanup: 'requested' });
 
     // The archived room keeps the failure for history; the host is queued.
     expect(
@@ -803,7 +828,7 @@ describe('archive without host work', () => {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
       })
-    ).resolves.toEqual({ success: true, disabledPromptCount: 0 });
+    ).resolves.toEqual({ success: true, disabledPromptCount: 0, cleanup: 'finished' });
 
     expect((await roomFor(child.chatroomId))?.status).toBe('completed');
     expect(await setupFor(child.chatroomId)).toBeNull();
@@ -817,7 +842,7 @@ describe('archive without host work', () => {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
       })
-    ).resolves.toEqual({ success: true, disabledPromptCount: 0 });
+    ).resolves.toEqual({ success: true, disabledPromptCount: 0, cleanup: null });
     expect(await setupFor(child.chatroomId)).toBeNull();
     expect((await roomFor(child.chatroomId))?.status).toBe('completed');
   });
