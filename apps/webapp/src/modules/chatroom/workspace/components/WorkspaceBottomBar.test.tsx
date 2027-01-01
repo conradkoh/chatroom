@@ -185,7 +185,7 @@ describe('WorkspaceBottomBarShell', () => {
     vi.useRealTimers();
   });
 
-  it('keeps safe-area padding outside the fixed-height content row', () => {
+  it('keeps the mobile horizontal inset on the shell, outside the fixed-height content row', () => {
     renderShell();
     const outer = screen.getByTestId('workspace-bottom-bar');
     expect(outer.className).toContain('shrink-0');
@@ -196,7 +196,26 @@ describe('WorkspaceBottomBarShell', () => {
     expect(inner.className).toContain('min-h-[32px]');
     expect(inner.className).toContain('flex');
     expect(inner.className).toContain('items-center');
+    expect(inner.className).not.toMatch(/\bpx-/);
+  });
+
+  it('desktop: keeps px-2 on the content row and no shell horizontal inset', () => {
+    mockUseIsDesktop.mockReturnValue(true);
+    renderShell();
+    const outer = screen.getByTestId('workspace-bottom-bar');
+    const inner = outer.firstElementChild as HTMLElement;
     expect(inner.className).toContain('px-2');
+    expect(outer.style.paddingLeft).toBe('');
+    expect(outer.style.paddingRight).toBe('');
+  });
+
+  it('mobile: applies the 8px floor and safe-area inset as shell horizontal padding', () => {
+    expect(getWorkspaceBottomBarShellStyle(true, false).paddingLeft).toBe(
+      'max(8px, env(safe-area-inset-left, 0px))'
+    );
+    expect(getWorkspaceBottomBarShellStyle(true, false).paddingRight).toBe(
+      'max(8px, env(safe-area-inset-right, 0px))'
+    );
   });
 
   it('composes mobile shell safe-area styles without a keyboard transform', () => {
@@ -683,6 +702,15 @@ describe('WorkspaceBottomBar branch display', () => {
     fireEvent.click(screen.getByTitle('View workspace details'));
     expect(screen.getAllByText('feat/invoices')).toHaveLength(2);
     expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
+  });
+
+  it('mobile: the compact status content adds no horizontal padding', () => {
+    mockUseIsDesktop.mockReturnValue(false);
+    render(<WorkspaceBottomBar />);
+
+    const trigger = screen.getByTitle('View workspace details');
+    const status = trigger.firstElementChild as HTMLElement;
+    expect(status.className).not.toMatch(/\bpx-/);
   });
 });
 
