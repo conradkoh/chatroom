@@ -5,7 +5,9 @@ import { showNotification } from './showNotification';
 
 const STORAGE_KEY = 'chatroom:notification-sound-settings';
 
-let audioContextCount = 0;
+let oscillatorCount = 0;
+// The shared audio module keeps the last played time across tests in this file.
+let testNow = new Date('2027-01-01T00:00:00.000Z').getTime();
 
 class StubAudioContext {
   state: AudioContextState = 'running';
@@ -14,11 +16,8 @@ class StubAudioContext {
   resume = vi.fn(async () => {});
   close = vi.fn();
 
-  constructor() {
-    audioContextCount += 1;
-  }
-
   createOscillator() {
+    oscillatorCount += 1;
     return {
       type: 'sine',
       frequency: { value: 0 },
@@ -32,8 +31,11 @@ class StubAudioContext {
   createGain() {
     return {
       gain: {
+        value: 1,
         setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
         exponentialRampToValueAtTime: vi.fn(),
+        setTargetAtTime: vi.fn(),
       },
       connect: vi.fn(),
     };
@@ -90,7 +92,10 @@ let originalServiceWorker: PropertyDescriptor | undefined;
 let originalAudioContext: PropertyDescriptor | undefined;
 
 beforeEach(() => {
-  audioContextCount = 0;
+  oscillatorCount = 0;
+  testNow += 60_000;
+  vi.useFakeTimers();
+  vi.setSystemTime(testNow);
   notificationCalls = [];
   notificationThrow = false;
   swPostMessage.mockClear();
@@ -99,9 +104,10 @@ beforeEach(() => {
   originalServiceWorker = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
   originalAudioContext = Object.getOwnPropertyDescriptor(window, 'AudioContext');
 
+  // The single-note profile keeps one oscillator start per played sound.
   localStorage.setItem(
     STORAGE_KEY,
-    JSON.stringify({ muted: false, profile: 'standard', volume: 0.75 })
+    JSON.stringify({ muted: false, profile: 'subtle', volume: 0.75 })
   );
   Object.defineProperty(window, 'AudioContext', {
     configurable: true,
@@ -142,7 +148,7 @@ describe('showNotification', () => {
 
     expect(swPostMessage).not.toHaveBeenCalled();
     expect(notificationCalls).toHaveLength(0);
-    expect(audioContextCount).toBe(1);
+    expect(oscillatorCount).toBe(1);
   });
 
   it('posts SHOW_NOTIFICATION to the service worker when permission is granted and a controller exists', () => {
@@ -165,7 +171,6 @@ describe('showNotification', () => {
   });
 
   it('falls back to window Notification and closes it after 5000 ms when no controller exists', () => {
-    vi.useFakeTimers();
     stubNotification('granted');
     stubServiceWorker(null);
 
@@ -196,7 +201,7 @@ describe('showNotification', () => {
       ).not.toThrow();
 
       expect(listener).toHaveBeenCalledTimes(1);
-      expect(audioContextCount).toBe(1);
+      expect(oscillatorCount).toBe(1);
     } finally {
       window.removeEventListener(WINDOW_NOTIFICATION_FALLBACK_FAILED_EVENT, listener);
     }
@@ -210,6 +215,17 @@ describe('showNotification', () => {
 
     expect(swPostMessage).not.toHaveBeenCalled();
     expect(notificationCalls).toHaveLength(0);
-    expect(audioContextCount).toBe(1);
+    expect(oscillatorCount).toBe(1);
+  });
+
+  it('delivers both notifications and plays one sound inside the minimum gap', () => {
+    stubNotification('granted');
+    stubServiceWorker({ postMessage: swPostMessage });
+
+    showNotification('Room', 'First', 'chatroom-handoff-1', 'room-1');
+    showNotification('Room', 'Second', 'chatroom-handoff-2', 'room-2');
+
+    expect(swPostMessage).toHaveBeenCalledTimes(2);
+    expect(oscillatorCount).toBe(1);
   });
 });

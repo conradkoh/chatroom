@@ -145,8 +145,9 @@ the agent sidebar Current and Queued sections and the backend
 `handoffEventAt` from `chatrooms.listUnreadStatus` onto owned children and
 exposes one combined handoff target list to the global listener
 (`GlobalNotificationListener` through `useGlobalHandoffNotification`). The
-global listener is the single delivery owner: it delivers one notification and
-one sound for each done event, main or ephemeral, including the open chatroom.
+global listener is the single delivery owner: it delivers one notification for
+each done event, main or ephemeral, including the open chatroom, and plays the
+notification sound.
 `ConversationPanel` does not deliver a notification or a sound, and the
 per-chatroom message watcher (`useHandoffNotification`) is deleted. If the
 owned-child read fails, main-room notifications continue.
@@ -176,7 +177,9 @@ owned-child read fails, main-room notifications continue.
   exists. It uses the window `Notification` fallback when permission is
   granted and no controller exists. It plays the sound for every delivered
   notification, including when the browser blocks the notification, and it
-  resumes a suspended audio context. When notifications cannot be shown, the
+  resumes a suspended audio context. A global 750 ms minimum gap coalesces
+  sounds from events that arrive close together into one sound; each
+  notification still delivers. When notifications cannot be shown, the
   authenticated shell shows a persistent notice from `NotificationBlockedNotice`.
   `useNotificationBlockedReason` is the only owner of
   `Notification.requestPermission()`: it requests permission on mount and again
