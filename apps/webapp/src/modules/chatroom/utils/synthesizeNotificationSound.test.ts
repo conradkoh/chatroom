@@ -118,7 +118,7 @@ describe('getNotificationSoundSchedules', () => {
     });
   });
 
-  it('urgent repeats the rising fifth in pairs starting at 0 and 250 ms', () => {
+  it('urgent plays two rising fifths with a 60 ms gap between the pairs', () => {
     const schedules = getNotificationSoundSchedules('urgent', 1);
     expect(schedules).toHaveLength(4);
     expect(schedules.map((tone) => tone.frequency)).toEqual([784, 1175, 784, 1175]);
@@ -127,27 +127,34 @@ describe('getNotificationSoundSchedules', () => {
       expect(tone.type).toBe('triangle');
     }
     const starts = schedules.map((tone) => tone.startTime);
-    [0, 0.13, 0.25, 0.38].forEach((expected, index) => {
+    [0, 0.13, 0.28, 0.41].forEach((expected, index) => {
       expect(starts[index]).toBeCloseTo(expected);
     });
+    const last = schedules[schedules.length - 1];
+    expect(last.startTime + last.duration).toBeCloseTo(0.5);
   });
 
-  it('alarm repeats the three-beat B5-D6-B5 motif for three 300 ms cycles', () => {
+  it('alarm repeats the three-beat B5-D6-B5 motif in three 360 ms cycles with 60 ms gaps', () => {
     const schedules = getNotificationSoundSchedules('alarm', 1);
     expect(schedules).toHaveLength(9);
     expect(schedules.map((tone) => tone.frequency)).toEqual([
       988, 1175, 988, 988, 1175, 988, 988, 1175, 988,
     ]);
     for (const tone of schedules) {
-      expect(tone.duration).toBe(0.09);
+      expect(tone.duration).toBe(0.06);
       expect(tone.type).toBe('triangle');
     }
     const starts = schedules.map((tone) => tone.startTime);
-    [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8].forEach((expected, index) => {
+    [0, 0.12, 0.24, 0.36, 0.48, 0.6, 0.72, 0.84, 0.96].forEach((expected, index) => {
       expect(starts[index]).toBeCloseTo(expected);
     });
+    for (let index = 1; index < schedules.length; index += 1) {
+      const previous = schedules[index - 1];
+      const gap = schedules[index].startTime - (previous.startTime + previous.duration);
+      expect(gap).toBeCloseTo(0.06);
+    }
     const last = schedules[schedules.length - 1];
-    expect(last.startTime + last.duration).toBeCloseTo(0.89);
+    expect(last.startTime + last.duration).toBeCloseTo(1.02);
   });
 
   it('equalizes peak loudness across every profile at the same volume', () => {

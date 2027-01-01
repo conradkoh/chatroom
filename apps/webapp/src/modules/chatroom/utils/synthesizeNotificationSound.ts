@@ -53,13 +53,19 @@ export function getNotificationSoundSchedules(
     case 'bright':
       return [tone(G5, 0, 0.1), tone(B5, 0.11, 0.1), tone(D6, 0.22, 0.15)];
     case 'urgent':
-      return [tone(G5, 0, 0.09), tone(D6, 0.13, 0.09), tone(G5, 0.25, 0.09), tone(D6, 0.38, 0.09)];
-    case 'alarm':
-      return [0, 0.3, 0.6].flatMap((cycleStart) => [
-        tone(B5, cycleStart, 0.09),
-        tone(D6, cycleStart + 0.1, 0.09),
-        tone(B5, cycleStart + 0.2, 0.09),
-      ]);
+      return [tone(G5, 0, 0.09), tone(D6, 0.13, 0.09), tone(G5, 0.28, 0.09), tone(D6, 0.41, 0.09)];
+    case 'alarm': {
+      // Three cycles of B5-D6-B5. Every gap, including the gap between cycles, lasts 60 ms.
+      const noteDuration = 0.06;
+      const gap = 0.06;
+      const step = noteDuration + gap;
+      const cycle = step * 3;
+      return [0, 1, 2].flatMap((cycleIndex) =>
+        [B5, D6, B5].map((frequency, noteIndex) =>
+          tone(frequency, cycleIndex * cycle + noteIndex * step, noteDuration)
+        )
+      );
+    }
   }
 }
 
