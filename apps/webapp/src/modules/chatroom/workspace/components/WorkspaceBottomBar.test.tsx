@@ -185,13 +185,13 @@ describe('WorkspaceBottomBarShell', () => {
     vi.useRealTimers();
   });
 
-  it('keeps the mobile horizontal inset on the shell, outside the fixed-height content row', () => {
+  it('mobile: the fixed-height content row adds no horizontal padding', () => {
     renderShell();
     const outer = screen.getByTestId('workspace-bottom-bar');
     expect(outer.className).toContain('shrink-0');
     expect(outer.className).not.toMatch(/\bh-8\b/);
-    const inner = outer.firstElementChild as HTMLElement;
-    expect(inner).toHaveAttribute('data-testid', 'workspace-bottom-bar-content');
+    const inner = screen.getByTestId('workspace-bottom-bar-content');
+    expect(outer).toContainElement(inner);
     expect(inner.className).toMatch(/\bh-8\b/);
     expect(inner.className).toContain('min-h-[32px]');
     expect(inner.className).toContain('flex');
@@ -202,9 +202,7 @@ describe('WorkspaceBottomBarShell', () => {
   it('desktop: keeps px-2 on the content row and no shell horizontal inset', () => {
     mockUseIsDesktop.mockReturnValue(true);
     renderShell();
-    const outer = screen.getByTestId('workspace-bottom-bar');
-    const inner = outer.firstElementChild as HTMLElement;
-    expect(inner.className).toContain('px-2');
+    expect(screen.getByTestId('workspace-bottom-bar-content').className).toContain('px-2');
     // jsdom drops max() and env() values, so assert the style object, not the DOM style.
     expect(getWorkspaceBottomBarShellStyle(false, false)).toEqual({});
   });
@@ -708,9 +706,7 @@ describe('WorkspaceBottomBar branch display', () => {
     mockUseIsDesktop.mockReturnValue(false);
     render(<WorkspaceBottomBar />);
 
-    const trigger = screen.getByTitle('View workspace details');
-    const status = trigger.firstElementChild as HTMLElement;
-    expect(status.className).not.toMatch(/\b(?:px|pl|pr)-/);
+    expect(screen.getByTestId('mobile-status-content').className).not.toMatch(/\b(?:px|pl|pr)-/);
   });
 });
 
@@ -852,7 +848,7 @@ describe('MobileStatusContent workspace identity', () => {
 
     expect(screen.getByTestId('mobile-status-content')).toMatchInlineSnapshot(`
       <div
-        class="flex items-center gap-1 min-w-0 flex-1 px-2 overflow-hidden"
+        class="flex items-center gap-1 min-w-0 flex-1 overflow-hidden"
         data-testid="mobile-status-content"
       >
         <div
@@ -1047,13 +1043,20 @@ describe('MobileStatusContent workspace identity', () => {
     expect(screen.queryByTestId('mobile-branch-label')).toBeNull();
   });
 
+  it('mobile: the No workspace label adds no horizontal padding', () => {
+    mockWorkspaceContext({ activeWorkspace: null });
+    render(<WorkspaceBottomBar />);
+
+    expect(screen.getByTestId('mobile-workspace-empty').className).not.toMatch(/\b(?:px|pl|pr)-/);
+  });
+
   it('matches the No workspace markup', () => {
     mockWorkspaceContext({ activeWorkspace: null });
     render(<WorkspaceBottomBar />);
 
     expect(screen.getByTestId('mobile-workspace-empty')).toMatchInlineSnapshot(`
       <div
-        class="flex items-center gap-1 min-w-0 flex-1 px-2 overflow-hidden"
+        class="flex items-center gap-1 min-w-0 flex-1 overflow-hidden"
         data-testid="mobile-workspace-empty"
       >
         <svg
