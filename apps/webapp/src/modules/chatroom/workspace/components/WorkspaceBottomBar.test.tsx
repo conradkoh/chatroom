@@ -9,7 +9,8 @@ import {
   shouldSuppressWorkspaceBottomBarSafeArea,
 } from './WorkspaceBottomBar';
 import { MASKED_BRANCH } from '../../components/ephemeral/ephemeralRowState';
-import type { WorkspaceGitState } from '../types/git';
+import type { Workspace } from '../../types/workspace';
+import type { GitPullRequest, WorkspaceGitState } from '../types/git';
 
 const mockUseIsDesktop = vi.fn();
 const mockUseKeyboardInset = vi.fn(); // raw visualViewport inset (Android)
@@ -460,7 +461,7 @@ describe('WorkspaceBottomBar switch-workspace entry points', () => {
 
   it('mobile: no switch entry is reachable without an active workspace', () => {
     mockUseIsDesktop.mockReturnValue(false);
-    const workspace = {
+    const workspace: Workspace = {
       id: 'machine-1::/Users/alice/repo',
       machineId: 'machine-1',
       hostname: 'host-a',
@@ -487,49 +488,51 @@ describe('WorkspaceBottomBar switch-workspace entry points', () => {
   });
 });
 
+type AvailableGitState = Extract<WorkspaceGitState, { status: 'available' }>;
+
+const workspaceFixture: Workspace = {
+  id: 'm1::/code/app',
+  machineId: 'm1',
+  hostname: 'host-a',
+  workingDir: '/code/app',
+  agentRoles: [],
+  fileTreeSyncEnabled: true,
+};
+
+const remotesFixture = [{ name: 'origin', url: 'git@github.com:acme/app.git' }];
+
+const prFixture: GitPullRequest = {
+  prNumber: 42,
+  title: 'Ship invoices',
+  url: 'https://github.com/acme/app/pull/42',
+  headRefName: 'feat/invoices',
+  state: 'OPEN',
+};
+
+function gitAvailable(overrides: Partial<AvailableGitState> = {}): AvailableGitState {
+  return {
+    status: 'available',
+    branch: 'feat/invoices',
+    isDirty: false,
+    diffStat: { filesChanged: 0, insertions: 0, deletions: 0 },
+    openPullRequests: [],
+    remotes: remotesFixture,
+    commitsAhead: 0,
+    commitsBehind: 0,
+    updatedAt: 1,
+    ...overrides,
+  };
+}
+
 describe('WorkspaceBottomBar branch display', () => {
-  const workspace = {
-    id: 'm1::/code/app',
-    machineId: 'm1',
-    hostname: 'host-a',
-    workingDir: '/code/app',
-    agentRoles: [],
-    fileTreeSyncEnabled: true,
-  };
-  const remotes = [{ name: 'origin', url: 'git@github.com:acme/app.git' }];
-  const pr = {
-    prNumber: 42,
-    title: 'Ship invoices',
-    url: 'https://github.com/acme/app/pull/42',
-    headRefName: 'feat/invoices',
-    state: 'OPEN',
-  };
-
-  type AvailableGitState = Extract<WorkspaceGitState, { status: 'available' }>;
-
-  function gitAvailable(overrides: Partial<AvailableGitState> = {}): AvailableGitState {
-    return {
-      status: 'available',
-      branch: 'feat/invoices',
-      isDirty: false,
-      diffStat: { filesChanged: 0, insertions: 0, deletions: 0 },
-      openPullRequests: [],
-      remotes,
-      commitsAhead: 0,
-      commitsBehind: 0,
-      updatedAt: 1,
-      ...overrides,
-    };
-  }
-
   beforeEach(() => {
     mockUseKeyboardInset.mockReturnValue(0);
     mockUseViewportOffsetTop.mockReturnValue(0);
     mockUseViewportScale.mockReturnValue(1);
     mockUseChatroomWorkspace.mockReturnValue({
       chatroomId: 'chatroom-1',
-      workspaces: [workspace],
-      activeWorkspace: workspace,
+      workspaces: [workspaceFixture],
+      activeWorkspace: workspaceFixture,
       isLoading: false,
       setPrimaryWorkspace: vi.fn().mockResolvedValue(undefined),
       removeWorkspace: vi.fn().mockResolvedValue(undefined),
@@ -569,7 +572,7 @@ describe('WorkspaceBottomBar branch display', () => {
   });
 
   it('desktop: keeps the PR title as the trigger title and shows the real branch', () => {
-    mockUseWorkspaceGit.mockReturnValue(gitAvailable({ openPullRequests: [pr] }));
+    mockUseWorkspaceGit.mockReturnValue(gitAvailable({ openPullRequests: [prFixture] }));
     mockUseIsDesktop.mockReturnValue(true);
     render(<WorkspaceBottomBar />);
 
@@ -580,7 +583,7 @@ describe('WorkspaceBottomBar branch display', () => {
   });
 
   it('desktop: keeps the popover actions and shows the real branch', async () => {
-    mockUseWorkspaceGit.mockReturnValue(gitAvailable({ openPullRequests: [pr] }));
+    mockUseWorkspaceGit.mockReturnValue(gitAvailable({ openPullRequests: [prFixture] }));
     mockUseIsDesktop.mockReturnValue(true);
     render(<WorkspaceBottomBar />);
 
@@ -610,41 +613,22 @@ describe('WorkspaceBottomBar branch display', () => {
 });
 
 describe('MobileStatusContent workspace identity', () => {
-  const workspace = {
-    id: 'm1::/code/app',
-    machineId: 'm1',
-    hostname: 'host-a',
-    workingDir: '/code/app',
-    agentRoles: [],
-    fileTreeSyncEnabled: true,
-  };
+  const diffStatFixture = { filesChanged: 2, insertions: 45, deletions: 12 };
 
-  const gitAvailable = (
-    overrides: Partial<Extract<WorkspaceGitState, { status: 'available' }>> = {}
-  ): WorkspaceGitState => ({
-    status: 'available',
-    branch: 'feat/invoices',
-    isDirty: false,
-    diffStat: { filesChanged: 2, insertions: 45, deletions: 12 },
-    openPullRequests: [],
-    remotes: [],
-    commitsAhead: 0,
-    commitsBehind: 0,
-    updatedAt: 1,
-    ...overrides,
-  });
+  const mobileGitAvailable = (overrides: Partial<AvailableGitState> = {}): AvailableGitState =>
+    gitAvailable({ diffStat: diffStatFixture, ...overrides });
 
   function mockWorkspaceContext(
     overrides: {
-      workspaces?: (typeof workspace)[];
-      activeWorkspace?: typeof workspace | null;
+      workspaces?: Workspace[];
+      activeWorkspace?: Workspace | null;
       isLoading?: boolean;
     } = {}
   ) {
     mockUseChatroomWorkspace.mockReturnValue({
       chatroomId: 'chatroom-1',
-      workspaces: [workspace],
-      activeWorkspace: workspace,
+      workspaces: [workspaceFixture],
+      activeWorkspace: workspaceFixture,
       isLoading: false,
       setPrimaryWorkspace: vi.fn().mockResolvedValue(undefined),
       removeWorkspace: vi.fn().mockResolvedValue(undefined),
@@ -658,7 +642,7 @@ describe('MobileStatusContent workspace identity', () => {
     mockUseViewportOffsetTop.mockReturnValue(0);
     mockUseViewportScale.mockReturnValue(1);
     mockWorkspaceContext();
-    mockUseWorkspaceGit.mockReturnValue(gitAvailable());
+    mockUseWorkspaceGit.mockReturnValue(mobileGitAvailable());
   });
 
   it('renders the workspace identity before the git segment inside the single trigger button', () => {
@@ -675,13 +659,14 @@ describe('MobileStatusContent workspace identity', () => {
     expect(button).toContainElement(identity);
     expect(identity).toContainElement(name);
     expect(identity).toContainElement(machine);
+    expect(screen.queryByTestId('mobile-workspace-empty')).toBeNull();
     expect(
       identity.compareDocumentPosition(branch) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
   });
 
   it('shows the machine alias when set', () => {
-    const aliased = { ...workspace, machineAlias: 'studio' };
+    const aliased: Workspace = { ...workspaceFixture, machineAlias: 'studio' };
     mockWorkspaceContext({ workspaces: [aliased], activeWorkspace: aliased });
     render(<WorkspaceBottomBar />);
 
@@ -689,6 +674,12 @@ describe('MobileStatusContent workspace identity', () => {
   });
 
   it('caps the workspace name and the machine label and lets only the branch text shrink', () => {
+    mockUseWorkspaceGit.mockReturnValue(
+      mobileGitAvailable({
+        openPullRequests: [prFixture],
+        headCommitStatus: { state: 'success', checkRuns: [], totalCount: 1 },
+      })
+    );
     render(<WorkspaceBottomBar />);
 
     const identity = screen.getByTestId('mobile-workspace-identity');
@@ -699,21 +690,39 @@ describe('MobileStatusContent workspace identity', () => {
     const branch = screen.getByTestId('mobile-branch-label');
     expect(branch).toHaveClass('truncate', 'min-w-0');
     expect(branch.parentElement).toHaveClass('min-w-0', 'flex-1');
+
+    // The PR suffix, diff stat and commit status hold their width so only the branch text shrinks.
+    expect(screen.getByText('(#42)')).toHaveClass('shrink-0');
+    const diffStatWrapper = screen.getByText('+45').closest('.shrink-0');
+    expect(diffStatWrapper).not.toBeNull();
+    expect(diffStatWrapper).toHaveClass('shrink-0');
+    expect(screen.getByTitle('CI: success (1 check)')).toHaveClass('shrink-0');
+
     expect(screen.getByTestId('mobile-status-content')).toHaveClass('min-w-0', 'overflow-hidden');
   });
 
-  it('keeps exactly one button in the mobile bar', () => {
+  it('keeps exactly one button and no interactive child in the mobile bar', () => {
+    mockUseWorkspaceGit.mockReturnValue(
+      mobileGitAvailable({
+        headCommitStatus: { state: 'success', checkRuns: [], totalCount: 1 },
+      })
+    );
     render(<WorkspaceBottomBar />);
 
     const bar = screen.getByTestId('workspace-bottom-bar');
     const buttons = within(bar).getAllByRole('button');
     expect(buttons).toHaveLength(1);
     expect(buttons[0]).toHaveAttribute('title', 'View workspace details');
+    expect(within(bar).queryAllByRole('link')).toHaveLength(0);
+
+    const content = screen.getByTestId('mobile-status-content');
+    expect(within(content).queryAllByRole('button')).toHaveLength(0);
+    expect(within(content).queryAllByRole('link')).toHaveLength(0);
   });
 
   it('matches the available-state markup with the workspace identity', () => {
     mockUseWorkspaceGit.mockReturnValue(
-      gitAvailable({ headCommitStatus: { state: 'success', checkRuns: [], totalCount: 1 } })
+      mobileGitAvailable({ headCommitStatus: { state: 'success', checkRuns: [], totalCount: 1 } })
     );
     render(<WorkspaceBottomBar />);
 
@@ -851,8 +860,12 @@ describe('MobileStatusContent workspace identity', () => {
 
     expect(screen.getByTestId('mobile-workspace-name').textContent).toBe('app');
     expect(screen.getByTestId('mobile-workspace-machine').textContent).toBe('host-a');
-    expect(screen.getByTestId('mobile-git-loading').textContent).toBe('loading…');
+    const loading = screen.getByTestId('mobile-git-loading');
+    expect(loading.textContent).toBe('loading…');
+    expect(loading).toHaveClass('text-[10px]', 'text-chatroom-text-muted', 'shrink-0');
     expect(screen.queryByTestId('mobile-branch-label')).toBeNull();
+    expect(screen.queryByText('+45')).toBeNull();
+    expect(screen.queryByTitle(/^CI:/)).toBeNull();
   });
 
   it.each(['not_found', 'error'] as const)(
@@ -869,12 +882,14 @@ describe('MobileStatusContent workspace identity', () => {
       expect(screen.getByTestId('mobile-workspace-machine').textContent).toBe('host-a');
       expect(screen.queryByTestId('mobile-git-loading')).toBeNull();
       expect(screen.queryByTestId('mobile-branch-label')).toBeNull();
+      expect(screen.queryByText('+45')).toBeNull();
+      expect(screen.queryByText('git failed')).toBeNull();
     }
   );
 
   it('available: shows the identity with branch, diff stat and commit status', () => {
     mockUseWorkspaceGit.mockReturnValue(
-      gitAvailable({ headCommitStatus: { state: 'success', checkRuns: [], totalCount: 1 } })
+      mobileGitAvailable({ headCommitStatus: { state: 'success', checkRuns: [], totalCount: 1 } })
     );
     render(<WorkspaceBottomBar />);
 
@@ -941,6 +956,16 @@ describe('MobileStatusContent workspace identity', () => {
         </span>
       </div>
     `);
+  });
+
+  it('tapping the No workspace bar mounts no modal', () => {
+    mockWorkspaceContext({ activeWorkspace: null });
+    render(<WorkspaceBottomBar />);
+
+    fireEvent.click(screen.getByTitle('View workspace details'));
+
+    expect(screen.queryByText('Workspace')).toBeNull();
+    expect(screen.getByTestId('mobile-workspace-empty')).toHaveTextContent('No workspace');
   });
 
   it('tapping the bar with an active workspace opens the modal with the identity row', () => {

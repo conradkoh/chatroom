@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { WorkspaceBottomBar } from './WorkspaceBottomBar';
+import type { Workspace } from '../../types/workspace';
 import type { WorkspaceGitState } from '../types/git';
 
 const mockUseIsDesktop = vi.fn();
@@ -88,7 +89,7 @@ describe('WorkspaceBottomBar with no workspace connected', () => {
 
   it('mobile: shows No workspace when workspaces exist but none is active', () => {
     mockUseIsDesktop.mockReturnValue(false);
-    const workspace = {
+    const workspace: Workspace = {
       id: 'machine-1::/code/app',
       machineId: 'machine-1',
       hostname: 'host-a',
