@@ -162,7 +162,7 @@ export function EphemeralCreateChoices(props: EphemeralCreateChoicesProps) {
                   selected={props.teamChoice === team.id}
                   onSelect={() => {
                     setTeamOpen(false);
-                    props.onTeamChange(team.id as EphemeralTeamChoice);
+                    props.onTeamChange(team.id);
                   }}
                 >
                   <span className={ROW_TITLE_CLASS}>{team.name}</span>

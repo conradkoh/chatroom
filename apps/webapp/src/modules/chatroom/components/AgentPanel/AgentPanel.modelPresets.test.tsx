@@ -5,6 +5,7 @@ import { getTeamStructure } from '@workspace/shared/domain/team-presets';
 import type * as ConvexReact from 'convex/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { TeamConfigEntry } from '../../hooks/use-team-configs';
 import { AgentPanel } from '../AgentPanel';
 
 const mocks = vi.hoisted(() => ({
@@ -114,7 +115,7 @@ Object.defineProperty(window, 'matchMedia', {
 
 const duoStructure = getTeamStructure({ teamId: 'duo' });
 
-const TEAMS = [
+const TEAMS: readonly TeamConfigEntry[] = [
   { id: 'duo', name: 'Duo', description: '', roles: ['planner', 'builder'], entryPoint: 'planner' },
 ];
 
