@@ -474,21 +474,28 @@ The workspace host stores `servedMachineId` on its presence row.
 
 ## Create and retry
 
-`chatrooms.createEphemeralChatroom({ parentChatroomId, idempotencyKey })`
-writes the child, its setup row and a targeted start request in one
-transaction. It returns `{ chatroomId, startRequestId }` at once; readiness
-takes minutes and is watched through the request. An owned main chatroom
-writes the child under itself. An owned ephemeral chatroom id writes the new
-child under its main parent, so the child is a sibling. The child inherits the
-main parent team, standing instructions, and primary workspace.
+`chatrooms.createEphemeralChatroom({ parentChatroomId, idempotencyKey,
+teamPresetId?, agentModelPresetId? })` writes the child, its setup row and a
+targeted start request in one transaction. It returns `{ chatroomId,
+startRequestId }` at once; readiness takes minutes and is watched through the
+request. An owned main chatroom writes the child under itself. An owned
+ephemeral chatroom id writes the new child under its main parent, so the child
+is a sibling. The child inherits the main parent team, standing instructions,
+and primary workspace. The optional `teamPresetId` and `agentModelPresetId`
+choices override the inherited team and preset selection; an absent choice
+inherits from the parent.
 
-The same `(user, idempotencyKey)` returns the stored ids and writes nothing. A
-different key creates a second child. A missing, foreign, or orphan chatroom is
-rejected before any write. No `chatroom_rooms.parentChatroomId` stores an
-ephemeral chatroom id.
+The same `(user, idempotencyKey)` returns the stored ids and writes nothing. It
+ignores `teamPresetId` and `agentModelPresetId`, including an invalid choice. A
+different key creates a second child with its own choices. A missing, foreign,
+or orphan chatroom is rejected before any write. A rejected team or preset
+choice fails with `VALIDATION_ERROR`, names `teamPresetId` or
+`agentModelPresetId` in `fields`, and writes no row. No
+`chatroom_rooms.parentChatroomId` stores an ephemeral chatroom id.
 
 `chatrooms.retryEphemeralChatroom({ chatroomId })` starts one new request for
-the same child. A child that is not `failed` returns its current request id and
+the same child. It takes no team or preset argument and keeps the stored team
+and selection. A child that is not `failed` returns its current request id and
 creates nothing. A retry removes the child's old workspace and primary rows and
 clears the copy facts (`copyCompletedAt`, `copyHostId`) and the credential
 warning, so the phase returns to `preparing` and no stale warning describes the
@@ -505,6 +512,14 @@ create writes no team. For a custom or imported parent, the child copies the
 parent's deprecated `teamRoles` and `teamEntryPoint` fields. A preset parent
 resolves its own roles, so a preset child keeps those fields absent.
 
+An absent `teamPresetId` inherits the parent's active team. A chosen
+`teamPresetId` accepts only the selectable builtin presets `duo`, `solo`, and
+`trio-v2`. A retired `trio` or a custom structure reaches a child through
+inherit only. A chosen preset writes its structure id (`duo@1`, `solo@1`,
+`trio-v2@1`) and leaves the deprecated `teamRoles` and `teamEntryPoint` fields
+absent. Any other `teamPresetId` is rejected with `VALIDATION_ERROR` and
+`fields: ['teamPresetId']` before any write.
+
 A parent with no active team yields the default preset, `trio-v2`. A parent row
 that is absent yields the same default. One additive migration,
 `migrations:backfillEphemeralChatroomTeams`, gives an existing child the same
@@ -515,6 +530,47 @@ change the child. The user can switch the child's team directly.
 
 The team picker marks only the team assigned to the room. An unassigned room
 shows `Select team` and marks no option, so one click selects a team.
+
+## Preset selection inheritance
+
+`createEphemeralChatroom` accepts an optional `agentModelPresetId`. It has
+three outcomes:
+
+- absent inherits: the child copies the parent's selection row unchanged, or
+  writes no row when the parent has none;
+- `'none'` writes no selection row;
+- a named preset id writes one selection row for the child with the caller as
+  `userId` and the create time as `updatedAt`.
+
+A named preset must belong to the caller, match the child's effective team
+kind, and match the parent's source machine. Effective team kind means the
+chosen team kind, else the parent's active team kind, else `trio-v2`. Source
+machine means the parent's primary workspace machine. A preset that is missing,
+another owner's, a different team kind, or a different machine is rejected with
+`VALIDATION_ERROR` and `fields: ['agentModelPresetId']` before any write.
+
+An absent `agentModelPresetId` with a chosen team of another kind still copies
+the parent selection row unchanged. The dialog sends `'none'` in that case.
+
+`agentModelPresets.listEphemeralCreatePresetOptions({ parentChatroomId,
+teamPresetId? })` returns the preset options for the dialog. The available
+result has `teamKind`, `parentTeamKind`, `inheritAvailable`, `inheritedPreset`,
+and `presets`. Presets are the caller's presets for the parent source machine
+and the effective team kind. `inheritAvailable` is true only when `teamKind`
+equals `parentTeamKind`. `inheritedPreset` is the parent selection summary when
+it resolves in that scope, else null. An owned ephemeral child address resolves
+its main parent. A missing, foreign, or orphan room returns
+`{ available: false, reason: 'not-main' }`. A parent with no active primary
+workspace returns `{ available: false, reason: 'workspace-missing' }`. A
+non-selectable `teamPresetId` is rejected with `VALIDATION_ERROR` and
+`fields: ['teamPresetId']`.
+
+The selection is a create-time snapshot. A later parent change never reaches
+the child. A child team switch deletes the child selection row and leaves the
+parent row unchanged. A repeat create with the same `(user, idempotencyKey)`
+ignores `teamPresetId` and `agentModelPresetId`, and a new key creates a second
+child with its own choices. Existing children are not backfilled, and no
+migration runs.
 
 ## Standing instruction inheritance
 
