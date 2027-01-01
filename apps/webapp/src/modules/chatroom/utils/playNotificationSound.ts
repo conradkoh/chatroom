@@ -9,6 +9,55 @@ export interface PlayNotificationSoundOptions {
   preview?: { profile: NotificationSoundProfile; volume: number };
 }
 
+let sharedContext: AudioContext | null = null;
+let gestureUnlockAttached = false;
+
+function getAudioContextConstructor(): typeof AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  return (
+    window.AudioContext ??
+    (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext ??
+    null
+  );
+}
+
+function ensureSharedContext(): AudioContext | null {
+  if (sharedContext) return sharedContext;
+  const AudioContextCtor = getAudioContextConstructor();
+  if (!AudioContextCtor) return null;
+  try {
+    sharedContext = new AudioContextCtor();
+    return sharedContext;
+  } catch {
+    return null;
+  }
+}
+
+function resumeIfSuspended(ctx: AudioContext): void {
+  if (ctx.state !== 'suspended') return;
+  void Promise.resolve(ctx.resume()).catch(() => {});
+}
+
+function unlockAudioOnFirstGesture(): void {
+  const ctx = ensureSharedContext();
+  if (ctx) resumeIfSuspended(ctx);
+}
+
+function attachGestureUnlock(): void {
+  if (typeof window === 'undefined' || gestureUnlockAttached) return;
+  gestureUnlockAttached = true;
+  const onFirstGesture = () => {
+    window.removeEventListener('pointerdown', onFirstGesture, true);
+    window.removeEventListener('keydown', onFirstGesture, true);
+    gestureUnlockAttached = false;
+    unlockAudioOnFirstGesture();
+  };
+  window.addEventListener('pointerdown', onFirstGesture, true);
+  window.addEventListener('keydown', onFirstGesture, true);
+}
+
+attachGestureUnlock();
+
 export function playNotificationSound(options?: PlayNotificationSoundOptions): void {
   if (typeof window === 'undefined') return;
   const settings = getNotificationSoundSettings();
@@ -19,17 +68,9 @@ export function playNotificationSound(options?: PlayNotificationSoundOptions): v
   if (volume <= 0) return;
 
   try {
-    const AudioContextCtor =
-      window.AudioContext ??
-      (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioContextCtor) return;
-
-    const ctx = new AudioContextCtor();
-    // A context created under the autoplay policy or in a background tab starts
-    // suspended; resume it before scheduling so the oscillators produce audio.
-    if (ctx.state === 'suspended') {
-      void Promise.resolve(ctx.resume()).catch(() => {});
-    }
+    const ctx = ensureSharedContext();
+    if (!ctx) return;
+    resumeIfSuspended(ctx);
     synthesizeNotificationSound(ctx, profile, volume);
   } catch {
     // Audio unavailable in this environment

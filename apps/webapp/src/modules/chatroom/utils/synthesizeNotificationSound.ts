@@ -8,6 +8,21 @@ export interface OscillatorSchedule {
   peakGain: number;
 }
 
+interface ToneEnvelope {
+  attack: number;
+  hold: number;
+  release: number;
+  releaseStart: number;
+  releaseTimeConstant: number;
+  stopTime: number;
+}
+
+const ENVELOPE_ATTACK_SECONDS = 0.008;
+const ENVELOPE_RELEASE_FRACTION = 0.3;
+const ENVELOPE_RELEASE_MAX_SECONDS = 0.08;
+const ENVELOPE_SILENCE_GAP_SECONDS = 0.004;
+const RELEASE_TIME_CONSTANTS = 6;
+
 export function getNotificationSoundSchedules(
   profile: NotificationSoundProfile,
   volume: number
@@ -39,6 +54,22 @@ export function getNotificationSoundSchedules(
   }
 }
 
+function getToneEnvelope(duration: number): ToneEnvelope {
+  const attack = Math.min(ENVELOPE_ATTACK_SECONDS, duration * 0.15);
+  const release = Math.min(ENVELOPE_RELEASE_MAX_SECONDS, duration * ENVELOPE_RELEASE_FRACTION);
+  const silenceGap = Math.min(ENVELOPE_SILENCE_GAP_SECONDS, duration * 0.05);
+  const hold = Math.max(0, duration - attack - release - silenceGap);
+  const releaseStart = attack + hold;
+  return {
+    attack,
+    hold,
+    release,
+    releaseStart,
+    releaseTimeConstant: release / RELEASE_TIME_CONSTANTS,
+    stopTime: duration,
+  };
+}
+
 export function synthesizeNotificationSound(
   ctx: AudioContext,
   profile: NotificationSoundProfile,
@@ -47,26 +78,24 @@ export function synthesizeNotificationSound(
   const schedules = getNotificationSoundSchedules(profile, volume);
   if (schedules.length === 0 || volume <= 0) return;
 
-  let remaining = schedules.length;
-  const onDone = () => {
-    remaining -= 1;
-    if (remaining <= 0) void ctx.close();
-  };
-
   for (const s of schedules) {
+    const envelope = getToneEnvelope(s.duration);
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
+    const t0 = ctx.currentTime + s.startTime;
+    const releaseStart = t0 + envelope.releaseStart;
+
     osc.type = s.type;
     osc.frequency.value = s.frequency;
-    const t0 = ctx.currentTime + s.startTime;
-    const attack = Math.min(0.008, s.duration * 0.15);
-    gain.gain.setValueAtTime(0.001, t0);
-    gain.gain.exponentialRampToValueAtTime(Math.max(s.peakGain, 0.001), t0 + attack);
-    gain.gain.exponentialRampToValueAtTime(0.001, t0 + s.duration);
+
+    gain.gain.setValueAtTime(0, t0);
+    gain.gain.linearRampToValueAtTime(s.peakGain, t0 + envelope.attack);
+    gain.gain.setValueAtTime(s.peakGain, releaseStart);
+    gain.gain.setTargetAtTime(0, releaseStart, envelope.releaseTimeConstant);
+
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(t0);
-    osc.stop(t0 + s.duration);
-    osc.onended = onDone;
+    osc.stop(t0 + envelope.stopTime);
   }
 }
