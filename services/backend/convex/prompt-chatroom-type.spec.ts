@@ -11,7 +11,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { getChatroomIdLine } from '../prompts/sections/chatroom-id-line';
 import { WRITING_STANDARD } from '../prompts/sections/writing-standard';
 import { EPHEMERAL_START_STEPS } from '../src/domain/entities/ephemeral-start';
 import { DEVELOPMENT_WORKFLOW_CUSTOMIZATION_TYPE } from '../src/domain/types/skills';
@@ -55,6 +54,11 @@ async function owner(label: string): Promise<Owner> {
 
 function countOccurrences(text: string, needle: string): number {
   return text.split(needle).length - 1;
+}
+
+/** The specification of the chatroom id line. Written here so the test cannot drift with the code. */
+function expectedChatroomIdLine(chatroomId: string): string {
+  return `**Chatroom ID:** \`${chatroomId}\``;
 }
 
 function teamArgs(session: Owner, chatroomId: Id<'chatroom_rooms'>) {
@@ -182,7 +186,7 @@ describe('messages.getInitPrompt', () => {
     });
 
     for (const prompt of [initPrompt.prompt, initPrompt.rolePrompt]) {
-      expect(countOccurrences(prompt, getChatroomIdLine(mainId))).toBe(1);
+      expect(countOccurrences(prompt, expectedChatroomIdLine(mainId))).toBe(1);
       for (const text of MAIN_FORBIDDEN) expect(prompt).not.toContain(text);
     }
   });
@@ -198,7 +202,7 @@ describe('messages.getInitPrompt', () => {
     });
 
     for (const prompt of [initPrompt.prompt, initPrompt.rolePrompt]) {
-      expect(countOccurrences(prompt, getChatroomIdLine(childId))).toBe(1);
+      expect(countOccurrences(prompt, expectedChatroomIdLine(childId))).toBe(1);
       expect(prompt).toContain(COMPLETION_HEADING);
       expect(prompt).toContain(`chatroom complete --chatroom-id="${childId}" --role="${ROLE}"`);
       expect(prompt).toContain(SHARED_SENTENCE);
@@ -224,7 +228,7 @@ describe('messages.getTaskDeliveryPrompt', () => {
         taskId,
         convexUrl: CONVEX_URL,
       });
-      expect(countOccurrences(delivery.fullCliOutput, getChatroomIdLine(id))).toBe(1);
+      expect(countOccurrences(delivery.fullCliOutput, expectedChatroomIdLine(id))).toBe(1);
     }
   });
 });
@@ -235,14 +239,14 @@ describe('prompts.webapp', () => {
     const { mainId, childId } = await seedRooms(session, 'prompt-type-agent');
 
     const mainPrompt = await t.query(api.prompts.webapp.getAgentPrompt, teamArgs(session, mainId));
-    expect(countOccurrences(mainPrompt, getChatroomIdLine(mainId))).toBe(1);
+    expect(countOccurrences(mainPrompt, expectedChatroomIdLine(mainId))).toBe(1);
     for (const text of MAIN_FORBIDDEN) expect(mainPrompt).not.toContain(text);
 
     const ephemeralPrompt = await t.query(
       api.prompts.webapp.getAgentPrompt,
       teamArgs(session, childId)
     );
-    expect(countOccurrences(ephemeralPrompt, getChatroomIdLine(childId))).toBe(1);
+    expect(countOccurrences(ephemeralPrompt, expectedChatroomIdLine(childId))).toBe(1);
     expect(ephemeralPrompt).toContain(COMPLETION_HEADING);
     expect(ephemeralPrompt).toContain(
       `chatroom complete --chatroom-id="${childId}" --role="${ROLE}"`
@@ -259,7 +263,7 @@ describe('prompts.webapp', () => {
         api.prompts.webapp.getRoleGuidance,
         teamArgs(session, chatroomId)
       );
-      expect(countOccurrences(guidance, getChatroomIdLine(chatroomId))).toBe(1);
+      expect(countOccurrences(guidance, expectedChatroomIdLine(chatroomId))).toBe(1);
       expect(guidance).not.toContain(COMPLETION_HEADING);
     }
   });
@@ -281,7 +285,7 @@ describe('prompts.webapp', () => {
         api.prompts.webapp.getAgentPrompt,
         teamArgs(session, chatroomId)
       );
-      const idLine = getChatroomIdLine(chatroomId);
+      const idLine = expectedChatroomIdLine(chatroomId);
 
       expect(prompt).toBe(`${content}\n\n${WRITING_STANDARD}\n\n${idLine}`);
       expect(countOccurrences(prompt, idLine)).toBe(1);

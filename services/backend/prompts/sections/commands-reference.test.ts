@@ -45,6 +45,14 @@ describe('CLI commands reference', () => {
     expect(content).toContain(CLI_AFTER_EFFECT);
   });
 
+  test('places the completion block after the get-next-task loop and before the reference list', () => {
+    const content = getCommandsReferenceSection(params('ephemeral')).content;
+    const completionIndex = content.indexOf(COMPLETION_HEADING);
+
+    expect(completionIndex).toBeGreaterThan(content.indexOf('**Continue receiving messages'));
+    expect(completionIndex).toBeLessThan(content.indexOf('### Reference commands'));
+  });
+
   test.each(['main', undefined] as const)('omits the completion block for %s chatrooms', (type) => {
     const content = getCommandsReferenceSection(params(type)).content;
 

@@ -65,6 +65,13 @@ describe('registerAgentCommands', () => {
     expect(longFlags).toEqual(expect.arrayContaining(['--chatroom-id', '--role', '--next-role']));
   });
 
+  it('requires both chatroom targeting options on the complete command', () => {
+    const complete = findCommand(root, 'complete');
+    expect(
+      complete.options.filter((option) => option.mandatory).map((option) => option.long)
+    ).toEqual(['--chatroom-id', '--role']);
+  });
+
   it('registers the handoff template commands', () => {
     const handoff = findCommand(root, 'handoff');
     expect(subcommandNames(handoff)).toEqual(

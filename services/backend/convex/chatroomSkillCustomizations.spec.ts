@@ -12,7 +12,6 @@ import { describe, expect, test } from 'vitest';
 
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { getChatroomIdLine } from '../prompts/sections/chatroom-id-line';
 import { WRITING_STANDARD } from '../prompts/sections/writing-standard';
 import { DEVELOPMENT_WORKFLOW_CUSTOMIZATION_TYPE } from '../src/domain/types/skills';
 import { t } from '../test.setup';
@@ -456,7 +455,7 @@ describe('chatroomSkillCustomizations saved workflow with the writing standard',
         type: DEVELOPMENT_WORKFLOW_TYPE,
       });
 
-    const idLine = getChatroomIdLine(chatroomId);
+    const idLine = `**Chatroom ID:** \`${chatroomId}\``;
     await expect(t.query(api.prompts.webapp.getAgentPrompt, promptArgs)).resolves.toBe(
       `${content}\n\n${WRITING_STANDARD}\n\n${idLine}`
     );
