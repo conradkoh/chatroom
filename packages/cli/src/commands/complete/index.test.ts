@@ -99,9 +99,12 @@ describe('completeChatroom', () => {
     expect(stdout()).toBe(`✅ Chatroom ${TEST_CHATROOM_ID} is already complete. No changes made.`);
   });
 
-  test('prints the ephemeral-only line and exits 1 on CONFLICT', async () => {
+  test('prints the ephemeral-only line and exits 1 on CHATROOM_NOT_EPHEMERAL', async () => {
     const deps = createMockDeps(async () => {
-      throw new ConvexError({ code: 'CONFLICT', message: 'The chatroom is not ephemeral' });
+      throw new ConvexError({
+        code: 'CHATROOM_NOT_EPHEMERAL',
+        message: 'The chatroom is not ephemeral',
+      });
     });
 
     await completeChatroom(TEST_CHATROOM_ID, { role: 'builder' }, deps);
@@ -112,6 +115,22 @@ describe('completeChatroom', () => {
       `❌ This command completes an ephemeral chatroom only. Chatroom ${TEST_CHATROOM_ID} is not ephemeral.`
     );
     expect(stderr()).not.toContain('The chatroom is not ephemeral');
+  });
+
+  test('prints the backend message and exits 1 on CONFLICT', async () => {
+    const deps = createMockDeps(async () => {
+      throw new ConvexError({
+        code: 'CONFLICT',
+        message: 'A cleanup is already in progress for this chatroom',
+      });
+    });
+
+    await completeChatroom(TEST_CHATROOM_ID, { role: 'builder' }, deps);
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(stdout()).toBe('');
+    expect(stderr()).toContain('❌ A cleanup is already in progress for this chatroom');
+    expect(stderr()).not.toContain('ephemeral chatroom only');
   });
 
   test.each([

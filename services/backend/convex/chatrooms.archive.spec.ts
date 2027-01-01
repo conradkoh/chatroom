@@ -179,7 +179,7 @@ describe('ephemeralOnly guard', () => {
       t.mutation(api.chatrooms.archive, { sessionId, chatroomId, ephemeralOnly: true })
     );
     expect(error.data).toEqual({
-      code: 'CONFLICT',
+      code: 'CHATROOM_NOT_EPHEMERAL',
       message: 'The chatroom is not ephemeral',
     });
 
@@ -207,7 +207,7 @@ describe('ephemeralOnly guard', () => {
       t.mutation(api.chatrooms.archive, { sessionId, chatroomId, ephemeralOnly: true })
     );
     expect(error.data).toEqual({
-      code: 'CONFLICT',
+      code: 'CHATROOM_NOT_EPHEMERAL',
       message: 'The chatroom is not ephemeral',
     });
   });

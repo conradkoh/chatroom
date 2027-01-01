@@ -184,6 +184,7 @@ export type BackendErrorCode =
   // ── Messages & chatrooms ──────────────────────────────────────────
   | 'CHATROOM_ID_REQUIRED'
   | 'CHATROOM_NOT_ACTIVE'
+  | 'CHATROOM_NOT_EPHEMERAL'
   | 'DUPLICATE_SNIPPET_REFERENCE'
   | 'EMPTY_CONTENT'
   | 'INVALID_REORDER_TARGET'
@@ -572,6 +573,8 @@ export const BACKEND_ERROR_CODES = {
   CHATROOM_ID_REQUIRED: 'CHATROOM_ID_REQUIRED',
   /** The chatroom is not active, so it cannot take this message */
   CHATROOM_NOT_ACTIVE: 'CHATROOM_NOT_ACTIVE',
+  /** The chatroom is not ephemeral; this action needs an ephemeral chatroom */
+  CHATROOM_NOT_EPHEMERAL: 'CHATROOM_NOT_EPHEMERAL',
   /** The same snippet reference appears more than once in a message */
   DUPLICATE_SNIPPET_REFERENCE: 'DUPLICATE_SNIPPET_REFERENCE',
   /** Message content is empty */
@@ -812,6 +815,8 @@ export type BackendError = {
 export const FATAL_ERROR_CODES: readonly BackendErrorCode[] = [
   BACKEND_ERROR_CODES.PARTICIPANT_NOT_FOUND,
   BACKEND_ERROR_CODES.CHATROOM_NOT_FOUND,
+  // A main chatroom never becomes ephemeral. A retry with the same id cannot succeed.
+  BACKEND_ERROR_CODES.CHATROOM_NOT_EPHEMERAL,
   BACKEND_ERROR_CODES.SESSION_INVALID,
   BACKEND_ERROR_CODES.NOT_AUTHENTICATED,
   BACKEND_ERROR_CODES.UNAUTHORIZED,

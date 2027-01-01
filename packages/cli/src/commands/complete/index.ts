@@ -100,7 +100,7 @@ function handleCompleteChatroomError(
       process.exit(1);
       return;
     }
-    if (err.errorData?.code === 'CONFLICT') {
+    if (err.errorData?.code === 'CHATROOM_NOT_EPHEMERAL') {
       console.error(
         `❌ This command completes an ephemeral chatroom only. Chatroom ${chatroomId} is not ephemeral.`
       );

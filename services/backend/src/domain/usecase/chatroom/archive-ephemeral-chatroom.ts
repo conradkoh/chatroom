@@ -48,6 +48,13 @@ function conflict(message: string): ConvexError<{ code: string; message: string 
   return new ConvexError({ code: BACKEND_ERROR_CODES.CONFLICT, message });
 }
 
+function notEphemeral(): ConvexError<{ code: string; message: string }> {
+  return new ConvexError({
+    code: BACKEND_ERROR_CODES.CHATROOM_NOT_EPHEMERAL,
+    message: 'The chatroom is not ephemeral',
+  });
+}
+
 /** Require one owned ephemeral chatroom, with no setup read yet. */
 async function requireOwnedChild(
   ctx: MutationCtx,
@@ -55,7 +62,7 @@ async function requireOwnedChild(
   chatroomId: Id<'chatroom_rooms'>
 ): Promise<Doc<'chatroom_rooms'>> {
   const chatroom = await requireOwnedChatroom(ctx, userId, chatroomId);
-  if (isMainChatroom(chatroom)) throw conflict('The chatroom is not ephemeral');
+  if (isMainChatroom(chatroom)) throw notEphemeral();
   return chatroom;
 }
 

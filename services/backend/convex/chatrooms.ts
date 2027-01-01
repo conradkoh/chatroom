@@ -719,7 +719,7 @@ export const archive = mutation({
     const type = normalizeChatroomType(chatroom.type);
     if (args.ephemeralOnly === true && type === 'main') {
       throw new ConvexError({
-        code: BACKEND_ERROR_CODES.CONFLICT,
+        code: BACKEND_ERROR_CODES.CHATROOM_NOT_EPHEMERAL,
         message: 'The chatroom is not ephemeral',
       });
     }
