@@ -504,6 +504,54 @@ in `staleCopyHostIds`. A new copy on the same host removes that host from the
 list. A requestless setup that already has a copy refuses a retry with
 `CONFLICT`.
 
+### New Ephemeral Chatroom dialog
+
+The shared dialog shows two create-time choices below the message input:
+`Team` and `Model preset`. Both default to `Inherit from parent`. The team
+choice sends `teamPresetId` when it is a preset, and omits it on inherit. The
+preset choice sends `agentModelPresetId` for a named preset, sends `'none'` for
+`No preset`, and omits it on inherit.
+
+The team panel lists `Inherit from parent`, then `Duo`, `Solo`, and `Trio v2`.
+It offers no preset create, edit, or delete action. Each row shows the team
+roles below the name.
+
+The preset panel lists `Inherit from parent` only when `inheritAvailable` is
+true or the listing is unavailable. It then lists `No preset` and the owner's
+presets for the effective team kind and the parent source machine. A named
+preset list includes the `Search presets...` field. The inherit row shows
+`Parent: <name>` when the parent preset resolves, else `Parent has no preset`.
+
+A team change clears the explicit preset pick. When the new team kind matches
+the parent team kind, the preset choice resets to `Inherit from parent`. When
+it differs, the preset choice resets to `No preset`.
+
+While the eligibility read loads, the choices show a two-field skeleton with
+the loaded geometry and no triggers. While the preset options read is pending
+for a chosen team, the preset trigger reads `Loading presets...`, the preset
+trigger is disabled, and `Create Chatroom` is disabled. With the team choice on
+`Inherit from parent`, `Create Chatroom` stays enabled and sends no choice
+arguments.
+
+When the owner has no saved preset for the effective team kind and machine, the
+preset panel shows the note `No saved presets for this team.`. When the listing
+is unavailable, the preset panel shows the note `Presets are unavailable for
+this chatroom.` and no search field. The team choice and `Create Chatroom`
+stay available in both states.
+
+A rejected create keeps the dialog open and keeps every input. The existing
+inline feedback line shows the failure. `VALIDATION_ERROR` with
+`fields: ['agentModelPresetId']` shows the preset message. `VALIDATION_ERROR`
+with `fields: ['teamPresetId']` shows the team message. Any other failure shows
+`CREATE_FAILED_COPY`. The line clears on the next message edit, team change,
+preset pick, or Dismiss.
+
+The desktop dialog height is `sm:h-[26rem]`. At 640 px and wider, the two
+choices sit in one row of two equal columns. At 360 px, they stack in one
+column. The tab order is message textarea, `Add Attachment`, Team trigger,
+Model preset trigger, `Create Chatroom`, `Cancel`, and header `Close`. Escape
+with a picker panel open closes the panel and keeps the dialog open.
+
 ## Team inheritance
 
 A new child starts with its parent's active team. The create call writes the
