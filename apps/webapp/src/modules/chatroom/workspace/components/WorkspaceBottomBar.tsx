@@ -503,7 +503,7 @@ const MobileStatusContent = memo(function MobileStatusContent({
   return (
     <div
       data-testid="mobile-status-content"
-      className="flex items-center gap-1 min-w-0 flex-1 px-2 overflow-hidden"
+      className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden"
     >
       {/* Workspace identity — read-only, inside the bar's single tap target */}
       <div
@@ -1193,7 +1193,7 @@ export function WorkspaceBottomBarShell({ children }: { children: ReactNode }) {
     >
       <div
         data-testid="workspace-bottom-bar-content"
-        className="flex items-center h-8 min-h-[32px] px-2"
+        className={cn('flex items-center h-8 min-h-[32px]', !mobile && 'px-2')}
       >
         {children}
       </div>
@@ -1442,7 +1442,7 @@ export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
             ) : (
               <div
                 data-testid="mobile-workspace-empty"
-                className="flex items-center gap-1 min-w-0 flex-1 px-2 overflow-hidden"
+                className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden"
               >
                 <FolderOpen size={12} className="text-chatroom-text-muted shrink-0" />
                 <span className="text-[10px] uppercase tracking-wider text-chatroom-text-muted truncate">
