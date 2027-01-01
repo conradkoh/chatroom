@@ -14,11 +14,11 @@ import { readFileSync } from 'node:fs';
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
 
+import { api } from './_generated/api';
+import type { Id } from './_generated/dataModel';
 import type { DocumentKind } from '../src/domain/entities/document';
 import { syncDocumentHeader } from '../src/domain/usecase/document/document-header';
 import { t } from '../test.setup';
-import { api } from './_generated/api';
-import type { Id } from './_generated/dataModel';
 import { createPlannerBuilderDuoChatroom, createTestSession } from '../tests/helpers/integration';
 
 /** The golden PRD: the same document the product-manager prompt is specified to emit. */

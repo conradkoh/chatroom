@@ -1,10 +1,10 @@
 import { TEAM_PRESETS } from '@workspace/shared/domain/team-presets';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { isPresetTeam, TEAM_PROMPT_MODULES } from './registry';
 import { getBaseRoleGuidanceFromContext } from '../cli/roles/fromContext';
 import { getTeamContextSection } from '../sections/team-context';
 import { buildSelectorContext, getRoleGuidanceFromContext } from '../selector-context';
-import { isPresetTeam, TEAM_PROMPT_MODULES } from './registry';
 
 const CONVEX_URL = 'http://127.0.0.1:3210';
 

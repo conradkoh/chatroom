@@ -3,10 +3,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useMemo } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { PrecedenceFeedbackStrip, PrecedenceListEditor } from './PrecedenceListEditor';
 import { usePrecedenceOrder } from '../hooks/use-precedence-order';
 import type { ApplyNotice } from '../hooks/use-precedence-order';
 import type { ConnectionView, PrecedenceSetAck, PrecedenceSetInput } from '../schemas';
-import { PrecedenceFeedbackStrip, PrecedenceListEditor } from './PrecedenceListEditor';
 
 const baseModel = 'deepseek-v4.1-flash';
 const model = `chatroom-local-ai-gateway/${baseModel}`;

@@ -8,10 +8,10 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { modules, t } from '../test.setup';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
-import { modules, t } from '../test.setup';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

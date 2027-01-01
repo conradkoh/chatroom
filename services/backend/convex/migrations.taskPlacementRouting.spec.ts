@@ -7,10 +7,10 @@
 
 import { beforeEach, describe, expect, test } from 'vitest';
 
+import { t } from '../test.setup';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { recordRolePlacement } from '../src/domain/usecase/agent/record-role-placement';
-import { t } from '../test.setup';
 import {
   createDuoTeamChatroom,
   createTestSession,
