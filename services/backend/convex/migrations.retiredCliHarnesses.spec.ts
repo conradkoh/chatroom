@@ -12,10 +12,10 @@ import type { SessionId } from 'convex-helpers/server/sessions';
 import { convexTest } from 'convex-test';
 import { beforeAll, describe, expect, test } from 'vitest';
 
+import { modules } from '../test.setup';
 import { api, internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import schema from './schema';
-import { modules } from '../test.setup';
 
 // The narrowed schema rejects retired harness names on insert/patch. These rows are
 // seeded to exercise the purge migrations, so this spec runs with schema validation

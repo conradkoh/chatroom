@@ -1,6 +1,8 @@
 import { Copy } from 'lucide-react';
 import { useMemo } from 'react';
 
+import { PrecedenceAddConnectionPopover } from './PrecedenceAddConnectionPopover';
+import { PrecedenceFeedbackStrip, PrecedenceListEditor } from './PrecedenceListEditor';
 import { usePrecedenceOrder } from '../hooks/use-precedence-order';
 import type { ApplyNotice } from '../hooks/use-precedence-order';
 import type {
@@ -9,8 +11,6 @@ import type {
   PrecedenceSetAck,
   PrecedenceSetInput,
 } from '../schemas';
-import { PrecedenceAddConnectionPopover } from './PrecedenceAddConnectionPopover';
-import { PrecedenceFeedbackStrip, PrecedenceListEditor } from './PrecedenceListEditor';
 
 import { Button } from '@/components/ui/button';
 
