@@ -25,7 +25,11 @@ import {
 } from 'react';
 
 import { createChatroomMenuKeyDown, createChatroomSelectKeyDown } from '../chatroom-select-keydown';
-import { CHATROOM_MENU, CHATROOM_SENSITIVE_FEEDBACK } from '../chatroomMenuCopy';
+import {
+  CHATROOM_MENU,
+  CHATROOM_MENU_COMPLETE_ICON_CLASS_NAME,
+  CHATROOM_SENSITIVE_FEEDBACK,
+} from '../chatroomMenuCopy';
 import { ChatroomSidebarAgentActions, type AgentControlSize } from '../ChatroomSidebarAgentActions';
 import { InlineChatroomRenameEditor } from '../InlineChatroomRenameEditor';
 import { LifecycleConfirmDialog } from '../LifecycleConfirmDialog';
@@ -129,6 +133,8 @@ interface MenuAction {
   label: string;
   Icon: LucideIcon;
   onSelect: () => void;
+  /** Icon-only color class. The item text stays neutral. */
+  iconClassName?: string;
 }
 
 type RowStyles = (typeof DENSITY)[EphemeralChildRowDensity];
@@ -214,6 +220,7 @@ function childMenuActions(
       label: CHATROOM_MENU.complete,
       Icon: CheckCircle,
       onSelect: complete,
+      iconClassName: CHATROOM_MENU_COMPLETE_ICON_CLASS_NAME,
     });
   if (model.menu.canRetryCleanup)
     items.push({
@@ -251,9 +258,9 @@ function ChildMenuItems({
   dropdown?: boolean;
 }) {
   const Item = dropdown ? DropdownMenuItem : ContextMenuItem;
-  return actions.map(({ key, label, Icon, onSelect }) => (
+  return actions.map(({ key, label, Icon, onSelect, iconClassName }) => (
     <Item key={key} onSelect={onSelect} className="flex items-center gap-2 rounded-none">
-      <Icon size={14} />
+      <Icon size={14} className={iconClassName} />
       {label}
     </Item>
   ));

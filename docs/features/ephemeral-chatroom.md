@@ -474,21 +474,28 @@ The workspace host stores `servedMachineId` on its presence row.
 
 ## Create and retry
 
-`chatrooms.createEphemeralChatroom({ parentChatroomId, idempotencyKey })`
-writes the child, its setup row and a targeted start request in one
-transaction. It returns `{ chatroomId, startRequestId }` at once; readiness
-takes minutes and is watched through the request. An owned main chatroom
-writes the child under itself. An owned ephemeral chatroom id writes the new
-child under its main parent, so the child is a sibling. The child inherits the
-main parent team, standing instructions, and primary workspace.
+`chatrooms.createEphemeralChatroom({ parentChatroomId, idempotencyKey,
+teamPresetId?, agentModelPresetId? })` writes the child, its setup row and a
+targeted start request in one transaction. It returns `{ chatroomId,
+startRequestId }` at once; readiness takes minutes and is watched through the
+request. An owned main chatroom writes the child under itself. An owned
+ephemeral chatroom id writes the new child under its main parent, so the child
+is a sibling. The child inherits the main parent team, standing instructions,
+and primary workspace. The optional `teamPresetId` and `agentModelPresetId`
+choices override the inherited team and preset selection; an absent choice
+inherits from the parent.
 
-The same `(user, idempotencyKey)` returns the stored ids and writes nothing. A
-different key creates a second child. A missing, foreign, or orphan chatroom is
-rejected before any write. No `chatroom_rooms.parentChatroomId` stores an
-ephemeral chatroom id.
+The same `(user, idempotencyKey)` returns the stored ids and writes nothing. It
+ignores `teamPresetId` and `agentModelPresetId`, including an invalid choice. A
+different key creates a second child with its own choices. A missing, foreign,
+or orphan chatroom is rejected before any write. A rejected team or preset
+choice fails with `VALIDATION_ERROR`, names `teamPresetId` or
+`agentModelPresetId` in `fields`, and writes no row. No
+`chatroom_rooms.parentChatroomId` stores an ephemeral chatroom id.
 
 `chatrooms.retryEphemeralChatroom({ chatroomId })` starts one new request for
-the same child. A child that is not `failed` returns its current request id and
+the same child. It takes no team or preset argument and keeps the stored team
+and selection. A child that is not `failed` returns its current request id and
 creates nothing. A retry removes the child's old workspace and primary rows and
 clears the copy facts (`copyCompletedAt`, `copyHostId`) and the credential
 warning, so the phase returns to `preparing` and no stale warning describes the
@@ -497,6 +504,54 @@ in `staleCopyHostIds`. A new copy on the same host removes that host from the
 list. A requestless setup that already has a copy refuses a retry with
 `CONFLICT`.
 
+### New Ephemeral Chatroom dialog
+
+The shared dialog shows two create-time choices below the message input:
+`Team` and `Model preset`. Both default to `Inherit from parent`. The team
+choice sends `teamPresetId` when it is a preset, and omits it on inherit. The
+preset choice sends `agentModelPresetId` for a named preset, sends `'none'` for
+`No preset`, and omits it on inherit.
+
+The team panel lists `Inherit from parent`, then `Duo`, `Solo`, and `Trio v2`.
+It offers no preset create, edit, or delete action. Each row shows the team
+roles below the name.
+
+The preset panel lists `Inherit from parent` only when `inheritAvailable` is
+true or the listing is unavailable. It then lists `No preset` and the owner's
+presets for the effective team kind and the parent source machine. A named
+preset list includes the `Search presets...` field. The inherit row shows
+`Parent: <name>` when the parent preset resolves, else `Parent has no preset`.
+
+A team change clears the explicit preset pick. When the new team kind matches
+the parent team kind, the preset choice resets to `Inherit from parent`. When
+it differs, the preset choice resets to `No preset`.
+
+While the eligibility read loads, the choices show a two-field skeleton with
+the loaded geometry and no triggers. While the preset options read is pending
+for a chosen team, the preset trigger reads `Loading presets...`, the preset
+trigger is disabled, and `Create Chatroom` is disabled. With the team choice on
+`Inherit from parent`, `Create Chatroom` stays enabled and sends no choice
+arguments.
+
+When the owner has no saved preset for the effective team kind and machine, the
+preset panel shows the note `No saved presets for this team.`. When the listing
+is unavailable, the preset panel shows the note `Presets are unavailable for
+this chatroom.` and no search field. The team choice and `Create Chatroom`
+stay available in both states.
+
+A rejected create keeps the dialog open and keeps every input. The existing
+inline feedback line shows the failure. `VALIDATION_ERROR` with
+`fields: ['agentModelPresetId']` shows the preset message. `VALIDATION_ERROR`
+with `fields: ['teamPresetId']` shows the team message. Any other failure shows
+`CREATE_FAILED_COPY`. The line clears on the next message edit, team change,
+preset pick, or Dismiss.
+
+The desktop dialog height is `sm:h-[26rem]`. At 640 px and wider, the two
+choices sit in one row of two equal columns. At 360 px, they stack in one
+column. The tab order is message textarea, `Add Attachment`, Team trigger,
+Model preset trigger, `Create Chatroom`, `Cancel`, and header `Close`. Escape
+with a picker panel open closes the panel and keeps the dialog open.
+
 ## Team inheritance
 
 A new child starts with its parent's active team. The create call writes the
@@ -504,6 +559,14 @@ child's team assignment in the same transaction as the chatroom row, so a failed
 create writes no team. For a custom or imported parent, the child copies the
 parent's deprecated `teamRoles` and `teamEntryPoint` fields. A preset parent
 resolves its own roles, so a preset child keeps those fields absent.
+
+An absent `teamPresetId` inherits the parent's active team. A chosen
+`teamPresetId` accepts only the selectable builtin presets `duo`, `solo`, and
+`trio-v2`. A retired `trio` or a custom structure reaches a child through
+inherit only. A chosen preset writes its structure id (`duo@1`, `solo@1`,
+`trio-v2@1`) and leaves the deprecated `teamRoles` and `teamEntryPoint` fields
+absent. Any other `teamPresetId` is rejected with `VALIDATION_ERROR` and
+`fields: ['teamPresetId']` before any write.
 
 A parent with no active team yields the default preset, `trio-v2`. A parent row
 that is absent yields the same default. One additive migration,
@@ -515,6 +578,47 @@ change the child. The user can switch the child's team directly.
 
 The team picker marks only the team assigned to the room. An unassigned room
 shows `Select team` and marks no option, so one click selects a team.
+
+## Preset selection inheritance
+
+`createEphemeralChatroom` accepts an optional `agentModelPresetId`. It has
+three outcomes:
+
+- absent inherits: the child copies the parent's selection row unchanged, or
+  writes no row when the parent has none;
+- `'none'` writes no selection row;
+- a named preset id writes one selection row for the child with the caller as
+  `userId` and the create time as `updatedAt`.
+
+A named preset must belong to the caller, match the child's effective team
+kind, and match the parent's source machine. Effective team kind means the
+chosen team kind, else the parent's active team kind, else `trio-v2`. Source
+machine means the parent's primary workspace machine. A preset that is missing,
+another owner's, a different team kind, or a different machine is rejected with
+`VALIDATION_ERROR` and `fields: ['agentModelPresetId']` before any write.
+
+An absent `agentModelPresetId` with a chosen team of another kind still copies
+the parent selection row unchanged. The dialog sends `'none'` in that case.
+
+`agentModelPresets.listEphemeralCreatePresetOptions({ parentChatroomId,
+teamPresetId? })` returns the preset options for the dialog. The available
+result has `teamKind`, `parentTeamKind`, `inheritAvailable`, `inheritedPreset`,
+and `presets`. Presets are the caller's presets for the parent source machine
+and the effective team kind. `inheritAvailable` is true only when `teamKind`
+equals `parentTeamKind`. `inheritedPreset` is the parent selection summary when
+it resolves in that scope, else null. An owned ephemeral child address resolves
+its main parent. A missing, foreign, or orphan room returns
+`{ available: false, reason: 'not-main' }`. A parent with no active primary
+workspace returns `{ available: false, reason: 'workspace-missing' }`. A
+non-selectable `teamPresetId` is rejected with `VALIDATION_ERROR` and
+`fields: ['teamPresetId']`.
+
+The selection is a create-time snapshot. A later parent change never reaches
+the child. A child team switch deletes the child selection row and leaves the
+parent row unchanged. A repeat create with the same `(user, idempotencyKey)`
+ignores `teamPresetId` and `agentModelPresetId`, and a new key creates a second
+child with its own choices. Existing children are not backfilled, and no
+migration runs.
 
 ## Standing instruction inheritance
 

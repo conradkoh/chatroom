@@ -625,6 +625,26 @@ describe('ChatroomSidebar', () => {
     });
   });
 
+  it('shows a neutral Mark as Complete item with a red CheckCircle icon in the row context menu', async () => {
+    const chatroom = makeChatroom();
+    renderSidebar([chatroom]);
+
+    const sidebarItem = screen.getByText('Test Chat').closest('[role="button"]');
+    expect(sidebarItem).toBeInTheDocument();
+
+    if (sidebarItem) {
+      fireEvent.contextMenu(sidebarItem, { button: 2 });
+    }
+
+    const item = await screen.findByRole('menuitem', { name: 'Mark as Complete' });
+    expect(item).not.toHaveClass('text-chatroom-status-error');
+    const icon = item.querySelector('svg');
+    expect(icon).toHaveClass('lucide-circle-check-big');
+    expect(icon).toHaveClass('text-chatroom-status-error');
+    const renameIcon = screen.getByRole('menuitem', { name: 'Rename Chat' }).querySelector('svg');
+    expect(renameIcon).not.toHaveClass('text-chatroom-status-error');
+  });
+
   it('selecting "Mark as Complete" opens completion confirmation dialog (does not call mutation directly)', async () => {
     const chatroom = makeChatroom();
     renderSidebar([chatroom]);

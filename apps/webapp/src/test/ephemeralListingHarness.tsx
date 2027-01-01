@@ -293,6 +293,11 @@ export const sessionHooksMock = {
 };
 
 export const apiMock = {
+  agentModelPresets: {
+    listEphemeralCreatePresetOptions: {
+      name: 'agentModelPresets:listEphemeralCreatePresetOptions',
+    },
+  },
   chatrooms: {
     listByUser: { name: 'chatrooms:listByUser' },
     listFavoriteIds: { name: 'chatrooms:listFavoriteIds' },

@@ -279,6 +279,7 @@ async function rowCounts(): Promise<{
   requests: number;
   teams: number;
   workspaces: number;
+  selections: number;
 }> {
   return await t.run(async (ctx) => ({
     rooms: (await ctx.db.query('chatroom_rooms').collect()).length,
@@ -286,7 +287,81 @@ async function rowCounts(): Promise<{
     requests: (await ctx.db.query('chatroom_ephemeralStartRequests').collect()).length,
     teams: (await ctx.db.query('chatroom_activeTeamStructures').collect()).length,
     workspaces: (await ctx.db.query('chatroom_workspaces').collect()).length,
+    selections: (await ctx.db.query('chatroom_agentModelPresetSelections').collect()).length,
   }));
+}
+
+/** The active team assignment row for one chatroom, if present. */
+async function teamAssignmentFor(
+  chatroomId: ChatroomId
+): Promise<Doc<'chatroom_activeTeamStructures'> | null> {
+  return await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_activeTeamStructures')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+      .first()
+  );
+}
+
+/** The preset selection rows for one chatroom. */
+async function selectionsFor(
+  chatroomId: ChatroomId
+): Promise<Doc<'chatroom_agentModelPresetSelections'>[]> {
+  return await t.run((ctx) =>
+    ctx.db
+      .query('chatroom_agentModelPresetSelections')
+      .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+      .collect()
+  );
+}
+
+async function seedPreset(
+  session: Owner,
+  machineId: string,
+  name: string,
+  teamId = 'duo'
+): Promise<Id<'chatroom_agentModelPresets'>> {
+  return await t.run((ctx) =>
+    ctx.db.insert('chatroom_agentModelPresets', {
+      userId: session.userId,
+      machineId,
+      teamId,
+      name,
+      nameKey: name.trim().toLowerCase(),
+      entries: [{ role: 'planner', agentHarness: 'opencode-sdk', model: 'preset-model' }],
+      createdAt: T0,
+      updatedAt: T0,
+    })
+  );
+}
+
+async function setSelection(
+  chatroomId: ChatroomId,
+  userId: Id<'users'>,
+  presetId: Id<'chatroom_agentModelPresets'>
+): Promise<void> {
+  await t.run((ctx) =>
+    ctx.db.insert('chatroom_agentModelPresetSelections', {
+      chatroomId,
+      userId,
+      presetId,
+      updatedAt: T0 - 1_000,
+    })
+  );
+}
+
+async function repointSelection(
+  chatroomId: ChatroomId,
+  presetId: Id<'chatroom_agentModelPresets'>
+): Promise<void> {
+  const rows = await selectionsFor(chatroomId);
+  expect(rows).toHaveLength(1);
+  await t.run((ctx) =>
+    ctx.db.patch('chatroom_agentModelPresetSelections', rows[0]!._id, {
+      presetId,
+      updatedAt: T0 + 1_000,
+    })
+  );
 }
 
 async function createChild(
@@ -1794,6 +1869,98 @@ describe('createEphemeralChatroom team inheritance', () => {
   });
 });
 
+// ─── Team choice at create time ─────────────────────────────────────────────
+
+describe('createEphemeralChatroom team choice', () => {
+  test('writes the chosen preset structure id and leaves deprecated fields absent', async () => {
+    const session = await owner('choice-team');
+    const { parentId } = await seedEligibleParent(session, 'choice-team');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_rooms', parentId, {
+        teamRoles: ['alpha', 'beta'],
+        teamEntryPoint: 'beta',
+      })
+    );
+    await assignTeam(parentId, session.userId, 'acme-team');
+
+    const child = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-team-key',
+      teamPresetId: 'duo',
+    });
+
+    expect(await teamAssignmentFor(child.chatroomId)).toMatchObject({
+      teamStructureId: 'duo@1',
+      updatedBy: session.userId,
+      updatedAt: T0,
+    });
+    const childRow = await t.run((ctx) => ctx.db.get('chatroom_rooms', child.chatroomId));
+    expect(childRow?.teamRoles).toBeUndefined();
+    expect(childRow?.teamEntryPoint).toBeUndefined();
+    const childTeam = await t.query(api.chatrooms.getTeamStructureForChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    expect(childTeam).toMatchObject({ teamId: 'duo', teamStructureId: 'duo@1' });
+  });
+
+  test('maps every selectable team preset to its structure id', async () => {
+    const session = await owner('choice-team-all');
+    const { parentId } = await seedEligibleParent(session, 'choice-team-all');
+
+    for (const [index, [teamPresetId, teamStructureId]] of (
+      [
+        ['duo', 'duo@1'],
+        ['solo', 'solo@1'],
+        ['trio-v2', 'trio-v2@1'],
+      ] as const
+    ).entries()) {
+      const child = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+        sessionId: session.sessionId,
+        parentChatroomId: parentId,
+        idempotencyKey: `choice-team-all-${index}`,
+        teamPresetId,
+      });
+      expect(await teamAssignmentFor(child.chatroomId)).toMatchObject({
+        teamStructureId,
+        updatedBy: session.userId,
+      });
+    }
+  });
+
+  test('rejects a non-selectable team preset before any write', async () => {
+    const session = await owner('choice-team-invalid');
+    const { parentId, machineId } = await seedEligibleParent(session, 'choice-team-invalid');
+    await assignTeam(parentId, session.userId, 'duo@1');
+    const parentPresetId = await seedPreset(session, machineId, 'Parent work', 'duo');
+    await setSelection(parentId, session.userId, parentPresetId);
+    const before = await rowCounts();
+
+    for (const [index, teamPresetId] of [
+      'trio',
+      'trio@1',
+      'duo@1',
+      'solo@1',
+      'custom-team',
+      '',
+    ].entries()) {
+      await expect(
+        t.mutation(api.chatrooms.createEphemeralChatroom, {
+          sessionId: session.sessionId,
+          parentChatroomId: parentId,
+          idempotencyKey: `choice-team-invalid-${index}`,
+          teamPresetId,
+        })
+      ).rejects.toMatchObject({
+        data: { code: 'VALIDATION_ERROR', fields: ['teamPresetId'] },
+      });
+    }
+
+    expect(await rowCounts()).toEqual(before);
+  });
+});
+
 // ─── Standing instruction inheritance at create time ───────────────────────
 
 describe('createEphemeralChatroom standing instruction inheritance', () => {
@@ -2003,63 +2170,6 @@ describe('createEphemeralChatroom standing instruction inheritance', () => {
 // ─── Agent model preset selection inheritance at create time ───────────────
 
 describe('createEphemeralChatroom preset selection inheritance', () => {
-  async function seedPreset(
-    session: Owner,
-    machineId: string,
-    name: string
-  ): Promise<Id<'chatroom_agentModelPresets'>> {
-    return await t.run((ctx) =>
-      ctx.db.insert('chatroom_agentModelPresets', {
-        userId: session.userId,
-        machineId,
-        teamId: 'duo',
-        name,
-        nameKey: name.trim().toLowerCase(),
-        entries: [{ role: 'planner', agentHarness: 'opencode-sdk', model: 'preset-model' }],
-        createdAt: T0,
-        updatedAt: T0,
-      })
-    );
-  }
-
-  async function setSelection(
-    chatroomId: ChatroomId,
-    userId: Id<'users'>,
-    presetId: Id<'chatroom_agentModelPresets'>
-  ): Promise<void> {
-    await t.run((ctx) =>
-      ctx.db.insert('chatroom_agentModelPresetSelections', {
-        chatroomId,
-        userId,
-        presetId,
-        updatedAt: T0 - 1_000,
-      })
-    );
-  }
-
-  async function selectionsFor(chatroomId: ChatroomId) {
-    return await t.run((ctx) =>
-      ctx.db
-        .query('chatroom_agentModelPresetSelections')
-        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
-        .collect()
-    );
-  }
-
-  async function repointSelection(
-    chatroomId: ChatroomId,
-    presetId: Id<'chatroom_agentModelPresets'>
-  ): Promise<void> {
-    const rows = await selectionsFor(chatroomId);
-    expect(rows).toHaveLength(1);
-    await t.run((ctx) =>
-      ctx.db.patch('chatroom_agentModelPresetSelections', rows[0]!._id, {
-        presetId,
-        updatedAt: T0 + 1_000,
-      })
-    );
-  }
-
   test('copies the parent selection and lists it as the child active preset', async () => {
     const session = await owner('inherit-preset');
     const { parentId, machineId } = await seedEligibleParent(session, 'inherit-preset');
@@ -2191,6 +2301,497 @@ describe('createEphemeralChatroom preset selection inheritance', () => {
     expect(await setupFor(child.chatroomId)).toBeNull();
     expect(await selectionsFor(child.chatroomId)).toHaveLength(0);
     expect(await selectionsFor(parentId)).toHaveLength(1);
+  });
+});
+
+// ─── Preset choice at create time ───────────────────────────────────────────
+
+describe('createEphemeralChatroom preset choice', () => {
+  test('writes one selection row for a named preset and leaves the parent row unchanged', async () => {
+    const session = await owner('choice-preset');
+    const { parentId, machineId } = await seedEligibleParent(session, 'choice-preset');
+    await assignTeam(parentId, session.userId, 'duo@1');
+    const parentPresetId = await seedPreset(session, machineId, 'Parent work');
+    const chosenPresetId = await seedPreset(session, machineId, 'Chosen work');
+    await setSelection(parentId, session.userId, parentPresetId);
+    const parentBefore = await selectionsFor(parentId);
+
+    const child = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-preset-key',
+      agentModelPresetId: chosenPresetId,
+    });
+
+    const rows = await selectionsFor(child.chatroomId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      chatroomId: child.chatroomId,
+      userId: session.userId,
+      presetId: chosenPresetId,
+      updatedAt: T0,
+    });
+    expect(await selectionsFor(parentId)).toEqual(parentBefore);
+  });
+
+  test('stores a chosen duo team and a matching named preset in one create', async () => {
+    const session = await owner('choice-team-and-preset');
+    const { parentId, machineId } = await seedEligibleParent(session, 'choice-team-and-preset');
+    const presetId = await seedPreset(session, machineId, 'Duo work', 'duo');
+
+    const child = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-team-and-preset-key',
+      teamPresetId: 'duo',
+      agentModelPresetId: presetId,
+    });
+
+    expect(await teamAssignmentFor(child.chatroomId)).toMatchObject({
+      teamStructureId: 'duo@1',
+      updatedBy: session.userId,
+      updatedAt: T0,
+    });
+    const rows = await selectionsFor(child.chatroomId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      chatroomId: child.chatroomId,
+      userId: session.userId,
+      presetId,
+      updatedAt: T0,
+    });
+  });
+
+  test('an absent preset choice copies the parent row when the chosen team has another kind', async () => {
+    const session = await owner('choice-team-inherit-preset');
+    const { parentId, machineId } = await seedEligibleParent(session, 'choice-team-inherit-preset');
+    await assignTeam(parentId, session.userId, 'duo@1');
+    const parentPresetId = await seedPreset(session, machineId, 'Parent work');
+    await setSelection(parentId, session.userId, parentPresetId);
+    const parentBefore = await selectionsFor(parentId);
+
+    const child = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-team-inherit-preset-key',
+      teamPresetId: 'solo',
+    });
+
+    expect(await teamAssignmentFor(child.chatroomId)).toMatchObject({
+      teamStructureId: 'solo@1',
+    });
+    const rows = await selectionsFor(child.chatroomId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      chatroomId: child.chatroomId,
+      userId: session.userId,
+      presetId: parentPresetId,
+      updatedAt: T0,
+    });
+    expect(await selectionsFor(parentId)).toEqual(parentBefore);
+  });
+
+  test('writes no selection for none even when the parent has one', async () => {
+    const session = await owner('choice-preset-none');
+    const { parentId, machineId } = await seedEligibleParent(session, 'choice-preset-none');
+    await assignTeam(parentId, session.userId, 'duo@1');
+    const parentPresetId = await seedPreset(session, machineId, 'Parent work');
+    await setSelection(parentId, session.userId, parentPresetId);
+    const parentBefore = await selectionsFor(parentId);
+
+    const child = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-preset-none-key',
+      agentModelPresetId: 'none',
+    });
+
+    expect(await selectionsFor(child.chatroomId)).toHaveLength(0);
+    expect(await selectionsFor(parentId)).toEqual(parentBefore);
+  });
+
+  test('rejects a preset that is missing, foreign, or out of scope without any write', async () => {
+    const session = await owner('choice-preset-invalid');
+    const other = await owner('choice-preset-invalid-other');
+    const { parentId, machineId } = await seedEligibleParent(session, 'choice-preset-invalid');
+    await assignTeam(parentId, session.userId, 'duo@1');
+
+    const deletedPresetId = await seedPreset(session, machineId, 'Deleted work');
+    await t.run((ctx) => ctx.db.delete('chatroom_agentModelPresets', deletedPresetId));
+    const foreignPresetId = await seedPreset(other, machineId, 'Foreign work');
+    const wrongKindPresetId = await seedPreset(session, machineId, 'Wrong kind', 'trio-v2');
+    const wrongMachinePresetId = await seedPreset(session, 'machine-elsewhere', 'Wrong machine');
+    const parentKindPresetId = await seedPreset(session, machineId, 'Parent-kind work', 'duo');
+    const cases: { choice: Id<'chatroom_agentModelPresets'>; teamPresetId?: string }[] = [
+      { choice: deletedPresetId },
+      { choice: foreignPresetId },
+      { choice: wrongKindPresetId },
+      { choice: wrongMachinePresetId },
+      { choice: parentKindPresetId, teamPresetId: 'solo' },
+    ];
+    const before = await rowCounts();
+
+    for (const [index, entry] of cases.entries()) {
+      await expect(
+        t.mutation(api.chatrooms.createEphemeralChatroom, {
+          sessionId: session.sessionId,
+          parentChatroomId: parentId,
+          idempotencyKey: `choice-preset-invalid-${index}`,
+          agentModelPresetId: entry.choice,
+          ...(entry.teamPresetId === undefined ? {} : { teamPresetId: entry.teamPresetId }),
+        })
+      ).rejects.toMatchObject({
+        data: { code: 'VALIDATION_ERROR', fields: ['agentModelPresetId'] },
+      });
+    }
+
+    expect(await rowCounts()).toEqual(before);
+  });
+
+  test('a later parent change does not reach a named-preset or no-preset child', async () => {
+    const session = await owner('choice-preset-snapshot');
+    const { parentId, machineId } = await seedEligibleParent(session, 'choice-preset-snapshot');
+    await assignTeam(parentId, session.userId, 'duo@1');
+    const parentPresetId = await seedPreset(session, machineId, 'Parent work');
+    const chosenPresetId = await seedPreset(session, machineId, 'Chosen work');
+    const replacementPresetId = await seedPreset(session, machineId, 'Replacement work');
+    await setSelection(parentId, session.userId, parentPresetId);
+
+    const namedChild = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-preset-snapshot-named',
+      agentModelPresetId: chosenPresetId,
+    });
+    at(1);
+    const noPresetChild = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-preset-snapshot-none',
+      agentModelPresetId: 'none',
+    });
+
+    await repointSelection(parentId, replacementPresetId);
+
+    const namedRows = await selectionsFor(namedChild.chatroomId);
+    expect(namedRows).toHaveLength(1);
+    expect(namedRows[0]).toMatchObject({ presetId: chosenPresetId, updatedAt: T0 });
+    expect(await selectionsFor(noPresetChild.chatroomId)).toHaveLength(0);
+    const parentRows = await selectionsFor(parentId);
+    expect(parentRows).toHaveLength(1);
+    expect(parentRows[0]).toMatchObject({ presetId: replacementPresetId });
+  });
+
+  test('a repeat create keeps the first choices and ignores differing or invalid ones', async () => {
+    const session = await owner('choice-repeat');
+    const { parentId, machineId } = await seedEligibleParent(session, 'choice-repeat');
+    const chosenPresetId = await seedPreset(session, machineId, 'Chosen work', 'duo');
+    const deletedPresetId = await seedPreset(session, machineId, 'Deleted work', 'duo');
+    await t.run((ctx) => ctx.db.delete('chatroom_agentModelPresets', deletedPresetId));
+
+    const first = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-repeat-key',
+      teamPresetId: 'duo',
+      agentModelPresetId: chosenPresetId,
+    });
+    const before = await rowCounts();
+
+    const repeatedValid = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-repeat-key',
+      teamPresetId: 'solo',
+      agentModelPresetId: 'none',
+    });
+    const repeatedInvalid = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-repeat-key',
+      teamPresetId: 'trio',
+      agentModelPresetId: deletedPresetId,
+    });
+
+    expect(repeatedValid).toEqual(first);
+    expect(repeatedInvalid).toEqual(first);
+    expect(await rowCounts()).toEqual(before);
+    const teamRows = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_activeTeamStructures')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', first.chatroomId))
+        .collect()
+    );
+    expect(teamRows).toHaveLength(1);
+    expect(teamRows[0]).toMatchObject({ teamStructureId: 'duo@1' });
+    const selectionRows = await selectionsFor(first.chatroomId);
+    expect(selectionRows).toHaveLength(1);
+    expect(selectionRows[0]).toMatchObject({ presetId: chosenPresetId, updatedAt: T0 });
+  });
+
+  test('a new idempotency key creates a second child with its own choices', async () => {
+    const session = await owner('choice-new-key');
+    const { parentId, machineId } = await seedEligibleParent(session, 'choice-new-key');
+    const duoPresetId = await seedPreset(session, machineId, 'Duo work', 'duo');
+    const soloPresetId = await seedPreset(session, machineId, 'Solo work', 'solo');
+
+    const first = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-new-key-1',
+      teamPresetId: 'duo',
+      agentModelPresetId: duoPresetId,
+    });
+    const second = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-new-key-2',
+      teamPresetId: 'solo',
+      agentModelPresetId: soloPresetId,
+    });
+
+    expect(second.chatroomId).not.toBe(first.chatroomId);
+    expect(await teamAssignmentFor(first.chatroomId)).toMatchObject({
+      teamStructureId: 'duo@1',
+    });
+    expect(await teamAssignmentFor(second.chatroomId)).toMatchObject({
+      teamStructureId: 'solo@1',
+    });
+    expect((await selectionsFor(first.chatroomId))[0]).toMatchObject({ presetId: duoPresetId });
+    expect((await selectionsFor(second.chatroomId))[0]).toMatchObject({ presetId: soloPresetId });
+  });
+
+  test('a retry keeps the child team assignment and selection row', async () => {
+    const session = await owner('choice-retry');
+    const { parentId, machineId } = await seedEligibleParent(session, 'choice-retry');
+    const presetId = await seedPreset(session, machineId, 'Chosen work', 'duo');
+    const child = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-retry-key',
+      teamPresetId: 'duo',
+      agentModelPresetId: presetId,
+    });
+    const assignmentBefore = await teamAssignmentFor(child.chatroomId);
+    const selectionsBefore = await selectionsFor(child.chatroomId);
+
+    const claimed = await claim(session);
+    expect(claimed?.requestId).toBe(child.startRequestId);
+    await t.mutation(api.ephemeralStarts.complete, {
+      sessionId: session.sessionId,
+      requestId: child.startRequestId,
+      status: 'failed',
+      errorCategory: 'workspace-missing',
+    });
+
+    at(100);
+    const retried = await t.mutation(api.chatrooms.retryEphemeralChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+
+    expect(retried.startRequestId).not.toBe(child.startRequestId);
+    expect(await teamAssignmentFor(child.chatroomId)).toEqual(assignmentBefore);
+    expect(await selectionsFor(child.chatroomId)).toEqual(selectionsBefore);
+  });
+
+  test('updateTeam on the child clears only the child selection and keeps the parent row', async () => {
+    const session = await owner('choice-child-switch');
+    const { parentId, machineId } = await seedEligibleParent(session, 'choice-child-switch');
+    await assignTeam(parentId, session.userId, 'duo@1');
+    const parentPresetId = await seedPreset(session, machineId, 'Parent work');
+    const childPresetId = await seedPreset(session, machineId, 'Child work');
+    await setSelection(parentId, session.userId, parentPresetId);
+    const parentBefore = await selectionsFor(parentId);
+    const child = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-child-switch-key',
+      teamPresetId: 'duo',
+      agentModelPresetId: childPresetId,
+    });
+    expect(await selectionsFor(child.chatroomId)).toHaveLength(1);
+
+    const switched = await t.mutation(api.chatrooms.updateTeam, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      teamStructureId: 'solo@1',
+    });
+
+    expect(switched.outcome).toBe('switched');
+    expect(await teamAssignmentFor(child.chatroomId)).toMatchObject({
+      teamStructureId: 'solo@1',
+    });
+    expect(await selectionsFor(child.chatroomId)).toEqual([]);
+    expect(await selectionsFor(parentId)).toEqual(parentBefore);
+  });
+});
+
+// ─── Ephemeral create preset options read ───────────────────────────────────
+
+describe('listEphemeralCreatePresetOptions', () => {
+  async function options(session: Owner, parentChatroomId: ChatroomId, teamPresetId?: string) {
+    return await t.query(api.agentModelPresets.listEphemeralCreatePresetOptions, {
+      sessionId: session.sessionId,
+      parentChatroomId,
+      ...(teamPresetId === undefined ? {} : { teamPresetId }),
+    });
+  }
+
+  test('returns the parent preset and the owner presets for the effective team kind and machine', async () => {
+    const session = await owner('options-inherit');
+    const other = await owner('options-inherit-other');
+    const { parentId, machineId } = await seedEligibleParent(session, 'options-inherit');
+    await assignTeam(parentId, session.userId, 'trio-v2@1');
+    const parentPresetId = await seedPreset(session, machineId, 'Trio work', 'trio-v2');
+    const duoPresetId = await seedPreset(session, machineId, 'Duo work', 'duo');
+    await seedPreset(session, 'machine-elsewhere', 'Other machine', 'trio-v2');
+    await seedPreset(session, machineId, 'Solo work', 'solo');
+    await seedPreset(other, machineId, 'Other owner', 'trio-v2');
+    await setSelection(parentId, session.userId, parentPresetId);
+
+    expect(await options(session, parentId)).toEqual({
+      available: true,
+      teamKind: 'trio-v2',
+      parentTeamKind: 'trio-v2',
+      inheritAvailable: true,
+      inheritedPreset: { presetId: parentPresetId, name: 'Trio work' },
+      presets: [{ presetId: parentPresetId, name: 'Trio work' }],
+    });
+    expect(await options(session, parentId, 'duo')).toEqual({
+      available: true,
+      teamKind: 'duo',
+      parentTeamKind: 'trio-v2',
+      inheritAvailable: false,
+      inheritedPreset: null,
+      presets: [{ presetId: duoPresetId, name: 'Duo work' }],
+    });
+    expect(await options(session, parentId, 'trio-v2')).toEqual({
+      available: true,
+      teamKind: 'trio-v2',
+      parentTeamKind: 'trio-v2',
+      inheritAvailable: true,
+      inheritedPreset: { presetId: parentPresetId, name: 'Trio work' },
+      presets: [{ presetId: parentPresetId, name: 'Trio work' }],
+    });
+  });
+
+  test('an unassigned parent reports the trio-v2 default team kind', async () => {
+    const session = await owner('options-unassigned');
+    const { parentId, machineId } = await seedEligibleParent(session, 'options-unassigned');
+    const presetId = await seedPreset(session, machineId, 'Trio work', 'trio-v2');
+
+    expect(await options(session, parentId)).toEqual({
+      available: true,
+      teamKind: 'trio-v2',
+      parentTeamKind: 'trio-v2',
+      inheritAvailable: true,
+      inheritedPreset: null,
+      presets: [{ presetId, name: 'Trio work' }],
+    });
+  });
+
+  test('a parent with a custom structure reports that structure id as the team kind', async () => {
+    const session = await owner('options-custom-team');
+    const { parentId, machineId } = await seedEligibleParent(session, 'options-custom-team');
+    await assignTeam(parentId, session.userId, 'acme-team');
+    const presetId = await seedPreset(session, machineId, 'Acme work', 'acme-team');
+
+    expect(await options(session, parentId)).toEqual({
+      available: true,
+      teamKind: 'acme-team',
+      parentTeamKind: 'acme-team',
+      inheritAvailable: true,
+      inheritedPreset: null,
+      presets: [{ presetId, name: 'Acme work' }],
+    });
+  });
+
+  test('an owned ephemeral child address resolves its main parent kind and machine', async () => {
+    const session = await owner('options-child');
+    const { parentId, machineId } = await seedEligibleParent(session, 'options-child');
+    await assignTeam(parentId, session.userId, 'duo@1');
+    const presetId = await seedPreset(session, machineId, 'Duo work', 'duo');
+    const child = await seedChild(session.userId, parentId, 'existing child');
+    await assignTeam(child, session.userId, 'solo@1');
+
+    expect(await options(session, child)).toEqual({
+      available: true,
+      teamKind: 'duo',
+      parentTeamKind: 'duo',
+      inheritAvailable: true,
+      inheritedPreset: null,
+      presets: [{ presetId, name: 'Duo work' }],
+    });
+  });
+
+  test('reports no inherited preset when the parent selection is out of scope', async () => {
+    const session = await owner('options-out-of-scope');
+    const { parentId, machineId } = await seedEligibleParent(session, 'options-out-of-scope');
+    await assignTeam(parentId, session.userId, 'trio-v2@1');
+    const wrongKindPresetId = await seedPreset(session, machineId, 'Duo work', 'duo');
+    await setSelection(parentId, session.userId, wrongKindPresetId);
+
+    expect(await options(session, parentId)).toEqual({
+      available: true,
+      teamKind: 'trio-v2',
+      parentTeamKind: 'trio-v2',
+      inheritAvailable: true,
+      inheritedPreset: null,
+      presets: [],
+    });
+  });
+
+  test('returns not-main for a missing, foreign, or orphan room', async () => {
+    const session = await owner('options-not-main');
+    const other = await owner('options-not-main-other');
+    const { parentId } = await seedEligibleParent(session, 'options-not-main');
+    const missingId = await seedRoom(session.userId, 'deleted options room', 'main');
+    await t.run((ctx) => ctx.db.delete('chatroom_rooms', missingId));
+    const foreignId = await seedRoom(other.userId, 'foreign options room', 'main');
+    const orphan = await seedChild(session.userId, parentId, 'orphan options child');
+    await t.run((ctx) => ctx.db.delete('chatroom_rooms', parentId));
+    const parentless = await t.run((ctx) =>
+      ctx.db.insert('chatroom_rooms', {
+        status: 'active',
+        ownerId: session.userId,
+        name: 'parentless options child',
+        type: 'ephemeral',
+      })
+    );
+
+    for (const roomId of [missingId, foreignId, orphan, parentless]) {
+      await expect(options(session, roomId)).resolves.toEqual({
+        available: false,
+        reason: 'not-main',
+      });
+    }
+  });
+
+  test('returns workspace-missing when the parent has no active primary workspace', async () => {
+    const session = await owner('options-no-workspace');
+    const parentId = await seedRoom(session.userId, 'no-workspace parent', 'main');
+    const removedParentId = await seedRoom(session.userId, 'removed-workspace parent', 'main');
+    const removedWorkspaceId = await seedWorkspace(removedParentId, 'machine-removed');
+    await t.run((ctx) =>
+      ctx.db.patch('chatroom_workspaces', removedWorkspaceId, { removedAt: T0 })
+    );
+
+    for (const roomId of [parentId, removedParentId]) {
+      await expect(options(session, roomId)).resolves.toEqual({
+        available: false,
+        reason: 'workspace-missing',
+      });
+    }
+  });
+
+  test('rejects a non-selectable team preset id', async () => {
+    const session = await owner('options-invalid-team');
+    const { parentId } = await seedEligibleParent(session, 'options-invalid-team');
+
+    await expect(options(session, parentId, 'trio')).rejects.toMatchObject({
+      data: { code: 'VALIDATION_ERROR', fields: ['teamPresetId'] },
+    });
   });
 });
 

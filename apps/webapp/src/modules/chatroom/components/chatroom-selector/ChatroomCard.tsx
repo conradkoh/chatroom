@@ -33,9 +33,13 @@ export interface ChatroomCardProps {
   chatroom: ChatroomWithStatus;
   onSelect: (chatroomId: string) => void;
   activeTab: TabType;
+  /** Favorites sets this: render the card on any tab. */
+  showInAnyTab?: boolean;
   onNewEphemeralChatroom: NewEphemeralChatroomHandler;
   /** Focus target outside the card for a successful mark-as-current. Only the Complete tab passes it. */
   focusListingFallback?: () => void;
+  /** Focus target after a successful favorite toggle that removes this card. */
+  focusAfterFavoriteToggle?: () => void;
 }
 
 /** Live activity and state for one chatroom. Both are undefined until the status arrives. */
@@ -50,8 +54,10 @@ export const ChatroomCard = memo(function ChatroomCard({
   chatroom,
   onSelect,
   activeTab,
+  showInAnyTab,
   onNewEphemeralChatroom,
   focusListingFallback,
+  focusAfterFavoriteToggle,
 }: ChatroomCardProps) {
   const [completeDialogOpen, setCompleteDialogOpen] = useState(false);
   const { opening, handleSelect } = useChatroomOpening(onSelect, chatroom._id);
@@ -75,11 +81,14 @@ export const ChatroomCard = memo(function ChatroomCard({
         await toggleFavorite({
           chatroomId: chatroom._id as Id<'chatroom_rooms'>,
         });
+        // A favorite moves between the Favorites section and its tab section on
+        // every toggle, so this card always unmounts.
+        focusAfterFavoriteToggle?.();
       } catch (error) {
         console.error('Failed to toggle favorite:', error);
       }
     },
-    [toggleFavorite, chatroom._id]
+    [toggleFavorite, chatroom._id, focusAfterFavoriteToggle]
   );
 
   const handleComplete = useCallback((e: React.MouseEvent) => {
@@ -87,7 +96,8 @@ export const ChatroomCard = memo(function ChatroomCard({
     setCompleteDialogOpen(true);
   }, []);
 
-  if (!isChatroomShownInTab(chatroom, state, activeTab)) {
+  // The Favorites section owns its membership, so its cards never hide by tab.
+  if (!showInAnyTab && !isChatroomShownInTab(chatroom, state, activeTab)) {
     return null;
   }
 

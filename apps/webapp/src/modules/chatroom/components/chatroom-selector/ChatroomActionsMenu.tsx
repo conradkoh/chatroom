@@ -10,7 +10,7 @@ import { useRef, useState } from 'react';
 
 import type { NewEphemeralChatroomHandler } from './chatroomSelectorModel';
 import type { MarkAsCurrentOutcome } from './useMarkAsCurrent';
-import { CHATROOM_MENU } from '../chatroomMenuCopy';
+import { CHATROOM_MENU, CHATROOM_MENU_COMPLETE_ICON_CLASS_NAME } from '../chatroomMenuCopy';
 import { NEW_EPHEMERAL_CHATROOM_LABEL } from '../ephemeral/ephemeralCopy';
 import { listingNewEphemeralEntryState } from '../ephemeral/newEphemeralEntry';
 
@@ -135,7 +135,7 @@ export function ChatroomActionsMenu({
         {entry.menuItemVisible && canComplete && <DropdownMenuSeparator />}
         {canComplete && (
           <DropdownMenuItem onClick={onComplete}>
-            <CheckCircle size={14} className="mr-2" />
+            <CheckCircle size={14} className={`mr-2 ${CHATROOM_MENU_COMPLETE_ICON_CLASS_NAME}`} />
             {CHATROOM_MENU.complete}
           </DropdownMenuItem>
         )}

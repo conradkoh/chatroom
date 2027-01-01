@@ -59,8 +59,23 @@ test.describe('chatroom header complete', { tag: [TAG_DOWNSTREAM] }, () => {
         const labels = await menuItemLabels(page);
         expect(labels.indexOf('Mark as Complete')).toBe(labels.indexOf('Settings') + 1);
         const completeItem = page.getByRole('menuitem', { name: 'Mark as Complete' });
-        await expect(completeItem).toHaveClass(/text-chatroom-status-error/);
+        const completeIcon = completeItem.locator('svg');
+        await expect(completeItem).not.toHaveClass(/text-chatroom-status-error/);
+        await expect(completeIcon).toHaveClass(/text-chatroom-status-error/);
+        await expect(completeIcon).toHaveClass(/lucide-circle-check-big/);
         await expect(completeItem).toBeEnabled();
+
+        // The label stays neutral and the icon stays red in the default and highlighted states.
+        const siblingItem = page.getByRole('menuitem', { name: 'Settings' });
+        const siblingColor = await siblingItem.evaluate((el) => getComputedStyle(el).color);
+        await expect(completeItem).toHaveCSS('color', siblingColor);
+        await expect(completeIcon).toHaveCSS('color', 'rgb(185, 28, 28)');
+        await completeItem.hover();
+        await waitForSettled(completeItem);
+        await expect(completeItem).toHaveAttribute('data-highlighted');
+        await expect(completeItem).toHaveCSS('background-color', 'rgb(229, 229, 229)');
+        await expect(completeItem).toHaveCSS('color', siblingColor);
+        await expect(completeIcon).toHaveCSS('color', 'rgb(185, 28, 28)');
 
         if (viewport.width === 360) {
           const menu = page.getByRole('menu');

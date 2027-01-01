@@ -19,7 +19,7 @@ import {
 import { memo, useRef, useState } from 'react';
 
 import { ChatroomFocusModeToggle } from './ChatroomFocusModeToggle';
-import { CHATROOM_MENU } from './chatroomMenuCopy';
+import { CHATROOM_MENU, CHATROOM_MENU_COMPLETE_ICON_CLASS_NAME } from './chatroomMenuCopy';
 import { EPHEMERAL_LISTING, NEW_EPHEMERAL_CHATROOM_LABEL } from './ephemeral/ephemeralCopy';
 import { LifecycleConfirmDialog, type LifecycleDialogVariant } from './LifecycleConfirmDialog';
 import { useChatroomTitleEditor } from './useChatroomTitleEditor';
@@ -213,9 +213,9 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onClick={() => setCompleteDialogOpen(true)}
-                className="flex items-center gap-2 cursor-pointer text-chatroom-status-error"
+                className="flex items-center gap-2 cursor-pointer"
               >
-                <CheckCircle size={14} />
+                <CheckCircle size={14} className={CHATROOM_MENU_COMPLETE_ICON_CLASS_NAME} />
                 {CHATROOM_MENU.complete}
               </DropdownMenuItem>
             </>
