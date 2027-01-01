@@ -270,7 +270,7 @@ describe('privacy mode and the open chatroom bottom bar', () => {
     fireEvent.click(screen.getByTitle('View workspace details'));
     expect(screen.getAllByText(BRANCH)).toHaveLength(2);
     expect(screen.getAllByText('host-a')).toHaveLength(2);
-    expect(screen.queryByTestId('mobile-checks-section')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('status-checks-section')).not.toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
   });
 });
