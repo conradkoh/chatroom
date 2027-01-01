@@ -179,6 +179,7 @@ describe('useRepositoryLedger', () => {
     expect(mocks.request).toHaveBeenCalledWith({ machineId: 'machine-1', rescan: false });
     expect(result.current.view).toEqual({
       kind: 'asking',
+      phase: 'asking',
       rescan: false,
       hasPreviousSnapshot: false,
     });
@@ -312,6 +313,7 @@ describe('useRepositoryLedger', () => {
 
     expect(result.current.view).toEqual({
       kind: 'asking',
+      phase: 'asking',
       rescan: true,
       hasPreviousSnapshot: true,
     });

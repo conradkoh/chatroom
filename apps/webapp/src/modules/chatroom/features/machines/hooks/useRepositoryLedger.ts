@@ -53,7 +53,13 @@ export type RescanIssue = { kind: 'timedOut' } | { kind: 'failed'; message: stri
 
 export type LedgerView =
   | { kind: 'idle'; reason?: 'expired'; canRequest: boolean; blockedBy?: 'offline' | 'no-roots' }
-  | { kind: 'asking'; rescan: boolean; hasPreviousSnapshot: boolean }
+  | {
+      kind: 'asking';
+      /** `starting`: the request mutation is in flight. `asking`: the request row is pending. */
+      phase: 'starting' | 'asking';
+      rescan: boolean;
+      hasPreviousSnapshot: boolean;
+    }
   | { kind: 'ready'; rescanIssue?: RescanIssue }
   | { kind: 'timedOut' }
   | { kind: 'failed'; message: string };
@@ -299,7 +305,12 @@ function idleView(input: DeriveViewInput): LedgerView {
  */
 function deriveView(input: DeriveViewInput): LedgerView {
   if (input.phase === 'starting' || input.phase === 'asking') {
-    return { kind: 'asking', rescan: input.rescan, hasPreviousSnapshot: input.snapshot !== null };
+    return {
+      kind: 'asking',
+      phase: input.phase,
+      rescan: input.rescan,
+      hasPreviousSnapshot: input.snapshot !== null,
+    };
   }
   return settledView(input) ?? idleView(input);
 }

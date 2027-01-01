@@ -85,9 +85,17 @@ function LedgerIdle({ view, onLoad }: { view: IdleView; onLoad: () => void }) {
   );
 }
 
-function LedgerAsking({ displayName, onCancel }: { displayName: string; onCancel: () => void }) {
+function LedgerAsking({
+  displayName,
+  phase,
+  onCancel,
+}: {
+  displayName: string;
+  phase: 'starting' | 'asking';
+  onCancel: () => void;
+}) {
   return (
-    <div data-testid="ledger-asking" className="mt-3 space-y-3">
+    <div data-testid="ledger-asking" data-phase={phase} className="mt-3 space-y-3">
       <div className="flex items-center gap-2 text-xs text-chatroom-text-primary">
         <Loader2 size={14} className="animate-spin text-chatroom-text-muted" aria-hidden />
         Asking daemon…
@@ -455,7 +463,7 @@ function LedgerBody({
     return <LedgerIdle view={view} onLoad={() => void ledger.request(false)} />;
   }
   if (view.kind === 'asking') {
-    return <LedgerAsking displayName={displayName} onCancel={ledger.cancel} />;
+    return <LedgerAsking displayName={displayName} phase={view.phase} onCancel={ledger.cancel} />;
   }
   return <LedgerRetry view={view} onRetry={() => void ledger.request(false)} />;
 }
