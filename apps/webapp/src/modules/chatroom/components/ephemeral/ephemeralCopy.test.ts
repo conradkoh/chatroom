@@ -5,8 +5,8 @@ import {
   CREATE_FAILED_COPY,
   createFailureMessage,
   ELIGIBILITY_REASON_LABELS,
-  EPHEMERAL_ARCHIVED_LABEL,
-  EPHEMERAL_ARCHIVE_CONFIRM,
+  EPHEMERAL_COMPLETED_LABEL,
+  EPHEMERAL_COMPLETE_CONFIRM,
   EPHEMERAL_BRANCH_LABELS,
   EPHEMERAL_CHILD_FALLBACK_NAME,
   EPHEMERAL_CHILD_FEEDBACK,
@@ -81,7 +81,7 @@ describe('ephemeralCopy', () => {
     expect(EPHEMERAL_STEP_LABELS['register-workspace']).toBe('Register the workspace');
   });
 
-  it('maps the five non-ready phases to their words and the archived state separately', () => {
+  it('maps the five non-ready phases to their words and the completed state separately', () => {
     expect(EPHEMERAL_STATE_LABELS).toEqual({
       preparing: 'Preparing',
       starting: 'Starting',
@@ -89,7 +89,7 @@ describe('ephemeralCopy', () => {
       deleting: 'Deleting',
       'delete-failed': 'Delete failed',
     });
-    expect(EPHEMERAL_ARCHIVED_LABEL).toBe('Completed');
+    expect(EPHEMERAL_COMPLETED_LABEL).toBe('Completed');
     expect(EPHEMERAL_STATE_LABELS).not.toHaveProperty('ready');
   });
 
@@ -128,18 +128,18 @@ describe('ephemeralCopy', () => {
     expect(lookupCleanupFailure(undefined)).toBe('The copied workspace was not removed.');
   });
 
-  it('pins the child archive confirmation with four facts', () => {
-    expect(EPHEMERAL_ARCHIVE_CONFIRM.title).toBe('Mark this ephemeral chatroom as complete?');
-    expect(EPHEMERAL_ARCHIVE_CONFIRM.facts).toEqual([
+  it('pins the child completion confirmation with four facts', () => {
+    expect(EPHEMERAL_COMPLETE_CONFIRM.title).toBe('Mark this ephemeral chatroom as complete?');
+    expect(EPHEMERAL_COMPLETE_CONFIRM.facts).toEqual([
       'Running agents and command runs stop. In-flight work is lost.',
       'Its copied workspace is removed.',
       'The chatroom leaves the list. Its history stays readable at its direct link.',
       'It is not moved to the Completed tab.',
     ]);
-    expect(EPHEMERAL_ARCHIVE_CONFIRM.cancelled).toBe('Cancel');
-    expect(EPHEMERAL_ARCHIVE_CONFIRM.confirm).toBe('Mark as Complete');
-    expect(EPHEMERAL_ARCHIVE_CONFIRM.busy).toBe('Marking as complete...');
-    expect(EPHEMERAL_ARCHIVE_CONFIRM.failed).toBe(
+    expect(EPHEMERAL_COMPLETE_CONFIRM.cancelled).toBe('Cancel');
+    expect(EPHEMERAL_COMPLETE_CONFIRM.confirm).toBe('Mark as Complete');
+    expect(EPHEMERAL_COMPLETE_CONFIRM.busy).toBe('Marking as complete...');
+    expect(EPHEMERAL_COMPLETE_CONFIRM.failed).toBe(
       'Could not mark this chatroom as complete. Try again.'
     );
   });

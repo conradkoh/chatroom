@@ -52,6 +52,7 @@ import type {
 } from './types/init-prompt';
 import type { SelectorContext, PromptSection } from './types/sections';
 import { composeSections } from './types/sections';
+import type { ChatroomType } from '../src/domain/entities/chatroom';
 import { isNativeHarness } from '../src/domain/entities/harness/types';
 
 // Guidelines and policies are exported for external use
@@ -105,6 +106,7 @@ export interface RolePromptContext {
   teamEntryPoint?: string | undefined;
   availableHandoffRoles: string[];
   convexUrl: string; // Required Convex URL for env var prefix generation
+  chatroomType?: ChatroomType | undefined;
   activatedSkills?: ActivatedSkillSnapshot[] | undefined;
 }
 
@@ -159,6 +161,7 @@ export function generateRolePrompt(ctx: RolePromptContext): string {
       chatroomId: ctx.chatroomId,
       role: ctx.role,
       cli,
+      chatroomType: ctx.chatroomType,
     })
   );
 
@@ -215,7 +218,7 @@ function buildInitPromptSections(
     getClassificationGuideSection(selectorCtx),
     getRoleGuidanceSection(selectorCtx),
     getHandoffOptionsSection({ availableHandoffRoles: handoffTargets }),
-    getCommandsReferenceSection({ chatroomId, role, cli }),
+    getCommandsReferenceSection({ chatroomId, role, cli, chatroomType: input.chatroomType }),
     getNextStepSection({ chatroomId, role, cli }),
   ];
 

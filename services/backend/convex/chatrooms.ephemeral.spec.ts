@@ -544,7 +544,7 @@ describe('chatroom type and listing', () => {
     ).toEqual([]);
   });
 
-  test('the owner-wide child read carries phase, archived, unread and missing parent', async () => {
+  test('the owner-wide child read carries phase, completed, unread and missing parent', async () => {
     const session = await owner('bulk-child-fields');
     const { parentId } = await seedEligibleParent(session, 'bulk-fields');
 
@@ -558,9 +558,9 @@ describe('chatroom type and listing', () => {
     });
     await completeReady(session, created.startRequestId);
 
-    const archivedId = await seedChild(session.userId, parentId, 'archived');
+    const completedId = await seedChild(session.userId, parentId, 'completed');
     const unreadId = await seedChild(session.userId, parentId, 'unread');
-    await t.run((ctx) => ctx.db.patch('chatroom_rooms', archivedId, { status: 'completed' }));
+    await t.run((ctx) => ctx.db.patch('chatroom_rooms', completedId, { status: 'completed' }));
     await t.mutation(api.chatrooms.markAsUnread, {
       sessionId: session.sessionId,
       chatroomId: unreadId,
@@ -570,7 +570,8 @@ describe('chatroom type and listing', () => {
       sessionId: session.sessionId,
     });
     expect(before.find((child) => child.chatroomId === created.chatroomId)?.phase).toBe('ready');
-    expect(before.find((child) => child.chatroomId === archivedId)?.archived).toBe(true);
+    expect(before.find((child) => child.chatroomId === completedId)?.completed).toBe(true);
+    expect(before.find((child) => child.chatroomId === completedId)?.archived).toBe(true);
     expect(before.find((child) => child.chatroomId === unreadId)?.hasUnread).toBe(true);
     expect(before.every((child) => child.missingParent === false)).toBe(true);
 
@@ -1627,10 +1628,10 @@ describe('retry after a committed copy', () => {
     expect(await setupFor(child.chatroomId)).toBeNull();
   });
 
-  test('an archive before the retried request is claimed still cleans the old copy host', async () => {
-    const session = await owner('retry-archive');
-    const seed = await seedEligibleParent(session, 'retry-archive');
-    const child = await failedAfterCopy(session, seed, 'key-retry-archive');
+  test('a completion before the retried request is claimed still cleans the old copy host', async () => {
+    const session = await owner('retry-complete');
+    const seed = await seedEligibleParent(session, 'retry-complete');
+    const child = await failedAfterCopy(session, seed, 'key-retry-complete');
 
     at(100);
     await t.mutation(api.chatrooms.retryEphemeralChatroom, {
@@ -1638,7 +1639,7 @@ describe('retry after a committed copy', () => {
       chatroomId: child.chatroomId,
     });
     await expect(
-      t.mutation(api.chatrooms.archive, {
+      t.mutation(api.chatrooms.complete, {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
       })
@@ -2279,16 +2280,16 @@ describe('createEphemeralChatroom preset selection inheritance', () => {
     expect(await selectionsFor(parentId)).toHaveLength(1);
   });
 
-  test('archiving the child removes its copied selection row and keeps the room', async () => {
-    const session = await owner('inherit-preset-archive');
-    const { parentId, machineId } = await seedEligibleParent(session, 'inherit-preset-archive');
+  test('completing the child removes its copied selection row and keeps the room', async () => {
+    const session = await owner('inherit-preset-complete');
+    const { parentId, machineId } = await seedEligibleParent(session, 'inherit-preset-complete');
     await assignTeam(parentId, session.userId, 'duo@1');
     const presetId = await seedPreset(session, machineId, 'Deep work');
     await setSelection(parentId, session.userId, presetId);
     const child = await createChild(session, parentId, 'preset-key');
     expect(await selectionsFor(child.chatroomId)).toHaveLength(1);
 
-    const result = await t.mutation(api.chatrooms.archive, {
+    const result = await t.mutation(api.chatrooms.complete, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
     });

@@ -84,6 +84,8 @@ export function childRow(chatroomId: string, parentChatroomId: string, name: str
     type: 'ephemeral' as const,
     name,
     phase: 'ready' as const,
+    completed: false,
+    /** @deprecated Use `completed`. */
     archived: false,
     hasUnread: false,
     sensitive: false,
@@ -142,12 +144,14 @@ export function seedOfflineParentWithOnlineChild(
   overrides: {
     activityStatus?: ChatroomActivityStatus;
     remoteAgentStatus?: ChatroomRemoteAgentStatus;
-    archived?: boolean;
+    completed?: boolean;
   } = {}
 ) {
+  const completed = overrides.completed ?? false;
   const child = {
     ...childRow(CHILD_ID, PARENT_ID, 'Child room'),
-    archived: overrides.archived ?? false,
+    completed,
+    archived: completed,
   };
   seedOfflineParentAndIdleRoom();
   listingState.ownedChildren = [child];
@@ -162,13 +166,13 @@ export function seedOfflineParentWithOnlineChild(
   );
 }
 
-/** Mark the child archived and push the update to every query subscriber. */
-function archiveChild(chatroomId: string) {
-  const archive = (child: ChildRow) =>
-    child.chatroomId === chatroomId ? { ...child, archived: true } : child;
-  listingState.ownedChildren = listingState.ownedChildren.map(archive);
+/** Mark the child completed and push the update to every query subscriber. */
+function completeChild(chatroomId: string) {
+  const complete = (child: ChildRow) =>
+    child.chatroomId === chatroomId ? { ...child, completed: true, archived: true } : child;
+  listingState.ownedChildren = listingState.ownedChildren.map(complete);
   for (const [parentId, children] of listingState.childrenByParent) {
-    listingState.childrenByParent.set(parentId, children.map(archive));
+    listingState.childrenByParent.set(parentId, children.map(complete));
   }
   store.emit();
 }
@@ -261,8 +265,8 @@ function useListingSessionQuery(
 }
 
 const LISTING_MUTATIONS: Record<string, (args: never) => Promise<unknown>> = {
-  'chatrooms:archive': (args: { chatroomId: string }) => {
-    archiveChild(args.chatroomId);
+  'chatrooms:complete': (args: { chatroomId: string }) => {
+    completeChild(args.chatroomId);
     return Promise.resolve({ success: true, disabledPromptCount: 0 });
   },
   'chatrooms:setSensitive': (args: { chatroomId: string; sensitive: boolean }) =>
@@ -304,11 +308,11 @@ export const apiMock = {
     markAsRead: { name: 'chatrooms:markAsRead' },
     markAsUnread: { name: 'chatrooms:markAsUnread' },
     setSensitive: { name: 'chatrooms:setSensitive' },
-    archive: { name: 'chatrooms:archive' },
+    complete: { name: 'chatrooms:complete' },
     getLifecycleImpacts: { name: 'chatrooms:getLifecycleImpacts' },
     retryEphemeralChatroom: { name: 'chatrooms:retryEphemeralChatroom' },
     deleteEphemeralChatroom: { name: 'chatrooms:deleteEphemeralChatroom' },
-    retryEphemeralArchiveCleanup: { name: 'chatrooms:retryEphemeralArchiveCleanup' },
+    retryEphemeralCompletionCleanup: { name: 'chatrooms:retryEphemeralCompletionCleanup' },
     createEphemeralChatroom: { name: 'chatrooms:createEphemeralChatroom' },
     getEphemeralEligibility: { name: 'chatrooms:getEphemeralEligibility' },
   },

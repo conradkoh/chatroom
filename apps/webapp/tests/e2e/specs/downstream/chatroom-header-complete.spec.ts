@@ -6,9 +6,9 @@ import { createChatroom, openChatroom } from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM } from '../../support/tags';
 
 /**
- * Archive from the chatroom header dropdown menu. The main-room dialog reads
- * lifecycle impacts, keeps Cancel/Escape side-effect free, completes archive,
- * returns focus to the header trigger, and drops the menu item once archived.
+ * Complete from the chatroom header dropdown menu. The main-room dialog reads
+ * lifecycle impacts, keeps Cancel/Escape side-effect free, completes complete,
+ * returns focus to the header trigger, and drops the menu item once completed.
  * One ephemeral-child run proves the child variant title and skips impacts.
  */
 
@@ -42,10 +42,12 @@ async function waitForSettled(locator: Locator): Promise<void> {
   });
 }
 
-test.describe('chatroom header archive', { tag: [TAG_DOWNSTREAM] }, () => {
+test.describe('chatroom header complete', { tag: [TAG_DOWNSTREAM] }, () => {
   test.describe.configure({ timeout: 120_000 });
 
-  test('cancels and confirms archive from the header menu', async ({ authenticatedPage: page }) => {
+  test('cancels and confirms complete from the header menu', async ({
+    authenticatedPage: page,
+  }) => {
     for (const viewport of VIEWPORTS) {
       await test.step(viewport.name, async () => {
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -56,24 +58,24 @@ test.describe('chatroom header archive', { tag: [TAG_DOWNSTREAM] }, () => {
         await openHeaderMenu(page);
         const labels = await menuItemLabels(page);
         expect(labels.indexOf('Mark as Complete')).toBe(labels.indexOf('Settings') + 1);
-        const archiveItem = page.getByRole('menuitem', { name: 'Mark as Complete' });
-        const archiveIcon = archiveItem.locator('svg');
-        await expect(archiveItem).not.toHaveClass(/text-chatroom-status-error/);
-        await expect(archiveIcon).toHaveClass(/text-chatroom-status-error/);
-        await expect(archiveIcon).toHaveClass(/lucide-circle-check-big/);
-        await expect(archiveItem).toBeEnabled();
+        const completeItem = page.getByRole('menuitem', { name: 'Mark as Complete' });
+        const completeIcon = completeItem.locator('svg');
+        await expect(completeItem).not.toHaveClass(/text-chatroom-status-error/);
+        await expect(completeIcon).toHaveClass(/text-chatroom-status-error/);
+        await expect(completeIcon).toHaveClass(/lucide-circle-check-big/);
+        await expect(completeItem).toBeEnabled();
 
         // The label stays neutral and the icon stays red in the default and highlighted states.
         const siblingItem = page.getByRole('menuitem', { name: 'Settings' });
         const siblingColor = await siblingItem.evaluate((el) => getComputedStyle(el).color);
-        await expect(archiveItem).toHaveCSS('color', siblingColor);
-        await expect(archiveIcon).toHaveCSS('color', 'rgb(185, 28, 28)');
-        await archiveItem.hover();
-        await waitForSettled(archiveItem);
-        await expect(archiveItem).toHaveAttribute('data-highlighted');
-        await expect(archiveItem).toHaveCSS('background-color', 'rgb(229, 229, 229)');
-        await expect(archiveItem).toHaveCSS('color', siblingColor);
-        await expect(archiveIcon).toHaveCSS('color', 'rgb(185, 28, 28)');
+        await expect(completeItem).toHaveCSS('color', siblingColor);
+        await expect(completeIcon).toHaveCSS('color', 'rgb(185, 28, 28)');
+        await completeItem.hover();
+        await waitForSettled(completeItem);
+        await expect(completeItem).toHaveAttribute('data-highlighted');
+        await expect(completeItem).toHaveCSS('background-color', 'rgb(229, 229, 229)');
+        await expect(completeItem).toHaveCSS('color', siblingColor);
+        await expect(completeIcon).toHaveCSS('color', 'rgb(185, 28, 28)');
 
         if (viewport.width === 360) {
           const menu = page.getByRole('menu');
@@ -88,7 +90,7 @@ test.describe('chatroom header archive', { tag: [TAG_DOWNSTREAM] }, () => {
         }
 
         // Cancel closes without archiving and returns focus to the header trigger.
-        await archiveItem.click();
+        await completeItem.click();
         const dialog = page.getByRole('alertdialog');
         await expect(dialog).toBeVisible();
         await expect(dialog.getByText('Mark this chat as complete?')).toBeVisible();
@@ -102,17 +104,17 @@ test.describe('chatroom header archive', { tag: [TAG_DOWNSTREAM] }, () => {
           expect(dialogBox!.y).toBeGreaterThanOrEqual(0);
           expect(dialogBox!.y + dialogBox!.height).toBeLessThanOrEqual(640);
 
-          const archiveBox = await dialog
+          const completeBox = await dialog
             .getByRole('button', { name: 'Mark as Complete', exact: true })
             .boundingBox();
           const cancelBox = await dialog.getByRole('button', { name: 'Cancel' }).boundingBox();
-          expect(archiveBox).not.toBeNull();
+          expect(completeBox).not.toBeNull();
           expect(cancelBox).not.toBeNull();
-          expect(archiveBox!.y + archiveBox!.height).toBeLessThanOrEqual(cancelBox!.y);
+          expect(completeBox!.y + completeBox!.height).toBeLessThanOrEqual(cancelBox!.y);
           // The 320px dialog has a 2px border and p-6 (24px) per side: 320 - 4 - 48 = 268px.
-          expect(Math.round(archiveBox!.width)).toBe(268);
+          expect(Math.round(completeBox!.width)).toBe(268);
           expect(Math.round(cancelBox!.width)).toBe(268);
-          expect(Math.round(archiveBox!.height)).toBe(36);
+          expect(Math.round(completeBox!.height)).toBe(36);
           expect(Math.round(cancelBox!.height)).toBe(36);
         }
 
@@ -121,40 +123,43 @@ test.describe('chatroom header archive', { tag: [TAG_DOWNSTREAM] }, () => {
         await expect(trigger).toBeFocused();
         await expect(page.getByLabel('Completed')).toHaveCount(0);
 
-        // Confirm archives, closes, restores focus, and drops the menu item.
+        // Confirm completes, closes, restores focus, and drops the menu item.
         await openHeaderMenu(page);
         await page.getByRole('menuitem', { name: 'Mark as Complete' }).click();
         await expect(dialog).toBeVisible();
-        const archiveButton = dialog.getByRole('button', { name: 'Mark as Complete', exact: true });
-        await expect(archiveButton).toBeEnabled();
+        const completeButton = dialog.getByRole('button', {
+          name: 'Mark as Complete',
+          exact: true,
+        });
+        await expect(completeButton).toBeEnabled();
 
         if (viewport.width === 1440) {
           await waitForSettled(dialog);
           const dialogBox = await dialog.boundingBox();
-          const archiveBox = await archiveButton.boundingBox();
+          const completeBox = await completeButton.boundingBox();
           const cancelBox = await dialog.getByRole('button', { name: 'Cancel' }).boundingBox();
           expect(dialogBox).not.toBeNull();
-          expect(archiveBox).not.toBeNull();
+          expect(completeBox).not.toBeNull();
           expect(cancelBox).not.toBeNull();
           expect(Math.round(dialogBox!.width)).toBe(512);
-          expect(Math.abs(archiveBox!.y - cancelBox!.y)).toBeLessThanOrEqual(1);
-          expect(archiveBox!.width).toBeGreaterThanOrEqual(120);
-          expect(archiveBox!.x).toBeGreaterThanOrEqual(cancelBox!.x + cancelBox!.width);
+          expect(Math.abs(completeBox!.y - cancelBox!.y)).toBeLessThanOrEqual(1);
+          expect(completeBox!.width).toBeGreaterThanOrEqual(120);
+          expect(completeBox!.x).toBeGreaterThanOrEqual(cancelBox!.x + cancelBox!.width);
           // The footer row is right-aligned (sm:justify-end): the confirm button's
           // right edge sits 26px from the dialog's right edge (24px padding + 2px border).
           expect(
-            Math.abs(dialogBox!.x + dialogBox!.width - (archiveBox!.x + archiveBox!.width) - 26)
+            Math.abs(dialogBox!.x + dialogBox!.width - (completeBox!.x + completeBox!.width) - 26)
           ).toBeLessThanOrEqual(2);
         }
 
-        await archiveButton.click();
+        await completeButton.click();
         await expect(dialog).toHaveCount(0, { timeout: 15_000 });
         await expect(trigger).toBeFocused();
 
-        const archivedDot = page.getByLabel('Completed');
-        await expect(archivedDot).toBeVisible({ timeout: 15_000 });
-        await expect(archivedDot).toHaveClass(/bg-chatroom-text-muted/);
-        await expect(archivedDot).toHaveClass(/opacity-40/);
+        const completedDot = page.getByLabel('Completed');
+        await expect(completedDot).toBeVisible({ timeout: 15_000 });
+        await expect(completedDot).toHaveClass(/bg-chatroom-text-muted/);
+        await expect(completedDot).toHaveClass(/opacity-40/);
 
         await openHeaderMenu(page);
         const reopenedLabels = await menuItemLabels(page);
@@ -174,7 +179,7 @@ test.describe('chatroom header archive', { tag: [TAG_DOWNSTREAM] }, () => {
   });
 });
 
-test.describe('chatroom header archive (ephemeral child)', { tag: [TAG_DOWNSTREAM] }, () => {
+test.describe('chatroom header complete (ephemeral child)', { tag: [TAG_DOWNSTREAM] }, () => {
   test.use({ viewport: { width: 1440, height: 900 } });
   test.describe.configure({ timeout: 120_000 });
 
@@ -186,7 +191,7 @@ test.describe('chatroom header archive (ephemeral child)', { tag: [TAG_DOWNSTREA
       sessionId: room.sessionId,
       parentChatroomId: room.chatroomId,
       eligibility: 'eligible',
-      children: [{ phase: 'ready', name: 'Header archive child' }],
+      children: [{ phase: 'ready', name: 'Header complete child' }],
     });
     const childId = childChatroomIds[0]!;
 

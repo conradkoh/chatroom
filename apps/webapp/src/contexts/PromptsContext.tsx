@@ -13,6 +13,7 @@
  */
 
 import { generateAgentPrompt } from '@workspace/backend/prompts/base/webapp';
+import type { ChatroomType } from '@workspace/backend/src/domain/entities/chatroom';
 import type { ReactNode } from 'react';
 import React, { createContext, useContext, useMemo } from 'react';
 
@@ -39,6 +40,7 @@ interface PromptsProviderProps {
   teamName: string;
   teamRoles: string[];
   teamEntryPoint?: string;
+  chatroomType?: ChatroomType | undefined;
 }
 
 export function PromptsProvider({
@@ -48,6 +50,7 @@ export function PromptsProvider({
   teamName,
   teamRoles,
   teamEntryPoint,
+  chatroomType,
 }: PromptsProviderProps) {
   const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
 
@@ -65,11 +68,12 @@ export function PromptsProvider({
           teamRoles,
           teamEntryPoint,
           convexUrl,
+          chatroomType,
         })
       );
     }
     return map;
-  }, [chatroomId, teamId, teamName, teamRoles, teamEntryPoint, convexUrl]);
+  }, [chatroomId, teamId, teamName, teamRoles, teamEntryPoint, convexUrl, chatroomType]);
 
   const contextValue = useMemo<PromptsContextValue>(
     () => ({

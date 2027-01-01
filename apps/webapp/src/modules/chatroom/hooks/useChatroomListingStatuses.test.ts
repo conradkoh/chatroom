@@ -73,13 +73,14 @@ function makeChatroom(id: string): ChatroomWithStatus {
   };
 }
 
-function makeChild(chatroomId: string, parentChatroomId: string, archived = false) {
+function makeChild(chatroomId: string, parentChatroomId: string, completed = false) {
   return {
     chatroomId: chatroomId as ListedEphemeralChild['chatroomId'],
     parentChatroomId: parentChatroomId as ListedEphemeralChild['parentChatroomId'],
     type: 'ephemeral',
     phase: 'ready',
-    archived,
+    completed,
+    archived: completed,
     hasUnread: false,
     sensitive: false,
     effectiveSensitive: false,
@@ -141,7 +142,7 @@ describe('useChatroomListingStatuses', () => {
     expect(result.current.statuses).toBe(firstStatuses);
   });
 
-  it('keeps the main statuses stable when a child is archived', () => {
+  it('keeps the main statuses stable when a child is completed', () => {
     const { result, rerender } = renderHook(() => useChatroomListingStatuses());
     const firstStatuses = result.current.statuses;
     expect([...result.current.activeEphemeralParentIds]).toEqual([PARENT_ID]);

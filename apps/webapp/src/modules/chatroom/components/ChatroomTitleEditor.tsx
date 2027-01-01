@@ -19,7 +19,7 @@ import {
 import { memo, useRef, useState } from 'react';
 
 import { ChatroomFocusModeToggle } from './ChatroomFocusModeToggle';
-import { CHATROOM_MENU, CHATROOM_MENU_ARCHIVE_ICON_CLASS_NAME } from './chatroomMenuCopy';
+import { CHATROOM_MENU, CHATROOM_MENU_COMPLETE_ICON_CLASS_NAME } from './chatroomMenuCopy';
 import { EPHEMERAL_LISTING, NEW_EPHEMERAL_CHATROOM_LABEL } from './ephemeral/ephemeralCopy';
 import { LifecycleConfirmDialog, type LifecycleDialogVariant } from './LifecycleConfirmDialog';
 import { useChatroomTitleEditor } from './useChatroomTitleEditor';
@@ -76,9 +76,9 @@ export interface ChatroomTitleEditorProps {
   /** The one muted eligibility reason line under the item. */
   newEphemeralReason?: string;
   /** False when the chatroom is completed. The menu then omits Mark as Complete. */
-  canArchive: boolean;
-  /** Archive confirmation copy. Defaults to the main-room copy. */
-  archiveVariant?: LifecycleDialogVariant;
+  canComplete: boolean;
+  /** Completion confirmation copy. Defaults to the main-room copy. */
+  completeVariant?: LifecycleDialogVariant;
 }
 
 // fallow-ignore-next-line complexity
@@ -98,8 +98,8 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
   onNewEphemeralChatroom,
   newEphemeralDisabled = false,
   newEphemeralReason,
-  canArchive,
-  archiveVariant = 'chatroom',
+  canComplete,
+  completeVariant = 'chatroom',
 }: ChatroomTitleEditorProps) {
   const {
     isEditing,
@@ -110,7 +110,7 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
     handleCancel,
     handleSave,
   } = useChatroomTitleEditor(displayName, chatroomId);
-  const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
+  const [completeDialogOpen, setCompleteDialogOpen] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
 
   if (isEditing) {
@@ -208,15 +208,15 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
             </DropdownMenuItem>
           )}
 
-          {canArchive && (
+          {canComplete && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem
-                onClick={() => setArchiveDialogOpen(true)}
+                onClick={() => setCompleteDialogOpen(true)}
                 className="flex items-center gap-2 cursor-pointer"
               >
-                <CheckCircle size={14} className={CHATROOM_MENU_ARCHIVE_ICON_CLASS_NAME} />
-                {CHATROOM_MENU.archive}
+                <CheckCircle size={14} className={CHATROOM_MENU_COMPLETE_ICON_CLASS_NAME} />
+                {CHATROOM_MENU.complete}
               </DropdownMenuItem>
             </>
           )}
@@ -317,12 +317,12 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
         />
       )}
       <LifecycleConfirmDialog
-        open={archiveDialogOpen}
-        onOpenChange={setArchiveDialogOpen}
+        open={completeDialogOpen}
+        onOpenChange={setCompleteDialogOpen}
         // The route id is a string; the dialog needs the Convex chatroom row id type.
         chatroomId={chatroomId as Id<'chatroom_rooms'>}
-        action="archive"
-        variant={archiveVariant}
+        action="complete"
+        variant={completeVariant}
         finalFocus={menuTriggerRef}
       />
     </div>

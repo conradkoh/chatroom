@@ -100,20 +100,20 @@ test.describe('ephemeral chatroom /app listing', { tag: [TAG_DOWNSTREAM] }, () =
               '[data-testid="ephemeral-child-row"][data-phase="ready"]'
             );
             await readyRow.getByRole('button', { name: 'Chatroom actions' }).click();
-            const archiveItem = page.getByRole('menuitem', { name: 'Mark as Complete' });
-            await expect(archiveItem).not.toHaveClass(/text-chatroom-status-error/);
-            const archiveIcon = archiveItem.locator('svg');
-            await expect(archiveIcon).toHaveClass(/text-chatroom-status-error/);
-            await expect(archiveIcon).toHaveCSS(
+            const completeItem = page.getByRole('menuitem', { name: 'Mark as Complete' });
+            await expect(completeItem).not.toHaveClass(/text-chatroom-status-error/);
+            const completeIcon = completeItem.locator('svg');
+            await expect(completeIcon).toHaveClass(/text-chatroom-status-error/);
+            await expect(completeIcon).toHaveCSS(
               'color',
               theme === 'light' ? 'rgb(185, 28, 28)' : 'rgb(248, 113, 113)'
             );
-            await expect(archiveItem).toHaveCSS(
+            await expect(completeItem).toHaveCSS(
               'color',
               theme === 'light' ? 'rgb(23, 23, 23)' : 'rgb(250, 250, 250)'
             );
             const siblingItem = page.getByRole('menuitem', { name: 'Mark as Sensitive' });
-            expect(await archiveItem.evaluate((el) => getComputedStyle(el).color)).toBe(
+            expect(await completeItem.evaluate((el) => getComputedStyle(el).color)).toBe(
               await siblingItem.evaluate((el) => getComputedStyle(el).color)
             );
             await page.keyboard.press('Escape');

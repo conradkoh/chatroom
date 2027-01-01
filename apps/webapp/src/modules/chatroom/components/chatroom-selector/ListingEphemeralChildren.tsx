@@ -36,7 +36,7 @@ export interface ListingEphemeralChildrenProps {
   parentChatroomId: string;
   /** Same navigation callback the parent card uses. */
   onOpen: (chatroomId: Id<'chatroom_rooms'>) => void;
-  /** The parent card element. Focus returns here after a confirmed child archive. */
+  /** The parent card element. Focus returns here after a confirmed child completion. */
   finalFocus?: RefObject<HTMLElement | null> | undefined;
   surface: ListingEphemeralSurface;
 }

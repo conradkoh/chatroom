@@ -370,7 +370,7 @@ describe('getForChatroom', () => {
     expect(await progressRead(sessionId, noSetupChatroomId)).toBeNull();
   });
 
-  test('returns the derived phase and current steps for preparing, starting, ready, and archived children', async () => {
+  test('returns the derived phase and current steps for preparing, starting, ready, and completed children', async () => {
     const { sessionId, userId, hostSessionId } = await owner('progress-phases');
     const { chatroomId, requestId } = await seedProgressChild(sessionId, userId, 'key-1');
     const read = () => progressRead(sessionId, chatroomId);
@@ -378,6 +378,7 @@ describe('getForChatroom', () => {
     // Queued: three pending steps.
     expect(await read()).toEqual({
       phase: 'preparing',
+      completed: false,
       archived: false,
       steps: PENDING_STEPS,
     });
@@ -385,7 +386,7 @@ describe('getForChatroom', () => {
     // A claimed host with the copy fact reads starting and exposes the claim step.
     await claim(hostSessionId);
     const claimed = await read();
-    expect(claimed).toMatchObject({ phase: 'starting', archived: false });
+    expect(claimed).toMatchObject({ phase: 'starting', completed: false, archived: false });
     expect(claimed?.steps.map((step) => [step.id, step.state])).toEqual([
       ['claim-host', 'succeeded'],
       ['copy-workspace', 'pending'],
@@ -410,16 +411,16 @@ describe('getForChatroom', () => {
       status: 'ready',
     });
     const ready = await read();
-    expect(ready).toMatchObject({ phase: 'ready', archived: false });
+    expect(ready).toMatchObject({ phase: 'ready', completed: false, archived: false });
     expect(ready?.steps.map((step) => [step.id, step.state])).toEqual([
       ['claim-host', 'succeeded'],
       ['copy-workspace', 'succeeded'],
       ['register-workspace', 'succeeded'],
     ]);
 
-    // Archiving flips the archived flag and keeps the derived phase.
+    // Completion flips the completed flag and keeps the derived phase.
     await t.run((ctx) => ctx.db.patch('chatroom_rooms', chatroomId, { status: 'completed' }));
-    expect(await read()).toMatchObject({ phase: 'ready', archived: true });
+    expect(await read()).toMatchObject({ phase: 'ready', completed: true, archived: true });
   });
 
   test('defaults steps to the initial three pending steps when the current request is absent', async () => {
@@ -436,6 +437,7 @@ describe('getForChatroom', () => {
     );
     expect(await progressRead(sessionId, noRequest.chatroomId)).toEqual({
       phase: 'preparing',
+      completed: false,
       archived: false,
       steps: PENDING_STEPS,
     });
@@ -451,6 +453,7 @@ describe('getForChatroom', () => {
     );
     expect(await progressRead(sessionId, foreign.chatroomId)).toEqual({
       phase: 'preparing',
+      completed: false,
       archived: false,
       steps: PENDING_STEPS,
     });
@@ -463,6 +466,7 @@ describe('getForChatroom', () => {
     });
     expect(await progressRead(sessionId, gone.chatroomId)).toEqual({
       phase: 'preparing',
+      completed: false,
       archived: false,
       steps: PENDING_STEPS,
     });
@@ -482,6 +486,7 @@ describe('getForChatroom', () => {
     );
     expect(await progressRead(sessionId, active.chatroomId)).toEqual({
       phase: 'failed',
+      completed: false,
       archived: false,
       steps: PENDING_STEPS,
       errorCategory: 'host-lost',
@@ -502,6 +507,7 @@ describe('getForChatroom', () => {
     );
     expect(await progressRead(sessionId, retired.chatroomId)).toEqual({
       phase: 'failed',
+      completed: false,
       archived: false,
       steps: PENDING_STEPS,
     });
@@ -516,6 +522,7 @@ describe('getForChatroom', () => {
     );
     expect(await progressRead(sessionId, messageOnly.chatroomId)).toEqual({
       phase: 'failed',
+      completed: false,
       archived: false,
       steps: PENDING_STEPS,
     });
@@ -530,6 +537,7 @@ describe('getForChatroom', () => {
     );
     expect(await progressRead(sessionId, warned.chatroomId)).toMatchObject({
       phase: 'preparing',
+      completed: false,
       archived: false,
       credentialWarning: 'git-missing',
     });
@@ -540,6 +548,7 @@ describe('getForChatroom', () => {
     );
     expect(await progressRead(sessionId, deleting.chatroomId)).toMatchObject({
       phase: 'deleting',
+      completed: false,
       archived: false,
     });
 
@@ -549,6 +558,7 @@ describe('getForChatroom', () => {
     );
     expect(await progressRead(sessionId, deleteFailed.chatroomId)).toMatchObject({
       phase: 'delete-failed',
+      completed: false,
       archived: false,
     });
   });

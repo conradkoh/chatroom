@@ -55,7 +55,7 @@ interface ChatroomTableRowProps {
   status: ChatroomStatus | undefined;
   onSelect: (chatroomId: string) => void;
   onToggleFavorite: (e: React.MouseEvent, chatroomId: string) => void;
-  onArchive: (e: React.MouseEvent, chatroomId: string) => void;
+  onComplete: (e: React.MouseEvent, chatroomId: string) => void;
   onNewEphemeralChatroom: NewEphemeralChatroomHandler;
   /** Focus target outside the row for a successful mark-as-current. Only the Complete tab passes it. */
   focusListingFallback?: () => void;
@@ -69,7 +69,7 @@ function ChatroomTableRow({
   status,
   onSelect,
   onToggleFavorite,
-  onArchive,
+  onComplete,
   onNewEphemeralChatroom,
   focusListingFallback,
   rowRef,
@@ -141,12 +141,12 @@ function ChatroomTableRow({
         <StopClickPropagation className="flex items-center justify-center">
           <ChatroomActionsMenu
             chatroomId={chatroom._id}
-            canArchive={!completed}
+            canComplete={!completed}
             canMarkAsCurrent={completed}
             markAsCurrentPending={markAsCurrentPending}
             allowNewEphemeral={!completed}
             triggerHoverClassName="hover:bg-chatroom-bg-tertiary"
-            onArchive={(e) => onArchive(e, chatroom._id)}
+            onComplete={(e) => onComplete(e, chatroom._id)}
             onMarkAsCurrent={markAsCurrent}
             onNewEphemeralChatroom={onNewEphemeralChatroom}
             focusListingFallback={focusListingFallback}
@@ -208,8 +208,8 @@ export const ChatroomTable = memo(function ChatroomTable({
   focusListingFallback,
   focusAfterFavoriteToggle,
 }: ChatroomTableProps) {
-  const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
-  const [pendingArchiveChatroomId, setPendingArchiveChatroomId] = useState<string | null>(null);
+  const [completeDialogOpen, setCompleteDialogOpen] = useState(false);
+  const [pendingCompleteChatroomId, setPendingCompleteChatroomId] = useState<string | null>(null);
   const toggleFavorite = useSessionMutation(api.chatrooms.toggleFavorite);
   const rowRefs = useRef(new Map<string, RefObject<HTMLDivElement | null>>());
 
@@ -229,10 +229,10 @@ export const ChatroomTable = memo(function ChatroomTable({
     [toggleFavorite, focusAfterFavoriteToggle]
   );
 
-  const handleArchive = useCallback((e: React.MouseEvent, chatroomId: string) => {
+  const handleComplete = useCallback((e: React.MouseEvent, chatroomId: string) => {
     e.stopPropagation();
-    setPendingArchiveChatroomId(chatroomId);
-    setArchiveDialogOpen(true);
+    setPendingCompleteChatroomId(chatroomId);
+    setCompleteDialogOpen(true);
   }, []);
 
   // Filter chatrooms based on active tab
@@ -272,7 +272,7 @@ export const ChatroomTable = memo(function ChatroomTable({
               status={statuses.get(chatroom._id)}
               onSelect={onSelect}
               onToggleFavorite={handleToggleFavorite}
-              onArchive={handleArchive}
+              onComplete={handleComplete}
               onNewEphemeralChatroom={onNewEphemeralChatroom}
               focusListingFallback={focusListingFallback}
               rowRef={rowFocusRef}
@@ -282,13 +282,13 @@ export const ChatroomTable = memo(function ChatroomTable({
       </div>
 
       <LifecycleConfirmDialog
-        open={archiveDialogOpen}
+        open={completeDialogOpen}
         onOpenChange={(open) => {
-          setArchiveDialogOpen(open);
-          if (!open) setPendingArchiveChatroomId(null);
+          setCompleteDialogOpen(open);
+          if (!open) setPendingCompleteChatroomId(null);
         }}
-        chatroomId={(pendingArchiveChatroomId ?? chatrooms[0]?._id) as Id<'chatroom_rooms'>}
-        action="archive"
+        chatroomId={(pendingCompleteChatroomId ?? chatrooms[0]?._id) as Id<'chatroom_rooms'>}
+        action="complete"
       />
     </>
   );

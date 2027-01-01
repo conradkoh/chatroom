@@ -1063,6 +1063,17 @@ export function registerAgentCommands(parent: Command, deps: AgentCommandDeps): 
     );
 
   registerChatroomRoleCommand(parent, {
+    name: 'complete',
+    description:
+      'Mark this ephemeral chatroom as complete (stops its agents and cleans up its workspace)',
+    prepare,
+    run: async (chatroomId, { role }) => {
+      const { completeChatroom } = await import('../complete/index.js');
+      await completeChatroom(chatroomId, { role });
+    },
+  });
+
+  registerChatroomRoleCommand(parent, {
     name: 'get-system-prompt',
     description: 'Fetch the system prompt for your role in a chatroom',
     prepare,

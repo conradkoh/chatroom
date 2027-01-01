@@ -9,7 +9,10 @@ import { useSessionQuery } from 'convex-helpers/react/sessions';
 export type EphemeralSetupHeaderPhase = 'preparing' | 'starting' | 'failed';
 
 /** The one header data shape, derived from the chatroom-scoped read validator. */
-export type EphemeralSetupHeaderRead = Omit<EphemeralSetupProgress, 'archived' | 'phase'> & {
+export type EphemeralSetupHeaderRead = Omit<
+  EphemeralSetupProgress,
+  'archived' | 'completed' | 'phase'
+> & {
   phase: EphemeralSetupHeaderPhase;
 };
 
@@ -22,7 +25,7 @@ function isHeaderPhase(phase: EphemeralSetupProgress['phase']): phase is Ephemer
 
 /** Null when the header hides this read; otherwise the header's one data shape. */
 function toHeaderRead(read: EphemeralSetupProgress): EphemeralSetupHeaderRead | null {
-  if (read.archived || !isHeaderPhase(read.phase)) return null;
+  if (read.completed || !isHeaderPhase(read.phase)) return null;
   return {
     phase: read.phase,
     steps: read.steps,

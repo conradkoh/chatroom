@@ -360,7 +360,7 @@ test.describe('run in chatroom', { tag: [TAG_DOWNSTREAM] }, () => {
             { phase: 'ready', name: 'Ready child' },
             { phase: 'preparing', name: 'Preparing child' },
             { phase: 'failed', name: 'Failed child' },
-            { phase: 'ready', name: 'Archived child', archived: true },
+            { phase: 'ready', name: 'Completed child', completed: true },
           ],
         });
         const [readyChildId] = seeded.childChatroomIds;
@@ -377,7 +377,7 @@ test.describe('run in chatroom', { tag: [TAG_DOWNSTREAM] }, () => {
 
         const dialog = page.getByRole('dialog');
         await expect(dialog.getByRole('radio', { name: /Failed child/ })).toHaveCount(0);
-        await expect(dialog.getByRole('radio', { name: /Archived child/ })).toHaveCount(0);
+        await expect(dialog.getByRole('radio', { name: /Completed child/ })).toHaveCount(0);
         await expect(dialog.getByTestId('run-target-ephemeral')).toHaveCount(2);
         await expect(dialog.getByText('Ready', { exact: true })).toBeVisible();
         await expect(dialog.getByText('Preparing', { exact: true })).toBeVisible();

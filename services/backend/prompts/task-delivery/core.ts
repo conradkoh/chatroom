@@ -17,6 +17,7 @@ import {
   formatDeliveredHandoffTemplateHeading,
   getDeliveredHandoffTemplatePair,
 } from '../native/delivery-handoff-templates.js';
+import { getChatroomIdLine } from '../sections/chatroom-id-line';
 
 export interface TaskDeliveryParams {
   chatroomId: string;
@@ -207,6 +208,9 @@ export function appendTaskDeliveryHandoffSections(
     (target) => !isRetiredAgentRole(target)
   );
   const activeParams = { ...params, availableHandoffTargets: activeHandoffTargets };
+
+  const chatroomIdLine = getChatroomIdLine(params.chatroomId);
+  if (chatroomIdLine) lines.push('', chatroomIdLine);
 
   if (
     shouldIncludeReviewerGate({

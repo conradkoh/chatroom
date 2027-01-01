@@ -8,7 +8,7 @@ import { getLocalManagerUrl } from '@/lib/environment';
 
 const mocks = vi.hoisted(() => ({
   getLifecycleImpacts: vi.fn(),
-  archive: vi.fn(),
+  complete: vi.fn(),
   useSessionQuery: vi.fn((_query: unknown, args: unknown) => {
     if (args === 'skip') return undefined;
     return mocks.getLifecycleImpacts();
@@ -18,14 +18,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionQuery: (query: unknown, args: unknown) => mocks.useSessionQuery(query, args),
   useSessionMutation: (mutation: unknown) =>
-    String(mutation).split('.').pop() === 'archive' ? mocks.archive : vi.fn(),
+    String(mutation).split('.').pop() === 'complete' ? mocks.complete : vi.fn(),
 }));
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
     chatrooms: {
       getLifecycleImpacts: 'chatrooms.getLifecycleImpacts',
-      archive: 'chatrooms.archive',
+      complete: 'chatrooms.complete',
     },
   },
 }));
@@ -61,7 +61,7 @@ describe('ChatroomTitleEditor menu', () => {
     displayName: 'Demo Room',
     chatroomId: 'room1',
     activityStatus: 'active' as const,
-    canArchive: true,
+    canComplete: true,
     onOpenSettings: vi.fn(),
     onSwitchChatrooms: vi.fn(),
     onOpenProfile: vi.fn(),
@@ -70,8 +70,8 @@ describe('ChatroomTitleEditor menu', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockedGetLocalManagerUrl.mockReturnValue(null);
-    mocks.getLifecycleImpacts.mockReturnValue({ action: 'archive', impacts: [] });
-    mocks.archive.mockResolvedValue({ success: true, disabledPromptCount: 0 });
+    mocks.getLifecycleImpacts.mockReturnValue({ action: 'complete', impacts: [] });
+    mocks.complete.mockResolvedValue({ success: true, disabledPromptCount: 0 });
   });
 
   it('shows shared items and calls switcher + profile', async () => {
@@ -317,17 +317,17 @@ describe('ChatroomTitleEditor menu', () => {
     const labels = screen.getAllByRole('menuitem').map((item) => item.textContent?.trim());
     expect(labels.indexOf('Mark as Complete')).toBe(labels.indexOf('Settings') + 1);
 
-    const archiveItem = screen.getByRole('menuitem', { name: 'Mark as Complete' });
-    expect(archiveItem).not.toHaveClass('text-chatroom-status-error');
-    expect(archiveItem).toBeEnabled();
-    const archiveIcon = archiveItem.querySelector('svg');
-    expect(archiveIcon).toHaveClass('lucide-circle-check-big');
-    expect(archiveIcon).toHaveClass('text-chatroom-status-error');
+    const completeItem = screen.getByRole('menuitem', { name: 'Mark as Complete' });
+    expect(completeItem).not.toHaveClass('text-chatroom-status-error');
+    expect(completeItem).toBeEnabled();
+    const completeIcon = completeItem.querySelector('svg');
+    expect(completeIcon).toHaveClass('lucide-circle-check-big');
+    expect(completeIcon).toHaveClass('text-chatroom-status-error');
     expect(document.querySelectorAll('[data-slot="dropdown-menu-separator"]')).toHaveLength(2);
   });
 
   it('hides Mark as Complete for a completed chatroom without a disabled item', async () => {
-    render(<ChatroomTitleEditor {...base} canArchive={false} isDesktop />);
+    render(<ChatroomTitleEditor {...base} canComplete={false} isDesktop />);
 
     await openMenu();
     expect(screen.queryByRole('menuitem', { name: 'Mark as Complete' })).toBeNull();
@@ -337,7 +337,7 @@ describe('ChatroomTitleEditor menu', () => {
     }
   });
 
-  it('opens the main-room confirmation dialog from Mark as Complete without archiving', async () => {
+  it('opens the main-room confirmation dialog from Mark as Complete without completing', async () => {
     render(<ChatroomTitleEditor {...base} isDesktop />);
     const user = await openMenu();
 
@@ -351,10 +351,10 @@ describe('ChatroomTitleEditor menu', () => {
         'This chat will be moved to the Completed tab. You can still view its history.'
       )
     ).toBeInTheDocument();
-    expect(mocks.archive).not.toHaveBeenCalled();
+    expect(mocks.complete).not.toHaveBeenCalled();
   });
 
-  it('returns focus to the header trigger after cancelling the archive dialog', async () => {
+  it('returns focus to the header trigger after cancelling the completion dialog', async () => {
     render(<ChatroomTitleEditor {...base} isDesktop />);
     const trigger = screen.getByRole('button', { name: /Chatroom: Demo Room\. Open menu/i });
     const user = await openMenu();
@@ -365,11 +365,11 @@ describe('ChatroomTitleEditor menu', () => {
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     await waitFor(() => expect(trigger).toHaveFocus());
-    expect(mocks.archive).not.toHaveBeenCalled();
+    expect(mocks.complete).not.toHaveBeenCalled();
   });
 
   it('opens the ephemeral-child dialog copy and skips lifecycle impacts', async () => {
-    render(<ChatroomTitleEditor {...base} isDesktop archiveVariant="ephemeral-child" />);
+    render(<ChatroomTitleEditor {...base} isDesktop completeVariant="ephemeral-child" />);
     const user = await openMenu();
 
     await user.click(screen.getByRole('menuitem', { name: 'Mark as Complete' }));

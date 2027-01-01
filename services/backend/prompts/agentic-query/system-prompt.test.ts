@@ -23,6 +23,16 @@ describe('renderAgenticQuerySystemPrompt', () => {
     expect(prompt).not.toMatch(/<<.*---RESULT---/);
   });
 
+  it('includes the chatroom id line once', () => {
+    const prompt = renderAgenticQuerySystemPrompt({
+      convexUrl: 'https://example.convex.cloud',
+      chatroomId: 'room-1',
+      queryId: 'query-1',
+    });
+
+    expect(prompt.split('**Chatroom ID:** `room-1`')).toHaveLength(2);
+  });
+
   it('renders the writing standard once before the required markdown sections', () => {
     const prompt = renderAgenticQuerySystemPrompt({
       convexUrl: 'https://example.convex.cloud',

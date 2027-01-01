@@ -194,7 +194,7 @@ describe('ChatroomCard actions', () => {
     expect(screen.queryByTestId('chatroom-card-cell')).toBeNull();
   });
 
-  it('opening Archive does not select the card', async () => {
+  it('opening Complete does not select the card', async () => {
     mockStatuses.set('chr-1', { state: 'active' });
     const { onSelect } = renderCard(makeChatroom());
     const user = await openMenu();

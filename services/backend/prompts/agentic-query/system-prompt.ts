@@ -1,4 +1,5 @@
 import { cliCommand } from '../cli/command-surface';
+import { getChatroomIdLine } from '../sections/chatroom-id-line';
 import { WRITING_STANDARD } from '../sections/writing-standard';
 
 export interface RenderAgenticQuerySystemPromptParams {
@@ -30,6 +31,8 @@ CHATROOM_AGENTIC_QUERY_END`;
     'When done, submit results with the CLI heredoc below (markdown body only — no protocol markers like ---RESULT---).',
     '',
     WRITING_STANDARD,
+    '',
+    getChatroomIdLine(params.chatroomId),
     '',
     '## Required markdown sections',
     '- ## Summary',

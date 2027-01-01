@@ -18,7 +18,7 @@ interface EphemeralChildrenProps {
   activeChatroomId?: string | undefined;
   /** Replaces the default route push so a parent surface can react to the click. */
   onSelect?: ((chatroomId: string) => void) | undefined;
-  /** The element that receives focus after a confirmed child archive or accepted cleanup retry. */
+  /** The element that receives focus after a confirmed child completion or accepted cleanup retry. */
   finalFocus?: RefObject<HTMLElement | null> | undefined;
 }
 

@@ -74,6 +74,7 @@ function listedChild(
     parentChatroomId: MAIN_ID as ListedEphemeralChild['parentChatroomId'],
     type: 'ephemeral',
     phase: 'ready',
+    completed: false,
     archived: false,
     hasUnread: false,
     sensitive: false,
