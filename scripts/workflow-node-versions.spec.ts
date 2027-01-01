@@ -18,14 +18,24 @@ function stripCommentPrefix(line: string): string {
   return line.replace(/^\s*#\s?/, '');
 }
 
-function nodeVersionEntries(): { file: string; version: string }[] {
+type WorkflowVersionEntry = { file: string; version: string };
+
+function versionEntries(pattern: RegExp): WorkflowVersionEntry[] {
   return workflowFiles.flatMap((file) => {
     const text = readFileSync(join(workflowsDir, file), 'utf8');
     return text.split('\n').flatMap((line) => {
-      const match = stripCommentPrefix(line).match(/^\s*node-version:\s*['"]?([^'"\s#]+)/);
+      const match = stripCommentPrefix(line).match(pattern);
       return match ? [{ file, version: match[1] }] : [];
     });
   });
+}
+
+function nodeVersionEntries(): WorkflowVersionEntry[] {
+  return versionEntries(/^\s*node-version:\s*['"]?([^'"\s#]+)/);
+}
+
+function vercelNodeVersionEntries(): WorkflowVersionEntry[] {
+  return versionEntries(/^\s*nodeVersion:\s*['"]?([^'"\s#]+)/);
 }
 
 describe('workflow Node version', () => {
@@ -37,6 +47,15 @@ describe('workflow Node version', () => {
     const drifted = entries
       .filter((entry) => entry.version !== '26')
       .map((entry) => `${entry.file}: node-version ${entry.version}`);
+    expect(drifted).toEqual([]);
+  });
+
+  it('sets the Vercel project nodeVersion to 26.x in deploy-prod.yml', () => {
+    const entries = vercelNodeVersionEntries();
+    expect(entries).toContainEqual({ file: 'deploy-prod.yml', version: '26.x' });
+    const drifted = entries
+      .filter((entry) => entry.version !== '26.x')
+      .map((entry) => `${entry.file}: nodeVersion ${entry.version}`);
     expect(drifted).toEqual([]);
   });
 });
