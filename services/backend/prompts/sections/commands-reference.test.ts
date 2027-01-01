@@ -7,6 +7,7 @@
 
 import { describe, expect, test } from 'vitest';
 
+import { composeSystemPrompt } from '../generator';
 import {
   getCommandsReferenceSection,
   getNativeCommandsReferenceSection,
@@ -66,5 +67,48 @@ describe('native commands reference', () => {
     const content = getNativeCommandsReferenceSection(params(type)).content;
 
     for (const text of MAIN_FORBIDDEN) expect(content).not.toContain(text);
+  });
+});
+
+describe('composed system prompts', () => {
+  function input(chatroomType: ChatroomType, agentHarness?: 'claude-sdk') {
+    return {
+      chatroomId: 'room-1',
+      role: 'builder',
+      teamId: 'duo',
+      teamName: 'Duo Team',
+      teamRoles: ['planner', 'builder'],
+      teamEntryPoint: 'planner',
+      convexUrl: 'http://127.0.0.1:3210',
+      agentType: 'custom' as const,
+      chatroomType,
+      agentHarness,
+    };
+  }
+
+  test('ephemeral CLI system prompt carries the CLI after-effect', () => {
+    const prompt = composeSystemPrompt(input('ephemeral'));
+
+    expect(prompt).toContain(COMPLETION_HEADING);
+    expect(prompt).toContain(COMPLETION_COMMAND);
+    expect(prompt).toContain(CLI_AFTER_EFFECT);
+  });
+
+  test('ephemeral native system prompt carries the native after-effect and no get-next-task', () => {
+    const prompt = composeSystemPrompt(input('ephemeral', 'claude-sdk'));
+
+    expect(prompt).toContain(COMPLETION_HEADING);
+    expect(prompt).toContain(COMPLETION_COMMAND);
+    expect(prompt).toContain(SHARED_SENTENCE);
+    expect(prompt).toContain(NATIVE_AFTER_EFFECT);
+    expect(prompt).not.toContain('get-next-task');
+  });
+
+  test('main system prompts carry no completion block in either shape', () => {
+    for (const harness of [undefined, 'claude-sdk'] as const) {
+      const prompt = composeSystemPrompt(input('main', harness));
+
+      for (const text of MAIN_FORBIDDEN) expect(prompt).not.toContain(text);
+    }
   });
 });
