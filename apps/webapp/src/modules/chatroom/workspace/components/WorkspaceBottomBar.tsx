@@ -1080,19 +1080,23 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
                 </span>
               </div>
             )}
-
-            <button
-              type="button"
-              data-testid="switch-workspace-action-mobile"
-              disabled={switchDisabled}
-              onClick={onRequestSwitch}
-              className="flex items-center gap-2 px-3 py-2.5 rounded-none hover:bg-chatroom-bg-hover/50 transition-colors text-left w-full text-[12px] font-bold uppercase tracking-wider text-chatroom-text-primary border-t border-chatroom-border disabled:opacity-50"
-            >
-              <ArrowRightLeft size={14} className="text-chatroom-text-muted shrink-0" />
-              Switch workspace…
-            </button>
           </div>
         </FixedModalBody>
+        <div
+          data-testid="mobile-workspace-footer"
+          className="flex-shrink-0 border-t border-chatroom-border bg-chatroom-bg-primary"
+        >
+          <button
+            type="button"
+            data-testid="switch-workspace-action-mobile"
+            disabled={switchDisabled}
+            onClick={onRequestSwitch}
+            className="flex items-center gap-2 px-3 py-3 rounded-none hover:bg-chatroom-bg-hover/50 transition-colors text-left w-full text-[12px] font-bold uppercase tracking-wider text-chatroom-text-primary disabled:opacity-50"
+          >
+            <ArrowRightLeft size={14} className="text-chatroom-text-muted shrink-0" />
+            Switch workspace…
+          </button>
+        </div>
       </FixedModalContent>
     </FixedModal>
   );
