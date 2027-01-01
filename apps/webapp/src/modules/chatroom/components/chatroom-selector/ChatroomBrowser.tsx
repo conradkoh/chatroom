@@ -11,7 +11,9 @@ import {
   FavoritesSection,
 } from './ChatroomSelectorChrome';
 import {
+  favoritesExplainEmptyTab,
   filterChatrooms,
+  splitFavorites,
   type NewEphemeralChatroomHandler,
   type TabType,
   type ViewMode,
@@ -95,12 +97,18 @@ export function ChatroomBrowser({
     () => filterChatrooms(chatrooms, searchQuery, privacyModeActive),
     [chatrooms, searchQuery, privacyModeActive]
   );
+  // A favourite renders only in the Favorites section. The tab lists, the table
+  // view and the empty-tab messages read the non-favourite rows.
+  const { favorites, nonFavorites } = useMemo(() => splitFavorites(filtered), [filtered]);
   const partitioned = useMemo(
-    () => partitionChatroomListing(filtered, statuses, activeEphemeralParentIds),
-    [filtered, statuses, activeEphemeralParentIds]
+    () => partitionChatroomListing(nonFavorites, statuses, activeEphemeralParentIds),
+    [nonFavorites, statuses, activeEphemeralParentIds]
   );
   const orderedCurrent = useMemo(() => flattenPartitionedCurrent(partitioned), [partitioned]);
-  const favorites = useMemo(() => filtered.filter((c) => c.isFavorite), [filtered]);
+  const favoritesExplainEmptyList = useMemo(
+    () => favoritesExplainEmptyTab(favorites, statuses, activeTab, searchQuery),
+    [favorites, statuses, activeTab, searchQuery]
+  );
 
   return (
     <div className="chatroom-root min-h-screen bg-chatroom-bg-primary text-chatroom-text-primary p-6">
@@ -115,9 +123,9 @@ export function ChatroomBrowser({
       <FavoritesSection
         favorites={favorites}
         activeTab={activeTab}
-        searchQuery={searchQuery}
         onSelect={onSelect}
         onNewEphemeralChatroom={handleNewEphemeralChatroom}
+        focusAfterFavoriteToggle={focusSearchInput}
       />
       <ChatroomTabBar
         activeTab={activeTab}
@@ -135,6 +143,8 @@ export function ChatroomBrowser({
           onSelect={onSelect}
           activeTab={activeTab}
           onNewEphemeralChatroom={handleNewEphemeralChatroom}
+          favoritesExplainEmptyTab={favoritesExplainEmptyList}
+          focusAfterFavoriteToggle={focusSearchInput}
         />
       ) : (
         <CompletedChatroomList
@@ -146,6 +156,8 @@ export function ChatroomBrowser({
           activeTab={activeTab}
           onNewEphemeralChatroom={handleNewEphemeralChatroom}
           focusListingFallback={focusSearchInput}
+          favoritesExplainEmptyTab={favoritesExplainEmptyList}
+          focusAfterFavoriteToggle={focusSearchInput}
         />
       )}
       {newEphemeralParentId !== null && (

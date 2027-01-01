@@ -21,18 +21,32 @@ interface ChatroomListProps {
   onSelect: (chatroomId: string) => void;
   activeTab: TabType;
   onNewEphemeralChatroom: NewEphemeralChatroomHandler;
+  /** True when the Favorites section holds the rooms this tab list is missing. */
+  favoritesExplainEmptyTab: boolean;
+  /** Focus target after a successful favorite toggle that removes the card or row. */
+  focusAfterFavoriteToggle: () => void;
 }
 
 function EmptyListMessage({ message }: { message: string }) {
   return <div className="text-center py-12 text-chatroom-text-muted">{message}</div>;
 }
 
-function currentEmptyMessage(searchQuery: string): string {
-  return searchQuery ? 'No chatrooms match your search' : 'No current chatrooms';
+function currentEmptyMessage(searchQuery: string, favoritesExplain: boolean): string {
+  if (searchQuery.trim() !== '') {
+    return favoritesExplain
+      ? 'All matching chatrooms are in Favorites'
+      : 'No chatrooms match your search';
+  }
+  return favoritesExplain ? 'All current chatrooms are in Favorites' : 'No current chatrooms';
 }
 
-function completedEmptyMessage(searchQuery: string): string {
-  return searchQuery ? 'No completed chatrooms match your search' : 'No completed chatrooms';
+function completedEmptyMessage(searchQuery: string, favoritesExplain: boolean): string {
+  if (searchQuery.trim() !== '') {
+    return favoritesExplain
+      ? 'All matching chatrooms are in Favorites'
+      : 'No completed chatrooms match your search';
+  }
+  return favoritesExplain ? 'All completed chatrooms are in Favorites' : 'No completed chatrooms';
 }
 
 /** Current tab: an Active section, then recency buckets. Falls back to the table view when selected. */
@@ -45,10 +59,13 @@ export function CurrentChatroomList({
   onSelect,
   activeTab,
   onNewEphemeralChatroom,
+  favoritesExplainEmptyTab,
+  focusAfterFavoriteToggle,
 }: ChatroomListProps & {
   partitioned: PartitionedChatrooms;
   orderedCurrent: ChatroomWithStatus[];
 }) {
+  const emptyMessage = currentEmptyMessage(searchQuery, favoritesExplainEmptyTab);
   if (viewMode === 'table') {
     return (
       <ChatroomTable
@@ -57,11 +74,13 @@ export function CurrentChatroomList({
         onSelect={onSelect}
         activeTab={activeTab}
         onNewEphemeralChatroom={onNewEphemeralChatroom}
+        emptyMessage={emptyMessage}
+        focusAfterFavoriteToggle={focusAfterFavoriteToggle}
       />
     );
   }
   if (orderedCurrent.length === 0) {
-    return <EmptyListMessage message={currentEmptyMessage(searchQuery)} />;
+    return <EmptyListMessage message={emptyMessage} />;
   }
   return (
     <div className="space-y-6">
@@ -78,6 +97,7 @@ export function CurrentChatroomList({
             onSelect={onSelect}
             activeTab={activeTab}
             onNewEphemeralChatroom={onNewEphemeralChatroom}
+            focusAfterFavoriteToggle={focusAfterFavoriteToggle}
           />
         </div>
       )}
@@ -95,6 +115,7 @@ export function CurrentChatroomList({
               onSelect={onSelect}
               activeTab={activeTab}
               onNewEphemeralChatroom={onNewEphemeralChatroom}
+              focusAfterFavoriteToggle={focusAfterFavoriteToggle}
             />
           </div>
         );
@@ -113,11 +134,14 @@ export function CompletedChatroomList({
   activeTab,
   onNewEphemeralChatroom,
   focusListingFallback,
+  favoritesExplainEmptyTab,
+  focusAfterFavoriteToggle,
 }: ChatroomListProps & {
   completed: ChatroomWithStatus[];
   /** Focus target outside the list for a successful mark-as-current. */
   focusListingFallback?: () => void;
 }) {
+  const emptyMessage = completedEmptyMessage(searchQuery, favoritesExplainEmptyTab);
   if (viewMode === 'table') {
     return (
       <ChatroomTable
@@ -126,12 +150,14 @@ export function CompletedChatroomList({
         onSelect={onSelect}
         activeTab={activeTab}
         onNewEphemeralChatroom={onNewEphemeralChatroom}
+        emptyMessage={emptyMessage}
         focusListingFallback={focusListingFallback}
+        focusAfterFavoriteToggle={focusAfterFavoriteToggle}
       />
     );
   }
   if (completed.length === 0) {
-    return <EmptyListMessage message={completedEmptyMessage(searchQuery)} />;
+    return <EmptyListMessage message={emptyMessage} />;
   }
   return (
     <ChatroomCardGrid
@@ -140,6 +166,7 @@ export function CompletedChatroomList({
       activeTab={activeTab}
       onNewEphemeralChatroom={onNewEphemeralChatroom}
       focusListingFallback={focusListingFallback}
+      focusAfterFavoriteToggle={focusAfterFavoriteToggle}
     />
   );
 }
