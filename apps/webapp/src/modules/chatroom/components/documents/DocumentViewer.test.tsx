@@ -624,11 +624,11 @@ describe('DocumentViewer', () => {
     renderViewer();
 
     await userEvent.click(screen.getByTestId('document-version-trigger'));
-    await userEvent.click(screen.getByRole('option', { name: /^v1 / }));
+    await userEvent.click(await screen.findByRole('option', { name: /^v1 / }));
     expect(screen.getByTestId('document-citation')).toHaveTextContent('a1@1');
 
     await userEvent.click(screen.getByTestId('document-download-trigger'));
-    await userEvent.click(screen.getByText('Download as Markdown'));
+    await userEvent.click(await screen.findByText('Download as Markdown'));
 
     await waitFor(() => expect(saveTextFile).toHaveBeenCalledTimes(1));
     const [name] = vi.mocked(saveTextFile).mock.calls[0] as [string, string, string, string[]];

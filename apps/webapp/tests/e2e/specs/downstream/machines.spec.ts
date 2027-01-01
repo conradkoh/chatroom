@@ -51,8 +51,8 @@ async function openExpandedCard(page: Page, machineId: string): Promise<Locator>
 }
 
 /**
- * Creates the pending request that the Load click will reuse, so the test learns its id.
- * Call it before the Load click. See Key Knowledge: the order matters.
+ * Creates the pending request that the Load click reuses, so the test client owns the request.
+ * Only the reuse test needs this; the other Load tests claim the id of the UI's own request.
  */
 async function createPendingRequest(seed: LedgerSeed): Promise<LedgerRequestId> {
   const { requestId } = await seed.client.mutation(api.repositoryLedger.request, {
@@ -121,15 +121,15 @@ async function expectSnapshotRendered(card: Locator): Promise<void> {
   });
 }
 
-/** Load → asking → report → rows render. Every Load test goes through this path. */
+/** Load → asking → claim → report → rows render. Every Load test except the reuse test uses this path. */
 async function loadSnapshotThroughUi(
   card: Locator,
   seed: LedgerSeed,
-  requestId: LedgerRequestId,
   droppedEntryCount?: number
 ): Promise<void> {
   await card.getByTestId('ledger-load').click();
   await expect(card.getByTestId('ledger-asking')).toBeVisible();
+  const requestId = await claimLedgerRequestId(seed);
   await reportSnapshot(seed, requestId, droppedEntryCount);
   await expectSnapshotRendered(card);
 }
@@ -337,11 +337,10 @@ test.describe('Machines tab repositories', { tag: [TAG_DOWNSTREAM] }, () => {
     { tag: [TAG_MAIN] },
     async ({ authenticatedPage: page }) => {
       const seed = await seedLedgerMachine(page, 'e2e-ledger-load-host', 'e2e-ledger-load');
-      const requestId = await createPendingRequest(seed);
       const card = await openExpandedCard(page, seed.machineId);
       await expect(card.getByTestId('ledger-idle')).toBeVisible();
 
-      await loadSnapshotThroughUi(card, seed, requestId);
+      await loadSnapshotThroughUi(card, seed);
       await expect(card.getByTestId('ledger-summary')).toContainText('not kept in sync');
 
       const rows = card.getByTestId('repository-row');
@@ -368,9 +367,8 @@ test.describe('Machines tab repositories', { tag: [TAG_DOWNSTREAM] }, () => {
     { tag: [TAG_MAIN] },
     async ({ authenticatedPage: page }) => {
       const seed = await seedLedgerMachine(page, 'e2e-ledger-create-host', 'e2e-ledger-create');
-      const requestId = await createPendingRequest(seed);
       const card = await openExpandedCard(page, seed.machineId);
-      await loadSnapshotThroughUi(card, seed, requestId);
+      await loadSnapshotThroughUi(card, seed);
 
       const rows = card.getByTestId('repository-row');
       const alpha = rows.filter({ hasText: 'repo-alpha' });
@@ -450,7 +448,11 @@ test.describe('Machines tab repositories', { tag: [TAG_DOWNSTREAM] }, () => {
     // The seeded pending request belongs to the test client. Load reuses it, so the UI does not own it.
     const requestId = await createPendingRequest(seed);
     const card = await openExpandedCard(page, seed.machineId);
-    await loadSnapshotThroughUi(card, seed, requestId);
+    await card.getByTestId('ledger-load').click();
+    // Report only after the UI's request mutation resolved and the hook waits on the reused row.
+    await expect(card.getByTestId('ledger-asking')).toHaveAttribute('data-phase', 'asking');
+    await reportSnapshot(seed, requestId);
+    await expectSnapshotRendered(card);
 
     await card.getByTestId('machine-expander').click();
     await expect(card.getByTestId('machine-repositories-section')).toHaveCount(0);
@@ -471,10 +473,9 @@ test.describe('Machines tab repositories', { tag: [TAG_DOWNSTREAM] }, () => {
     authenticatedPage: page,
   }) => {
     const seed = await seedLedgerMachine(page, 'e2e-ledger-banner-host', 'e2e-ledger-banner');
-    const requestId = await createPendingRequest(seed);
     const card = await openExpandedCard(page, seed.machineId);
 
-    await loadSnapshotThroughUi(card, seed, requestId, 2);
+    await loadSnapshotThroughUi(card, seed, 2);
     await expect(card.getByTestId('ledger-banner-omitted')).toContainText(
       '2 entries are left out of this snapshot'
     );
@@ -523,9 +524,8 @@ test.describe('Machines tab (mobile)', { tag: [TAG_DOWNSTREAM, TAG_NAV] }, () =>
     authenticatedPage: page,
   }) => {
     const seed = await seedLedgerMachine(page, 'e2e-ledger-mobile-host', 'e2e-ledger-mobile');
-    const requestId = await createPendingRequest(seed);
     const card = await openExpandedCard(page, seed.machineId);
-    await loadSnapshotThroughUi(card, seed, requestId);
+    await loadSnapshotThroughUi(card, seed);
 
     const section = await card.getByTestId('machine-repositories-section').boundingBox();
     const bulk = card.getByTestId('bulk-create-open');

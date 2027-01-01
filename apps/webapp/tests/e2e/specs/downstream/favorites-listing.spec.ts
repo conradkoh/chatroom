@@ -82,7 +82,7 @@ test.describe('favorites render once on the /app listing', { tag: [TAG_DOWNSTREA
     }
   );
 
-  test('the Favorites heading sits 237 px from the page top at 375 x 667', async ({
+  test('the Favorites heading sits directly below the search box at 375 x 667', async ({
     authenticatedPage: page,
   }) => {
     const room = await createChatroom(page);
@@ -94,13 +94,25 @@ test.describe('favorites render once on the /app listing', { tag: [TAG_DOWNSTREA
       .getByTestId('favorites-section')
       .getByRole('heading', { name: 'Favorites' });
     const headingBox = await heading.boundingBox();
+    const searchBox = await listingSearch(page).boundingBox();
     expect(headingBox).not.toBeNull();
-    expect(Math.abs(headingBox!.y - 237)).toBeLessThanOrEqual(2);
+    expect(searchBox).not.toBeNull();
+
+    const headingLayout = headingBox!;
+    const searchLayout = searchBox!;
+    // Relative geometry: optional banners above the listing must not change the answer.
+    expect(headingLayout.y).toBeGreaterThanOrEqual(searchLayout.y + searchLayout.height);
+    expect(headingLayout.y - (searchLayout.y + searchLayout.height)).toBeLessThanOrEqual(48);
 
     const cardBox = await card(page, room.chatroomId).boundingBox();
     expect(cardBox).not.toBeNull();
-    expect(Math.abs(cardBox!.y - 262)).toBeLessThanOrEqual(2);
-    expect(Math.abs(cardBox!.height - 48)).toBeLessThanOrEqual(1);
-    expect(cardBox!.y + cardBox!.height).toBeLessThan(667);
+
+    const cardLayout = cardBox!;
+    // The card grid follows the heading's mb-3 (12 px) margin.
+    expect(
+      Math.abs(cardLayout.y - (headingLayout.y + headingLayout.height + 12))
+    ).toBeLessThanOrEqual(2);
+    expect(Math.abs(cardLayout.height - 48)).toBeLessThanOrEqual(1);
+    expect(cardLayout.y + cardLayout.height).toBeLessThan(667);
   });
 });

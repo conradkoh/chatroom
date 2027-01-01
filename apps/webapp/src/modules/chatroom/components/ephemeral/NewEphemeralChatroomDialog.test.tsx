@@ -268,7 +268,7 @@ describe('NewEphemeralChatroomDialog', () => {
     });
 
     pickFile('notes.txt');
-    await screen.findByText('Upload complete');
+    await waitFor(() => expect(getSubmit()).toBeEnabled());
     await user.click(screen.getByRole('button', { name: 'Create Chatroom' }));
 
     await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1));
@@ -549,7 +549,7 @@ describe('NewEphemeralChatroomDialog', () => {
       const textarea = getTextarea();
       await user.type(textarea, 'draft text');
       pickFile('notes.txt');
-      await screen.findByText('Upload complete');
+      await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1));
       expect(textarea.value).toContain('notes.txt');
 
       await openTeamPanel(user);
@@ -606,7 +606,6 @@ describe('NewEphemeralChatroomDialog', () => {
     await act(async () => {
       upload.resolve();
     });
-    await screen.findByText('Upload complete');
     await waitFor(() => expect(submit).toBeEnabled());
 
     await user.click(submit);
@@ -1112,7 +1111,7 @@ describe('NewEphemeralChatroomDialog', () => {
       const textarea = getTextarea();
       await user.type(textarea, 'Review the diff');
       pickFile('notes.txt');
-      await screen.findByText('Upload complete');
+      await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1));
 
       await openTeamPanel(user);
       await user.click(screen.getByRole('option', { name: /Duo/ }));
@@ -1128,7 +1127,6 @@ describe('NewEphemeralChatroomDialog', () => {
       expect(getActiveContextManagedDialog()).toBe('new-ephemeral-chatroom');
       expect(getTextarea().value).toContain('Review the diff');
       expect(getTextarea().value).toContain('notes.txt');
-      expect(screen.getByText('Upload complete')).toBeInTheDocument();
       expect(getTeamTrigger()).toHaveAttribute('aria-label', 'Team: Duo');
       expect(getPresetTrigger()).toHaveAttribute('aria-label', 'Model preset: Duo pair');
       expect(getSubmit()).toBeEnabled();

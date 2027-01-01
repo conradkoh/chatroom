@@ -735,7 +735,9 @@ describe('CodeSketchDialog', () => {
     fireEvent.change(nameInput, { target: { value: 'Fixed name' } });
     fireEvent.keyDown(nameInput, { key: 'Enter' });
     expect(await screen.findByText('Fixed name')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Edit codesketch name' })).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Edit codesketch name' })).toHaveFocus()
+    );
   });
 
   it('disables the name input and action buttons while the save flush is pending', async () => {

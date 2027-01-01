@@ -51,9 +51,17 @@ export interface LedgerSnapshotMeta {
 
 export type RescanIssue = { kind: 'timedOut' } | { kind: 'failed'; message: string };
 
+/** `starting`: the request mutation is in flight. `asking`: the request row is pending. */
+export type AskingPhase = 'starting' | 'asking';
+
 export type LedgerView =
   | { kind: 'idle'; reason?: 'expired'; canRequest: boolean; blockedBy?: 'offline' | 'no-roots' }
-  | { kind: 'asking'; rescan: boolean; hasPreviousSnapshot: boolean }
+  | {
+      kind: 'asking';
+      phase: AskingPhase;
+      rescan: boolean;
+      hasPreviousSnapshot: boolean;
+    }
   | { kind: 'ready'; rescanIssue?: RescanIssue }
   | { kind: 'timedOut' }
   | { kind: 'failed'; message: string };
@@ -100,8 +108,7 @@ interface LatestRequests {
  * Where the issued request stands. `missing`: an owned row disappeared (expired and cleaned up).
  * `discarded`: a reused row disappeared, most likely because its creator discarded it; neutral idle.
  */
-type AskPhase =
-  'starting' | 'asking' | 'timedOut' | 'failed' | 'completed' | 'missing' | 'discarded';
+type AskPhase = AskingPhase | 'timedOut' | 'failed' | 'completed' | 'missing' | 'discarded';
 
 /** A failed request call: the machine rejected it as offline, or it failed with copy to show. */
 type RequestFailure = { kind: 'offline' } | { kind: 'error'; message: string };
@@ -299,7 +306,12 @@ function idleView(input: DeriveViewInput): LedgerView {
  */
 function deriveView(input: DeriveViewInput): LedgerView {
   if (input.phase === 'starting' || input.phase === 'asking') {
-    return { kind: 'asking', rescan: input.rescan, hasPreviousSnapshot: input.snapshot !== null };
+    return {
+      kind: 'asking',
+      phase: input.phase,
+      rescan: input.rescan,
+      hasPreviousSnapshot: input.snapshot !== null,
+    };
   }
   return settledView(input) ?? idleView(input);
 }
