@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FunctionReference } from 'convex/server';
 import { getFunctionName } from 'convex/server';
@@ -147,6 +147,14 @@ async function clickLoad(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByTestId('ledger-load'));
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 const FILTER_ENTRIES: LedgerEntryView[] = [
   entry('/Users/me/projects/api-service', { name: 'Api-Service' }),
   entry('/Users/me/work/web', {
@@ -221,12 +229,32 @@ describe('MachineRepositories', () => {
 
     await clickLoad(user);
 
-    expect((await screen.findByTestId('ledger-asking')).textContent).toContain('Asking daemon…');
+    const asking = await screen.findByTestId('ledger-asking');
+    expect(asking.textContent).toContain('Asking daemon…');
+    expect(asking).toHaveAttribute('data-phase', 'asking');
     expect(screen.getByText('Waiting for Studio Mac to scan its project roots.')).toBeDefined();
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(mocks.discard).toHaveBeenCalledWith({ requestId: 'req-1' });
+  });
+
+  it('marks the asking view as starting until the request resolves', async () => {
+    const user = userEvent.setup();
+    const pending = deferred<{ requestId: string; reused: boolean }>();
+    mocks.request.mockReturnValue(pending.promise);
+    mocks.rows.set('req-1', pendingRow());
+    renderRepositories();
+
+    await clickLoad(user);
+
+    expect(screen.getByTestId('ledger-asking')).toHaveAttribute('data-phase', 'starting');
+
+    await act(async () => {
+      pending.resolve({ requestId: 'req-1', reused: false });
+    });
+
+    expect(screen.getByTestId('ledger-asking')).toHaveAttribute('data-phase', 'asking');
   });
 
   it('shows the timed-out copy and retries the request', async () => {
