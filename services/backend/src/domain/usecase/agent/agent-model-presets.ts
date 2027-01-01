@@ -140,6 +140,12 @@ export interface PresetScope {
   machine: Doc<'chatroom_machines'>;
 }
 
+/** The preset fit scope: one owner, one machine and one canonical team kind. */
+export interface PresetFitScope {
+  teamId: string;
+  machineId: string;
+}
+
 export type ScopeResult =
   | { ok: true; scope: PresetScope }
   /** No active team assignment: the caller reports `activeTeam: null` and no reason. */
@@ -229,20 +235,29 @@ export async function resolvePresetScope(
 
 // ─── Shared reads ────────────────────────────────────────────────────────────
 
+/** One bounded list of a user's presets for a machine and team kind. */
+async function readPresetRows(
+  ctx: DbCtx,
+  args: { userId: Id<'users'>; machineId: string; teamId: string }
+): Promise<PresetRow[]> {
+  return ctx.db
+    .query('chatroom_agentModelPresets')
+    .withIndex('by_user_machine_team', (q) =>
+      q.eq('userId', args.userId).eq('machineId', args.machineId).eq('teamId', args.teamId)
+    )
+    .take(AGENT_MODEL_PRESET_LIMIT);
+}
+
 async function readPresetsInScope(
   ctx: DbCtx,
   scope: Pick<PresetScope, 'teamId' | 'machine'>,
   requestedBy: Id<'users'>
 ): Promise<PresetRow[]> {
-  return ctx.db
-    .query('chatroom_agentModelPresets')
-    .withIndex('by_user_machine_team', (q) =>
-      q
-        .eq('userId', requestedBy)
-        .eq('machineId', scope.machine.machineId)
-        .eq('teamId', scope.teamId)
-    )
-    .take(AGENT_MODEL_PRESET_LIMIT);
+  return readPresetRows(ctx, {
+    userId: requestedBy,
+    machineId: scope.machine.machineId,
+    teamId: scope.teamId,
+  });
 }
 
 async function readSelection(ctx: DbCtx, chatroomId: ChatroomId): Promise<SelectionRow | null> {
@@ -257,13 +272,13 @@ async function readSelection(ctx: DbCtx, chatroomId: ChatroomId): Promise<Select
 /** A preset only resolves when its owner, machine and team kind match the scope. */
 export function presetFitsScope(
   preset: PresetRow | null,
-  scope: Pick<PresetScope, 'teamId' | 'machine'>,
+  scope: PresetFitScope,
   requestedBy: Id<'users'>
 ): preset is PresetRow {
   return (
     preset !== null &&
     preset.userId === requestedBy &&
-    preset.machineId === scope.machine.machineId &&
+    preset.machineId === scope.machineId &&
     preset.teamId === scope.teamId
   );
 }
@@ -344,7 +359,15 @@ async function resolveActivePresetSummary(
   const selection = await readSelection(ctx, args.chatroomId);
   if (selection === null) return null;
   const selected = await ctx.db.get('chatroom_agentModelPresets', selection.presetId);
-  if (!presetFitsScope(selected, args.scope, args.requestedBy)) return null;
+  if (
+    !presetFitsScope(
+      selected,
+      { teamId: args.scope.teamId, machineId: args.scope.machine.machineId },
+      args.requestedBy
+    )
+  ) {
+    return null;
+  }
   return {
     presetId: selected._id,
     name: selected.name,
@@ -485,7 +508,13 @@ export async function getAgentModelPresetApplyPlan(
   };
 
   const preset = await ctx.db.get('chatroom_agentModelPresets', args.presetId);
-  if (!presetFitsScope(preset, scope, args.requestedBy)) {
+  if (
+    !presetFitsScope(
+      preset,
+      { teamId: scope.teamId, machineId: scope.machine.machineId },
+      args.requestedBy
+    )
+  ) {
     return { activeTeam: scope.activeTeam, preset: null, workspace, slots: [] };
   }
 
@@ -595,7 +624,13 @@ export async function getAgentModelPresetEditorSeeds(
   let presetRow: PresetRow | null = null;
   if (args.presetId !== undefined) {
     const row = await ctx.db.get('chatroom_agentModelPresets', args.presetId);
-    if (!presetFitsScope(row, scope, args.requestedBy)) {
+    if (
+      !presetFitsScope(
+        row,
+        { teamId: scope.teamId, machineId: scope.machine.machineId },
+        args.requestedBy
+      )
+    ) {
       return {
         machineId: null,
         preset: null,
@@ -809,7 +844,11 @@ export async function writeAgentModelPreset(
   if (args.edit) {
     const row = await ctx.db.get('chatroom_agentModelPresets', args.edit.presetId);
     if (
-      !presetFitsScope(row, scope, args.requestedBy) ||
+      !presetFitsScope(
+        row,
+        { teamId: scope.teamId, machineId: scope.machine.machineId },
+        args.requestedBy
+      ) ||
       row.updatedAt !== args.edit.expectedUpdatedAt
     ) {
       return { outcome: 'stale_preset', message: STALE_PRESET_MESSAGE };
