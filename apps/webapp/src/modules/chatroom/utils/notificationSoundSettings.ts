@@ -21,11 +21,11 @@ export const NOTIFICATION_SOUND_PROFILE_OPTIONS: {
   label: string;
   description: string;
 }[] = [
-  { id: 'subtle', label: 'Subtle', description: 'Soft single tone — minimal interruption' },
-  { id: 'standard', label: 'Standard', description: 'Balanced chime — everyday attention' },
-  { id: 'urgent', label: 'Urgent', description: 'Double ascending tone — high attention' },
+  { id: 'subtle', label: 'Subtle', description: 'Soft bell note — minimal interruption' },
+  { id: 'standard', label: 'Standard', description: 'Rising fifth — balanced everyday attention' },
+  { id: 'urgent', label: 'Urgent', description: 'Double rising fifth — high attention' },
   { id: 'bright', label: 'Bright', description: 'Triple ascending chime — clear and lively' },
-  { id: 'alarm', label: 'Alarm', description: 'Pulsing alert — maximum attention' },
+  { id: 'alarm', label: 'Alarm', description: 'Repeating three-beat motif — maximum attention' },
 ];
 
 const PROFILES: NotificationSoundProfile[] = ['subtle', 'standard', 'urgent', 'bright', 'alarm'];
