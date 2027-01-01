@@ -2361,6 +2361,35 @@ describe('createEphemeralChatroom preset choice', () => {
     });
   });
 
+  test('an absent preset choice copies the parent row when the chosen team has another kind', async () => {
+    const session = await owner('choice-team-inherit-preset');
+    const { parentId, machineId } = await seedEligibleParent(session, 'choice-team-inherit-preset');
+    await assignTeam(parentId, session.userId, 'duo@1');
+    const parentPresetId = await seedPreset(session, machineId, 'Parent work');
+    await setSelection(parentId, session.userId, parentPresetId);
+    const parentBefore = await selectionsFor(parentId);
+
+    const child = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-team-inherit-preset-key',
+      teamPresetId: 'solo',
+    });
+
+    expect(await teamAssignmentFor(child.chatroomId)).toMatchObject({
+      teamStructureId: 'solo@1',
+    });
+    const rows = await selectionsFor(child.chatroomId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      chatroomId: child.chatroomId,
+      userId: session.userId,
+      presetId: parentPresetId,
+      updatedAt: T0,
+    });
+    expect(await selectionsFor(parentId)).toEqual(parentBefore);
+  });
+
   test('writes no selection for none even when the parent has one', async () => {
     const session = await owner('choice-preset-none');
     const { parentId, machineId } = await seedEligibleParent(session, 'choice-preset-none');
