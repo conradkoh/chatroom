@@ -11,6 +11,9 @@
  * role status projection; liveness belongs to the apply mutation and the daemon.
  */
 
+import { isSelectableTeamPresetId } from '@workspace/shared/domain/team-kind';
+import { ConvexError } from 'convex/values';
+
 import { buildWorkspaceLabelMap, loadWorkspaceMachines } from './agent-workspace-labels';
 import {
   readMachineAvailableHarnesses,
@@ -22,6 +25,7 @@ import {
   resolveSavedWorkspaceAgentConfig,
   type AgentConfigReason,
 } from './resolve-workspace-agent-config';
+import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import { isAgentHarness, type AgentHarness, type AgentType } from '../../entities/agent';
@@ -38,12 +42,15 @@ import type {
   AgentModelPresetEntry,
   AgentModelPresetLimits,
 } from '../../entities/agent-model-preset';
+import { DEFAULT_TEAM_PRESET_ID, getTeamStructure } from '../../entities/team-presets';
 import { isActiveWorkspace } from '../../entities/workspace';
+import { resolveMainParentChatroom } from '../chatroom/resolve-main-parent-chatroom';
 import {
   resolveActiveTeam,
   toAssignmentToken,
   type AssignmentToken,
 } from '../team/active-team-structure';
+import { getPrimaryWorkspaceForChatroom } from '../workspace/get-primary-workspace-for-chatroom';
 
 type DbCtx = QueryCtx | MutationCtx;
 type ChatroomId = Id<'chatroom_rooms'>;
@@ -65,6 +72,22 @@ export type AgentModelPresetListResult = {
   hasSavedConfiguration: boolean;
   unavailable?: AgentConfigReason | undefined;
 };
+
+export type EphemeralCreatePresetOptionsResult =
+  | {
+      available: true;
+      /** The team kind the child will have: chosen team preset kind, else parent active kind. */
+      teamKind: string;
+      /** The parent active team kind; an unassigned parent yields `trio-v2`. */
+      parentTeamKind: string;
+      /** True when "Inherit from parent" applies: `teamKind === parentTeamKind`. */
+      inheritAvailable: boolean;
+      /** The parent active preset when `inheritAvailable`; else null. */
+      inheritedPreset: AgentModelPresetSummary | null;
+      /** The owner presets for the parent source machine and `teamKind`. */
+      presets: AgentModelPresetSummary[];
+    }
+  | { available: false; reason: 'not-main' | 'workspace-missing' };
 
 export type AgentModelPresetPreviewSlot = {
   role: string;
@@ -406,6 +429,77 @@ export async function listAgentModelPresets(
       requestedBy: args.requestedBy,
     }),
     hasSavedConfiguration: await hasSavedConfiguration(ctx, scope, args.chatroomId),
+  };
+}
+
+async function readParentPresetSummary(
+  ctx: QueryCtx,
+  args: { chatroomId: ChatroomId; scope: PresetFitScope; requestedBy: Id<'users'> }
+): Promise<AgentModelPresetSummary | null> {
+  const selection = await readSelection(ctx, args.chatroomId);
+  if (selection === null) return null;
+  const preset = await ctx.db.get('chatroom_agentModelPresets', selection.presetId);
+  return presetFitsScope(preset, args.scope, args.requestedBy)
+    ? { presetId: preset._id, name: preset.name }
+    : null;
+}
+
+/**
+ * The preset options the ephemeral create dialog offers for one addressed
+ * chatroom and one team choice. Read only; never writes.
+ */
+// fallow-ignore-next-line complexity
+export async function listEphemeralCreatePresetOptions(
+  ctx: QueryCtx,
+  args: {
+    parentChatroomId: ChatroomId;
+    teamPresetId?: string | undefined;
+    requestedBy: Id<'users'>;
+  }
+): Promise<EphemeralCreatePresetOptionsResult> {
+  if (args.teamPresetId !== undefined && !isSelectableTeamPresetId(args.teamPresetId)) {
+    throw new ConvexError({
+      code: BACKEND_ERROR_CODES.VALIDATION_ERROR,
+      message: 'teamPresetId must be a selectable team preset',
+      fields: ['teamPresetId'],
+    });
+  }
+  const lookup = await resolveMainParentChatroom(ctx, {
+    userId: args.requestedBy,
+    chatroomId: args.parentChatroomId,
+  });
+  if (lookup.status !== 'resolved') return { available: false, reason: 'not-main' };
+  const parent = lookup.parent;
+  const workspace = await getPrimaryWorkspaceForChatroom(ctx, parent._id);
+  if (workspace === null) return { available: false, reason: 'workspace-missing' };
+
+  const resolved = await resolveActiveTeam(ctx, parent._id);
+  const parentTeamKind = resolved === null ? DEFAULT_TEAM_PRESET_ID : resolved.structure.teamId;
+  const teamKind =
+    args.teamPresetId === undefined
+      ? parentTeamKind
+      : getTeamStructure({ teamId: args.teamPresetId }).teamId;
+  const inheritAvailable = teamKind === parentTeamKind;
+  const machineId = workspace.machineId;
+
+  const rows = await readPresetRows(ctx, {
+    userId: args.requestedBy,
+    machineId,
+    teamId: teamKind,
+  });
+  return {
+    available: true,
+    teamKind,
+    parentTeamKind,
+    inheritAvailable,
+    inheritedPreset: inheritAvailable
+      ? await readParentPresetSummary(ctx, {
+          chatroomId: parent._id,
+          scope: { teamId: parentTeamKind, machineId },
+          requestedBy: args.requestedBy,
+        })
+      : null,
+    presets: rows.map((row) => ({ presetId: row._id, name: row.name })),
   };
 }
 
