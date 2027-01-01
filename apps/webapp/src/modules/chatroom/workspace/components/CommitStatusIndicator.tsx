@@ -22,7 +22,7 @@ interface CommitStatusIndicatorProps {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function getStatusIcon(state: string) {
+export function getStatusIcon(state: string) {
   switch (state) {
     case 'success':
       return <Check size={13} className="text-chatroom-status-success" />;
@@ -36,7 +36,7 @@ function getStatusIcon(state: string) {
   }
 }
 
-function getConclusionIcon(conclusion: string | null, status: string) {
+export function getConclusionIcon(conclusion: string | null, status: string) {
   if (status !== 'completed') {
     return <Clock size={11} className="text-chatroom-status-warning shrink-0" />;
   }
@@ -54,9 +54,18 @@ function getConclusionIcon(conclusion: string | null, status: string) {
   }
 }
 
-function getConclusionLabel(conclusion: string | null, status: string): string {
+export function getConclusionLabel(conclusion: string | null, status: string): string {
   if (status !== 'completed') return status;
   return conclusion ?? 'unknown';
+}
+
+type CommitStatusCheckRun = CommitStatusSummary['checkRuns'][number];
+
+/** A run is failing only when it has completed with a failure conclusion. */
+export function isFailingCheckRun(run: CommitStatusCheckRun): boolean {
+  return (
+    run.status === 'completed' && (run.conclusion === 'failure' || run.conclusion === 'timed_out')
+  );
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────

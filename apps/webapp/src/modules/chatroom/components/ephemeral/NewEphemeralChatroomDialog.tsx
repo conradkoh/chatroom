@@ -2,6 +2,7 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
+import type { EphemeralEligibility } from '@workspace/backend/src/domain/usecase/chatroom/ephemeral-eligibility';
 import { useSessionQuery, useSessionMutation } from 'convex-helpers/react/sessions';
 import { Paperclip } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -15,7 +16,14 @@ import {
   useSyncExternalStore,
 } from 'react';
 
-import { CREATE_FAILED_COPY, NEW_EPHEMERAL_CHATROOM_DIALOG } from './ephemeralCopy';
+import { createFailureMessage, NEW_EPHEMERAL_CHATROOM_DIALOG } from './ephemeralCopy';
+import { EphemeralCreateChoices } from './EphemeralCreateChoiceFields';
+import {
+  createChoiceArgs,
+  resolvePresetChoice,
+  type EphemeralPresetPick,
+  type EphemeralTeamChoice,
+} from './ephemeralCreateChoices';
 import { useCreateEphemeralChatroom } from './useCreateEphemeralChatroom';
 import { AttachedCodeSketchChip } from '../../attachments/codesketch/AttachedCodeSketchChip';
 import { useCommandDialogActions } from '../../context/CommandDialogContext';
@@ -114,12 +122,11 @@ export function NewEphemeralChatroomDialog({
   );
 
   return (
-    <FixedModal isOpen={open} onClose={handleCancel} maxWidth="max-w-xl" className="sm:h-[340px]">
+    <FixedModal isOpen={open} onClose={handleCancel} maxWidth="max-w-xl" className="sm:h-[26rem]">
       {open ? (
         <NewEphemeralChatroomForm
           parentChatroomId={parentChatroomId}
-          machineId={eligibility?.sourceMachineId ?? null}
-          workingDir={eligibility?.sourceWorkingDir ?? null}
+          eligibility={eligibility}
           busy={busy}
           setBusy={setBusy}
           keyboardInsetPx={keyboardInsetPx}
@@ -133,8 +140,8 @@ export function NewEphemeralChatroomDialog({
 
 interface NewEphemeralChatroomFormProps {
   parentChatroomId: Id<'chatroom_rooms'>;
-  machineId: string | null;
-  workingDir: string | null;
+  /** The shared eligibility read. `undefined` while it loads. */
+  eligibility: EphemeralEligibility | undefined;
   busy: boolean;
   setBusy: (busy: boolean) => void;
   keyboardInsetPx: number;
@@ -146,8 +153,7 @@ interface NewEphemeralChatroomFormProps {
 // fallow-ignore-next-line complexity
 function NewEphemeralChatroomForm({
   parentChatroomId,
-  machineId,
-  workingDir,
+  eligibility,
   busy,
   setBusy,
   keyboardInsetPx,
@@ -158,13 +164,24 @@ function NewEphemeralChatroomForm({
   const [sketchOpen, setSketchOpen] = useState(false);
   const [codeSketchOpen, setCodeSketchOpen] = useState(false);
   const [attachedSketches, setAttachedSketches] = useState<CodeSketchAttachDraft[]>([]);
+  const [teamChoice, setTeamChoice] = useState<EphemeralTeamChoice>('inherit');
+  const [presetPick, setPresetPick] = useState<EphemeralPresetPick | null>(null);
   const { feedback, error: showError, clear: clearFeedback } = useFeedback();
+  const machineId = eligibility?.sourceMachineId ?? null;
+  const workingDir = eligibility?.sourceWorkingDir ?? null;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const createEphemeralChatroom = useSessionMutation(api.chatrooms.createEphemeralChatroom);
   const createChild = useCreateEphemeralChatroom({
     parentChatroomId,
     create: createEphemeralChatroom,
   });
+  // The form mounts only while open, so the read drops when the dialog closes.
+  const presetOptions = useSessionQuery(api.agentModelPresets.listEphemeralCreatePresetOptions, {
+    parentChatroomId,
+    ...(teamChoice === 'inherit' ? {} : { teamPresetId: teamChoice }),
+  });
+  const preset = resolvePresetChoice(teamChoice, presetPick, presetOptions);
+  const choiceArgs = createChoiceArgs(teamChoice, preset);
 
   const {
     uploadJobs,
@@ -201,7 +218,7 @@ function NewEphemeralChatroomForm({
   }, [text]);
 
   const hasBlockingUploads = uploadJobs.some((job) => job.phase !== 'complete');
-  const canSubmit = !busy && !hasBlockingUploads;
+  const canSubmit = !busy && !hasBlockingUploads && choiceArgs !== null;
 
   const handleChange = useCallback(
     (value: string) => {
@@ -211,17 +228,38 @@ function NewEphemeralChatroomForm({
     [clearFeedback]
   );
 
+  const handleTeamChange = useCallback(
+    (team: EphemeralTeamChoice) => {
+      setTeamChoice(team);
+      // The next pick belongs to the new team choice; the default comes from the new options result.
+      setPresetPick(null);
+      clearFeedback();
+    },
+    [clearFeedback]
+  );
+
+  const handlePresetPick = useCallback(
+    (pick: EphemeralPresetPick) => {
+      setPresetPick(pick);
+      clearFeedback();
+    },
+    [clearFeedback]
+  );
+
   // fallow-ignore-next-line complexity
   const handleSubmit = useCallback(async () => {
-    if (!canSubmit) return;
+    if (!canSubmit || choiceArgs === null) return;
     clearFeedback();
     setBusy(true);
     const trimmed = text.trim();
     // Every create opens the new child at once; the first message arrives when setup is ready.
-    const outcome = await createChild(
-      trimmed === '' ? undefined : trimmed,
-      attachedSketches.map((s) => s.id)
-    );
+    const outcome = await createChild({
+      ...(trimmed === '' ? {} : { firstMessage: trimmed }),
+      ...(attachedSketches.length === 0
+        ? {}
+        : { attachedCodeSketchDraftIds: attachedSketches.map((s) => s.id) }),
+      ...choiceArgs,
+    });
     if (outcome.status === 'created') {
       onCreated(outcome.chatroomId);
       return;
@@ -229,11 +267,12 @@ function NewEphemeralChatroomForm({
     // `dropped` means another submit is still pending, so keep every control locked.
     if (outcome.status === 'failed') {
       setBusy(false);
-      showError(CREATE_FAILED_COPY);
+      showError(createFailureMessage(outcome.error));
     }
   }, [
     attachedSketches,
     canSubmit,
+    choiceArgs,
     clearFeedback,
     createChild,
     onCreated,
@@ -370,6 +409,16 @@ function NewEphemeralChatroomForm({
         <p className="text-[10px] leading-snug text-chatroom-text-muted">
           {NEW_EPHEMERAL_CHATROOM_DIALOG.emptyNote}
         </p>
+
+        <EphemeralCreateChoices
+          ready={eligibility !== undefined}
+          options={presetOptions}
+          teamChoice={teamChoice}
+          preset={preset}
+          disabled={busy}
+          onTeamChange={handleTeamChange}
+          onPresetPick={handlePresetPick}
+        />
       </FixedModalBody>
 
       <InlineFeedback

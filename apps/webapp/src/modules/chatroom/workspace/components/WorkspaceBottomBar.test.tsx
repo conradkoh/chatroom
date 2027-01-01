@@ -10,7 +10,12 @@ import {
 } from './WorkspaceBottomBar';
 import { MASKED_BRANCH } from '../../components/ephemeral/ephemeralRowState';
 import type { Workspace } from '../../types/workspace';
-import type { GitPullRequest, GitRemote, WorkspaceGitState } from '../types/git';
+import type {
+  CommitStatusSummary,
+  GitPullRequest,
+  GitRemote,
+  WorkspaceGitState,
+} from '../types/git';
 
 const mockUseIsDesktop = vi.fn();
 const mockUseKeyboardInset = vi.fn(); // raw visualViewport inset (Android)
@@ -18,6 +23,7 @@ const mockUseViewportOffsetTop = vi.fn(); // raw visualViewport offsetTop (iOS)
 const mockUseViewportScale = vi.fn(); // visualViewport.scale (pinch-zoom factor)
 const mockUseChatroomWorkspace = vi.fn();
 const mockUseWorkspaceGit = vi.fn<() => WorkspaceGitState>();
+const mockUseDaemonConnected = vi.fn();
 
 vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => mockUseIsDesktop() }));
 vi.mock('../../features/switch-workspace/SwitchWorkspaceDialog', () => ({
@@ -33,7 +39,7 @@ vi.mock('../../context/ChatroomWorkspaceContext', () => ({
   useChatroomWorkspace: () => mockUseChatroomWorkspace(),
 }));
 vi.mock('@/hooks/useDaemonConnected', () => ({
-  useDaemonConnected: () => ({ isConnected: true }),
+  useDaemonConnected: () => mockUseDaemonConnected(),
 }));
 vi.mock('@/hooks/useSendLocalAction', () => ({
   useSendLocalAction: () => vi.fn(),
@@ -54,6 +60,8 @@ vi.mock('@/hooks/useMobileKeyboard', async (importOriginal) => {
 });
 
 beforeEach(() => {
+  mockUseDaemonConnected.mockReset();
+  mockUseDaemonConnected.mockReturnValue({ isConnected: true });
   mockUseWorkspaceGit.mockReset();
   mockUseWorkspaceGit.mockReturnValue({ status: 'loading' });
 });
@@ -92,14 +100,22 @@ function gitAvailable(overrides: Partial<AvailableGitState> = {}): AvailableGitS
   };
 }
 
-function mockWorkspaceContext(activeWorkspace: Workspace = workspace) {
+function mockWorkspaceContext(
+  overrides: {
+    workspaces?: Workspace[];
+    activeWorkspace?: Workspace | null;
+    isLoading?: boolean;
+  } = {}
+) {
   mockUseChatroomWorkspace.mockReturnValue({
     chatroomId: 'chatroom-1',
-    workspaces: [activeWorkspace],
-    activeWorkspace,
-    isLoading: false,
+    workspaces: overrides.workspaces ?? [workspace],
+    activeWorkspace:
+      overrides.activeWorkspace === undefined ? workspace : overrides.activeWorkspace,
+    isLoading: overrides.isLoading ?? false,
     setPrimaryWorkspace: vi.fn().mockResolvedValue(undefined),
     removeWorkspace: vi.fn().mockResolvedValue(undefined),
+    switchWorkspace: vi.fn(),
   });
 }
 
@@ -227,18 +243,35 @@ describe('WorkspaceBottomBarShell', () => {
     vi.useRealTimers();
   });
 
-  it('keeps safe-area padding outside the fixed-height content row', () => {
+  it('mobile: the fixed-height content row adds no horizontal padding', () => {
     renderShell();
     const outer = screen.getByTestId('workspace-bottom-bar');
     expect(outer.className).toContain('shrink-0');
     expect(outer.className).not.toMatch(/\bh-8\b/);
-    const inner = outer.firstElementChild as HTMLElement;
-    expect(inner).toHaveAttribute('data-testid', 'workspace-bottom-bar-content');
+    const inner = screen.getByTestId('workspace-bottom-bar-content');
+    expect(outer).toContainElement(inner);
     expect(inner.className).toMatch(/\bh-8\b/);
     expect(inner.className).toContain('min-h-[32px]');
     expect(inner.className).toContain('flex');
     expect(inner.className).toContain('items-center');
-    expect(inner.className).toContain('px-2');
+    expect(inner.className).not.toMatch(/\b(?:px|pl|pr)-/);
+  });
+
+  it('desktop: keeps px-2 on the content row and no shell horizontal inset', () => {
+    mockUseIsDesktop.mockReturnValue(true);
+    renderShell();
+    expect(screen.getByTestId('workspace-bottom-bar-content').className).toContain('px-2');
+    // jsdom drops max() and env() values, so assert the style object, not the DOM style.
+    expect(getWorkspaceBottomBarShellStyle(false, false)).toEqual({});
+  });
+
+  it('mobile: applies the 8px floor and safe-area inset as shell horizontal padding', () => {
+    expect(getWorkspaceBottomBarShellStyle(true, false).paddingLeft).toBe(
+      'max(8px, env(safe-area-inset-left, 0px))'
+    );
+    expect(getWorkspaceBottomBarShellStyle(true, false).paddingRight).toBe(
+      'max(8px, env(safe-area-inset-right, 0px))'
+    );
   });
 
   it('composes mobile shell safe-area styles without a keyboard transform', () => {
@@ -392,9 +425,6 @@ describe('WorkspaceBottomBar workspace-path copy', () => {
     render(<WorkspaceBottomBar onCopied={onCopied} onCopyError={onCopyError} />);
 
     fireEvent.click(screen.getByTitle('View workspace details'));
-    fireEvent.click(
-      within(await screen.findByRole('dialog')).getByRole('button', { name: /host-a/i })
-    );
     fireEvent.click(await screen.findByText('Copy workspace path'));
 
     await vi.waitFor(() => {
@@ -508,7 +538,7 @@ describe('WorkspaceBottomBar switch-workspace entry points', () => {
 
   it('mobile: no switch entry is reachable without an active workspace', () => {
     mockUseIsDesktop.mockReturnValue(false);
-    const workspace = {
+    const workspace: Workspace = {
       id: 'machine-1::/Users/alice/repo',
       machineId: 'machine-1',
       hostname: 'host-a',
@@ -534,6 +564,78 @@ describe('WorkspaceBottomBar switch-workspace entry points', () => {
     expect(screen.queryByTestId('switch-workspace-action-mobile')).not.toBeInTheDocument();
   });
 });
+
+const secondWorkspaceFixture: Workspace = {
+  ...workspace,
+  id: 'm2::/code/other',
+  machineId: 'm2',
+  hostname: 'host-b',
+  workingDir: '/code/other',
+};
+
+const multiRemoteFixture = [
+  { name: 'origin', url: 'git@github.com:acme/app.git' },
+  { name: 'upstream', url: 'git@github.com:acme/upstream.git' },
+];
+
+const checkRunFixture = (name: string, status: string, conclusion: string | null) => ({
+  name,
+  status,
+  conclusion,
+});
+
+const failingChecksFixture: CommitStatusSummary = {
+  state: 'failure',
+  totalCount: 5,
+  checkRuns: [
+    checkRunFixture('test', 'completed', 'success'),
+    checkRunFixture('build', 'completed', 'failure'),
+    checkRunFixture('e2e (ubuntu)', 'completed', 'timed_out'),
+    checkRunFixture('lint', 'completed', 'skipped'),
+    checkRunFixture('docs', 'in_progress', null),
+  ],
+};
+
+const pendingChecksFixture: CommitStatusSummary = {
+  state: 'pending',
+  totalCount: 4,
+  checkRuns: [
+    checkRunFixture('build', 'in_progress', null),
+    checkRunFixture('lint', 'in_progress', null),
+    checkRunFixture('unit', 'queued', null),
+    checkRunFixture('e2e', 'queued', null),
+  ],
+};
+
+function setupMobileModal(overrides: { workspaces?: Workspace[]; isLoading?: boolean } = {}) {
+  const setPrimaryWorkspace = vi.fn().mockResolvedValue(undefined);
+  mockUseIsDesktop.mockReturnValue(false);
+  mockUseKeyboardInset.mockReturnValue(0);
+  mockUseViewportOffsetTop.mockReturnValue(0);
+  mockUseViewportScale.mockReturnValue(1);
+  mockUseChatroomWorkspace.mockReturnValue({
+    chatroomId: 'chatroom-1',
+    workspaces: overrides.workspaces ?? [workspace],
+    activeWorkspace: workspace,
+    isLoading: overrides.isLoading ?? false,
+    setPrimaryWorkspace,
+    removeWorkspace: vi.fn().mockResolvedValue(undefined),
+    switchWorkspace: vi.fn(),
+  });
+  return { setPrimaryWorkspace };
+}
+
+function openMobileModal(): void {
+  render(<WorkspaceBottomBar />);
+  fireEvent.click(screen.getByTitle('View workspace details'));
+}
+
+function openMobileModalWithStatus(status: CommitStatusSummary): void {
+  mockUseWorkspaceGit.mockReturnValue(
+    gitAvailable({ headCommitStatus: status, openPullRequests: [pr] })
+  );
+  openMobileModal();
+}
 
 describe('WorkspaceBottomBar branch display', () => {
   beforeEach(() => {
@@ -614,6 +716,767 @@ describe('WorkspaceBottomBar branch display', () => {
     expect(screen.getAllByText('feat/invoices')).toHaveLength(2);
     expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
   });
+
+  it('mobile: the compact status content adds no horizontal padding', () => {
+    mockUseIsDesktop.mockReturnValue(false);
+    render(<WorkspaceBottomBar />);
+
+    expect(screen.getByTestId('mobile-status-content').className).not.toMatch(/\b(?:px|pl|pr)-/);
+  });
+});
+
+describe('MobileStatusContent workspace identity', () => {
+  const diffStatFixture = { filesChanged: 2, insertions: 45, deletions: 12 };
+
+  const mobileGitAvailable = (overrides: Partial<AvailableGitState> = {}): AvailableGitState =>
+    gitAvailable({ diffStat: diffStatFixture, ...overrides });
+
+  beforeEach(() => {
+    mockUseIsDesktop.mockReturnValue(false);
+    mockUseKeyboardInset.mockReturnValue(0);
+    mockUseViewportOffsetTop.mockReturnValue(0);
+    mockUseViewportScale.mockReturnValue(1);
+    mockWorkspaceContext();
+    mockUseWorkspaceGit.mockReturnValue(mobileGitAvailable());
+  });
+
+  it('renders the workspace identity before the git segment inside the single trigger button', () => {
+    render(<WorkspaceBottomBar />);
+
+    const button = screen.getByTitle('View workspace details');
+    const identity = screen.getByTestId('mobile-workspace-info');
+    const name = screen.getByTestId('mobile-workspace-name');
+    const machine = screen.getByTestId('mobile-machine-label');
+    const branch = screen.getByTestId('mobile-branch-label');
+
+    expect(name.textContent).toBe('app');
+    expect(machine.textContent).toBe('host-a');
+    expect(button).toContainElement(identity);
+    expect(identity).toContainElement(name);
+    expect(identity).toContainElement(machine);
+    expect(screen.queryByTestId('mobile-workspace-empty')).toBeNull();
+    expect(
+      identity.compareDocumentPosition(branch) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it('shows the machine alias when set', () => {
+    const aliased: Workspace = { ...workspace, machineAlias: 'studio' };
+    mockWorkspaceContext({ workspaces: [aliased], activeWorkspace: aliased });
+    render(<WorkspaceBottomBar />);
+
+    expect(screen.getByTestId('mobile-machine-label').textContent).toBe('studio');
+  });
+
+  it('updates the identity when the active workspace changes', () => {
+    const second: Workspace = {
+      ...workspace,
+      id: 'm2::/code/other',
+      machineId: 'm2',
+      workingDir: '/code/other',
+      hostname: 'host-b',
+    };
+    mockWorkspaceContext();
+    // A real context update re-renders the memoized bar. A new callback prop forces the same render.
+    const { rerender } = render(<WorkspaceBottomBar onCopied={vi.fn()} />);
+
+    expect(screen.getByTestId('mobile-workspace-name').textContent).toBe('app');
+    expect(screen.getByTestId('mobile-machine-label').textContent).toBe('host-a');
+
+    mockWorkspaceContext({ workspaces: [workspace, second], activeWorkspace: second });
+    rerender(<WorkspaceBottomBar onCopied={vi.fn()} />);
+
+    expect(screen.getByTestId('mobile-workspace-name').textContent).toBe('other');
+    expect(screen.getByTestId('mobile-machine-label').textContent).toBe('host-b');
+  });
+
+  it('caps the workspace name and the machine label and lets only the branch text shrink', () => {
+    mockUseWorkspaceGit.mockReturnValue(
+      mobileGitAvailable({
+        openPullRequests: [pr],
+        headCommitStatus: { state: 'success', checkRuns: [], totalCount: 1 },
+      })
+    );
+    render(<WorkspaceBottomBar />);
+
+    const identity = screen.getByTestId('mobile-workspace-info');
+    expect(identity).toHaveClass('flex-1', 'min-w-0');
+    expect(screen.getByTestId('mobile-workspace-name')).toHaveClass('truncate', 'min-w-0');
+    expect(screen.getByTestId('mobile-machine-label')).toHaveClass('truncate', 'max-w-[72px]');
+
+    const statusGroup = screen.getByTestId('mobile-status-group');
+    expect(statusGroup).toHaveClass('ml-auto', 'max-w-[62%]', 'min-w-0');
+
+    const branch = screen.getByTestId('mobile-branch-label');
+    expect(branch).toHaveClass('truncate', 'min-w-0');
+    expect(branch.parentElement).toHaveClass('min-w-0');
+
+    // The PR suffix, diff stat and commit status hold their width so only the branch text shrinks.
+    expect(screen.getByText('(#42)')).toHaveClass('shrink-0');
+    const diffStatWrapper = screen.getByText('+45').closest('.shrink-0');
+    expect(diffStatWrapper).not.toBeNull();
+    expect(diffStatWrapper).toHaveClass('shrink-0');
+    expect(screen.getByTitle('CI: success (1 check)')).toHaveClass('shrink-0');
+
+    expect(screen.getByTestId('mobile-status-content')).toHaveClass('min-w-0', 'overflow-hidden');
+  });
+
+  it('keeps exactly one button and no interactive child in the mobile bar', () => {
+    mockUseWorkspaceGit.mockReturnValue(
+      mobileGitAvailable({
+        headCommitStatus: { state: 'success', checkRuns: [], totalCount: 1 },
+      })
+    );
+    render(<WorkspaceBottomBar />);
+
+    const bar = screen.getByTestId('workspace-bottom-bar');
+    const buttons = within(bar).getAllByRole('button');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toHaveAttribute('title', 'View workspace details');
+    expect(within(bar).queryAllByRole('link')).toHaveLength(0);
+
+    const content = screen.getByTestId('mobile-status-content');
+    expect(within(content).queryAllByRole('button')).toHaveLength(0);
+    expect(within(content).queryAllByRole('link')).toHaveLength(0);
+  });
+
+  it('matches the available-state markup with the workspace identity', () => {
+    mockUseWorkspaceGit.mockReturnValue(
+      mobileGitAvailable({ headCommitStatus: { state: 'success', checkRuns: [], totalCount: 1 } })
+    );
+    render(<WorkspaceBottomBar />);
+
+    expect(screen.getByTestId('mobile-status-content')).toMatchInlineSnapshot(`
+      <div
+        class="flex items-center gap-2 min-w-0 flex-1 overflow-hidden"
+        data-testid="mobile-status-content"
+      >
+        <div
+          class="flex min-w-0 flex-1 items-center gap-1.5"
+          data-testid="mobile-workspace-info"
+        >
+          <svg
+            aria-hidden="true"
+            class="lucide lucide-folder-open shrink-0 text-chatroom-text-muted"
+            fill="none"
+            height="11"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            viewBox="0 0 24 24"
+            width="11"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"
+            />
+          </svg>
+          <span
+            class="min-w-0 flex-1 truncate text-[11px] font-bold uppercase tracking-wider text-chatroom-text-primary"
+            data-testid="mobile-workspace-name"
+          >
+            app
+          </span>
+          <span
+            class="hidden min-[360px]:block max-w-[72px] shrink-0 truncate text-[10px] uppercase tracking-wider text-chatroom-text-muted"
+            data-testid="mobile-machine-label"
+          >
+            host-a
+          </span>
+        </div>
+        <div
+          class="ml-auto flex min-w-0 max-w-[62%] items-center gap-1.5"
+          data-testid="mobile-status-group"
+        >
+          <div
+            class="inline-flex min-w-0 items-center gap-1 text-[11px] font-mono"
+          >
+            <svg
+              aria-hidden="true"
+              class="lucide lucide-git-branch shrink-0 text-chatroom-text-muted"
+              fill="none"
+              height="11"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+              width="11"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <line
+                x1="6"
+                x2="6"
+                y1="3"
+                y2="15"
+              />
+              <circle
+                cx="18"
+                cy="6"
+                r="3"
+              />
+              <circle
+                cx="6"
+                cy="18"
+                r="3"
+              />
+              <path
+                d="M18 9a9 9 0 0 1-9 9"
+              />
+            </svg>
+            <span
+              class="min-w-0 truncate uppercase tracking-wider text-chatroom-text-secondary"
+              data-testid="mobile-branch-label"
+            >
+              feat/invoices
+            </span>
+          </div>
+          <span
+            class="inline-flex items-center shrink-0"
+            title="CI: success (1 check)"
+          >
+            <svg
+              aria-hidden="true"
+              class="lucide lucide-check text-chatroom-status-success"
+              fill="none"
+              height="13"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+              width="13"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d="M20 6 9 17l-5-5"
+              />
+            </svg>
+          </span>
+          <span
+            class="hidden min-[360px]:flex shrink-0 items-center"
+            data-testid="mobile-diff-stat"
+          >
+            <span
+              class="text-[11px] text-chatroom-text-muted flex items-center gap-1"
+            >
+              <span
+                class="text-chatroom-status-success"
+              >
+                +
+                45
+              </span>
+              <span
+                class="text-chatroom-status-error"
+              >
+                −
+                12
+              </span>
+            </span>
+          </span>
+        </div>
+      </div>
+    `);
+  });
+
+  it('loading: keeps the identity and shows loading… without git data', () => {
+    mockUseWorkspaceGit.mockReturnValue({ status: 'loading' });
+    render(<WorkspaceBottomBar />);
+
+    expect(screen.getByTestId('mobile-workspace-name').textContent).toBe('app');
+    expect(screen.getByTestId('mobile-machine-label').textContent).toBe('host-a');
+    const loading = screen.getByTestId('mobile-git-loading');
+    expect(loading.textContent).toBe('loading…');
+    expect(loading).toHaveClass('text-[10px]', 'text-chatroom-text-muted', 'shrink-0');
+    expect(screen.queryByTestId('mobile-branch-label')).toBeNull();
+    expect(screen.queryByText('+45')).toBeNull();
+    expect(screen.queryByTitle(/^CI:/)).toBeNull();
+  });
+
+  it.each(['not_found', 'error'] as const)(
+    '%s: shows the identity and no git segment',
+    (status) => {
+      mockUseWorkspaceGit.mockReturnValue(
+        status === 'error'
+          ? { status: 'error', message: 'git failed', updatedAt: 1 }
+          : { status: 'not_found', updatedAt: 1 }
+      );
+      render(<WorkspaceBottomBar />);
+
+      expect(screen.getByTestId('mobile-workspace-name').textContent).toBe('app');
+      expect(screen.getByTestId('mobile-machine-label').textContent).toBe('host-a');
+      expect(screen.queryByTestId('mobile-git-loading')).toBeNull();
+      expect(screen.queryByTestId('mobile-branch-label')).toBeNull();
+      expect(screen.queryByText('+45')).toBeNull();
+      expect(screen.queryByText('git failed')).toBeNull();
+    }
+  );
+
+  it('available: shows the identity with branch, diff stat and commit status', () => {
+    mockUseWorkspaceGit.mockReturnValue(
+      mobileGitAvailable({ headCommitStatus: { state: 'success', checkRuns: [], totalCount: 1 } })
+    );
+    render(<WorkspaceBottomBar />);
+
+    expect(screen.getByTestId('mobile-workspace-name').textContent).toBe('app');
+    expect(screen.getByTestId('mobile-machine-label').textContent).toBe('host-a');
+    expect(screen.getByTestId('mobile-branch-label').textContent).toBe('feat/invoices');
+    expect(screen.getByText('+45')).toBeInTheDocument();
+    expect(screen.getByText('−12')).toBeInTheDocument();
+    expect(screen.getByTitle('CI: success (1 check)')).toBeInTheDocument();
+  });
+
+  it('activeWorkspace null with one workspace: shows the No workspace label in the same button', () => {
+    mockWorkspaceContext({ activeWorkspace: null });
+    render(<WorkspaceBottomBar />);
+
+    const button = screen.getByTitle('View workspace details');
+    const empty = screen.getByTestId('mobile-workspace-empty');
+    expect(empty.textContent).toBe('No workspace');
+    expect(button).toContainElement(empty);
+    expect(within(screen.getByTestId('workspace-bottom-bar')).getAllByRole('button')).toHaveLength(
+      1
+    );
+    expect(empty.querySelector('span')).toHaveClass(
+      'text-[10px]',
+      'uppercase',
+      'tracking-wider',
+      'text-chatroom-text-muted',
+      'truncate'
+    );
+    expect(screen.queryByTestId('mobile-status-content')).toBeNull();
+    expect(screen.queryByTestId('mobile-branch-label')).toBeNull();
+  });
+
+  it('mobile: the No workspace label adds no horizontal padding', () => {
+    mockWorkspaceContext({ activeWorkspace: null });
+    render(<WorkspaceBottomBar />);
+
+    expect(screen.getByTestId('mobile-workspace-empty').className).not.toMatch(/\b(?:px|pl|pr)-/);
+  });
+
+  it('matches the No workspace markup', () => {
+    mockWorkspaceContext({ activeWorkspace: null });
+    render(<WorkspaceBottomBar />);
+
+    expect(screen.getByTestId('mobile-workspace-empty')).toMatchInlineSnapshot(`
+      <div
+        class="flex items-center gap-1 min-w-0 flex-1 overflow-hidden"
+        data-testid="mobile-workspace-empty"
+      >
+        <svg
+          aria-hidden="true"
+          class="lucide lucide-folder-open text-chatroom-text-muted shrink-0"
+          fill="none"
+          height="12"
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          stroke-width="2"
+          viewBox="0 0 24 24"
+          width="12"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"
+          />
+        </svg>
+        <span
+          class="text-[10px] uppercase tracking-wider text-chatroom-text-muted truncate"
+        >
+          No workspace
+        </span>
+      </div>
+    `);
+  });
+
+  it('tapping the No workspace bar mounts no modal', () => {
+    mockWorkspaceContext({ activeWorkspace: null });
+    render(<WorkspaceBottomBar />);
+
+    fireEvent.click(screen.getByTitle('View workspace details'));
+
+    expect(screen.queryByText('Workspace')).toBeNull();
+    expect(screen.getByTestId('mobile-workspace-empty')).toHaveTextContent('No workspace');
+  });
+
+  it('tapping the bar with an active workspace opens the modal with the identity row', () => {
+    render(<WorkspaceBottomBar />);
+
+    fireEvent.click(screen.getByTitle('View workspace details'));
+
+    expect(screen.getByText('Workspace')).toBeInTheDocument();
+    expect(screen.getAllByText('app').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('host-a').length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('MobileWorkspaceModal default expansion', () => {
+  beforeEach(() => {
+    setupMobileModal({ workspaces: [workspace, secondWorkspaceFixture] });
+    mockUseWorkspaceGit.mockReturnValue(
+      gitAvailable({
+        remotes: multiRemoteFixture,
+        openPullRequests: [pr],
+        headCommitStatus: failingChecksFixture,
+      })
+    );
+  });
+
+  it('opens with all three headers expanded and their chevrons rotated', () => {
+    openMobileModal();
+
+    const headers = [
+      screen.getByTestId('mobile-workspace-header'),
+      screen.getByTestId('mobile-remote-header'),
+      screen.getByTestId('mobile-branch-header'),
+    ];
+
+    for (const header of headers) {
+      expect(header).toHaveAttribute('data-expanded', 'true');
+      expect(header.querySelector('.lucide-chevron-down')).toHaveClass('rotate-180');
+    }
+  });
+
+  it('renders the row 1, remote and branch expansion content on open with no tap', () => {
+    openMobileModal();
+
+    expect(screen.getByText('Open workspace details')).toBeInTheDocument();
+    expect(screen.getByText('Copy workspace path')).toBeInTheDocument();
+    expect(screen.getByText('Open in Finder')).toBeInTheDocument();
+    expect(screen.getByText('Open in VS Code')).toBeInTheDocument();
+    expect(screen.getByText('Open in Cursor')).toBeInTheDocument();
+    expect(screen.getByText('other')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'upstream' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open in GitHub Desktop' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View PR #42 on GitHub' })).toBeInTheDocument();
+  });
+
+  it('collapses only the branch action links and keeps the checks section', () => {
+    openMobileModal();
+
+    const branchHeader = screen.getByTestId('mobile-branch-header');
+    expect(screen.getByRole('button', { name: 'Open in GitHub Desktop' })).toBeInTheDocument();
+
+    fireEvent.click(branchHeader);
+
+    expect(branchHeader).toHaveAttribute('data-expanded', 'false');
+    expect(branchHeader.querySelector('.lucide-chevron-down')).not.toHaveClass('rotate-180');
+    expect(
+      screen.queryByRole('button', { name: 'Open in GitHub Desktop' })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'View PR #42 on GitHub' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('mobile-checks-section')).toBeInTheDocument();
+    expect(screen.getAllByTestId('mobile-failing-check')).toHaveLength(2);
+
+    fireEvent.click(branchHeader);
+
+    expect(branchHeader).toHaveAttribute('data-expanded', 'true');
+    expect(branchHeader.querySelector('.lucide-chevron-down')).toHaveClass('rotate-180');
+    expect(screen.getByRole('button', { name: 'Open in GitHub Desktop' })).toBeInTheDocument();
+  });
+
+  it('resets all headers to expanded when the modal reopens after a close', () => {
+    openMobileModal();
+
+    fireEvent.click(screen.getByTestId('mobile-workspace-header'));
+    fireEvent.click(screen.getByTestId('mobile-remote-header'));
+    fireEvent.click(screen.getByTestId('mobile-branch-header'));
+    expect(screen.getByTestId('mobile-workspace-header')).toHaveAttribute('data-expanded', 'false');
+    expect(screen.getByTestId('mobile-remote-header')).toHaveAttribute('data-expanded', 'false');
+    expect(screen.getByTestId('mobile-branch-header')).toHaveAttribute('data-expanded', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('mobile-branch-header')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTitle('View workspace details'));
+    expect(screen.getByTestId('mobile-workspace-header')).toHaveAttribute('data-expanded', 'true');
+    expect(screen.getByTestId('mobile-remote-header')).toHaveAttribute('data-expanded', 'true');
+    expect(screen.getByTestId('mobile-branch-header')).toHaveAttribute('data-expanded', 'true');
+  });
+
+  it('keeps the workspace header expanded after switching workspace from the row 1 list', () => {
+    const { setPrimaryWorkspace } = setupMobileModal({
+      workspaces: [workspace, secondWorkspaceFixture],
+    });
+    openMobileModal();
+
+    fireEvent.click(screen.getByRole('button', { name: /other/i }));
+
+    expect(setPrimaryWorkspace).toHaveBeenCalledWith('m2::/code/other');
+    expect(screen.getByTestId('mobile-workspace-header')).toHaveAttribute('data-expanded', 'true');
+    expect(screen.getByText('Copy workspace path')).toBeInTheDocument();
+  });
+
+  it('keeps rows without actions static while the checks block still renders', () => {
+    mockUseDaemonConnected.mockReturnValue({ isConnected: false });
+    setupMobileModal();
+    mockUseWorkspaceGit.mockReturnValue(
+      gitAvailable({ remotes: [], headCommitStatus: failingChecksFixture })
+    );
+    openMobileModal();
+
+    expect(screen.queryByTestId('mobile-workspace-header')).toBeNull();
+    expect(screen.queryByTestId('mobile-remote-header')).toBeNull();
+    expect(screen.queryByTestId('mobile-branch-header')).toBeNull();
+    expect(document.querySelectorAll('.lucide-chevron-down')).toHaveLength(0);
+    expect(screen.queryByText('Open workspace details')).toBeNull();
+    expect(screen.getByTestId('mobile-checks-section')).toBeInTheDocument();
+    expect(screen.getByTestId('mobile-checks-summary').textContent).toBe('2 failing · 5 checks');
+    expect(screen.getAllByTestId('mobile-failing-check')).toHaveLength(2);
+  });
+
+  it('keeps a single remote as a link with no expansion block', () => {
+    setupMobileModal();
+    mockUseWorkspaceGit.mockReturnValue(gitAvailable({ openPullRequests: [pr] }));
+    openMobileModal();
+
+    expect(screen.queryByTestId('mobile-remote-header')).toBeNull();
+    expect(screen.getAllByRole('link', { name: 'origin' })).toHaveLength(1);
+  });
+});
+
+describe('MobileWorkspaceModal inline checks', () => {
+  beforeEach(() => {
+    setupMobileModal();
+  });
+
+  it('renders the failing summary and every failing run inline with no tap', () => {
+    openMobileModalWithStatus(failingChecksFixture);
+
+    const section = screen.getByTestId('mobile-checks-section');
+    expect(section).toHaveClass('flex', 'flex-col', 'gap-0.5', 'px-2', 'py-1');
+    expect(section.className).not.toMatch(/max-h|overflow-y-auto/);
+    expect(section.querySelector('[class*="max-h"], [class*="overflow-y-auto"]')).toBeNull();
+
+    const branchHeader = screen.getByTestId('mobile-branch-header');
+    const wrapper = branchHeader.nextElementSibling;
+    expect(wrapper).toHaveClass('ml-3', 'pl-4', 'border-l-2', 'border-chatroom-border-strong');
+    expect(wrapper).toContainElement(section);
+
+    const summary = screen.getByTestId('mobile-checks-summary');
+    expect(summary.textContent).toBe('2 failing · 5 checks');
+    expect(summary).toHaveClass('text-chatroom-status-error');
+    expect(summary.parentElement).toHaveClass('min-h-6');
+
+    const rows = screen.getAllByTestId('mobile-failing-check');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveClass('min-h-6');
+    expect(rows[0]).toHaveTextContent('build');
+    expect(rows[0]).toHaveTextContent('failure');
+    expect(rows[0].querySelector('.lucide-circle-x')).toHaveClass('text-chatroom-status-error');
+    expect(rows[1]).toHaveTextContent('e2e (ubuntu)');
+    expect(rows[1]).toHaveTextContent('timed_out');
+    expect(rows[1].querySelector('.lucide-circle-x')).toHaveClass('text-chatroom-status-error');
+  });
+
+  it('singularises a single failing check', () => {
+    openMobileModalWithStatus({
+      state: 'failure',
+      totalCount: 1,
+      checkRuns: [checkRunFixture('build', 'completed', 'failure')],
+    });
+
+    expect(screen.getByTestId('mobile-checks-summary').textContent).toBe('1 failing · 1 check');
+    expect(screen.getAllByTestId('mobile-failing-check')).toHaveLength(1);
+  });
+
+  it('renders every failing run with no cap and no inner scroll', () => {
+    const names = [
+      'build',
+      'lint',
+      'e2e (ubuntu)',
+      'e2e (macos)',
+      'typecheck',
+      'unit',
+      'integration',
+      'docs',
+    ];
+    openMobileModalWithStatus({
+      state: 'failure',
+      totalCount: 12,
+      checkRuns: names.map((name) => checkRunFixture(name, 'completed', 'failure')),
+    });
+
+    expect(screen.getByTestId('mobile-checks-summary').textContent).toBe('8 failing · 12 checks');
+    const rows = screen.getAllByTestId('mobile-failing-check');
+    expect(rows).toHaveLength(8);
+    rows.forEach((row, index) => {
+      expect(row).toHaveTextContent(names[index]!);
+    });
+    const section = screen.getByTestId('mobile-checks-section');
+    expect(section.className).not.toMatch(/max-h|overflow-y-auto/);
+    expect(section.querySelector('[class*="max-h"], [class*="overflow-y-auto"]')).toBeNull();
+  });
+
+  it.each(['pending', 'in_progress'] as const)(
+    '%s state shows the state summary with a warning icon and no failing rows',
+    (state) => {
+      mockUseWorkspaceGit.mockReturnValue(
+        gitAvailable({
+          headCommitStatus: {
+            state,
+            totalCount: 4,
+            checkRuns: pendingChecksFixture.checkRuns,
+          },
+        })
+      );
+      openMobileModal();
+
+      const summary = screen.getByTestId('mobile-checks-summary');
+      expect(summary.textContent).toBe(`${state} · 4 checks`);
+      expect(summary).toHaveClass('text-chatroom-text-secondary');
+      expect(summary).not.toHaveClass('text-chatroom-status-error');
+      expect(summary.parentElement?.querySelector('.lucide-clock')).toHaveClass(
+        'text-chatroom-status-warning'
+      );
+      expect(screen.queryAllByTestId('mobile-failing-check')).toHaveLength(0);
+    }
+  );
+
+  it('success state shows the state summary with a success icon and no failing rows', () => {
+    openMobileModalWithStatus({
+      state: 'success',
+      totalCount: 5,
+      checkRuns: ['test', 'build', 'lint', 'unit', 'e2e'].map((name) =>
+        checkRunFixture(name, 'completed', 'success')
+      ),
+    });
+
+    const summary = screen.getByTestId('mobile-checks-summary');
+    expect(summary.textContent).toBe('success · 5 checks');
+    expect(summary).toHaveClass('text-chatroom-text-secondary');
+    expect(summary.parentElement?.querySelector('.lucide-check')).toHaveClass(
+      'text-chatroom-status-success'
+    );
+    expect(screen.queryAllByTestId('mobile-failing-check')).toHaveLength(0);
+  });
+
+  it.each(['neutral', 'mystery'] as const)(
+    '%s state shows the raw state summary with a muted icon and no failing rows',
+    (state) => {
+      openMobileModalWithStatus({
+        state,
+        totalCount: 2,
+        checkRuns: [
+          checkRunFixture('docs', 'completed', 'skipped'),
+          checkRunFixture('deploy', 'completed', 'cancelled'),
+        ],
+      });
+
+      const summary = screen.getByTestId('mobile-checks-summary');
+      expect(summary.textContent).toBe(`${state} · 2 checks`);
+      expect(summary).toHaveClass('text-chatroom-text-secondary');
+      expect(summary.parentElement?.querySelector('.lucide-circle-minus')).toHaveClass(
+        'text-chatroom-text-muted'
+      );
+      expect(screen.queryAllByTestId('mobile-failing-check')).toHaveLength(0);
+    }
+  );
+
+  it('empty runs with zero total show No checks and no detail line', () => {
+    openMobileModalWithStatus({ state: 'neutral', totalCount: 0, checkRuns: [] });
+
+    expect(screen.getByTestId('mobile-checks-summary').textContent).toBe('No checks');
+    expect(screen.queryAllByTestId('mobile-failing-check')).toHaveLength(0);
+    expect(screen.queryByTestId('mobile-checks-no-details')).toBeNull();
+  });
+
+  it.each(['failure', 'error'] as const)(
+    'empty runs with a positive total show the error-coloured %s summary and No check runs found',
+    (state) => {
+      openMobileModalWithStatus({ state, totalCount: 3, checkRuns: [] });
+
+      const summary = screen.getByTestId('mobile-checks-summary');
+      expect(summary.textContent).toBe(`${state} · 3 checks`);
+      expect(summary).toHaveClass('text-chatroom-status-error');
+
+      const noDetails = screen.getByTestId('mobile-checks-no-details');
+      expect(noDetails.textContent).toBe('No check runs found');
+      expect(noDetails).toHaveClass('text-[11px]', 'leading-4', 'text-chatroom-text-muted');
+      expect(screen.queryAllByTestId('mobile-failing-check')).toHaveLength(0);
+    }
+  );
+
+  it('never lists a non-completed run or a non-failure conclusion as a failing row', () => {
+    openMobileModalWithStatus({
+      state: 'pending',
+      totalCount: 6,
+      checkRuns: [
+        checkRunFixture('build', 'in_progress', null),
+        checkRunFixture('lint', 'in_progress', 'failure'),
+        checkRunFixture('unit', 'completed', 'success'),
+        checkRunFixture('docs', 'completed', 'skipped'),
+        checkRunFixture('e2e', 'completed', 'cancelled'),
+        checkRunFixture('typecheck', 'completed', null),
+      ],
+    });
+
+    expect(screen.getByTestId('mobile-checks-summary').textContent).toBe('pending · 6 checks');
+    expect(screen.queryAllByTestId('mobile-failing-check')).toHaveLength(0);
+  });
+
+  it('renders no individual check list button, link or popover trigger', () => {
+    openMobileModalWithStatus(failingChecksFixture);
+
+    const section = screen.getByTestId('mobile-checks-section');
+    expect(within(section).queryAllByRole('button')).toHaveLength(0);
+    expect(within(section).queryAllByRole('link')).toHaveLength(0);
+
+    const modal = document.querySelector('[data-slot="fixed-modal-content"]') as HTMLElement;
+    expect(modal.querySelector('[title^="CI:"]')).toBeNull();
+    // The bottom bar keeps its non-interactive status icon.
+    expect(screen.getByTitle('CI: failure (5 checks)').tagName).toBe('SPAN');
+  });
+
+  it('renders no checks section when the head commit status is null', () => {
+    mockUseWorkspaceGit.mockReturnValue(gitAvailable({ headCommitStatus: undefined }));
+    openMobileModal();
+
+    expect(screen.queryByTestId('mobile-checks-section')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open in GitHub Desktop' })).toBeInTheDocument();
+  });
+});
+
+describe('MobileWorkspaceModal fixed footer', () => {
+  beforeEach(() => {
+    setupMobileModal();
+  });
+
+  it('pins the switch workspace action in a footer after the scrolling body', () => {
+    openMobileModalWithStatus(failingChecksFixture);
+
+    const footer = screen.getByTestId('mobile-workspace-footer');
+    const switchButton = screen.getByTestId('switch-workspace-action-mobile');
+    const body = document.querySelector('[data-slot="fixed-modal-body"]') as HTMLElement;
+
+    expect(footer).toContainElement(switchButton);
+    expect(footer.parentElement).toBe(document.querySelector('[data-slot="fixed-modal-content"]'));
+    expect(body.contains(footer)).toBe(false);
+    expect(body.nextElementSibling).toBe(footer);
+    expect(footer).toHaveClass(
+      'flex-shrink-0',
+      'border-t',
+      'border-chatroom-border',
+      'bg-chatroom-bg-primary'
+    );
+    expect(switchButton).toHaveTextContent('Switch workspace…');
+    expect(switchButton).toHaveClass('py-3');
+    expect(switchButton).not.toBeDisabled();
+  });
+
+  it('disables the footer switch action while the workspace context loads', () => {
+    setupMobileModal({ isLoading: true });
+    mockUseWorkspaceGit.mockReturnValue(gitAvailable());
+    openMobileModal();
+
+    const footer = screen.getByTestId('mobile-workspace-footer');
+    const switchButton = screen.getByTestId('switch-workspace-action-mobile');
+
+    expect(footer).toContainElement(switchButton);
+    expect(switchButton).toBeDisabled();
+  });
 });
 
 describe('WorkspaceBottomBar mobile bar layout', () => {
@@ -632,7 +1495,10 @@ describe('WorkspaceBottomBar mobile bar layout', () => {
       id: 'm1::/code/invoices-app',
       workingDir: '/code/invoices-app',
     };
-    mockWorkspaceContext(invoicesWorkspace);
+    mockWorkspaceContext({
+      workspaces: [invoicesWorkspace],
+      activeWorkspace: invoicesWorkspace,
+    });
     render(<WorkspaceBottomBar />);
 
     const button = screen.getByTitle('View workspace details');
@@ -744,7 +1610,8 @@ describe('WorkspaceBottomBar mobile bar layout', () => {
   });
 
   it('mobile: shows the machine alias in place of the hostname', () => {
-    mockWorkspaceContext({ ...workspace, machineAlias: 'studio-mac' });
+    const aliased: Workspace = { ...workspace, machineAlias: 'studio-mac' };
+    mockWorkspaceContext({ workspaces: [aliased], activeWorkspace: aliased });
     render(<WorkspaceBottomBar />);
 
     expect(screen.getByTestId('mobile-machine-label')).toHaveTextContent('studio-mac');

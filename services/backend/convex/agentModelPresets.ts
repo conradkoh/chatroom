@@ -1,10 +1,11 @@
 /**
  * Agent model preset public API.
  *
- * Six thin handlers over the use cases in
+ * Seven thin handlers over the use cases in
  * `services/backend/src/domain/usecase/agent/`. Every handler authenticates the
- * session and requires chatroom access; the use cases own scope, ownership and
- * the reviewed apply. Listing and previewing never read the status read model.
+ * session; every handler except the ephemeral create options read requires
+ * chatroom access. The use cases own scope, ownership and the reviewed apply.
+ * Listing and previewing never read the status read model.
  */
 
 import { v } from 'convex/values';
@@ -12,11 +13,13 @@ import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import { mutation, query } from './_generated/server';
 import { requireChatroomAccess } from './auth/chatroomAccess';
+import { requireSession } from './auth/session';
 import {
   deleteAgentModelPreset as deleteAgentModelPresetUseCase,
   getAgentModelPresetApplyPlan as getAgentModelPresetApplyPlanUseCase,
   getAgentModelPresetEditorSeeds as getAgentModelPresetEditorSeedsUseCase,
   listAgentModelPresets as listAgentModelPresetsUseCase,
+  listEphemeralCreatePresetOptions as listEphemeralCreatePresetOptionsUseCase,
   writeAgentModelPreset as writeAgentModelPresetUseCase,
 } from '../src/domain/usecase/agent/agent-model-presets';
 import { applyAgentModelPreset as applyAgentModelPresetUseCase } from '../src/domain/usecase/agent/apply-agent-model-preset';
@@ -49,6 +52,22 @@ export const listAgentModelPresets = query({
       chatroomId: args.chatroomId,
       workspaceId: args.workspaceId,
       requestedBy: session.userId,
+    });
+  },
+});
+
+export const listEphemeralCreatePresetOptions = query({
+  args: {
+    ...SessionIdArg,
+    parentChatroomId: v.id('chatroom_rooms'),
+    teamPresetId: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const auth = await requireSession(ctx, args.sessionId);
+    return listEphemeralCreatePresetOptionsUseCase(ctx, {
+      parentChatroomId: args.parentChatroomId,
+      ...(args.teamPresetId === undefined ? {} : { teamPresetId: args.teamPresetId }),
+      requestedBy: auth.userId,
     });
   },
 });

@@ -196,6 +196,18 @@ describe('ChatroomActionsMenu', () => {
     ).toBe(1);
   });
 
+  it('shows a neutral Mark as Complete item with a red CheckCircle icon and the mr-2 spacing', async () => {
+    renderMenu();
+    await openMenu();
+
+    const item = screen.getByRole('menuitem', { name: 'Mark as Complete' });
+    expect(item).not.toHaveClass('text-chatroom-status-error');
+    const icon = item.querySelector('svg');
+    expect(icon).toHaveClass('lucide-circle-check-big');
+    expect(icon).toHaveClass('text-chatroom-status-error');
+    expect(icon).toHaveClass('mr-2');
+  });
+
   it('hides the item and the separator while eligibility loads', async () => {
     renderMenu();
     await openMenu();

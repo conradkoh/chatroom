@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { filterChatrooms } from './chatroomSelectorModel';
+import { favoritesExplainEmptyTab, filterChatrooms, splitFavorites } from './chatroomSelectorModel';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
 import { MASKED_BRANCH } from '../ephemeral/ephemeralRowState';
+
+import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 
 function makeChatroom(
   overrides: Partial<ChatroomWithStatus> & Pick<ChatroomWithStatus, '_id'>
@@ -67,5 +69,55 @@ describe('filterChatrooms branch matching', () => {
 
     expect(filterChatrooms(rooms, 'invoices', true)).toEqual([]);
     expect(filterChatrooms(rooms, 'invoices', false)).toEqual([]);
+  });
+});
+
+describe('splitFavorites', () => {
+  it('returns the two lists and keeps the input order', () => {
+    const rooms = [makeChatroom({ _id: 'a' }), makeChatroom({ _id: 'b', isFavorite: true })];
+    expect(splitFavorites(rooms)).toEqual({
+      favorites: [rooms[1]],
+      nonFavorites: [rooms[0]],
+    });
+  });
+
+  it('returns two empty lists for an empty input', () => {
+    expect(splitFavorites([])).toEqual({ favorites: [], nonFavorites: [] });
+  });
+});
+
+describe('favoritesExplainEmptyTab', () => {
+  const statuses = new Map<string, ChatroomStatus>();
+  const favorite = (id: string, status: 'active' | 'completed') =>
+    makeChatroom({ _id: id, isFavorite: true, status });
+
+  it('is false with no favorites', () => {
+    expect(favoritesExplainEmptyTab([], statuses, 'current', '')).toBe(false);
+    expect(favoritesExplainEmptyTab([], statuses, 'current', 'alpha')).toBe(false);
+  });
+
+  it('is true for a matching favorite on either tab while a search query is set', () => {
+    expect(
+      favoritesExplainEmptyTab([favorite('f', 'completed')], statuses, 'current', 'alpha')
+    ).toBe(true);
+    expect(favoritesExplainEmptyTab([favorite('f', 'active')], statuses, 'complete', 'alpha')).toBe(
+      true
+    );
+  });
+
+  it('matches the tab without a search query', () => {
+    expect(favoritesExplainEmptyTab([favorite('f', 'active')], statuses, 'current', '')).toBe(true);
+    expect(favoritesExplainEmptyTab([favorite('f', 'completed')], statuses, 'current', '')).toBe(
+      false
+    );
+    expect(favoritesExplainEmptyTab([favorite('f', 'completed')], statuses, 'complete', '')).toBe(
+      true
+    );
+  });
+
+  it('does not treat a whitespace-only query as a search', () => {
+    expect(favoritesExplainEmptyTab([favorite('f', 'completed')], statuses, 'current', '   ')).toBe(
+      false
+    );
   });
 });

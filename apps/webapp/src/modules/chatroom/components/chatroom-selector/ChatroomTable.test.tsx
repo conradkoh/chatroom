@@ -22,6 +22,7 @@ const {
   mockArchive,
   mockMutation,
   mockUpdateStatus,
+  mockToggleFavorite,
 } = vi.hoisted(() => ({
   childrenByParentId: new Map<string, ListedEphemeralChild[]>(),
   eligibilityRef: { current: undefined as EphemeralEligibility | undefined },
@@ -29,6 +30,7 @@ const {
   mockArchive: vi.fn(async () => ({ success: true, disabledPromptCount: 0 })),
   mockMutation: vi.fn(async () => undefined),
   mockUpdateStatus: vi.fn(async () => undefined),
+  mockToggleFavorite: vi.fn(async () => undefined),
 }));
 
 vi.mock('../../context/ChatroomListingContext', () => ({
@@ -43,6 +45,7 @@ vi.mock('convex-helpers/react/sessions', () => ({
     if (ref?.name === 'archive') return mockArchive;
     if (ref?.name === 'chatrooms:updateStatus') return mockUpdateStatus;
     if (ref?.name === 'retryEphemeralArchiveCleanup') return mockRetryCleanup;
+    if (ref?.name === 'toggleFavorite') return mockToggleFavorite;
     return mockMutation;
   },
 }));
@@ -124,9 +127,16 @@ function listedChild(
   };
 }
 
+interface TableRenderOptions {
+  emptyMessage?: string;
+  focusListingFallback?: () => void;
+  focusAfterFavoriteToggle?: () => void;
+}
+
 function renderTable(
   chatroom: ChatroomWithStatus,
-  activeTab: TabType = 'current'
+  activeTab: TabType = 'current',
+  options: TableRenderOptions = {}
 ): {
   onSelect: ReturnType<typeof vi.fn>;
   onNewEphemeralChatroom: ReturnType<typeof vi.fn>;
@@ -144,6 +154,9 @@ function renderTable(
           onSelect={onSelect}
           activeTab={tab}
           onNewEphemeralChatroom={onNewEphemeralChatroom}
+          emptyMessage={options.emptyMessage ?? 'No chatrooms'}
+          focusListingFallback={options.focusListingFallback}
+          focusAfterFavoriteToggle={options.focusAfterFavoriteToggle}
         />
       </PrivacyModeProvider>
     );
@@ -182,6 +195,8 @@ beforeEach(() => {
   mockArchive.mockResolvedValue({ success: true, disabledPromptCount: 0 });
   mockUpdateStatus.mockReset();
   mockUpdateStatus.mockResolvedValue(undefined);
+  mockToggleFavorite.mockReset();
+  mockToggleFavorite.mockResolvedValue(undefined);
 });
 
 describe('ChatroomTable actions', () => {
@@ -400,6 +415,41 @@ describe('ChatroomTable tap feedback', () => {
   });
 });
 
+describe('ChatroomTable empty state and favorite focus', () => {
+  it('renders the emptyMessage prop when no row matches the tab', () => {
+    renderTable(makeChatroom({ status: 'completed', name: 'Done room' }), 'current', {
+      emptyMessage: 'All current chatrooms are in Favorites',
+    });
+
+    expect(screen.getByText('All current chatrooms are in Favorites')).toBeInTheDocument();
+    expect(screen.queryByTestId('chatroom-table-row')).toBeNull();
+    expect(screen.queryByText('No chatrooms found in this tab')).toBeNull();
+  });
+
+  it('calls focusAfterFavoriteToggle once after a successful star click', async () => {
+    const focusAfterFavoriteToggle = vi.fn();
+    renderTable(makeChatroom(), 'current', { focusAfterFavoriteToggle });
+
+    fireEvent.click(screen.getByTitle('Add to favorites'));
+
+    await waitFor(() => expect(focusAfterFavoriteToggle).toHaveBeenCalledTimes(1));
+    expect(mockToggleFavorite).toHaveBeenCalledWith({ chatroomId: 'chr-1' });
+  });
+
+  it('does not call focusAfterFavoriteToggle when the favorite toggle rejects', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockToggleFavorite.mockRejectedValue(new Error('nope'));
+    const focusAfterFavoriteToggle = vi.fn();
+    renderTable(makeChatroom(), 'current', { focusAfterFavoriteToggle });
+
+    fireEvent.click(screen.getByTitle('Add to favorites'));
+
+    await waitFor(() => expect(consoleError).toHaveBeenCalled());
+    expect(focusAfterFavoriteToggle).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+});
+
 describe('ChatroomTable ephemeral children', () => {
   it('renders the child group under its row inside the bordered container', () => {
     childrenByParentId.set('chr-1', [listedChild('chr_child_a', 'chr-1')]);
@@ -510,6 +560,7 @@ describe('ChatroomTable ephemeral children', () => {
           onSelect={vi.fn()}
           activeTab="current"
           onNewEphemeralChatroom={vi.fn()}
+          emptyMessage="No current chatrooms"
         />
       );
     }
