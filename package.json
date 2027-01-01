@@ -55,7 +55,7 @@
     "prettier": "^3.9.5",
     "turbo": "^2.10.5",
     "typescript": "^5.9.3",
-    "vercel": "59.10.0"
+    "vercel": "65.2.0"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

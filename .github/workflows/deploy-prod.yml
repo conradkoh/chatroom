@@ -199,9 +199,7 @@ jobs:
   #     - name: Install dependencies
   #       run: pnpm install --frozen-lockfile
   #
-  #     # Vercel project settings top out at nodeVersion "24.x" in vercel
-  #     # 59.10.0. Leave the value until Vercel supports the workflow's Node
-  #     # version.
+  #     # Keep nodeVersion aligned with the Node major this workflow installs.
   #     - name: Configure Vercel monorepo project
   #       run: |
   #         mkdir -p .vercel apps/webapp/.vercel
@@ -228,7 +226,7 @@ jobs:
   #                 outputDirectory: null,
   #                 rootDirectory: "apps/webapp",
   #                 directoryListing: false,
-  #                 nodeVersion: "24.x"
+  #                 nodeVersion: "26.x"
   #               }
   #             })
   #           )'
