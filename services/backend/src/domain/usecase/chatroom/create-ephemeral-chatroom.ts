@@ -47,6 +47,9 @@ import { deleteChatroomWorkspaceRows } from '../workspace/delete-chatroom-worksp
 
 type SetupRow = Doc<'chatroom_ephemeralSetups'>;
 
+/** The preset choice: a named preset, or `none` for no selection row. */
+export type AgentModelPresetChoice = Id<'chatroom_agentModelPresets'> | 'none';
+
 export interface CreateEphemeralChatroomInput {
   userId: Id<'users'>;
   parentChatroomId: Id<'chatroom_rooms'>;
@@ -59,7 +62,7 @@ export interface CreateEphemeralChatroomInput {
   /** A selectable builtin team preset id. Absent inherits the parent active team. */
   teamPresetId?: string | undefined;
   /** `'none'` writes no selection; an id selects one preset; absent inherits the parent row. */
-  agentModelPresetId?: Id<'chatroom_agentModelPresets'> | 'none' | undefined;
+  agentModelPresetId?: AgentModelPresetChoice | undefined;
   now: number;
 }
 
@@ -168,7 +171,7 @@ async function resolveCreatePresetWrite(
     userId: Id<'users'>;
     sourceMachineId: string;
     effectiveTeamKind: string;
-    agentModelPresetId: Id<'chatroom_agentModelPresets'> | 'none' | undefined;
+    agentModelPresetId: AgentModelPresetChoice | undefined;
   }
 ): Promise<CreatePresetWrite> {
   if (args.agentModelPresetId === undefined) return { kind: 'inherit' };

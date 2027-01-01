@@ -76,9 +76,12 @@ export type AgentModelPresetListResult = {
 export type EphemeralCreatePresetOptionsResult =
   | {
       available: true;
-      /** The team kind the child will have: chosen team preset kind, else parent active kind. */
+      /** The team kind the child will have: the chosen preset kind, else the parent kind. */
       teamKind: string;
-      /** The parent active team kind; an unassigned parent yields `trio-v2`. */
+      /**
+       * The parent active team kind, or its custom structure id.
+       * An unassigned parent yields `trio-v2`.
+       */
       parentTeamKind: string;
       /** True when "Inherit from parent" applies: `teamKind === parentTeamKind`. */
       inheritAvailable: boolean;
