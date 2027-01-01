@@ -42,6 +42,7 @@ function deliveryParams() {
     chatroomId: CHATROOM_ID,
     role: 'builder',
     convexUrl: CONVEX_URL,
+    cli: 'chatroom',
     teamId: 'duo',
     task: { _id: 'task-1', content: 'Do the work' },
     message: { _id: 'message-1', senderRole: 'planner', content: 'Do the work' },

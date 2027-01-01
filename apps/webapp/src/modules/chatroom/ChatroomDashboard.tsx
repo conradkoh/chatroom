@@ -2045,6 +2045,7 @@ function ChatroomDashboardContent({
           teamName={teamName ?? 'Team'}
           teamRoles={teamRoles}
           teamEntryPoint={teamEntryPoint}
+          chatroomType={chatroom?.type}
         >
           <PendingFileHighlightProvider
             value={pendingFileHighlight}

@@ -11,6 +11,7 @@
  *   - PromptsContext (webapp frontend — pre-generates prompts for copy-paste UI)
  */
 
+import type { ChatroomType } from '../../../../src/domain/entities/chatroom';
 import { cliCommand, getCliInvocation } from '../../../cli/command-surface';
 import { composeSystemPrompt } from '../../../generator';
 
@@ -23,6 +24,8 @@ export interface PromptContext {
   teamEntryPoint?: string | undefined;
   /** The Convex URL being used. If non-production, CLI commands will include env var override. */
   convexUrl?: string | undefined;
+  /** The chatroom's resolved type. Absent reads as `main`. */
+  chatroomType?: ChatroomType | undefined;
 }
 
 /**
@@ -32,7 +35,8 @@ export interface PromptContext {
  * role workflow, commands reference, etc.).
  */
 export function generateAgentPrompt(context: PromptContext): string {
-  const { chatroomId, role, teamId, teamName, teamRoles, teamEntryPoint, convexUrl } = context;
+  const { chatroomId, role, teamId, teamName, teamRoles, teamEntryPoint, convexUrl, chatroomType } =
+    context;
   return composeSystemPrompt({
     chatroomId,
     role,
@@ -42,6 +46,7 @@ export function generateAgentPrompt(context: PromptContext): string {
     teamEntryPoint,
     convexUrl: convexUrl ?? '',
     agentType: 'custom',
+    chatroomType,
   });
 }
 

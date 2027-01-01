@@ -7,6 +7,7 @@ import { generateAgentPrompt } from '../../prompts/base/webapp/init/generator';
 import { composeRoleGuidance } from '../../prompts/role-guidance';
 import { getChatroomIdLine } from '../../prompts/sections/chatroom-id-line';
 import { WRITING_STANDARD } from '../../prompts/sections/writing-standard';
+import { normalizeChatroomType } from '../../src/domain/entities/chatroom';
 import { DEVELOPMENT_WORKFLOW_CUSTOMIZATION_TYPE } from '../../src/domain/types/skills';
 import { getAgentConfig } from '../../src/domain/usecase/agent/get-agent-config';
 import type { Id } from '../_generated/dataModel';
@@ -30,7 +31,7 @@ export const getAgentPrompt = query({
   handler: async (ctx, args) => {
     const chatroomId = args.chatroomId as Id<'chatroom_rooms'>;
     // The prompt carries this room's skill customization, so the caller must own the room.
-    await requireChatroomAccess(ctx, args.sessionId, chatroomId);
+    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, chatroomId);
 
     // Check for a skill customization for this chatroom
     const customization = await ctx.db
@@ -48,6 +49,7 @@ export const getAgentPrompt = query({
       teamRoles: args.teamRoles,
       teamEntryPoint: args.teamEntryPoint,
       convexUrl: args.convexUrl,
+      chatroomType: normalizeChatroomType(chatroom.type),
     });
 
     if (customization && customization.isEnabled) {
