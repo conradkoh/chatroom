@@ -10,7 +10,10 @@ import {
   getNotificationSoundSettings,
   setNotificationSoundSettings,
 } from '../utils/notificationSoundSettings';
-import { playNotificationSound } from '../utils/playNotificationSound';
+import {
+  playNotificationSound,
+  type NotificationSoundPreview,
+} from '../utils/playNotificationSound';
 
 import {
   Dialog,
@@ -40,7 +43,7 @@ export function NotificationSoundSettingsDialog({
   const [isHydrated, setIsHydrated] = useState(false);
   const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isDraggingVolumeRef = useRef(false);
-  const latestPreviewRef = useRef<{ profile: NotificationSoundProfile; volume: number }>({
+  const latestPreviewRef = useRef<NotificationSoundPreview>({
     profile: DEFAULT_NOTIFICATION_SOUND_SETTINGS.profile,
     volume: DEFAULT_NOTIFICATION_SOUND_SETTINGS.volume,
   });
@@ -89,7 +92,8 @@ export function NotificationSoundSettingsDialog({
   };
 
   const handleVolumeChange = (pct: number) => {
-    const nextVolume = pct / 100;
+    if (!Number.isFinite(pct)) return;
+    const nextVolume = Math.min(1, Math.max(0, pct / 100));
     setVolume(nextVolume);
     setNotificationSoundSettings({ profile, volume: nextVolume });
     latestPreviewRef.current = { profile, volume: nextVolume };

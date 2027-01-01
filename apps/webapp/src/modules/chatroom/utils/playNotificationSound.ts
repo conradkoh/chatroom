@@ -1,12 +1,14 @@
-import type { NotificationSoundProfile } from './notificationSoundSettings';
+import type { NotificationSoundSettings } from './notificationSoundSettings';
 import { getNotificationSoundSettings } from './notificationSoundSettings';
 import { synthesizeNotificationSound } from './synthesizeNotificationSound';
+
+export type NotificationSoundPreview = Pick<NotificationSoundSettings, 'profile' | 'volume'>;
 
 export interface PlayNotificationSoundOptions {
   /** When true, plays even if the user has muted notification sounds (e.g. test preview). */
   force?: boolean;
   /** Override profile/volume for preview (e.g. while user is editing in dialog). */
-  preview?: { profile: NotificationSoundProfile; volume: number };
+  preview?: NotificationSoundPreview;
 }
 
 interface SharedAudio {
@@ -77,7 +79,9 @@ export function playNotificationSound(options?: PlayNotificationSoundOptions): v
   if (!options?.force && settings.muted) return;
 
   const profile = options?.preview?.profile ?? settings.profile;
-  const volume = options?.preview?.volume ?? settings.volume;
+  const requestedVolume = options?.preview?.volume ?? settings.volume;
+  if (!Number.isFinite(requestedVolume)) return;
+  const volume = Math.min(1, Math.max(0, requestedVolume));
   if (volume <= 0) return;
 
   const isPreview = options?.preview !== undefined;

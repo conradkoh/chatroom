@@ -10,8 +10,6 @@ export interface OscillatorSchedule {
 
 interface ToneEnvelope {
   attack: number;
-  hold: number;
-  release: number;
   releaseStart: number;
   releaseTimeConstant: number;
   stopTime: number;
@@ -70,12 +68,9 @@ function getToneEnvelope(duration: number): ToneEnvelope {
   const release = Math.min(ENVELOPE_RELEASE_MAX_SECONDS, duration * ENVELOPE_RELEASE_FRACTION);
   const silenceGap = Math.min(ENVELOPE_SILENCE_GAP_SECONDS, duration * 0.05);
   const hold = Math.max(0, duration - attack - release - silenceGap);
-  const releaseStart = attack + hold;
   return {
     attack,
-    hold,
-    release,
-    releaseStart,
+    releaseStart: attack + hold,
     releaseTimeConstant: release / RELEASE_TIME_CONSTANTS,
     stopTime: duration,
   };
