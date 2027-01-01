@@ -4,10 +4,13 @@ import { expect, test } from '../../fixtures/downstream.fixture';
 import { createChatroom } from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
 
-const card = (page: Page, id: string) =>
-  page.locator(`[data-testid="chatroom-card-cell"][data-chatroom-id="${id}"]`);
+const cardSelector = (id: string) => `[data-testid="chatroom-card-cell"][data-chatroom-id="${id}"]`;
+const card = (page: Page, id: string) => page.locator(cardSelector(id));
 const row = (page: Page, id: string) =>
   page.locator(`[data-testid="chatroom-table-row"][data-chatroom-id="${id}"]`);
+// A recency section renders its heading first and the card grid directly after it.
+const recencySection = (page: Page, label: string) =>
+  page.getByRole('heading', { name: label }).locator('xpath=..');
 // The Cmd+K switcher keeps a hidden combobox input with the same placeholder in the
 // document, so the listing search input is the one without the combobox role.
 const listingSearch = (page: Page) =>
@@ -61,14 +64,19 @@ test.describe('favorites render once on the /app listing', { tag: [TAG_DOWNSTREA
       await expect(row(page, room.chatroomId)).toHaveCount(0);
       await expect(page.getByText('All matching chatrooms are in Favorites')).toBeVisible();
 
-      // Unfavorite on the Current tab returns the room to Active and hides empty Favorites.
+      // Unfavorite on the Current tab hides empty Favorites and returns the room to
+      // its normal section. The seed has no activity status, so the room is idle and
+      // its normal section is the Last Day recency bucket, not Active.
       await page.getByTitle('Grid view').click();
       await page.getByRole('button', { name: 'Current' }).click();
       await listingSearch(page).fill('');
       await favorites.getByTitle('Remove from favorites').click();
       await expect(page.getByTestId('favorites-section')).toHaveCount(0);
       await expect(card(page, room.chatroomId)).toHaveCount(1);
-      await expect(page.getByRole('heading', { name: 'Active' })).toBeVisible();
+      await expect(
+        recencySection(page, 'Last Day').locator(cardSelector(room.chatroomId))
+      ).toHaveCount(1);
+      await expect(page.getByRole('heading', { name: 'Active' })).toHaveCount(0);
       await expect(card(page, other.chatroomId)).toBeVisible();
       await expect(listingSearch(page)).toBeFocused();
     }
