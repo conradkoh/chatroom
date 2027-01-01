@@ -86,6 +86,31 @@ describe('WorkspaceBottomBar with no workspace connected', () => {
     expect(screen.getByTestId('switch-dialog-stub')).toBeInTheDocument();
   });
 
+  it('mobile: shows No workspace when workspaces exist but none is active', () => {
+    mockUseIsDesktop.mockReturnValue(false);
+    const workspace = {
+      id: 'machine-1::/code/app',
+      machineId: 'machine-1',
+      hostname: 'host-a',
+      workingDir: '/code/app',
+      agentRoles: [],
+      fileTreeSyncEnabled: true,
+    };
+    mockUseChatroomWorkspace.mockReturnValue({
+      chatroomId: 'chatroom-1',
+      workspaces: [workspace],
+      activeWorkspace: null,
+      isLoading: false,
+      setPrimaryWorkspace: vi.fn().mockResolvedValue(undefined),
+      removeWorkspace: vi.fn().mockResolvedValue(undefined),
+      switchWorkspace: vi.fn(),
+    });
+    render(<WorkspaceBottomBar />);
+
+    expect(screen.getByTitle('View workspace details')).toBeInTheDocument();
+    expect(screen.getByTestId('mobile-workspace-empty')).toHaveTextContent('No workspace');
+  });
+
   it('renders nothing while the workspace list is loading', () => {
     mockUseChatroomWorkspace.mockReturnValue({
       chatroomId: 'chatroom-1',

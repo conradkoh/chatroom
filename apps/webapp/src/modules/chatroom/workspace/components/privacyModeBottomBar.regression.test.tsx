@@ -263,10 +263,13 @@ describe('privacy mode and the open chatroom bottom bar', () => {
     renderOpenChatroom();
 
     await waitFor(() => expect(screen.getAllByText(BRANCH)).toHaveLength(1));
+    expect(screen.getByTestId('mobile-workspace-name').textContent).toBe('app');
+    expect(screen.getByTestId('mobile-workspace-machine').textContent).toBe('host-a');
     expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
 
     fireEvent.click(screen.getByTitle('View workspace details'));
     expect(screen.getAllByText(BRANCH)).toHaveLength(2);
+    expect(screen.getAllByText('host-a')).toHaveLength(2);
     expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
   });
 });
