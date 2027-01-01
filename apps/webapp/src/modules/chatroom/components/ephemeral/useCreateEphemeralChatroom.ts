@@ -1,28 +1,21 @@
 'use client';
 
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import type { SelectableTeamPresetId } from '@workspace/shared/domain/team-kind';
 import { useCallback, useRef } from 'react';
 
-/** The create args the palette click sends. */
-export interface CreateEphemeralChatroomArgs {
-  parentChatroomId: Id<'chatroom_rooms'>;
-  idempotencyKey: string;
+import type { EphemeralCreateChoiceArgs } from './ephemeralCreateChoices';
+
+/** One create attempt's optional input. Absent keys send nothing. */
+export interface CreateEphemeralChatroomCall extends EphemeralCreateChoiceArgs {
   /** The child's first user message. Absent means no first message. */
   firstMessage?: string;
   attachedCodeSketchDraftIds?: Id<'chatroom_codesketchDrafts'>[];
-  /** A selectable team preset id. Omit to inherit the parent active team. */
-  teamPresetId?: SelectableTeamPresetId;
-  /** Omit to inherit the parent selection; `'none'` writes no selection; an id selects one preset. */
-  agentModelPresetId?: 'none' | Id<'chatroom_agentModelPresets'>;
 }
 
-/** One create attempt's optional input. Absent keys send nothing. */
-export interface CreateEphemeralChatroomCall {
-  firstMessage?: string;
-  attachedCodeSketchDraftIds?: Id<'chatroom_codesketchDrafts'>[];
-  teamPresetId?: SelectableTeamPresetId;
-  agentModelPresetId?: 'none' | Id<'chatroom_agentModelPresets'>;
+/** The create args the palette click sends. */
+export interface CreateEphemeralChatroomArgs extends CreateEphemeralChatroomCall {
+  parentChatroomId: Id<'chatroom_rooms'>;
+  idempotencyKey: string;
 }
 
 /**

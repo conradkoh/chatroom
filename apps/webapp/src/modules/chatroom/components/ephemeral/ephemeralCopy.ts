@@ -209,7 +209,7 @@ function isErrorRecord(value: unknown): value is Record<string, unknown> {
 /** The one copy for a rejected create. `fields` picks the field line; anything else is the fallback. */
 // fallow-ignore-next-line complexity
 export function createFailureMessage(error: unknown): string {
-  const data = isErrorRecord(error) ? (error as { data?: unknown }).data : undefined;
+  const data = isErrorRecord(error) ? error.data : undefined;
   if (!isErrorRecord(data) || data.code !== 'VALIDATION_ERROR') return CREATE_FAILED_COPY;
   const fields = Array.isArray(data.fields) ? data.fields : [];
   if (fields.includes('agentModelPresetId')) return EPHEMERAL_CREATE_FIELD_COPY.agentModelPresetId;

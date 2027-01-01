@@ -17,7 +17,9 @@ export type EphemeralPresetChoice =
 
 /** The two optional create arguments, ready to spread into the create call. */
 export interface EphemeralCreateChoiceArgs {
+  /** A selectable team preset id. Omit to inherit the parent active team. */
   teamPresetId?: SelectableTeamPresetId;
+  /** Omit to inherit the parent selection; `'none'` writes no selection; an id selects one preset. */
   agentModelPresetId?: 'none' | Id<'chatroom_agentModelPresets'>;
 }
 
