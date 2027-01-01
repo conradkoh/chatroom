@@ -90,8 +90,8 @@ function makeChatroom(id: string, overrides: Partial<ChatroomWithStatus> = {}): 
   } as ChatroomWithStatus;
 }
 
-function renderBrowser(chatrooms: ChatroomWithStatus[]) {
-  return render(
+function Browser({ chatrooms }: { chatrooms: ChatroomWithStatus[] }) {
+  return (
     <ChatroomBrowser
       chatrooms={chatrooms}
       statuses={statusMap}
@@ -102,6 +102,10 @@ function renderBrowser(chatrooms: ChatroomWithStatus[]) {
   );
 }
 
+function renderBrowser(chatrooms: ChatroomWithStatus[]) {
+  return render(<Browser chatrooms={chatrooms} />);
+}
+
 const pendingToggleRef: { current: (chatroomId: string) => void } = { current: () => {} };
 
 function StatefulBrowser({ initialChatrooms }: { initialChatrooms: ChatroomWithStatus[] }) {
@@ -110,15 +114,7 @@ function StatefulBrowser({ initialChatrooms }: { initialChatrooms: ChatroomWithS
     setChatrooms((prev) =>
       prev.map((c) => (c._id === chatroomId ? { ...c, isFavorite: !c.isFavorite } : c))
     );
-  return (
-    <ChatroomBrowser
-      chatrooms={chatrooms}
-      statuses={statusMap}
-      activeEphemeralParentIds={new Set<string>()}
-      onSelect={vi.fn()}
-      onCreate={vi.fn()}
-    />
-  );
+  return <Browser chatrooms={chatrooms} />;
 }
 
 function renderedCardIds(): string[] {
@@ -221,15 +217,7 @@ describe('ChatroomBrowser favorites rendering', () => {
 
     expect(cardIdsInSection('Active')).toEqual(['room']);
 
-    rerender(
-      <ChatroomBrowser
-        chatrooms={[makeChatroom('room', { name: 'Room', isFavorite: true })]}
-        statuses={statusMap}
-        activeEphemeralParentIds={new Set<string>()}
-        onSelect={vi.fn()}
-        onCreate={vi.fn()}
-      />
-    );
+    rerender(<Browser chatrooms={[makeChatroom('room', { name: 'Room', isFavorite: true })]} />);
     expect(cardIdsInFavorites()).toEqual(['room']);
     expect(cardIdsInSection('Active')).toEqual([]);
   });
