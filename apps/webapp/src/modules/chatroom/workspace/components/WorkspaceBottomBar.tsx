@@ -623,9 +623,9 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
     commitsAhead,
     commitsBehind,
   } = useDerivedGitInfo(workspace, isLocal);
-  const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
-  const [remoteExpanded, setRemoteExpanded] = useState(false);
-  const [branchExpanded, setBranchExpanded] = useState(false);
+  const [workspaceExpanded, setWorkspaceExpanded] = useState(true);
+  const [remoteExpanded, setRemoteExpanded] = useState(true);
+  const [branchExpanded, setBranchExpanded] = useState(true);
 
   const PrimaryRemoteIcon = primaryRemote ? getPlatformIcon(primaryRemote.url) : null;
   const platformLabel = primaryRemote ? getPlatformLabel(primaryRemote.url) : 'Repository';
@@ -650,6 +650,8 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
               {hasWorkspaceActions ? (
                 <button
                   type="button"
+                  data-testid="mobile-workspace-header"
+                  data-expanded={workspaceExpanded}
                   onClick={() => setWorkspaceExpanded((prev) => !prev)}
                   className="flex items-center gap-2 px-3 py-2.5 rounded-none hover:bg-chatroom-bg-hover/50 transition-colors text-left w-full"
                 >
@@ -679,7 +681,7 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
                   </span>
                 </div>
               )}
-              {workspaceExpanded && (
+              {hasWorkspaceActions && workspaceExpanded && (
                 <div className="flex flex-col gap-0.5 ml-3 pl-4 border-l-2 border-chatroom-border-strong mb-1">
                   {/* Switch workspace options */}
                   {hasMultipleWorkspaces &&
@@ -691,7 +693,6 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
                           type="button"
                           onClick={() => {
                             onSwitchWorkspace(ws.id);
-                            setWorkspaceExpanded(false);
                           }}
                           className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-chatroom-text-secondary hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover/50 rounded-none transition-colors w-full text-left"
                         >
@@ -780,6 +781,8 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
                     {hasRemoteActions ? (
                       <button
                         type="button"
+                        data-testid="mobile-remote-header"
+                        data-expanded={remoteExpanded}
                         onClick={() => setRemoteExpanded((prev) => !prev)}
                         className="flex items-center gap-2 px-3 py-2.5 rounded-none hover:bg-chatroom-bg-hover/50 transition-colors text-left w-full"
                       >
@@ -830,7 +833,7 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
                         );
                       })()
                     )}
-                    {remoteExpanded && (
+                    {hasRemoteActions && remoteExpanded && (
                       <div className="flex flex-col gap-0.5 ml-3 pl-4 border-l-2 border-chatroom-border-strong mb-1">
                         {remotes.map((remote) => {
                           const RemoteIcon = getPlatformIcon(remote.url);
@@ -866,6 +869,8 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
                   {hasBranchActions ? (
                     <button
                       type="button"
+                      data-testid="mobile-branch-header"
+                      data-expanded={branchExpanded}
                       onClick={() => setBranchExpanded((prev) => !prev)}
                       className="flex items-center gap-2 px-3 py-2.5 rounded-none hover:bg-chatroom-bg-hover/50 transition-colors text-left w-full"
                     >
