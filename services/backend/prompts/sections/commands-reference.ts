@@ -34,7 +34,7 @@ function getCompleteChatroomContent(params: CommandsReferenceParams, native: boo
   const afterEffect = native
     ? 'Send no handoff. This is the one case that overrides the mandatory handoff.'
     : 'Send no handoff. Run no further `get-next-task`. This is the one case that overrides the mandatory handoff and the `get-next-task` loop.';
-  return `\n**Mark the current ephemeral chatroom complete:**\n\`\`\`bash\n${command}\n\`\`\`\nThis command archives the chatroom and stops its agents. Stop the session after a successful completion. ${afterEffect}\n`;
+  return `\n**Mark the current ephemeral chatroom complete:**\n\`\`\`bash\n${command}\n\`\`\`\nThis command completes the chatroom and stops its agents. Stop the session after a successful completion. ${afterEffect}\n`;
 }
 
 function handoffContent(params: CommandsReferenceParams, native: boolean): string {

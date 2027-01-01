@@ -112,6 +112,7 @@ const legacyBreakoutMachineCommandValidator = v.union(
     type: v.literal('daemon.breakoutStop'),
     breakoutChatroomId: v.id('chatroom_rooms'),
     generation: v.number(),
+    // Stored machine command values; keep the literals for existing data.
     reason: v.union(v.literal('retire'), v.literal('parent_archived')),
   })
 );
@@ -503,13 +504,13 @@ export default defineSchema({
     /** Set by the host when the workspace copy finishes. */
     copyCompletedAt: v.optional(v.number()),
     /**
-     * The workspace host that copied this setup's workspace. Delete and archive
+     * The workspace host that copied this setup's workspace. Delete and completion
      * queue cleanup for this host. Absent on rows copied before it existed.
      */
     copyHostId: v.optional(v.string()),
     /**
      * Hosts whose earlier copied folder still needs cleanup after a retry
-     * cleared the current copy facts. Delete and archive queue cleanup for
+     * cleared the current copy facts. Delete and completion queue cleanup for
      * every recorded host; a new copy on the same host removes it here.
      */
     staleCopyHostIds: v.optional(v.array(v.string())),
@@ -554,7 +555,8 @@ export default defineSchema({
     /**
      * What the queued host cleanup must do. `delete` removes the room with its
      * facts; `archive` keeps the completed room and removes only copied-workspace
-     * facts. Absent on rows queued before archive existed, so it reads as `delete`.
+     * facts. `archive` is stored data; keep the literal. Absent on rows queued
+     * before completion existed, so it reads as `delete`.
      */
     cleanupKind: v.optional(ephemeralCleanupKindValidator),
     deleteRequestedAt: v.optional(v.number()),
@@ -2734,6 +2736,7 @@ export default defineSchema({
     /** once only: absolute UTC epoch ms chosen by the user. Configuration — never indexed; nextRunAt is the trigger projection. */
     runAt: v.optional(v.number()),
     /** undefined = live. 'completed' | 'failed' are terminal states of a once row (never re-armable). */
+    // Stored `disabledReason` values; `archive` marks a completed chatroom. Keep the literals for existing data.
     disabledReason: v.optional(
       v.union(v.literal('user'), v.literal('archive'), v.literal('completed'), v.literal('failed'))
     ),

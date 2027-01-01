@@ -23,7 +23,7 @@ const CONVEX_URL = 'http://127.0.0.1:3210';
 
 const COMPLETION_HEADING = '**Mark the current ephemeral chatroom complete:**';
 const SHARED_SENTENCE =
-  'This command archives the chatroom and stops its agents. Stop the session after a successful completion.';
+  'This command completes the chatroom and stops its agents. Stop the session after a successful completion.';
 const CLI_AFTER_EFFECT =
   'Send no handoff. Run no further `get-next-task`. This is the one case that overrides the mandatory handoff and the `get-next-task` loop.';
 const MAIN_FORBIDDEN = [

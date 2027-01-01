@@ -19,12 +19,12 @@
  * A room is importable only while it is `completed`, owned by the caller and
  * younger than `IMPORT_WINDOW_MS`; the same guard protects every write and
  * rollback. `beginImport` creates the room through the normal chatroom path and
- * immediately archives it, so no active list shows a half-imported room.
+ * immediately completes it, so no active list shows a half-imported room.
  * `finalizeImport` sets the status from the plan. A room finalized as `completed`
  * (its source status was `completed`) stays rollback-able until the window
  * closes: finalize does not protect it. A room finalized as `active` is refused
  * by rollback, so a finalize whose response is lost leaves a complete room the
- * user must archive or delete. A second finalize is refused because the room is
+ * user must complete or delete. A second finalize is refused because the room is
  * no longer `completed`.
  *
  * ## Rollback
@@ -155,7 +155,7 @@ export async function beginImport(
     ...(a.header.name === undefined ? {} : { name: a.header.name }),
   });
 
-  // Archive immediately so the room never appears in an active list while chunks land.
+  // Complete immediately so the room never appears in an active list while chunks land.
   await ctx.db.patch('chatroom_rooms', chatroomId, {
     status: 'completed',
     ...standingInstructionFields(a.header),

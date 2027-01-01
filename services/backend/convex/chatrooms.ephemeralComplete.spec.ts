@@ -1,10 +1,10 @@
 /**
- * Ephemeral child archive — the backend contract.
+ * Ephemeral child completion — the backend contract.
  *
- * Archive stops the child's work, cancels a live start, keeps the room archived
+ * Completion stops the child's work, cancels a live start, keeps the room completed
  * and retires the machine through the existing host-pulled delete queue. A late
  * start result cannot revive the child, a failed cleanup keeps one retry path,
- * and the child view keeps reporting archived and unread state.
+ * and the child view keeps reporting completed and unread state.
  */
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -134,7 +134,7 @@ async function allStepsSucceeded(session: Owner, requestId: RequestId): Promise<
 
 /**
  * A ready child with a copied workspace on the source machine and one pending
- * command run, so archive has real agents and command work to stop.
+ * command run, so completion has real agents and command work to stop.
  */
 async function readyChild(
   session: Owner,
@@ -231,16 +231,16 @@ async function stopCommands(machineId: string) {
   return rows.filter((row) => row.command.type === 'agent.stop');
 }
 
-// ─── Archive a ready child ───────────────────────────────────────────────────
+// ─── Complete a ready child ───────────────────────────────────────────────────
 
-describe('archive a ready child', () => {
-  test('stops the work, archives the room and queues the workspace cleanup', async () => {
-    const session = await owner('archive-ready');
-    const seed = await seedParent(session, 'archive-ready');
+describe('complete a ready child', () => {
+  test('stops the work, completes the room and queues the workspace cleanup', async () => {
+    const session = await owner('complete-ready');
+    const seed = await seedParent(session, 'complete-ready');
     const child = await readyChild(session, seed, 'key-ready');
     const [workspace] = await workspaceRows(child.chatroomId);
 
-    const result = await t.mutation(api.chatrooms.archive, {
+    const result = await t.mutation(api.chatrooms.complete, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
     });
@@ -265,7 +265,7 @@ describe('archive a ready child', () => {
     );
     expect(runs.map((run) => run.status)).toEqual(['stopped']);
 
-    // The room is archived at once and keeps its row.
+    // The room is completed at once and keeps its row.
     expect((await roomFor(child.chatroomId))?.status).toBe('completed');
     expect(await setupFor(child.chatroomId)).toMatchObject({
       cleanupKind: 'archive',
@@ -277,16 +277,18 @@ describe('archive a ready child', () => {
     expect((await setupFor(child.chatroomId))?.deleteError).toBeUndefined();
 
     const [view] = await childView(session, seed.parentId);
-    expect(view).toMatchObject({ archived: true, cleanupState: 'pending', hasUnread: false });
+    expect(view).toMatchObject({ completed: true, cleanupState: 'pending', hasUnread: false });
+    // The deprecated `archived` field carries the same value.
+    expect(view?.archived).toBe(true);
     expect(view?.chatroomId).toBe(child.chatroomId);
   });
 
-  test('a repeated archive queues nothing new and changes no attempt count', async () => {
-    const session = await owner('archive-repeat');
-    const seed = await seedParent(session, 'archive-repeat');
+  test('a repeated complete queues nothing new and changes no attempt count', async () => {
+    const session = await owner('complete-repeat');
+    const seed = await seedParent(session, 'complete-repeat');
     const child = await readyChild(session, seed, 'key-repeat');
 
-    await t.mutation(api.chatrooms.archive, {
+    await t.mutation(api.chatrooms.complete, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
     });
@@ -295,7 +297,7 @@ describe('archive a ready child', () => {
     expect(claimed).toMatchObject({ deleteState: 'claimed', deleteAttemptCount: 1 });
 
     await expect(
-      t.mutation(api.chatrooms.archive, {
+      t.mutation(api.chatrooms.complete, {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
       })
@@ -309,9 +311,9 @@ describe('archive a ready child', () => {
     expect(await stopCommands(seed.machineId)).toHaveLength(1);
   });
 
-  test('the acknowledgement removes workspace facts and keeps the archived room', async () => {
-    const session = await owner('archive-ack');
-    const seed = await seedParent(session, 'archive-ack');
+  test('the acknowledgement removes workspace facts and keeps the completed room', async () => {
+    const session = await owner('complete-ack');
+    const seed = await seedParent(session, 'complete-ack');
     const child = await readyChild(session, seed, 'key-ack');
     const messageId = await t.run((ctx) =>
       ctx.db.insert('chatroom_messages', {
@@ -326,7 +328,7 @@ describe('archive a ready child', () => {
       chatroomId: child.chatroomId,
     });
 
-    await t.mutation(api.chatrooms.archive, {
+    await t.mutation(api.chatrooms.complete, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
     });
@@ -352,17 +354,17 @@ describe('archive a ready child', () => {
     expect(await workspaceRows(child.chatroomId)).toEqual([]);
 
     const [view] = await childView(session, seed.parentId);
-    expect(view).toMatchObject({ archived: true, hasUnread: true });
+    expect(view).toMatchObject({ completed: true, hasUnread: true });
     expect(view?.cleanupState).toBeUndefined();
   });
 
-  test('an ephemeralOnly archive returns the cleanup state and a repeat returns null', async () => {
-    const session = await owner('archive-ephemeral-only');
-    const seed = await seedParent(session, 'archive-ephemeral-only');
+  test('an ephemeralOnly complete returns the cleanup state and a repeat returns null', async () => {
+    const session = await owner('complete-ephemeral-only');
+    const seed = await seedParent(session, 'complete-ephemeral-only');
     const child = await readyChild(session, seed, 'key-ephemeral-only');
 
     await expect(
-      t.mutation(api.chatrooms.archive, {
+      t.mutation(api.chatrooms.complete, {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
         ephemeralOnly: true,
@@ -372,7 +374,7 @@ describe('archive a ready child', () => {
     expect(await stopCommands(seed.machineId)).toHaveLength(1);
 
     await expect(
-      t.mutation(api.chatrooms.archive, {
+      t.mutation(api.chatrooms.complete, {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
         ephemeralOnly: true,
@@ -381,22 +383,22 @@ describe('archive a ready child', () => {
     expect(await stopCommands(seed.machineId)).toHaveLength(1);
   });
 
-  test('a repeat archive after the finished cleanup is still a success', async () => {
-    const session = await owner('archive-repeat-finished');
-    const seed = await seedParent(session, 'archive-repeat-finished');
+  test('a repeat complete after the finished cleanup is still a success', async () => {
+    const session = await owner('complete-repeat-finished');
+    const seed = await seedParent(session, 'complete-repeat-finished');
     const child = await readyChild(session, seed, 'key-repeat-finished');
 
-    await t.mutation(api.chatrooms.archive, {
+    await t.mutation(api.chatrooms.complete, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
     });
     expect(await claimDelete(session, seed.hostId)).not.toBeNull();
     await acknowledge(session, child.chatroomId, seed.hostId);
-    // The finished cleanup removes the setup row and keeps the archived room.
+    // The finished cleanup removes the setup row and keeps the completed room.
     expect(await setupFor(child.chatroomId)).toBeNull();
 
     await expect(
-      t.mutation(api.chatrooms.archive, {
+      t.mutation(api.chatrooms.complete, {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
       })
@@ -408,12 +410,12 @@ describe('archive a ready child', () => {
   });
 });
 
-// ─── Archive a failed child ─────────────────────────────────────────────────
+// ─── Complete a failed child ─────────────────────────────────────────────────
 
-describe('archive a failed child', () => {
-  test('archives a failed setup, keeps its failure and queues the host cleanup', async () => {
-    const session = await owner('archive-failed');
-    const seed = await seedParent(session, 'archive-failed');
+describe('complete a failed child', () => {
+  test('completes a failed setup, keeps its failure and queues the host cleanup', async () => {
+    const session = await owner('complete-failed');
+    const seed = await seedParent(session, 'complete-failed');
     const child = await createChild(session, seed.parentId, 'key-failed');
     const requestId = await claimStart(session, seed.hostId, seed.machineId);
     await t.mutation(api.ephemeralStarts.complete, {
@@ -424,17 +426,17 @@ describe('archive a failed child', () => {
     });
     expect((await childView(session, seed.parentId))[0]).toMatchObject({
       phase: 'failed',
-      archived: false,
+      completed: false,
     });
 
     await expect(
-      t.mutation(api.chatrooms.archive, {
+      t.mutation(api.chatrooms.complete, {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
       })
     ).resolves.toEqual({ success: true, disabledPromptCount: 0, cleanup: 'requested' });
 
-    // The archived room keeps the failure for history; the host is queued.
+    // The completed room keeps the failure for history; the host is queued.
     expect(
       await t.run((ctx) => ctx.db.get('chatroom_ephemeralStartRequests', requestId))
     ).toMatchObject({ status: 'failed', errorCategory: 'workspace-copy-failed' });
@@ -451,17 +453,17 @@ describe('archive a failed child', () => {
     expect((await roomFor(child.chatroomId))?.status).toBe('completed');
     expect(await setupFor(child.chatroomId)).toBeNull();
     const [failedView] = await childView(session, seed.parentId);
-    expect(failedView?.archived).toBe(true);
+    expect(failedView?.completed).toBe(true);
     expect(failedView?.cleanupState).toBeUndefined();
   });
 });
 
-// ─── Archive guards ─────────────────────────────────────────────────────────
+// ─── Complete guards ─────────────────────────────────────────────────────────
 
-describe('archive guards', () => {
-  test('a delete in progress blocks the archive and leaves the delete queued', async () => {
-    const session = await owner('archive-during-delete');
-    const seed = await seedParent(session, 'archive-during-delete');
+describe('complete guards', () => {
+  test('a delete in progress blocks the complete and leaves the delete queued', async () => {
+    const session = await owner('complete-during-delete');
+    const seed = await seedParent(session, 'complete-during-delete');
     const child = await readyChild(session, seed, 'key-during-delete');
 
     await expect(
@@ -472,7 +474,7 @@ describe('archive guards', () => {
     ).resolves.toEqual({ status: 'pending' });
 
     await expect(
-      t.mutation(api.chatrooms.archive, {
+      t.mutation(api.chatrooms.complete, {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
       })
@@ -490,18 +492,18 @@ describe('archive guards', () => {
 
 // ─── Cleanup pending, failure and retry ─────────────────────────────────────
 
-describe('archive cleanup recovery', () => {
+describe('completion cleanup recovery', () => {
   test('a host that never claims leaves it pending, then the sweep fails it', async () => {
-    const session = await owner('archive-offline');
-    const seed = await seedParent(session, 'archive-offline');
+    const session = await owner('complete-offline');
+    const seed = await seedParent(session, 'complete-offline');
     const child = await readyChild(session, seed, 'key-offline');
 
-    await t.mutation(api.chatrooms.archive, {
+    await t.mutation(api.chatrooms.complete, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
     });
     expect((await childView(session, seed.parentId))[0]).toMatchObject({
-      archived: true,
+      completed: true,
       cleanupState: 'pending',
     });
 
@@ -514,19 +516,19 @@ describe('archive cleanup recovery', () => {
       cleanupKind: 'archive',
     });
     expect((await childView(session, seed.parentId))[0]).toMatchObject({
-      archived: true,
+      completed: true,
       cleanupState: 'failed',
       deleteError: 'host-offline',
     });
     expect((await roomFor(child.chatroomId))?.status).toBe('completed');
   });
 
-  test('three lost claims fail the archive cleanup with host-lost', async () => {
-    const session = await owner('archive-lost');
-    const seed = await seedParent(session, 'archive-lost');
+  test('three lost claims fail the completion cleanup with host-lost', async () => {
+    const session = await owner('complete-lost');
+    const seed = await seedParent(session, 'complete-lost');
     const child = await readyChild(session, seed, 'key-lost');
 
-    await t.mutation(api.chatrooms.archive, {
+    await t.mutation(api.chatrooms.complete, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
     });
@@ -551,18 +553,18 @@ describe('archive cleanup recovery', () => {
       deleteError: 'host-lost',
     });
     expect((await childView(session, seed.parentId))[0]).toMatchObject({
-      archived: true,
+      completed: true,
       cleanupState: 'failed',
       deleteError: 'host-lost',
     });
   });
 
   test('a retry requeues the cleanup and a later acknowledgement keeps the room', async () => {
-    const session = await owner('archive-retry');
-    const seed = await seedParent(session, 'archive-retry');
+    const session = await owner('complete-retry');
+    const seed = await seedParent(session, 'complete-retry');
     const child = await readyChild(session, seed, 'key-retry');
 
-    await t.mutation(api.chatrooms.archive, {
+    await t.mutation(api.chatrooms.complete, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
     });
@@ -571,7 +573,7 @@ describe('archive cleanup recovery', () => {
     expect((await setupFor(child.chatroomId))?.deleteState).toBe('failed');
 
     await expect(
-      t.mutation(api.chatrooms.retryEphemeralArchiveCleanup, {
+      t.mutation(api.chatrooms.retryEphemeralCompletionCleanup, {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
       })
@@ -591,25 +593,51 @@ describe('archive cleanup recovery', () => {
     expect((await roomFor(child.chatroomId))?.status).toBe('completed');
     expect(await setupFor(child.chatroomId)).toBeNull();
     const [retriedView] = await childView(session, seed.parentId);
-    expect(retriedView?.archived).toBe(true);
+    expect(retriedView?.completed).toBe(true);
     expect(retriedView?.cleanupState).toBeUndefined();
 
     // Nothing is left to retry once the facts are gone.
     await expect(
-      t.mutation(api.chatrooms.retryEphemeralArchiveCleanup, {
+      t.mutation(api.chatrooms.retryEphemeralCompletionCleanup, {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
       })
     ).rejects.toMatchObject({ data: { code: 'CONFLICT' } });
   });
 
-  test('a retry refuses a room that is not archived', async () => {
-    const session = await owner('archive-retry-active');
-    const seed = await seedParent(session, 'archive-retry-active');
-    const child = await readyChild(session, seed, 'key-active');
+  test('deprecated retryEphemeralArchiveCleanup alias still requeues the cleanup', async () => {
+    const session = await owner('complete-retry-alias');
+    const seed = await seedParent(session, 'complete-retry-alias');
+    const child = await readyChild(session, seed, 'key-retry-alias');
+
+    await t.mutation(api.chatrooms.complete, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+    at(EPHEMERAL_DELETE_DEADLINE_MS + 1);
+    await sweep();
+    expect((await setupFor(child.chatroomId))?.deleteState).toBe('failed');
 
     await expect(
       t.mutation(api.chatrooms.retryEphemeralArchiveCleanup, {
+        sessionId: session.sessionId,
+        chatroomId: child.chatroomId,
+      })
+    ).resolves.toEqual({ status: 'pending' });
+    expect(await setupFor(child.chatroomId)).toMatchObject({
+      cleanupKind: 'archive',
+      deleteState: 'requested',
+      deleteAttemptCount: 0,
+    });
+  });
+
+  test('a retry refuses a room that is not completed', async () => {
+    const session = await owner('complete-retry-active');
+    const seed = await seedParent(session, 'complete-retry-active');
+    const child = await readyChild(session, seed, 'key-active');
+
+    await expect(
+      t.mutation(api.chatrooms.retryEphemeralCompletionCleanup, {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
       })
@@ -618,8 +646,8 @@ describe('archive cleanup recovery', () => {
   });
 
   test('a retry refuses an active child whose delete is queued or claimed', async () => {
-    const session = await owner('archive-retry-deleting');
-    const seed = await seedParent(session, 'archive-retry-deleting');
+    const session = await owner('complete-retry-deleting');
+    const seed = await seedParent(session, 'complete-retry-deleting');
     const child = await readyChild(session, seed, 'key-deleting');
 
     await expect(
@@ -634,9 +662,9 @@ describe('archive cleanup recovery', () => {
       deleteAttemptCount: 0,
     });
 
-    // An active room has no archive to retry, even while its delete is queued.
+    // An active room has no completion to retry, even while its delete is queued.
     await expect(
-      t.mutation(api.chatrooms.retryEphemeralArchiveCleanup, {
+      t.mutation(api.chatrooms.retryEphemeralCompletionCleanup, {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
       })
@@ -654,7 +682,7 @@ describe('archive cleanup recovery', () => {
 
     expect(await claimDelete(session, seed.hostId)).toMatchObject({ attemptCount: 1 });
     await expect(
-      t.mutation(api.chatrooms.retryEphemeralArchiveCleanup, {
+      t.mutation(api.chatrooms.retryEphemeralCompletionCleanup, {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
       })
@@ -675,10 +703,10 @@ describe('archive cleanup recovery', () => {
 
 // ─── Cancellation and late writes ───────────────────────────────────────────
 
-describe('archive during setup', () => {
-  test('cancels a live start and archives the room', async () => {
-    const session = await owner('archive-starting');
-    const seed = await seedParent(session, 'archive-starting');
+describe('complete during setup', () => {
+  test('cancels a live start and completes the room', async () => {
+    const session = await owner('complete-starting');
+    const seed = await seedParent(session, 'complete-starting');
     const child = await createChild(session, seed.parentId, 'key-starting');
     const requestId = await claimStart(session, seed.hostId, seed.machineId);
     await t.mutation(api.ephemeralStarts.reportStep, {
@@ -688,7 +716,7 @@ describe('archive during setup', () => {
       state: 'running',
     });
 
-    await t.mutation(api.chatrooms.archive, {
+    await t.mutation(api.chatrooms.complete, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
     });
@@ -701,15 +729,15 @@ describe('archive during setup', () => {
     expect(request?.expiresAt).toBe(T0 + 7 * 24 * 60 * 60_000);
     expect((await setupFor(child.chatroomId))?.machineId).toBeUndefined();
     expect((await roomFor(child.chatroomId))?.status).toBe('completed');
-    expect((await childView(session, seed.parentId))[0]).toMatchObject({ archived: true });
+    expect((await childView(session, seed.parentId))[0]).toMatchObject({ completed: true });
   });
 
   test('a late report stays cancelled and lets its host remove the copied folder', async () => {
-    const session = await owner('archive-late');
-    const seed = await seedParent(session, 'archive-late');
+    const session = await owner('complete-late');
+    const seed = await seedParent(session, 'complete-late');
     const child = await createChild(session, seed.parentId, 'key-late');
     const requestId = await claimStart(session, seed.hostId, seed.machineId);
-    await t.mutation(api.chatrooms.archive, {
+    await t.mutation(api.chatrooms.complete, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
     });
@@ -768,8 +796,8 @@ describe('archive during setup', () => {
   });
 
   test('a late completion stays cancelled and keeps history', async () => {
-    const session = await owner('archive-late-complete');
-    const seed = await seedParent(session, 'archive-late-complete');
+    const session = await owner('complete-late-complete');
+    const seed = await seedParent(session, 'complete-late-complete');
     const child = await createChild(session, seed.parentId, 'key-late-complete');
     const requestId = await claimStart(session, seed.hostId, seed.machineId);
     const messageId = await t.run((ctx) =>
@@ -781,7 +809,7 @@ describe('archive during setup', () => {
       })
     );
 
-    await t.mutation(api.chatrooms.archive, {
+    await t.mutation(api.chatrooms.complete, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
     });
@@ -811,20 +839,20 @@ describe('archive during setup', () => {
     expect(await setupFor(child.chatroomId)).toBeNull();
     expect(await t.run((ctx) => ctx.db.get('chatroom_messages', messageId))).not.toBeNull();
     expect((await roomFor(child.chatroomId))?.status).toBe('completed');
-    expect((await childView(session, seed.parentId))[0]).toMatchObject({ archived: true });
+    expect((await childView(session, seed.parentId))[0]).toMatchObject({ completed: true });
   });
 });
 
 // ─── No host work ───────────────────────────────────────────────────────────
 
-describe('archive without host work', () => {
-  test('a never-claimed child archives locally and removes its setup', async () => {
-    const session = await owner('archive-local');
-    const seed = await seedParent(session, 'archive-local');
+describe('complete without host work', () => {
+  test('a never-claimed child completes locally and removes its setup', async () => {
+    const session = await owner('complete-local');
+    const seed = await seedParent(session, 'complete-local');
     const child = await createChild(session, seed.parentId, 'key-local');
 
     await expect(
-      t.mutation(api.chatrooms.archive, {
+      t.mutation(api.chatrooms.complete, {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
       })
@@ -833,12 +861,12 @@ describe('archive without host work', () => {
     expect((await roomFor(child.chatroomId))?.status).toBe('completed');
     expect(await setupFor(child.chatroomId)).toBeNull();
     const [localView] = await childView(session, seed.parentId);
-    expect(localView?.archived).toBe(true);
+    expect(localView?.completed).toBe(true);
     expect(localView?.cleanupState).toBeUndefined();
 
-    // A repeated archive succeeds after the setup is gone, with no destructive work.
+    // A repeated complete succeeds after the setup is gone, with no destructive work.
     await expect(
-      t.mutation(api.chatrooms.archive, {
+      t.mutation(api.chatrooms.complete, {
         sessionId: session.sessionId,
         chatroomId: child.chatroomId,
       })
@@ -851,13 +879,13 @@ describe('archive without host work', () => {
 // ─── Child view read state ──────────────────────────────────────────────────
 
 describe('listEphemeralChildren read state', () => {
-  test('reports archived and unread through the child view', async () => {
-    const session = await owner('archive-unread');
-    const seed = await seedParent(session, 'archive-unread');
+  test('reports completed and unread through the child view', async () => {
+    const session = await owner('complete-unread');
+    const seed = await seedParent(session, 'complete-unread');
     const child = await readyChild(session, seed, 'key-unread');
 
     expect((await childView(session, seed.parentId))[0]).toMatchObject({
-      archived: false,
+      completed: false,
       hasUnread: false,
     });
 
@@ -873,31 +901,31 @@ describe('listEphemeralChildren read state', () => {
     });
     expect((await childView(session, seed.parentId))[0]?.hasUnread).toBe(false);
 
-    await t.mutation(api.chatrooms.archive, {
+    await t.mutation(api.chatrooms.complete, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
     });
-    expect((await childView(session, seed.parentId))[0]?.archived).toBe(true);
+    expect((await childView(session, seed.parentId))[0]?.completed).toBe(true);
   });
 });
 
-// ─── Main and parent archive ────────────────────────────────────────────────
+// ─── Main and parent complete ────────────────────────────────────────────────
 
-describe('archive outside the child', () => {
-  test('archiving a main chatroom does not touch its child or the child setup', async () => {
-    const session = await owner('archive-parent');
-    const seed = await seedParent(session, 'archive-parent');
+describe('complete outside the child', () => {
+  test('completing a main chatroom does not touch its child or the child setup', async () => {
+    const session = await owner('complete-parent');
+    const seed = await seedParent(session, 'complete-parent');
     const child = await readyChild(session, seed, 'key-parent');
     const before = await setupFor(child.chatroomId);
 
-    await t.mutation(api.chatrooms.archive, {
+    await t.mutation(api.chatrooms.complete, {
       sessionId: session.sessionId,
       chatroomId: seed.parentId,
     });
 
     expect((await roomFor(seed.parentId))?.status).toBe('completed');
     expect((await roomFor(child.chatroomId))?.status).toBe('active');
-    expect((await childView(session, seed.parentId))[0]).toMatchObject({ archived: false });
+    expect((await childView(session, seed.parentId))[0]).toMatchObject({ completed: false });
     expect(await setupFor(child.chatroomId)).toEqual(before);
     expect(await stopCommands(seed.machineId)).toEqual([]);
   });

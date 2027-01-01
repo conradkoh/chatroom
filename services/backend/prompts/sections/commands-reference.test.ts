@@ -18,7 +18,7 @@ import type { ChatroomType } from '../../src/domain/entities/chatroom';
 const COMPLETION_HEADING = '**Mark the current ephemeral chatroom complete:**';
 const COMPLETION_COMMAND = 'chatroom complete --chatroom-id="room-1" --role="builder"';
 const SHARED_SENTENCE =
-  'This command archives the chatroom and stops its agents. Stop the session after a successful completion.';
+  'This command completes the chatroom and stops its agents. Stop the session after a successful completion.';
 const CLI_AFTER_EFFECT =
   'Send no handoff. Run no further `get-next-task`. This is the one case that overrides the mandatory handoff and the `get-next-task` loop.';
 const NATIVE_AFTER_EFFECT =

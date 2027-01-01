@@ -121,8 +121,8 @@ describe('savedCommands in ephemeral chatrooms', () => {
     expect(list.map((c) => c.name)).toEqual(['Alpha', 'Beta', 'Zulu']);
   });
 
-  test('R1: an archived child lists the same rows', async () => {
-    const user = await owner('r1-archived');
+  test('R1: a completed child lists the same rows', async () => {
+    const user = await owner('r1-completed');
     const parentId = await seedRoom(user.userId, { name: 'parent', type: 'main' });
     const childId = await seedChild(user.userId, parentId);
     await seedCommand({ chatroomId: parentId, name: 'Parent row' });
@@ -375,8 +375,8 @@ describe('savedCommands in ephemeral chatrooms', () => {
     ).rejects.toMatchObject({ data: { code: 'COMMAND_NAME_DUPLICATE' } });
   });
 
-  test('R10: archiving the child keeps the parent command', async () => {
-    const user = await owner('r10-archive');
+  test('R10: completing the child keeps the parent command', async () => {
+    const user = await owner('r10-complete');
     const parentId = await seedRoom(user.userId, { name: 'parent', type: 'main' });
     const childId = await seedChild(user.userId, parentId);
     await seedSetup(childId, parentId, user.userId);
@@ -387,7 +387,7 @@ describe('savedCommands in ephemeral chatrooms', () => {
       command: { type: 'prompt', scope: 'chatroom', name: 'Kept', prompt: 'Hello' },
     });
 
-    await t.mutation(api.chatrooms.archive, {
+    await t.mutation(api.chatrooms.complete, {
       sessionId: user.sessionId,
       chatroomId: childId,
     });

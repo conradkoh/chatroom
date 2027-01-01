@@ -1,18 +1,18 @@
 /**
- * Archive one ephemeral chatroom and retire its copied workspace.
+ * Complete one ephemeral chatroom and retire its copied workspace.
  *
- * Archive is immediate: the room is marked `completed` in the caller's
+ * Completion is immediate: the room is marked `completed` in the caller's
  * transaction, so the owner is never blocked by an offline host. The copied
  * workspace is removed by the existing host-pulled delete queue, with the
  * recorded `cleanupKind: archive` telling the acknowledgement to keep the
  * completed room.
  *
  * Order is the invariant: stop the agents and the command runs while the
- * workspace rows still exist, cancel a live start, archive the room, then
+ * workspace rows still exist, cancel a live start, complete the room, then
  * either finish locally or queue the host cleanup.
  *
  * A late start result cannot revive the child: `cancelEphemeralStart` makes the
- * request terminal, and the late-write guards ignore an archived room.
+ * request terminal, and the late-write guards ignore a completed room.
  */
 
 import { ConvexError } from 'convex/values';
@@ -34,13 +34,13 @@ import { requestChatroomAgentOperation } from '../agent/request-chatroom-agent-o
 import { stopAllCommandRunsForChatroom } from '../commands/stop-all-command-runs-for-chatroom';
 import { cancelEphemeralStart } from '../ephemeral-start/host';
 
-export interface ArchiveEphemeralChatroomInput {
+export interface CompleteEphemeralChatroomInput {
   userId: Id<'users'>;
   chatroomId: Id<'chatroom_rooms'>;
   now: number;
 }
 
-export interface ArchiveEphemeralChatroomResult {
+export interface CompleteEphemeralChatroomResult {
   cleanup: 'requested' | 'finished';
 }
 
@@ -77,15 +77,15 @@ async function requireChildSetup(
 }
 
 /**
- * Archive one active ephemeral child. A cleanup that is already queued or
- * running is not queued twice. `chatrooms.archive` returns early for a
+ * Complete one active ephemeral child. A cleanup that is already queued or
+ * running is not queued twice. `chatrooms.complete` returns early for a
  * completed room, so this use case receives active rooms only.
  */
 // fallow-ignore-next-line complexity
-export async function archiveEphemeralChatroom(
+export async function completeEphemeralChatroom(
   ctx: MutationCtx,
-  input: ArchiveEphemeralChatroomInput
-): Promise<ArchiveEphemeralChatroomResult> {
+  input: CompleteEphemeralChatroomInput
+): Promise<CompleteEphemeralChatroomResult> {
   await requireOwnedChild(ctx, input.userId, input.chatroomId);
   const setup = await requireChildSetup(ctx, input.chatroomId);
   if (setup.deleteState !== undefined) {
@@ -113,7 +113,7 @@ export async function archiveEphemeralChatroom(
     });
   }
 
-  // 3. Archive at once. This write does not depend on the host.
+  // 3. Complete at once. This write does not depend on the host.
   await ctx.db.patch('chatroom_rooms', input.chatroomId, { status: 'completed' });
 
   // 4. Finish locally when no host work ever existed.
@@ -124,6 +124,7 @@ export async function archiveEphemeralChatroom(
 
   await requestEphemeralCleanup(ctx, {
     setupId: setup._id,
+    // Stored `cleanupKind` value for a completed room; rename needs a migration.
     kind: 'archive',
     hostIds: await cleanupHostsFor(ctx, setup),
     now: input.now,
@@ -132,11 +133,11 @@ export async function archiveEphemeralChatroom(
 }
 
 /**
- * Queue one explicit retry of an archived child's failed workspace cleanup. The
- * room stays archived and the recorded cleanup kind is kept.
+ * Queue one explicit retry of a completed child's failed workspace cleanup. The
+ * room stays completed and the recorded cleanup kind is kept.
  */
 // fallow-ignore-next-line complexity
-export async function retryArchiveCleanup(
+export async function retryCompletionCleanup(
   ctx: MutationCtx,
   input: { userId: Id<'users'>; chatroomId: Id<'chatroom_rooms'>; now: number }
 ): Promise<{ status: 'pending' }> {

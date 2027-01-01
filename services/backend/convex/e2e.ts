@@ -298,7 +298,7 @@ interface SeedEphemeralChildSpec {
   failedStep?: EphemeralStartStepId | undefined;
   deleteError?: string | undefined;
   credentialWarning?: EphemeralCredentialWarning | undefined;
-  archived?: boolean | undefined;
+  completed?: boolean | undefined;
   hasUnread?: boolean | undefined;
   cleanupState?: EphemeralCleanupState | undefined;
   agentStatus?: 'working' | 'waiting' | 'offline' | undefined;
@@ -531,7 +531,7 @@ async function seedOneEphemeralChild(
   const machineId = 'e2e-seed-source';
   const inherited = await resolveInheritedTeamAssignment(ctx, input.parentChatroomId);
   const chatroomId = await ctx.db.insert('chatroom_rooms', {
-    status: spec.archived ? 'completed' : 'active',
+    status: spec.completed ? 'completed' : 'active',
     ownerId: input.userId,
     type: 'ephemeral',
     parentChatroomId: input.parentChatroomId,
@@ -615,7 +615,8 @@ async function seedOneEphemeralChild(
     ...(startRequestId === undefined ? {} : { startRequestId }),
     ...(copyCompleted ? { copyCompletedAt: now, copyHostId: 'e2e-seed-host' } : {}),
     ...(spec.credentialWarning === undefined ? {} : { credentialWarning: spec.credentialWarning }),
-    ...(spec.archived ? { cleanupKind: 'archive' as const } : {}),
+    // Stored `cleanupKind` value for a completed room; rename needs a migration.
+    ...(spec.completed ? { cleanupKind: 'archive' as const } : {}),
     ...(spec.phase === 'deleting' || spec.cleanupState === 'pending'
       ? {
           deleteState: 'requested' as const,
@@ -736,7 +737,7 @@ export const seedEphemeralChatroomSurfaces = mutation({
           failedStep: v.optional(ephemeralStartStepIdValidator),
           deleteError: v.optional(v.string()),
           credentialWarning: v.optional(ephemeralCredentialWarningValidator),
-          archived: v.optional(v.boolean()),
+          completed: v.optional(v.boolean()),
           hasUnread: v.optional(v.boolean()),
           cleanupState: v.optional(ephemeralCleanupStateValidator),
           agentStatus: v.optional(seededAgentStatusValidator),

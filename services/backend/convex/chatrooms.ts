@@ -2,7 +2,7 @@ import { ConvexError, v } from 'convex/values';
 import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import type { Id } from './_generated/dataModel';
-import { mutation, query, type QueryCtx } from './_generated/server';
+import { mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
 import { BACKEND_ERROR_CODES } from '../config/errorCodes';
 import { requireChatroomAccess } from './auth/chatroomAccess';
 import { requireMachineOwner } from './auth/cli/machineAccess';
@@ -15,9 +15,9 @@ import {
   getTeamStructure,
 } from '../src/domain/entities/team-presets';
 import {
-  archiveEphemeralChatroom as archiveEphemeralChatroomUseCase,
-  retryArchiveCleanup as retryArchiveCleanupUseCase,
-} from '../src/domain/usecase/chatroom/archive-ephemeral-chatroom';
+  completeEphemeralChatroom,
+  retryCompletionCleanup,
+} from '../src/domain/usecase/chatroom/complete-ephemeral-chatroom';
 import { insertChatroomWithTeam } from '../src/domain/usecase/chatroom/create-chatroom';
 import { createChatroomWithWorkspace } from '../src/domain/usecase/chatroom/create-chatroom-with-workspace';
 import { createChatroomsForWorkingDirs } from '../src/domain/usecase/chatroom/create-chatrooms-for-working-dirs';
@@ -41,8 +41,8 @@ import {
 } from '../src/domain/usecase/chatroom/ephemeral-eligibility';
 import {
   getChatroomLifecycleImpacts,
-  disableScheduledPromptsForArchive,
-  restoreScheduledPromptsFromArchive,
+  disableScheduledPromptsForCompletion,
+  restoreScheduledPromptsFromCompletion,
 } from '../src/domain/usecase/chatroom/lifecycle-impacts';
 import {
   filterMainChatrooms,
@@ -561,7 +561,7 @@ export const writeEphemeralWorkspaceCopied = mutation({
     if (setup === null) {
       return { ok: true as const, ignored: true as const, registered: false as const };
     }
-    // A late copy must not revive an archived child or a queued cleanup.
+    // A late copy must not revive a completed child or a queued cleanup.
     if (chatroom.status === 'completed' || setup.deleteState !== undefined) {
       return { ok: true as const, ignored: true as const, registered: false as const };
     }
@@ -653,7 +653,7 @@ export const writeEphemeralDeleteFailed = mutation({
 
 /**
  * Marks a chatroom active. On a completed main chatroom, this also restores
- * the scheduled prompts that archive disabled in the same transaction.
+ * the scheduled prompts that completion disabled in the same transaction.
  * A repeat request on an active room changes nothing. An ephemeral child is
  * refused.
  */
@@ -673,88 +673,111 @@ export const updateStatus = mutation({
     }
     if (chatroom.status === 'active') return;
     const now = Date.now();
-    await restoreScheduledPromptsFromArchive(ctx, args.chatroomId, now);
+    await restoreScheduledPromptsFromCompletion(ctx, args.chatroomId, now);
     await ctx.db.patch('chatroom_rooms', args.chatroomId, { status: args.status });
   },
 });
 
 /**
- * Returns lifecycle impacts for archiving a chatroom (e.g. how many scheduled
+ * Returns lifecycle impacts for completing a chatroom (e.g. how many scheduled
  * prompts will be disabled). Extensible via LifecycleAction union.
  */
 export const getLifecycleImpacts = query({
   args: {
     ...SessionIdArg,
     chatroomId: v.id('chatroom_rooms'),
-    action: v.literal('archive'),
+    /** `archive` is the deprecated alias kept for older webapp bundles. */
+    action: v.union(v.literal('archive'), v.literal('complete')),
   },
   handler: async (ctx, args) => {
     await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
     const impacts = await getChatroomLifecycleImpacts(ctx, {
       chatroomId: args.chatroomId,
-      action: args.action,
+      action: 'complete',
     });
+    // Echo the value the caller sent, so an older webapp keeps its typed shape.
     return { action: args.action, impacts };
   },
 });
 
+const completeChatroomArgs = {
+  ...SessionIdArg,
+  chatroomId: v.id('chatroom_rooms'),
+  /** Refuse a main chatroom before any write. Set by `chatroom complete`. */
+  ephemeralOnly: v.optional(v.boolean()),
+};
+
 /**
- * Atomically archives a chatroom: disables all active scheduled prompts
+ * Atomically completes a chatroom: disables all active scheduled prompts
  * and marks the chatroom as completed. An ephemeral child also stops its
  * agents and retires its copied workspace through the host cleanup queue.
  *
  * `ephemeralOnly` refuses a main chatroom before any write. `cleanup` reports
- * the workspace cleanup state of an ephemeral archive; it is null when no new
- * archive work ran (a repeat or a main-room archive).
+ * the workspace cleanup state of an ephemeral completion; it is null when no
+ * new completion work ran (a repeat or a main-room completion).
  */
-export const archive = mutation({
-  args: {
-    ...SessionIdArg,
-    chatroomId: v.id('chatroom_rooms'),
-    /** Refuse a main chatroom instead of archiving it. Set by `chatroom complete`. */
-    ephemeralOnly: v.optional(v.boolean()),
-  },
-  handler: async (ctx, args) => {
-    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
-    const type = normalizeChatroomType(chatroom.type);
-    if (args.ephemeralOnly === true && type === 'main') {
-      throw new ConvexError({
-        code: BACKEND_ERROR_CODES.CHATROOM_NOT_EPHEMERAL,
-        message: 'The chatroom is not ephemeral',
-      });
-    }
-    if (chatroom.status === 'completed') {
-      return { success: true, disabledPromptCount: 0, cleanup: null };
-    }
-    const now = Date.now();
-    const disabledPromptCount = await disableScheduledPromptsForArchive(ctx, args.chatroomId, now);
-    if (type === 'ephemeral') {
-      const { cleanup } = await archiveEphemeralChatroomUseCase(ctx, {
-        userId: chatroom.ownerId,
-        chatroomId: args.chatroomId,
-        now,
-      });
-      return { success: true, disabledPromptCount, cleanup };
-    }
-    await ctx.db.patch('chatroom_rooms', args.chatroomId, { status: 'completed' });
-    return { success: true, disabledPromptCount, cleanup: null };
-  },
+async function completeChatroomHandler(
+  ctx: MutationCtx,
+  args: { sessionId: string; chatroomId: Id<'chatroom_rooms'>; ephemeralOnly?: boolean | undefined }
+) {
+  const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+  const type = normalizeChatroomType(chatroom.type);
+  if (args.ephemeralOnly === true && type === 'main') {
+    throw new ConvexError({
+      code: BACKEND_ERROR_CODES.CHATROOM_NOT_EPHEMERAL,
+      message: 'The chatroom is not ephemeral',
+    });
+  }
+  if (chatroom.status === 'completed') {
+    return { success: true, disabledPromptCount: 0, cleanup: null };
+  }
+  const now = Date.now();
+  const disabledPromptCount = await disableScheduledPromptsForCompletion(ctx, args.chatroomId, now);
+  if (type === 'ephemeral') {
+    const { cleanup } = await completeEphemeralChatroom(ctx, {
+      userId: chatroom.ownerId,
+      chatroomId: args.chatroomId,
+      now,
+    });
+    return { success: true, disabledPromptCount, cleanup };
+  }
+  await ctx.db.patch('chatroom_rooms', args.chatroomId, { status: 'completed' });
+  return { success: true, disabledPromptCount, cleanup: null };
+}
+
+/** Complete a chatroom. See `completeChatroomHandler`. */
+export const complete = mutation({ args: completeChatroomArgs, handler: completeChatroomHandler });
+
+/** @deprecated Use `complete`. Kept so older webapp bundles keep working. */
+export const archive = mutation({ args: completeChatroomArgs, handler: completeChatroomHandler });
+
+const retryCleanupArgs = {
+  ...SessionIdArg,
+  chatroomId: v.id('chatroom_rooms'),
+};
+
+/** Retries the host workspace cleanup of a completed ephemeral child. */
+async function retryCleanupHandler(
+  ctx: MutationCtx,
+  args: { sessionId: string; chatroomId: Id<'chatroom_rooms'> }
+) {
+  const auth = await requireSession(ctx, args.sessionId);
+  return await retryCompletionCleanup(ctx, {
+    userId: auth.userId,
+    chatroomId: args.chatroomId,
+    now: Date.now(),
+  });
+}
+
+export const retryEphemeralCompletionCleanup = mutation({
+  args: retryCleanupArgs,
+  handler: retryCleanupHandler,
 });
 
-/** Retries the host workspace cleanup of an archived ephemeral child. */
+/** @deprecated Use `retryEphemeralCompletionCleanup`. Kept so older webapp bundles keep working. */
 export const retryEphemeralArchiveCleanup = mutation({
-  args: {
-    ...SessionIdArg,
-    chatroomId: v.id('chatroom_rooms'),
-  },
-  handler: async (ctx, args) => {
-    const auth = await requireSession(ctx, args.sessionId);
-    return await retryArchiveCleanupUseCase(ctx, {
-      userId: auth.userId,
-      chatroomId: args.chatroomId,
-      now: Date.now(),
-    });
-  },
+  args: retryCleanupArgs,
+  handler: retryCleanupHandler,
 });
 
 const assignmentTokenValidator = v.object({

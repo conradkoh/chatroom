@@ -384,6 +384,7 @@ export const updatePolicy = mutation({
   },
   handler: async (ctx, args) => {
     const row = await requireScheduledPromptAccess(ctx, args.sessionId, args.scheduledPromptId);
+    // Stored `disabledReason` value for a completed chatroom; rename needs a migration.
     if (row.disabledReason === 'archive') {
       throw new ConvexError({
         code: 'LIFECYCLE_DISABLED',
@@ -419,6 +420,7 @@ export const update = mutation({
   },
   handler: async (ctx, args) => {
     const row = await requireScheduledPromptAccess(ctx, args.sessionId, args.scheduledPromptId);
+    // Stored `disabledReason` value for a completed chatroom; rename needs a migration.
     if (row.disabledReason === 'archive') {
       throw new ConvexError({
         code: 'LIFECYCLE_DISABLED',
@@ -445,6 +447,7 @@ export const setEnabled = mutation({
   },
   handler: async (ctx, args) => {
     const row = await requireScheduledPromptAccess(ctx, args.sessionId, args.scheduledPromptId);
+    // Stored `disabledReason` value for a completed chatroom; rename needs a migration.
     if (row.disabledReason === 'archive') {
       throw new ConvexError({
         code: 'LIFECYCLE_DISABLED',
