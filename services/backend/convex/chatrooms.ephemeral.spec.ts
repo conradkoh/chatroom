@@ -2690,6 +2690,22 @@ describe('listEphemeralCreatePresetOptions', () => {
     });
   });
 
+  test('a parent with a custom structure reports that structure id as the team kind', async () => {
+    const session = await owner('options-custom-team');
+    const { parentId, machineId } = await seedEligibleParent(session, 'options-custom-team');
+    await assignTeam(parentId, session.userId, 'acme-team');
+    const presetId = await seedPreset(session, machineId, 'Acme work', 'acme-team');
+
+    expect(await options(session, parentId)).toEqual({
+      available: true,
+      teamKind: 'acme-team',
+      parentTeamKind: 'acme-team',
+      inheritAvailable: true,
+      inheritedPreset: null,
+      presets: [{ presetId, name: 'Acme work' }],
+    });
+  });
+
   test('an owned ephemeral child address resolves its main parent kind and machine', async () => {
     const session = await owner('options-child');
     const { parentId, machineId } = await seedEligibleParent(session, 'options-child');
