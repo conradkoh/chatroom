@@ -1189,6 +1189,15 @@ describe('MobileWorkspaceModal default expansion', () => {
     expect(screen.getByTestId('mobile-checks-summary').textContent).toBe('2 failing · 5 checks');
     expect(screen.getAllByTestId('mobile-failing-check')).toHaveLength(2);
   });
+
+  it('keeps a single remote as a link with no expansion block', () => {
+    setupMobileModal();
+    mockUseWorkspaceGit.mockReturnValue(gitAvailable({ openPullRequests: [prFixture] }));
+    openMobileModal();
+
+    expect(screen.queryByTestId('mobile-remote-header')).toBeNull();
+    expect(screen.getAllByRole('link', { name: 'origin' })).toHaveLength(1);
+  });
 });
 
 describe('MobileWorkspaceModal inline checks', () => {
@@ -1202,13 +1211,21 @@ describe('MobileWorkspaceModal inline checks', () => {
     const section = screen.getByTestId('mobile-checks-section');
     expect(section).toHaveClass('flex', 'flex-col', 'gap-0.5', 'px-2', 'py-1');
     expect(section.className).not.toMatch(/max-h|overflow-y-auto/);
+    expect(section.querySelector('[class*="max-h"], [class*="overflow-y-auto"]')).toBeNull();
+
+    const branchHeader = screen.getByTestId('mobile-branch-header');
+    const wrapper = branchHeader.nextElementSibling as HTMLElement;
+    expect(wrapper).toHaveClass('ml-3', 'pl-4', 'border-l-2', 'border-chatroom-border-strong');
+    expect(wrapper).toContainElement(section);
 
     const summary = screen.getByTestId('mobile-checks-summary');
     expect(summary.textContent).toBe('2 failing · 5 checks');
     expect(summary).toHaveClass('text-chatroom-status-error');
+    expect(summary.parentElement).toHaveClass('min-h-6');
 
     const rows = screen.getAllByTestId('mobile-failing-check');
     expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveClass('min-h-6');
     expect(rows[0]).toHaveTextContent('build');
     expect(rows[0]).toHaveTextContent('failure');
     expect(rows[0].querySelector('.lucide-circle-x')).toHaveClass('text-chatroom-status-error');
@@ -1251,9 +1268,9 @@ describe('MobileWorkspaceModal inline checks', () => {
     rows.forEach((row, index) => {
       expect(row).toHaveTextContent(names[index]!);
     });
-    expect(screen.getByTestId('mobile-checks-section').className).not.toMatch(
-      /max-h|overflow-y-auto/
-    );
+    const section = screen.getByTestId('mobile-checks-section');
+    expect(section.className).not.toMatch(/max-h|overflow-y-auto/);
+    expect(section.querySelector('[class*="max-h"], [class*="overflow-y-auto"]')).toBeNull();
   });
 
   it.each(['pending', 'in_progress'] as const)(
