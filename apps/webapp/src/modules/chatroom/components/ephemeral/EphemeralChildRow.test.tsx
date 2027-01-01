@@ -615,6 +615,37 @@ describe('EphemeralChildRow', () => {
     expect(screen.getByRole('menuitem', { name: 'Mark as Complete' })).toBeInTheDocument();
   });
 
+  it('shows a neutral Mark as Complete item with a red CheckCircle icon in the context menu', () => {
+    renderRow({ phase: 'ready' }, { status: status() });
+
+    openContextMenu();
+
+    const archive = screen.getByRole('menuitem', { name: 'Mark as Complete' });
+    expect(archive).not.toHaveClass('text-chatroom-status-error');
+    const icon = archive.querySelector('svg');
+    expect(icon).toHaveClass('lucide-circle-check-big');
+    expect(icon).toHaveClass('text-chatroom-status-error');
+    const sensitive = screen.getByRole('menuitem', { name: 'Mark as Sensitive' });
+    expect(sensitive.querySelector('svg')).not.toHaveClass('text-chatroom-status-error');
+  });
+
+  it.each(['panel', 'listing'] as const)(
+    'shows a neutral Mark as Complete item with a red CheckCircle icon in the %s dropdown menu',
+    (density) => {
+      renderRow({ phase: 'ready' }, { status: status(), density });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
+
+      const archive = screen.getByRole('menuitem', { name: 'Mark as Complete' });
+      expect(archive).not.toHaveClass('text-chatroom-status-error');
+      const icon = archive.querySelector('svg');
+      expect(icon).toHaveClass('lucide-circle-check-big');
+      expect(icon).toHaveClass('text-chatroom-status-error');
+      const sensitive = screen.getByRole('menuitem', { name: 'Mark as Sensitive' });
+      expect(sensitive.querySelector('svg')).not.toHaveClass('text-chatroom-status-error');
+    }
+  );
+
   it('offers Mark as Read when the child is unread', () => {
     renderRow({ phase: 'ready', hasUnread: true }, { status: status() });
 

@@ -19,7 +19,11 @@ import React, { memo, useCallback, useMemo, useRef, useState } from 'react';
 
 import { createChatroomSelectKeyDown } from './chatroom-select-keydown';
 import { ChatroomBranchLine } from './ChatroomBranchLine';
-import { CHATROOM_MENU, CHATROOM_SENSITIVE_FEEDBACK } from './chatroomMenuCopy';
+import {
+  CHATROOM_MENU,
+  CHATROOM_MENU_ARCHIVE_ICON_CLASS_NAME,
+  CHATROOM_SENSITIVE_FEEDBACK,
+} from './chatroomMenuCopy';
 import { ChatroomSidebarAgentActions } from './ChatroomSidebarAgentActions';
 import { ChatroomSidebarSkeleton } from './ChatroomSidebarSkeleton';
 import { EphemeralChildren } from './ephemeral/EphemeralChildren';
@@ -263,7 +267,7 @@ function ChatroomSidebarItemMenu({
       </ContextMenuItem>
       {!isCompleted && (
         <ContextMenuItem onSelect={onArchive} className="rounded-none">
-          <CheckCircle size={14} />
+          <CheckCircle size={14} className={CHATROOM_MENU_ARCHIVE_ICON_CLASS_NAME} />
           {CHATROOM_MENU.archive}
         </ContextMenuItem>
       )}
