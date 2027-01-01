@@ -1,12 +1,29 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { formatTimeOfDay, formatTimestamp, formatTimestampFull } from './chatroomTimestamp';
 
 describe('formatTimestamp', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-15T12:00:00'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('formats timestamps', () => {
     const current = new Date('2026-06-12T22:00:00').getTime();
     expect(formatTimestamp(current)).toBe('12th June, 10:00pm');
     expect(formatTimestampFull(current)).toBe('12th June 2026, 10:00pm');
+  });
+
+  it('includes the year for a timestamp in a different year', () => {
+    const previous = new Date('2025-06-12T22:00:00').getTime();
+    const next = new Date('2027-06-12T22:00:00').getTime();
+
+    expect(formatTimestamp(previous)).toBe('12th June 2025, 10:00pm');
+    expect(formatTimestamp(next)).toBe('12th June 2027, 10:00pm');
   });
 });
 
