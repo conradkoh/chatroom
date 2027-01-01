@@ -264,7 +264,7 @@ describe('privacy mode and the open chatroom bottom bar', () => {
 
     await waitFor(() => expect(screen.getAllByText(BRANCH)).toHaveLength(1));
     expect(screen.getByTestId('mobile-workspace-name').textContent).toBe('app');
-    expect(screen.getByTestId('mobile-workspace-machine').textContent).toBe('host-a');
+    expect(screen.getByTestId('mobile-machine-label').textContent).toBe('host-a');
     expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
 
     fireEvent.click(screen.getByTitle('View workspace details'));
