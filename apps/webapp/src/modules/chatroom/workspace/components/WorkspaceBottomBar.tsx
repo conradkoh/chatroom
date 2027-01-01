@@ -472,7 +472,7 @@ const WorkspaceStatusContent = memo(function WorkspaceStatusContent({
 
 /**
  * Compact read-only status for mobile bottom bar.
- * Shows branch name, PR number, and diff stats — non-interactive.
+ * Shows workspace identity, branch name, PR number, and diff stats — non-interactive.
  */
 const MobileStatusContent = memo(function MobileStatusContent({
   workspace,
@@ -491,18 +491,47 @@ const MobileStatusContent = memo(function MobileStatusContent({
     commitsBehind,
   } = useDerivedGitInfo(workspace, false);
 
+  const workspaceName = getWorkspaceName(workspace.workingDir);
+  const machineLabel = getWorkspaceDisplayHostname(workspace);
+
   return (
-    <div className="flex items-center gap-2 min-w-0 flex-1 px-2 overflow-hidden">
+    <div
+      data-testid="mobile-status-content"
+      className="flex items-center gap-1 min-w-0 flex-1 px-2 overflow-hidden"
+    >
+      {/* Workspace identity — read-only, inside the bar's single tap target */}
+      <div
+        data-testid="mobile-workspace-identity"
+        className="inline-flex items-center gap-1 min-w-0 shrink-0"
+      >
+        <FolderOpen size={12} className="text-chatroom-text-muted shrink-0" />
+        <span
+          data-testid="mobile-workspace-name"
+          className="text-[11px] font-bold uppercase tracking-wider text-chatroom-text-primary truncate max-w-[72px]"
+        >
+          {workspaceName}
+        </span>
+        <span
+          data-testid="mobile-workspace-machine"
+          className="text-[10px] uppercase tracking-wider text-chatroom-text-muted truncate max-w-[44px]"
+        >
+          {machineLabel}
+        </span>
+      </div>
+
       {isAvailable && (
         <>
-          {/* Branch + PR */}
-          <div className="inline-flex items-center gap-1 text-[11px] font-mono shrink min-w-0">
+          {/* Branch + PR — the branch text is the only shrinking element */}
+          <div className="inline-flex items-center gap-1 text-[11px] font-mono min-w-0 flex-1 overflow-hidden">
             {hasPR ? (
               <GitPullRequestIcon size={11} className="text-chatroom-text-muted shrink-0" />
             ) : (
               <GitBranch size={11} className="text-chatroom-text-muted shrink-0" />
             )}
-            <span className="text-chatroom-text-secondary uppercase tracking-wider truncate">
+            <span
+              data-testid="mobile-branch-label"
+              className="text-chatroom-text-secondary uppercase tracking-wider truncate min-w-0"
+            >
               {branchDisplay}
             </span>
             {hasPR && (
@@ -512,7 +541,6 @@ const MobileStatusContent = memo(function MobileStatusContent({
             )}
           </div>
 
-          {/* Diff stats */}
           <div className="shrink-0">
             <InlineDiffStat
               diffStat={diffStat}
@@ -522,14 +550,20 @@ const MobileStatusContent = memo(function MobileStatusContent({
             />
           </div>
 
-          {/* Commit status */}
           {headCommitStatus && (
             <CommitStatusIndicator status={headCommitStatus} interactive={false} />
           )}
         </>
       )}
 
-      {isLoading && <span className="text-[10px] text-chatroom-text-muted">loading…</span>}
+      {isLoading && (
+        <span
+          data-testid="mobile-git-loading"
+          className="text-[10px] text-chatroom-text-muted shrink-0"
+        >
+          loading…
+        </span>
+      )}
     </div>
   );
 });
@@ -1317,7 +1351,19 @@ export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
             className="flex items-center flex-1 min-w-0 h-full hover:bg-chatroom-bg-hover/50 transition-colors"
             title="View workspace details"
           >
-            {activeWorkspace && <MobileStatusContent workspace={activeWorkspace} />}
+            {activeWorkspace ? (
+              <MobileStatusContent workspace={activeWorkspace} />
+            ) : (
+              <div
+                data-testid="mobile-workspace-empty"
+                className="flex items-center gap-1 min-w-0 flex-1 px-2 overflow-hidden"
+              >
+                <FolderOpen size={12} className="text-chatroom-text-muted shrink-0" />
+                <span className="text-[10px] uppercase tracking-wider text-chatroom-text-muted truncate">
+                  No workspace
+                </span>
+              </div>
+            )}
           </button>
         )}
       </WorkspaceBottomBarShell>
