@@ -8,6 +8,10 @@ const card = (page: Page, id: string) =>
   page.locator(`[data-testid="chatroom-card-cell"][data-chatroom-id="${id}"]`);
 const row = (page: Page, id: string) =>
   page.locator(`[data-testid="chatroom-table-row"][data-chatroom-id="${id}"]`);
+// The Cmd+K switcher keeps a hidden combobox input with the same placeholder in the
+// document, so the listing search input is the one without the combobox role.
+const listingSearch = (page: Page) =>
+  page.locator('input[placeholder="Search chatrooms..."]:not([role="combobox"])');
 
 test.describe('favorites render once on the /app listing', { tag: [TAG_DOWNSTREAM] }, () => {
   test(
@@ -26,7 +30,7 @@ test.describe('favorites render once on the /app listing', { tag: [TAG_DOWNSTREA
       await expect(favorites.getByRole('heading', { name: 'Favorites' })).toBeVisible();
       await expect(favorites.locator(`[data-chatroom-id="${room.chatroomId}"]`)).toHaveCount(1);
       await expect(card(page, room.chatroomId)).toHaveCount(1);
-      await expect(page.getByPlaceholder('Search chatrooms...')).toBeFocused();
+      await expect(listingSearch(page)).toBeFocused();
       await expect(card(page, other.chatroomId)).toBeVisible();
 
       // A reload proves the rule does not depend on local UI state.
@@ -49,7 +53,7 @@ test.describe('favorites render once on the /app listing', { tag: [TAG_DOWNSTREA
       await expect(card(page, other.chatroomId)).toHaveCount(0);
 
       // A search keeps Favorites visible and the favorite out of the table.
-      await page.getByPlaceholder('Search chatrooms...').fill(room.chatroomId.slice(-6));
+      await listingSearch(page).fill(room.chatroomId.slice(-6));
       await expect(favorites).toBeVisible();
       await expect(favorites.locator(`[data-chatroom-id="${room.chatroomId}"]`)).toHaveCount(1);
       await expect(page.getByTitle('Table view')).toBeVisible();
@@ -60,13 +64,13 @@ test.describe('favorites render once on the /app listing', { tag: [TAG_DOWNSTREA
       // Unfavorite on the Current tab returns the room to Active and hides empty Favorites.
       await page.getByTitle('Grid view').click();
       await page.getByRole('button', { name: 'Current' }).click();
-      await page.getByPlaceholder('Search chatrooms...').fill('');
+      await listingSearch(page).fill('');
       await favorites.getByTitle('Remove from favorites').click();
       await expect(page.getByTestId('favorites-section')).toHaveCount(0);
       await expect(card(page, room.chatroomId)).toHaveCount(1);
       await expect(page.getByRole('heading', { name: 'Active' })).toBeVisible();
       await expect(card(page, other.chatroomId)).toBeVisible();
-      await expect(page.getByPlaceholder('Search chatrooms...')).toBeFocused();
+      await expect(listingSearch(page)).toBeFocused();
     }
   );
 
