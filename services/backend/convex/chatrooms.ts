@@ -718,9 +718,14 @@ const completeChatroomArgs = {
  */
 async function completeChatroomHandler(
   ctx: MutationCtx,
-  args: { sessionId: string; chatroomId: Id<'chatroom_rooms'>; ephemeralOnly?: boolean | undefined }
+  args: {
+    sessionId: string;
+    chatroomId: Id<'chatroom_rooms'>;
+    ephemeralOnly?: boolean | undefined;
+  },
+  access: Awaited<ReturnType<typeof requireChatroomAccess>>
 ) {
-  const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+  const { chatroom } = access;
   const type = normalizeChatroomType(chatroom.type);
   if (args.ephemeralOnly === true && type === 'main') {
     throw new ConvexError({
@@ -745,11 +750,26 @@ async function completeChatroomHandler(
   return { success: true, disabledPromptCount, cleanup: null };
 }
 
-/** Complete a chatroom. See `completeChatroomHandler`. */
-export const complete = mutation({ args: completeChatroomArgs, handler: completeChatroomHandler });
+/**
+ * Complete a chatroom. The wrapper runs the access check, then delegates to the
+ * one shared `completeChatroomHandler`.
+ */
+export const complete = mutation({
+  args: completeChatroomArgs,
+  handler: async (ctx, args) => {
+    const access = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    return completeChatroomHandler(ctx, args, access);
+  },
+});
 
 /** @deprecated Use `complete`. Kept so older webapp bundles keep working. */
-export const archive = mutation({ args: completeChatroomArgs, handler: completeChatroomHandler });
+export const archive = mutation({
+  args: completeChatroomArgs,
+  handler: async (ctx, args) => {
+    const access = await requireChatroomAccess(ctx, args.sessionId, args.chatroomId);
+    return completeChatroomHandler(ctx, args, access);
+  },
+});
 
 const retryCleanupArgs = {
   ...SessionIdArg,
@@ -759,9 +779,9 @@ const retryCleanupArgs = {
 /** Retries the host workspace cleanup of a completed ephemeral child. */
 async function retryCleanupHandler(
   ctx: MutationCtx,
-  args: { sessionId: string; chatroomId: Id<'chatroom_rooms'> }
+  args: { sessionId: string; chatroomId: Id<'chatroom_rooms'> },
+  auth: Awaited<ReturnType<typeof requireSession>>
 ) {
-  const auth = await requireSession(ctx, args.sessionId);
   return await retryCompletionCleanup(ctx, {
     userId: auth.userId,
     chatroomId: args.chatroomId,
@@ -769,15 +789,22 @@ async function retryCleanupHandler(
   });
 }
 
+/** Retry the host cleanup. The wrapper authenticates, then shares `retryCleanupHandler`. */
 export const retryEphemeralCompletionCleanup = mutation({
   args: retryCleanupArgs,
-  handler: retryCleanupHandler,
+  handler: async (ctx, args) => {
+    const auth = await requireSession(ctx, args.sessionId);
+    return retryCleanupHandler(ctx, args, auth);
+  },
 });
 
 /** @deprecated Use `retryEphemeralCompletionCleanup`. Kept so older webapp bundles keep working. */
 export const retryEphemeralArchiveCleanup = mutation({
   args: retryCleanupArgs,
-  handler: retryCleanupHandler,
+  handler: async (ctx, args) => {
+    const auth = await requireSession(ctx, args.sessionId);
+    return retryCleanupHandler(ctx, args, auth);
+  },
 });
 
 const assignmentTokenValidator = v.object({
