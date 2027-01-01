@@ -310,7 +310,7 @@ describe('ChatroomTitleEditor menu', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('shows Mark as Complete directly after Settings in the error color', async () => {
+  it('shows Mark as Complete directly after Settings with a neutral item and a red icon', async () => {
     render(<ChatroomTitleEditor {...base} isDesktop />);
 
     await openMenu();
@@ -318,9 +318,11 @@ describe('ChatroomTitleEditor menu', () => {
     expect(labels.indexOf('Mark as Complete')).toBe(labels.indexOf('Settings') + 1);
 
     const archiveItem = screen.getByRole('menuitem', { name: 'Mark as Complete' });
-    expect(archiveItem).toHaveClass('text-chatroom-status-error');
+    expect(archiveItem).not.toHaveClass('text-chatroom-status-error');
     expect(archiveItem).toBeEnabled();
-    expect(archiveItem.querySelector('svg.lucide-circle-check-big')).not.toBeNull();
+    const archiveIcon = archiveItem.querySelector('svg');
+    expect(archiveIcon).toHaveClass('lucide-circle-check-big');
+    expect(archiveIcon).toHaveClass('text-chatroom-status-error');
     expect(document.querySelectorAll('[data-slot="dropdown-menu-separator"]')).toHaveLength(2);
   });
 
