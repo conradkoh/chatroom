@@ -557,6 +557,17 @@ const failingChecksFixture: CommitStatusSummary = {
   ],
 };
 
+const pendingChecksFixture: CommitStatusSummary = {
+  state: 'pending',
+  totalCount: 4,
+  checkRuns: [
+    checkRunFixture('build', 'in_progress', null),
+    checkRunFixture('lint', 'in_progress', null),
+    checkRunFixture('unit', 'queued', null),
+    checkRunFixture('e2e', 'queued', null),
+  ],
+};
+
 function setupMobileModal(overrides: { workspaces?: Workspace[]; isLoading?: boolean } = {}) {
   const setPrimaryWorkspace = vi.fn().mockResolvedValue(undefined);
   mockUseIsDesktop.mockReturnValue(false);
@@ -578,6 +589,13 @@ function setupMobileModal(overrides: { workspaces?: Workspace[]; isLoading?: boo
 function openMobileModal(): void {
   render(<WorkspaceBottomBar />);
   fireEvent.click(screen.getByTitle('View workspace details'));
+}
+
+function openMobileModalWithStatus(status: CommitStatusSummary): void {
+  mockUseWorkspaceGit.mockReturnValue(
+    gitAvailable({ headCommitStatus: status, openPullRequests: [prFixture] })
+  );
+  openMobileModal();
 }
 
 describe('WorkspaceBottomBar branch display', () => {
@@ -1170,5 +1188,236 @@ describe('MobileWorkspaceModal default expansion', () => {
     expect(screen.getByTestId('mobile-checks-section')).toBeInTheDocument();
     expect(screen.getByTestId('mobile-checks-summary').textContent).toBe('2 failing · 5 checks');
     expect(screen.getAllByTestId('mobile-failing-check')).toHaveLength(2);
+  });
+});
+
+describe('MobileWorkspaceModal inline checks', () => {
+  beforeEach(() => {
+    setupMobileModal();
+  });
+
+  it('renders the failing summary and every failing run inline with no tap', () => {
+    openMobileModalWithStatus(failingChecksFixture);
+
+    const section = screen.getByTestId('mobile-checks-section');
+    expect(section).toHaveClass('flex', 'flex-col', 'gap-0.5', 'px-2', 'py-1');
+    expect(section.className).not.toMatch(/max-h|overflow-y-auto/);
+
+    const summary = screen.getByTestId('mobile-checks-summary');
+    expect(summary.textContent).toBe('2 failing · 5 checks');
+    expect(summary).toHaveClass('text-chatroom-status-error');
+
+    const rows = screen.getAllByTestId('mobile-failing-check');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('build');
+    expect(rows[0]).toHaveTextContent('failure');
+    expect(rows[0].querySelector('.lucide-circle-x')).toHaveClass('text-chatroom-status-error');
+    expect(rows[1]).toHaveTextContent('e2e (ubuntu)');
+    expect(rows[1]).toHaveTextContent('timed_out');
+    expect(rows[1].querySelector('.lucide-circle-x')).toHaveClass('text-chatroom-status-error');
+  });
+
+  it('singularises a single failing check', () => {
+    openMobileModalWithStatus({
+      state: 'failure',
+      totalCount: 1,
+      checkRuns: [checkRunFixture('build', 'completed', 'failure')],
+    });
+
+    expect(screen.getByTestId('mobile-checks-summary').textContent).toBe('1 failing · 1 check');
+    expect(screen.getAllByTestId('mobile-failing-check')).toHaveLength(1);
+  });
+
+  it('renders every failing run with no cap and no inner scroll', () => {
+    const names = [
+      'build',
+      'lint',
+      'e2e (ubuntu)',
+      'e2e (macos)',
+      'typecheck',
+      'unit',
+      'integration',
+      'docs',
+    ];
+    openMobileModalWithStatus({
+      state: 'failure',
+      totalCount: 12,
+      checkRuns: names.map((name) => checkRunFixture(name, 'completed', 'failure')),
+    });
+
+    expect(screen.getByTestId('mobile-checks-summary').textContent).toBe('8 failing · 12 checks');
+    const rows = screen.getAllByTestId('mobile-failing-check');
+    expect(rows).toHaveLength(8);
+    rows.forEach((row, index) => {
+      expect(row).toHaveTextContent(names[index]!);
+    });
+    expect(screen.getByTestId('mobile-checks-section').className).not.toMatch(
+      /max-h|overflow-y-auto/
+    );
+  });
+
+  it.each(['pending', 'in_progress'] as const)(
+    '%s state shows the state summary with a warning icon and no failing rows',
+    (state) => {
+      mockUseWorkspaceGit.mockReturnValue(
+        gitAvailable({
+          headCommitStatus: {
+            state,
+            totalCount: 4,
+            checkRuns: pendingChecksFixture.checkRuns,
+          },
+        })
+      );
+      openMobileModal();
+
+      const summary = screen.getByTestId('mobile-checks-summary');
+      expect(summary.textContent).toBe(`${state} · 4 checks`);
+      expect(summary).toHaveClass('text-chatroom-text-secondary');
+      expect(summary).not.toHaveClass('text-chatroom-status-error');
+      expect(summary.parentElement?.querySelector('.lucide-clock')).toHaveClass(
+        'text-chatroom-status-warning'
+      );
+      expect(screen.queryAllByTestId('mobile-failing-check')).toHaveLength(0);
+    }
+  );
+
+  it('success state shows the state summary with a success icon and no failing rows', () => {
+    openMobileModalWithStatus({
+      state: 'success',
+      totalCount: 5,
+      checkRuns: ['test', 'build', 'lint', 'unit', 'e2e'].map((name) =>
+        checkRunFixture(name, 'completed', 'success')
+      ),
+    });
+
+    const summary = screen.getByTestId('mobile-checks-summary');
+    expect(summary.textContent).toBe('success · 5 checks');
+    expect(summary).toHaveClass('text-chatroom-text-secondary');
+    expect(summary.parentElement?.querySelector('.lucide-check')).toHaveClass(
+      'text-chatroom-status-success'
+    );
+    expect(screen.queryAllByTestId('mobile-failing-check')).toHaveLength(0);
+  });
+
+  it.each(['neutral', 'mystery'] as const)(
+    '%s state shows the raw state summary with a muted icon and no failing rows',
+    (state) => {
+      openMobileModalWithStatus({
+        state,
+        totalCount: 2,
+        checkRuns: [
+          checkRunFixture('docs', 'completed', 'skipped'),
+          checkRunFixture('deploy', 'completed', 'cancelled'),
+        ],
+      });
+
+      const summary = screen.getByTestId('mobile-checks-summary');
+      expect(summary.textContent).toBe(`${state} · 2 checks`);
+      expect(summary).toHaveClass('text-chatroom-text-secondary');
+      expect(summary.parentElement?.querySelector('.lucide-circle-minus')).toHaveClass(
+        'text-chatroom-text-muted'
+      );
+      expect(screen.queryAllByTestId('mobile-failing-check')).toHaveLength(0);
+    }
+  );
+
+  it('empty runs with zero total show No checks and no detail line', () => {
+    openMobileModalWithStatus({ state: 'neutral', totalCount: 0, checkRuns: [] });
+
+    expect(screen.getByTestId('mobile-checks-summary').textContent).toBe('No checks');
+    expect(screen.queryAllByTestId('mobile-failing-check')).toHaveLength(0);
+    expect(screen.queryByTestId('mobile-checks-no-details')).toBeNull();
+  });
+
+  it('empty runs with a positive total show the state summary and No check runs found', () => {
+    openMobileModalWithStatus({ state: 'failure', totalCount: 3, checkRuns: [] });
+
+    const summary = screen.getByTestId('mobile-checks-summary');
+    expect(summary.textContent).toBe('failure · 3 checks');
+    expect(summary).toHaveClass('text-chatroom-status-error');
+
+    const noDetails = screen.getByTestId('mobile-checks-no-details');
+    expect(noDetails.textContent).toBe('No check runs found');
+    expect(noDetails).toHaveClass('text-[11px]', 'leading-4', 'text-chatroom-text-muted');
+    expect(screen.queryAllByTestId('mobile-failing-check')).toHaveLength(0);
+  });
+
+  it('never lists a non-completed run or a non-failure conclusion as a failing row', () => {
+    openMobileModalWithStatus({
+      state: 'pending',
+      totalCount: 6,
+      checkRuns: [
+        checkRunFixture('build', 'in_progress', null),
+        checkRunFixture('lint', 'in_progress', 'failure'),
+        checkRunFixture('unit', 'completed', 'success'),
+        checkRunFixture('docs', 'completed', 'skipped'),
+        checkRunFixture('e2e', 'completed', 'cancelled'),
+        checkRunFixture('typecheck', 'completed', null),
+      ],
+    });
+
+    expect(screen.getByTestId('mobile-checks-summary').textContent).toBe('pending · 6 checks');
+    expect(screen.queryAllByTestId('mobile-failing-check')).toHaveLength(0);
+  });
+
+  it('renders no individual check list button, link or popover trigger', () => {
+    openMobileModalWithStatus(failingChecksFixture);
+
+    const section = screen.getByTestId('mobile-checks-section');
+    expect(within(section).queryAllByRole('button')).toHaveLength(0);
+    expect(within(section).queryAllByRole('link')).toHaveLength(0);
+
+    const modal = document.querySelector('[data-slot="fixed-modal-content"]') as HTMLElement;
+    expect(modal.querySelector('[title^="CI:"]')).toBeNull();
+    // The bottom bar keeps its non-interactive status icon.
+    expect(screen.getByTitle('CI: failure (5 checks)').tagName).toBe('SPAN');
+  });
+
+  it('renders no checks section when the head commit status is null', () => {
+    mockUseWorkspaceGit.mockReturnValue(gitAvailable({ headCommitStatus: undefined }));
+    openMobileModal();
+
+    expect(screen.queryByTestId('mobile-checks-section')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open in GitHub Desktop' })).toBeInTheDocument();
+  });
+});
+
+describe('MobileWorkspaceModal fixed footer', () => {
+  beforeEach(() => {
+    setupMobileModal();
+  });
+
+  it('pins the switch workspace action in a footer after the scrolling body', () => {
+    openMobileModalWithStatus(failingChecksFixture);
+
+    const footer = screen.getByTestId('mobile-workspace-footer');
+    const switchButton = screen.getByTestId('switch-workspace-action-mobile');
+    const body = document.querySelector('[data-slot="fixed-modal-body"]') as HTMLElement;
+
+    expect(footer).toContainElement(switchButton);
+    expect(footer.parentElement).toBe(document.querySelector('[data-slot="fixed-modal-content"]'));
+    expect(body.contains(footer)).toBe(false);
+    expect(body.nextElementSibling).toBe(footer);
+    expect(footer).toHaveClass(
+      'flex-shrink-0',
+      'border-t',
+      'border-chatroom-border',
+      'bg-chatroom-bg-primary'
+    );
+    expect(switchButton).toHaveTextContent('Switch workspace…');
+    expect(switchButton).toHaveClass('py-3');
+    expect(switchButton).not.toBeDisabled();
+  });
+
+  it('disables the footer switch action while the workspace context loads', () => {
+    setupMobileModal({ isLoading: true });
+    mockUseWorkspaceGit.mockReturnValue(gitAvailable());
+    openMobileModal();
+
+    const footer = screen.getByTestId('mobile-workspace-footer');
+    const switchButton = screen.getByTestId('switch-workspace-action-mobile');
+
+    expect(footer).toContainElement(switchButton);
+    expect(switchButton).toBeDisabled();
   });
 });
