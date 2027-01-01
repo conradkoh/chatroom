@@ -6,6 +6,8 @@ import { showNotification } from './showNotification';
 const STORAGE_KEY = 'chatroom:notification-sound-settings';
 
 let audioContextCount = 0;
+let oscillatorCount = 0;
+let testNow = new Date('2027-01-01T00:00:00.000Z').getTime();
 
 class StubAudioContext {
   state: AudioContextState = 'running';
@@ -19,6 +21,7 @@ class StubAudioContext {
   }
 
   createOscillator() {
+    oscillatorCount += 1;
     return {
       type: 'sine',
       frequency: { value: 0 },
@@ -32,8 +35,11 @@ class StubAudioContext {
   createGain() {
     return {
       gain: {
+        value: 1,
         setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
         exponentialRampToValueAtTime: vi.fn(),
+        setTargetAtTime: vi.fn(),
       },
       connect: vi.fn(),
     };
@@ -90,7 +96,10 @@ let originalServiceWorker: PropertyDescriptor | undefined;
 let originalAudioContext: PropertyDescriptor | undefined;
 
 beforeEach(() => {
-  audioContextCount = 0;
+  oscillatorCount = 0;
+  testNow += 60_000;
+  vi.useFakeTimers();
+  vi.setSystemTime(testNow);
   notificationCalls = [];
   notificationThrow = false;
   swPostMessage.mockClear();
@@ -165,7 +174,6 @@ describe('showNotification', () => {
   });
 
   it('falls back to window Notification and closes it after 5000 ms when no controller exists', () => {
-    vi.useFakeTimers();
     stubNotification('granted');
     stubServiceWorker(null);
 
@@ -211,5 +219,16 @@ describe('showNotification', () => {
     expect(swPostMessage).not.toHaveBeenCalled();
     expect(notificationCalls).toHaveLength(0);
     expect(audioContextCount).toBe(1);
+  });
+
+  it('delivers both notifications and coalesces the second sound inside the minimum gap', () => {
+    stubNotification('granted');
+    stubServiceWorker({ postMessage: swPostMessage });
+
+    showNotification('Room', 'First', 'chatroom-handoff-1', 'room-1');
+    showNotification('Room', 'Second', 'chatroom-handoff-2', 'room-2');
+
+    expect(swPostMessage).toHaveBeenCalledTimes(2);
+    expect(oscillatorCount).toBe(2);
   });
 });

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_NOTIFICATION_SOUND_SETTINGS,
+  NOTIFICATION_SOUND_PROFILE_OPTIONS,
   getNotificationSoundSettings,
   setNotificationSoundSettings,
 } from './notificationSoundSettings';
@@ -57,5 +58,23 @@ describe('notificationSoundSettings', () => {
   it('handles invalid profile gracefully', () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ profile: 'invalid' }));
     expect(getNotificationSoundSettings().profile).toBe('standard');
+  });
+
+  it('describes the redesigned profile gestures', () => {
+    expect(NOTIFICATION_SOUND_PROFILE_OPTIONS).toEqual([
+      { id: 'subtle', label: 'Subtle', description: 'Soft bell note — minimal interruption' },
+      {
+        id: 'standard',
+        label: 'Standard',
+        description: 'Rising fifth — balanced everyday attention',
+      },
+      { id: 'urgent', label: 'Urgent', description: 'Double rising fifth — high attention' },
+      { id: 'bright', label: 'Bright', description: 'Triple ascending chime — clear and lively' },
+      {
+        id: 'alarm',
+        label: 'Alarm',
+        description: 'Repeating three-beat motif — maximum attention',
+      },
+    ]);
   });
 });

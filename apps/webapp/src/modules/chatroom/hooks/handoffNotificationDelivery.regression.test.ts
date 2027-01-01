@@ -114,8 +114,11 @@ class SuspendedAudioContext {
   createGain() {
     return {
       gain: {
+        value: 1,
         setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
         exponentialRampToValueAtTime: vi.fn(),
+        setTargetAtTime: vi.fn(),
       },
       connect: vi.fn(),
     };
@@ -153,7 +156,9 @@ function setDocumentHidden(hidden: boolean) {
 // ─── Listing and conversation fixtures ───────────────────────────────────────
 
 const MAIN_ID = 'main-1';
-const PAGE_STARTED_AT = new Date('2026-01-01T00:00:00.000Z').getTime();
+const BASE_PAGE_STARTED_AT = new Date('2026-01-01T00:00:00.000Z').getTime();
+let PAGE_STARTED_AT = BASE_PAGE_STARTED_AT;
+let testClockOffset = 0;
 
 type ConversationState = ReturnType<typeof UseConversationModule.useConversation>;
 
@@ -216,6 +221,8 @@ function openChatroomUi() {
 }
 
 beforeEach(() => {
+  testClockOffset += 24 * 60 * 60 * 1000;
+  PAGE_STARTED_AT = BASE_PAGE_STARTED_AT + testClockOffset;
   vi.useFakeTimers();
   vi.setSystemTime(PAGE_STARTED_AT);
   oscillatorStarts = 0;
@@ -224,9 +231,10 @@ beforeEach(() => {
   MockNotification.permission = 'granted';
   MockNotification.requestPermission.mockClear();
 
+  // The single-note profile keeps one oscillator start per played sound.
   localStorage.setItem(
     'chatroom:notification-sound-settings',
-    JSON.stringify({ muted: false, profile: 'standard', volume: 0.75 })
+    JSON.stringify({ muted: false, profile: 'subtle', volume: 0.75 })
   );
 
   sessionQueryMocks['chatrooms:listByUser'] = [mainRoom()];
@@ -302,7 +310,6 @@ describe('handoff notification delivery regressions', () => {
   });
 
   it('notifies again when a second handoff completes while the previous handoff is still unread', () => {
-    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
     const pageStartedAt = Date.now();
 
     const initialTargets: HandoffNotificationTarget[] = [
