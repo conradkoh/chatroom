@@ -673,6 +673,28 @@ describe('MobileStatusContent workspace identity', () => {
     expect(screen.getByTestId('mobile-workspace-machine').textContent).toBe('studio');
   });
 
+  it('updates the identity when the active workspace changes', () => {
+    const second: Workspace = {
+      ...workspaceFixture,
+      id: 'm2::/code/other',
+      machineId: 'm2',
+      workingDir: '/code/other',
+      hostname: 'host-b',
+    };
+    mockWorkspaceContext();
+    // A real context update re-renders the memoized bar. A new callback prop forces the same render.
+    const { rerender } = render(<WorkspaceBottomBar onCopied={vi.fn()} />);
+
+    expect(screen.getByTestId('mobile-workspace-name').textContent).toBe('app');
+    expect(screen.getByTestId('mobile-workspace-machine').textContent).toBe('host-a');
+
+    mockWorkspaceContext({ workspaces: [workspaceFixture, second], activeWorkspace: second });
+    rerender(<WorkspaceBottomBar onCopied={vi.fn()} />);
+
+    expect(screen.getByTestId('mobile-workspace-name').textContent).toBe('other');
+    expect(screen.getByTestId('mobile-workspace-machine').textContent).toBe('host-b');
+  });
+
   it('caps the workspace name and the machine label and lets only the branch text shrink', () => {
     mockUseWorkspaceGit.mockReturnValue(
       mobileGitAvailable({
