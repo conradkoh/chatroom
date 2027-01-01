@@ -9,6 +9,21 @@ import {
 const PROFILES: NotificationSoundProfile[] = ['subtle', 'standard', 'urgent', 'bright', 'alarm'];
 const G_MAJOR_FREQUENCIES = [784, 988, 1175];
 
+/**
+ * The shortest silent gap each profile may keep between consecutive tones.
+ * `bright` (10 ms) and the inner gaps of `standard` and `urgent` (40 ms) are
+ * approved fast grace notes. `alarm` is a repeating pulse train, so every gap
+ * in it, including the gap between cycles, must clear the 50 ms pulse-fusion
+ * floor.
+ */
+const MINIMUM_TONE_GAP_MS: Record<NotificationSoundProfile, number> = {
+  subtle: 0,
+  standard: 40,
+  bright: 10,
+  urgent: 40,
+  alarm: 50,
+};
+
 interface MockGainNode {
   gain: {
     value: number;
@@ -155,6 +170,20 @@ describe('getNotificationSoundSchedules', () => {
     }
     const last = schedules[schedules.length - 1];
     expect(last.startTime + last.duration).toBeCloseTo(1.02);
+  });
+
+  it('keeps every consecutive tone gap at or above its profile floor', () => {
+    for (const profile of PROFILES) {
+      const schedules = getNotificationSoundSchedules(profile, 1);
+      for (let index = 1; index < schedules.length; index += 1) {
+        const previous = schedules[index - 1];
+        const gapMs =
+          (schedules[index].startTime - (previous.startTime + previous.duration)) * 1000;
+        expect(Math.round(gapMs), `${profile} gap ${index}`).toBeGreaterThanOrEqual(
+          MINIMUM_TONE_GAP_MS[profile]
+        );
+      }
+    }
   });
 
   it('equalizes peak loudness across every profile at the same volume', () => {
