@@ -833,6 +833,16 @@ an archived child is refused. Archive never cascades: archiving a parent leaves
 every child active. Marking a chatroom as current is refused for an ephemeral
 child with `CONFLICT`; restoring a parent never revives its children.
 
+An agent marks its current ephemeral chatroom complete with
+`chatroom complete --chatroom-id=<id> --role=<role>`. The command calls
+`chatrooms.archive({ chatroomId, ephemeralOnly: true })`. With `ephemeralOnly`,
+an owned main chatroom is refused with `CONFLICT` and writes nothing; a
+completed main chatroom refuses the same way. A new archive returns
+`cleanup: 'requested'` or `'finished'`, and a repeat returns
+`{ success: true, disabledPromptCount: 0, cleanup: null }` with no new stop or
+cleanup. The archive stops the chatroom's agents, so the agent stops after a
+successful completion and sends no handoff.
+
 ## Parent delete
 
 A parent delete never cascades. The children keep their rows and report
