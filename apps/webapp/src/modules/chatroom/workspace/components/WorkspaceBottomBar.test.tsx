@@ -1214,7 +1214,7 @@ describe('MobileWorkspaceModal inline checks', () => {
     expect(section.querySelector('[class*="max-h"], [class*="overflow-y-auto"]')).toBeNull();
 
     const branchHeader = screen.getByTestId('mobile-branch-header');
-    const wrapper = branchHeader.nextElementSibling as HTMLElement;
+    const wrapper = branchHeader.nextElementSibling;
     expect(wrapper).toHaveClass('ml-3', 'pl-4', 'border-l-2', 'border-chatroom-border-strong');
     expect(wrapper).toContainElement(section);
 
@@ -1346,18 +1346,21 @@ describe('MobileWorkspaceModal inline checks', () => {
     expect(screen.queryByTestId('mobile-checks-no-details')).toBeNull();
   });
 
-  it('empty runs with a positive total show the state summary and No check runs found', () => {
-    openMobileModalWithStatus({ state: 'failure', totalCount: 3, checkRuns: [] });
+  it.each(['failure', 'error'] as const)(
+    'empty runs with a positive total show the error-coloured %s summary and No check runs found',
+    (state) => {
+      openMobileModalWithStatus({ state, totalCount: 3, checkRuns: [] });
 
-    const summary = screen.getByTestId('mobile-checks-summary');
-    expect(summary.textContent).toBe('failure · 3 checks');
-    expect(summary).toHaveClass('text-chatroom-status-error');
+      const summary = screen.getByTestId('mobile-checks-summary');
+      expect(summary.textContent).toBe(`${state} · 3 checks`);
+      expect(summary).toHaveClass('text-chatroom-status-error');
 
-    const noDetails = screen.getByTestId('mobile-checks-no-details');
-    expect(noDetails.textContent).toBe('No check runs found');
-    expect(noDetails).toHaveClass('text-[11px]', 'leading-4', 'text-chatroom-text-muted');
-    expect(screen.queryAllByTestId('mobile-failing-check')).toHaveLength(0);
-  });
+      const noDetails = screen.getByTestId('mobile-checks-no-details');
+      expect(noDetails.textContent).toBe('No check runs found');
+      expect(noDetails).toHaveClass('text-[11px]', 'leading-4', 'text-chatroom-text-muted');
+      expect(screen.queryAllByTestId('mobile-failing-check')).toHaveLength(0);
+    }
+  );
 
   it('never lists a non-completed run or a non-failure conclusion as a failing row', () => {
     openMobileModalWithStatus({
