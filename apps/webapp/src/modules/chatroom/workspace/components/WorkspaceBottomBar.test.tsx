@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -56,6 +56,40 @@ beforeEach(() => {
   mockUseWorkspaceGit.mockReset();
   mockUseWorkspaceGit.mockReturnValue({ status: 'loading' });
 });
+
+const workspace = {
+  id: 'm1::/code/app',
+  machineId: 'm1',
+  hostname: 'host-a',
+  workingDir: '/code/app',
+  agentRoles: [],
+  fileTreeSyncEnabled: true,
+};
+const remotes = [{ name: 'origin', url: 'git@github.com:acme/app.git' }];
+const pr = {
+  prNumber: 42,
+  title: 'Ship invoices',
+  url: 'https://github.com/acme/app/pull/42',
+  headRefName: 'feat/invoices',
+  state: 'OPEN',
+};
+
+type AvailableGitState = Extract<WorkspaceGitState, { status: 'available' }>;
+
+function gitAvailable(overrides: Partial<AvailableGitState> = {}): AvailableGitState {
+  return {
+    status: 'available',
+    branch: 'feat/invoices',
+    isDirty: false,
+    diffStat: { filesChanged: 0, insertions: 0, deletions: 0 },
+    openPullRequests: [],
+    remotes,
+    commitsAhead: 0,
+    commitsBehind: 0,
+    updatedAt: 1,
+    ...overrides,
+  };
+}
 
 describe('WorkspaceBottomBarShell', () => {
   beforeEach(() => {
@@ -346,7 +380,9 @@ describe('WorkspaceBottomBar workspace-path copy', () => {
     render(<WorkspaceBottomBar onCopied={onCopied} onCopyError={onCopyError} />);
 
     fireEvent.click(screen.getByTitle('View workspace details'));
-    fireEvent.click(await screen.findByRole('button', { name: /host-a/i }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: /host-a/i })
+    );
     fireEvent.click(await screen.findByText('Copy workspace path'));
 
     await vi.waitFor(() => {
@@ -488,40 +524,6 @@ describe('WorkspaceBottomBar switch-workspace entry points', () => {
 });
 
 describe('WorkspaceBottomBar branch display', () => {
-  const workspace = {
-    id: 'm1::/code/app',
-    machineId: 'm1',
-    hostname: 'host-a',
-    workingDir: '/code/app',
-    agentRoles: [],
-    fileTreeSyncEnabled: true,
-  };
-  const remotes = [{ name: 'origin', url: 'git@github.com:acme/app.git' }];
-  const pr = {
-    prNumber: 42,
-    title: 'Ship invoices',
-    url: 'https://github.com/acme/app/pull/42',
-    headRefName: 'feat/invoices',
-    state: 'OPEN',
-  };
-
-  type AvailableGitState = Extract<WorkspaceGitState, { status: 'available' }>;
-
-  function gitAvailable(overrides: Partial<AvailableGitState> = {}): AvailableGitState {
-    return {
-      status: 'available',
-      branch: 'feat/invoices',
-      isDirty: false,
-      diffStat: { filesChanged: 0, insertions: 0, deletions: 0 },
-      openPullRequests: [],
-      remotes,
-      commitsAhead: 0,
-      commitsBehind: 0,
-      updatedAt: 1,
-      ...overrides,
-    };
-  }
-
   beforeEach(() => {
     mockUseKeyboardInset.mockReturnValue(0);
     mockUseViewportOffsetTop.mockReturnValue(0);
@@ -606,5 +608,134 @@ describe('WorkspaceBottomBar branch display', () => {
     fireEvent.click(screen.getByTitle('View workspace details'));
     expect(screen.getAllByText('feat/invoices')).toHaveLength(2);
     expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
+  });
+});
+
+describe('WorkspaceBottomBar mobile bar layout', () => {
+  beforeEach(() => {
+    mockUseKeyboardInset.mockReturnValue(0);
+    mockUseViewportOffsetTop.mockReturnValue(0);
+    mockUseViewportScale.mockReturnValue(1);
+    mockUseIsDesktop.mockReturnValue(false);
+    mockUseChatroomWorkspace.mockReturnValue({
+      chatroomId: 'chatroom-1',
+      workspaces: [workspace],
+      activeWorkspace: workspace,
+      isLoading: false,
+      setPrimaryWorkspace: vi.fn().mockResolvedValue(undefined),
+      removeWorkspace: vi.fn().mockResolvedValue(undefined),
+    });
+    mockUseWorkspaceGit.mockReturnValue(gitAvailable());
+  });
+
+  it('mobile: places workspace info left and the branch group right inside the bar button', () => {
+    const invoicesWorkspace = {
+      ...workspace,
+      id: 'm1::/code/invoices-app',
+      workingDir: '/code/invoices-app',
+    };
+    mockUseChatroomWorkspace.mockReturnValue({
+      chatroomId: 'chatroom-1',
+      workspaces: [invoicesWorkspace],
+      activeWorkspace: invoicesWorkspace,
+      isLoading: false,
+      setPrimaryWorkspace: vi.fn().mockResolvedValue(undefined),
+      removeWorkspace: vi.fn().mockResolvedValue(undefined),
+    });
+    render(<WorkspaceBottomBar />);
+
+    const button = screen.getByTitle('View workspace details');
+    const workspaceInfo = screen.getByTestId('mobile-workspace-info');
+    const statusGroup = screen.getByTestId('mobile-status-group');
+    expect(button).toContainElement(workspaceInfo);
+    expect(button).toContainElement(statusGroup);
+    expect(
+      workspaceInfo.compareDocumentPosition(statusGroup) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(workspaceInfo.className).toContain('flex-1');
+    expect(workspaceInfo.className).toContain('min-w-0');
+    expect(statusGroup.className).toContain('ml-auto');
+    expect(statusGroup.className).toContain('max-w-[62%]');
+    expect(statusGroup.className).toContain('min-w-0');
+    expect(screen.getByTestId('mobile-workspace-name')).toHaveTextContent('invoices-app');
+    expect(screen.getByTestId('mobile-machine-label')).toHaveTextContent('host-a');
+  });
+
+  it('mobile: truncates workspace and branch text and hides the machine label and diff stat below 360px', () => {
+    render(<WorkspaceBottomBar />);
+
+    const workspaceName = screen.getByTestId('mobile-workspace-name');
+    expect(workspaceName.className).toContain('truncate');
+    expect(workspaceName.className).toContain('min-w-0');
+    const branchLabel = screen.getByTestId('mobile-branch-label');
+    expect(branchLabel.className).toContain('truncate');
+    expect(branchLabel.className).toContain('min-w-0');
+    const machine = screen.getByTestId('mobile-machine-label');
+    expect(machine.className).toContain('hidden');
+    expect(machine.className).toContain('min-[360px]:block');
+    expect(machine.className).toContain('max-w-[72px]');
+    const diff = screen.getByTestId('mobile-diff-stat');
+    expect(diff.className).toContain('hidden');
+    expect(diff.className).toContain('min-[360px]:flex');
+  });
+
+  it('mobile: orders branch, commit status and diff stat from left to right', () => {
+    mockUseWorkspaceGit.mockReturnValue(
+      gitAvailable({
+        headCommitStatus: { state: 'success', totalCount: 1, checkRuns: [] },
+        diffStat: { filesChanged: 1, insertions: 45, deletions: 12 },
+      })
+    );
+    render(<WorkspaceBottomBar />);
+
+    const branch = screen.getByTestId('mobile-branch-label');
+    const commitStatus = screen.getByTitle('CI: success (1 check)');
+    const diffText = screen.getByText('+45');
+    expect(
+      branch.compareDocumentPosition(commitStatus) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      commitStatus.compareDocumentPosition(diffText) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(screen.queryByText('1 file')).toBeNull();
+  });
+
+  it('mobile: keeps workspace info left and shows loading… at the right', () => {
+    mockUseWorkspaceGit.mockReturnValue({ status: 'loading' });
+    render(<WorkspaceBottomBar />);
+
+    expect(screen.getByTestId('mobile-workspace-info')).toBeInTheDocument();
+    expect(screen.queryByTestId('mobile-status-group')).toBeNull();
+    expect(screen.getByText('loading…').className).toContain('ml-auto');
+  });
+
+  it('mobile: omits the status group on error and keeps the bar tappable', async () => {
+    mockUseWorkspaceGit.mockReturnValue({ status: 'error', message: 'boom', updatedAt: 1 });
+    render(<WorkspaceBottomBar />);
+
+    expect(screen.queryByTestId('mobile-status-group')).toBeNull();
+    fireEvent.click(screen.getByTestId('mobile-workspace-info'));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('mobile: leaves an unknown branch empty and never shows HEAD', () => {
+    mockUseWorkspaceGit.mockReturnValue(gitAvailable({ branch: '' }));
+    render(<WorkspaceBottomBar />);
+
+    expect(screen.getByTestId('mobile-branch-label').textContent).toBe('');
+    expect(screen.queryByText('HEAD')).toBeNull();
+  });
+
+  it('mobile: a tap on the workspace info or the status group opens MobileWorkspaceModal', async () => {
+    render(<WorkspaceBottomBar />);
+
+    fireEvent.click(screen.getByTestId('mobile-workspace-info'));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(screen.getByTestId('mobile-status-group'));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 });

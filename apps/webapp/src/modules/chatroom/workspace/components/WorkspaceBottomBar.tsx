@@ -471,8 +471,10 @@ const WorkspaceStatusContent = memo(function WorkspaceStatusContent({
 // ─── MobileStatusContent ──────────────────────────────────────────────────
 
 /**
- * Compact read-only status for mobile bottom bar.
- * Shows branch name, PR number, and diff stats — non-interactive.
+ * Compact status for the mobile bottom bar.
+ * Left: workspace name and machine (same labels as the desktop selector).
+ * Right: branch + PR number, commit status, and diff stat (same order as desktop).
+ * Read-only: the enclosing bar button opens MobileWorkspaceModal.
  */
 const MobileStatusContent = memo(function MobileStatusContent({
   workspace,
@@ -493,43 +495,69 @@ const MobileStatusContent = memo(function MobileStatusContent({
 
   return (
     <div className="flex items-center gap-2 min-w-0 flex-1 px-2 overflow-hidden">
+      {/* Left: workspace info — mirrors the desktop selector label */}
+      <div data-testid="mobile-workspace-info" className="flex min-w-0 flex-1 items-center gap-1.5">
+        <FolderOpen size={11} className="shrink-0 text-chatroom-text-muted" />
+        <span
+          data-testid="mobile-workspace-name"
+          className="min-w-0 flex-1 truncate text-[11px] font-bold uppercase tracking-wider text-chatroom-text-primary"
+        >
+          {getWorkspaceName(workspace.workingDir)}
+        </span>
+        <span
+          data-testid="mobile-machine-label"
+          className="hidden min-[360px]:block max-w-[72px] shrink-0 truncate text-[10px] uppercase tracking-wider text-chatroom-text-muted"
+        >
+          {getWorkspaceDisplayHostname(workspace)}
+        </span>
+      </div>
+
+      {/* Right: branch, commit status, diff stat — mirrors the desktop right group */}
       {isAvailable && (
-        <>
-          {/* Branch + PR */}
-          <div className="inline-flex items-center gap-1 text-[11px] font-mono shrink min-w-0">
+        <div
+          data-testid="mobile-status-group"
+          className="ml-auto flex min-w-0 max-w-[62%] items-center gap-1.5"
+        >
+          <div className="inline-flex min-w-0 items-center gap-1 text-[11px] font-mono">
             {hasPR ? (
-              <GitPullRequestIcon size={11} className="text-chatroom-text-muted shrink-0" />
+              <GitPullRequestIcon size={11} className="shrink-0 text-chatroom-text-muted" />
             ) : (
-              <GitBranch size={11} className="text-chatroom-text-muted shrink-0" />
+              <GitBranch size={11} className="shrink-0 text-chatroom-text-muted" />
             )}
-            <span className="text-chatroom-text-secondary uppercase tracking-wider truncate">
+            <span
+              data-testid="mobile-branch-label"
+              className="min-w-0 truncate uppercase tracking-wider text-chatroom-text-secondary"
+            >
               {branchDisplay}
             </span>
             {hasPR && (
-              <span className="text-chatroom-text-muted shrink-0">
+              <span className="shrink-0 text-chatroom-text-muted">
                 (#{openPullRequests[0]!.prNumber})
               </span>
             )}
           </div>
 
-          {/* Diff stats */}
-          <div className="shrink-0">
+          {headCommitStatus && (
+            <CommitStatusIndicator status={headCommitStatus} interactive={false} />
+          )}
+
+          <span
+            data-testid="mobile-diff-stat"
+            className="hidden min-[360px]:flex shrink-0 items-center"
+          >
             <InlineDiffStat
               diffStat={diffStat}
               showFileCount={false}
               commitsAhead={commitsAhead}
               commitsBehind={commitsBehind}
             />
-          </div>
-
-          {/* Commit status */}
-          {headCommitStatus && (
-            <CommitStatusIndicator status={headCommitStatus} interactive={false} />
-          )}
-        </>
+          </span>
+        </div>
       )}
 
-      {isLoading && <span className="text-[10px] text-chatroom-text-muted">loading…</span>}
+      {isLoading && (
+        <span className="ml-auto shrink-0 text-[10px] text-chatroom-text-muted">loading…</span>
+      )}
     </div>
   );
 });
