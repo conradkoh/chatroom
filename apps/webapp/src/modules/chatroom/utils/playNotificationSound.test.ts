@@ -264,4 +264,43 @@ describe('playNotificationSound', () => {
 
     expect(ctxMock.createOscillator).toHaveBeenCalledTimes(3);
   });
+
+  it('keeps the global gap for a forced sound that is not a preview', () => {
+    playNotificationSound();
+    playNotificationSound({ force: true });
+
+    expect(ctxMock.createOscillator).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not start the global gap from a preview', () => {
+    playNotificationSound({ preview: { profile: 'subtle', volume: 1 } });
+    playNotificationSound();
+
+    expect(ctxMock.createOscillator).toHaveBeenCalledTimes(3);
+  });
+
+  it('plays again after the system clock jumps backwards', () => {
+    playNotificationSound();
+    expect(ctxMock.createOscillator).toHaveBeenCalledTimes(2);
+
+    vi.setSystemTime(new Date('2026-12-31T23:59:59.000Z'));
+    playNotificationSound();
+
+    expect(ctxMock.createOscillator).toHaveBeenCalledTimes(4);
+  });
+
+  it('clamps a preview volume above 1 to full scale', () => {
+    playNotificationSound({ preview: { profile: 'standard', volume: 2 } });
+    const gain = ctxMock.createGain.mock.results[1]?.value as MockGainNode;
+    const peak = gain.gain.linearRampToValueAtTime.mock.calls[0][0] as number;
+
+    expect(peak).toBeCloseTo(0.5);
+  });
+
+  it('plays nothing for a non-finite preview volume', () => {
+    playNotificationSound({ preview: { profile: 'standard', volume: Number.NaN } });
+
+    expect(contextCount).toBe(0);
+    expect(ctxMock.createOscillator).not.toHaveBeenCalled();
+  });
 });

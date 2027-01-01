@@ -60,6 +60,19 @@ describe('notificationSoundSettings', () => {
     expect(getNotificationSoundSettings().profile).toBe('standard');
   });
 
+  it('rejects stored values of the wrong type', () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ muted: 'yes', profile: 42, volume: 'loud' })
+    );
+    expect(getNotificationSoundSettings()).toEqual(DEFAULT_NOTIFICATION_SOUND_SETTINGS);
+  });
+
+  it('rejects a stored value that is not an object', () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(['urgent']));
+    expect(getNotificationSoundSettings()).toEqual(DEFAULT_NOTIFICATION_SOUND_SETTINGS);
+  });
+
   it('describes the redesigned profile gestures', () => {
     expect(NOTIFICATION_SOUND_PROFILE_OPTIONS).toEqual([
       { id: 'subtle', label: 'Subtle', description: 'Soft bell note — minimal interruption' },

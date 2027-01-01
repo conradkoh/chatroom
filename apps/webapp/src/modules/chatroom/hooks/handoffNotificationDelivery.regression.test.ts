@@ -20,7 +20,6 @@ import { ConversationPanel } from '../features/conversation/ConversationPanel';
 import type * as UseConversationModule from '../features/conversation/hooks/useConversation';
 import { mapMessageToTimelineEvent } from '../timeline/mapMessageToTimelineEvent';
 import type { TimelineEvent } from '../timeline/types';
-import { playNotificationSound } from '../utils/playNotificationSound';
 
 // ─── External dependency mocks for the live mount path ───────────────────────
 
@@ -83,20 +82,17 @@ vi.mock('../components/timeline/ComposerPreflightBar', () => ({
 // ─── AudioContext spy ────────────────────────────────────────────────────────
 
 let oscillatorStarts = 0;
-let lastResumeSpy: ReturnType<typeof vi.fn>;
+let audioEvents: string[] = [];
 
 class SuspendedAudioContext {
   state: AudioContextState = 'suspended';
   currentTime = 0;
   destination = {};
   resume = vi.fn(async () => {
+    audioEvents.push('resume');
     this.state = 'running';
   });
   close = vi.fn();
-
-  constructor() {
-    lastResumeSpy = this.resume;
-  }
 
   createOscillator() {
     return {
@@ -104,6 +100,7 @@ class SuspendedAudioContext {
       frequency: { value: 0 },
       connect: vi.fn(),
       start: vi.fn(() => {
+        audioEvents.push('oscillator-start');
         oscillatorStarts += 1;
       }),
       stop: vi.fn(),
@@ -221,12 +218,13 @@ function openChatroomUi() {
 }
 
 beforeEach(() => {
+  // The shared audio module keeps the last played time across tests in this file.
   testClockOffset += 24 * 60 * 60 * 1000;
   PAGE_STARTED_AT = BASE_PAGE_STARTED_AT + testClockOffset;
   vi.useFakeTimers();
   vi.setSystemTime(PAGE_STARTED_AT);
   oscillatorStarts = 0;
-  lastResumeSpy = vi.fn();
+  audioEvents = [];
   swPostMessage.mockClear();
   MockNotification.permission = 'granted';
   MockNotification.requestPermission.mockClear();
@@ -264,12 +262,14 @@ afterEach(() => {
 });
 
 describe('handoff notification delivery regressions', () => {
-  it('resumes a suspended AudioContext before scheduling the sound', () => {
+  it('resumes a suspended AudioContext before scheduling the sound', async () => {
+    // Import a fresh copy so the shared audio module starts without a context.
+    vi.resetModules();
+    const { playNotificationSound } = await import('../utils/playNotificationSound');
+
     playNotificationSound();
 
-    // The oscillator is scheduled, but a suspended context produces no audio
-    // until the context is resumed.
-    expect(lastResumeSpy).toHaveBeenCalledTimes(1);
+    expect(audioEvents).toEqual(['resume', 'oscillator-start']);
   });
 
   it('fires one notification and one sound for a handoff in the open, hidden chatroom', () => {

@@ -192,6 +192,7 @@ function setChildUnread(hasUnreadHandoff: boolean, handoffEventAt?: number) {
 }
 
 beforeEach(() => {
+  // The shared audio module keeps the last played time across tests in this file.
   testClockOffset += 24 * 60 * 60 * 1000;
   PAGE_STARTED_AT = BASE_PAGE_STARTED_AT + testClockOffset;
   vi.useFakeTimers();
