@@ -7,7 +7,7 @@ import { useCallback, useId, useState, type RefObject } from 'react';
 
 import type { EphemeralChildRowDensity } from './EphemeralChildRow';
 import {
-  EPHEMERAL_ARCHIVED_LABEL,
+  EPHEMERAL_COMPLETED_LABEL,
   EPHEMERAL_CHILD_FALLBACK_NAME,
   EPHEMERAL_CHILD_FEEDBACK,
   EPHEMERAL_CLEANUP_RECOVERY,
@@ -27,7 +27,7 @@ const DENSITY = {
     item: 'py-1.5',
     nameRow: 'flex min-w-0 items-center gap-1.5',
     name: 'min-w-0 flex-1 truncate text-[11px] font-bold uppercase tracking-wide text-chatroom-text-primary',
-    archived: 'shrink-0 text-[9px] font-bold uppercase tracking-wide text-chatroom-text-muted',
+    completed: 'shrink-0 text-[9px] font-bold uppercase tracking-wide text-chatroom-text-muted',
     reason: 'mt-0.5 text-[10px] leading-snug text-chatroom-text-muted line-clamp-2',
     button:
       'mt-1 inline-flex h-6 items-center justify-center gap-1 border border-chatroom-border px-2 text-[10px] font-bold uppercase tracking-wide text-chatroom-text-primary transition-colors hover:border-chatroom-border-strong hover:bg-chatroom-bg-hover',
@@ -40,7 +40,7 @@ const DENSITY = {
     item: 'py-2',
     nameRow: 'flex min-w-0 items-center gap-2',
     name: 'min-w-0 flex-1 truncate text-[13px] font-bold text-chatroom-text-primary',
-    archived: 'shrink-0 text-[10px] font-bold uppercase tracking-wide text-chatroom-text-muted',
+    completed: 'shrink-0 text-[10px] font-bold uppercase tracking-wide text-chatroom-text-muted',
     reason: 'mt-0.5 text-[11px] leading-snug text-chatroom-text-muted line-clamp-2',
     button:
       'mt-2 inline-flex h-11 items-center justify-center gap-1.5 border border-chatroom-border px-4 text-[11px] font-bold uppercase tracking-wide text-chatroom-text-primary transition-colors hover:border-chatroom-border-strong hover:bg-chatroom-bg-hover',
@@ -53,7 +53,7 @@ const DENSITY = {
     item: 'py-2',
     nameRow: 'flex min-w-0 items-center gap-2',
     name: 'min-w-0 flex-1 truncate text-xs font-bold uppercase tracking-wide text-chatroom-text-primary',
-    archived: 'shrink-0 text-[10px] font-bold uppercase tracking-wide text-chatroom-text-muted',
+    completed: 'shrink-0 text-[10px] font-bold uppercase tracking-wide text-chatroom-text-muted',
     reason: 'mt-0.5 text-xs leading-4 text-chatroom-text-muted line-clamp-2',
     button:
       'mt-2 inline-flex min-h-11 items-center justify-center gap-1.5 border border-chatroom-border px-3 text-[10px] font-bold uppercase tracking-wide text-chatroom-text-primary transition-colors hover:border-chatroom-border-strong hover:bg-chatroom-bg-hover',
@@ -78,7 +78,7 @@ function CleanupRecoveryItem({
   fallbackFocus?: RefObject<HTMLElement | null> | undefined;
 }) {
   const styles = DENSITY[density];
-  const retryCleanup = useSessionMutation(api.chatrooms.retryEphemeralArchiveCleanup);
+  const retryCleanup = useSessionMutation(api.chatrooms.retryEphemeralCompletionCleanup);
   const { feedback, error, clear } = useFeedback();
   const [isRetrying, setIsRetrying] = useState(false);
   const reasonId = useId();
@@ -109,7 +109,7 @@ function CleanupRecoveryItem({
         <span data-testid="ephemeral-cleanup-name" className={styles.name}>
           {name}
         </span>
-        <span className={styles.archived}>{EPHEMERAL_ARCHIVED_LABEL}</span>
+        <span className={styles.completed}>{EPHEMERAL_COMPLETED_LABEL}</span>
       </div>
       <p data-testid="ephemeral-cleanup-reason" id={reasonId} className={styles.reason}>
         {reason}

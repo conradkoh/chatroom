@@ -175,6 +175,7 @@ function ephemeralChild(id: string, name: string, phase = 'ready') {
     type: 'ephemeral',
     name,
     phase,
+    completed: false,
     archived: false,
     hasUnread: false,
     missingParent: false,

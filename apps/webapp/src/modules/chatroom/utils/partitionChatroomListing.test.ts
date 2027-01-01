@@ -176,7 +176,7 @@ describe('partitionChatroomListing', () => {
     const chatrooms = [
       makeStatusAwareChatroom({ _id: 'parent', activityStatus: 'completed' }),
       makeStatusAwareChatroom({
-        _id: 'archived-by-status',
+        _id: 'completed-by-status',
         activityStatus: 'idle',
         status: 'completed',
         lastActivityAt: NOW - 1_000,
@@ -186,11 +186,11 @@ describe('partitionChatroomListing', () => {
     const partitioned = partitionChatroomListing(
       chatrooms,
       statuses,
-      new Set(['parent', 'archived-by-status'])
+      new Set(['parent', 'completed-by-status'])
     );
 
     expect(partitioned.active).toEqual([]);
-    expect(partitioned.completed.map((c) => c._id)).toEqual(['parent', 'archived-by-status']);
+    expect(partitioned.completed.map((c) => c._id)).toEqual(['parent', 'completed-by-status']);
   });
 
   it('excludes active and completed chatrooms from recency buckets', () => {

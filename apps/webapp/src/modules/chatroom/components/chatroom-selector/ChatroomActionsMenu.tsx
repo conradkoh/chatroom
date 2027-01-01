@@ -24,7 +24,7 @@ import {
 
 export interface ChatroomActionsMenuProps {
   chatroomId: string;
-  canArchive: boolean;
+  canComplete: boolean;
   /** True for a completed main chatroom: the menu shows Mark as Current and nothing else. */
   canMarkAsCurrent: boolean;
   /** True while the mark-as-current write runs: the item stays disabled and the menu stays open. */
@@ -33,7 +33,7 @@ export interface ChatroomActionsMenuProps {
   allowNewEphemeral: boolean;
   /** Per-surface trigger hover colour: the grid card and the table row use different tokens. */
   triggerHoverClassName: string;
-  onArchive: (e: React.MouseEvent) => void;
+  onComplete: (e: React.MouseEvent) => void;
   onMarkAsCurrent: () => Promise<MarkAsCurrentOutcome>;
   onNewEphemeralChatroom: NewEphemeralChatroomHandler;
   /**
@@ -46,12 +46,12 @@ export interface ChatroomActionsMenuProps {
 // fallow-ignore-next-line complexity
 export function ChatroomActionsMenu({
   chatroomId,
-  canArchive,
+  canComplete,
   canMarkAsCurrent,
   markAsCurrentPending,
   allowNewEphemeral,
   triggerHoverClassName,
-  onArchive,
+  onComplete,
   onMarkAsCurrent,
   onNewEphemeralChatroom,
   focusListingFallback,
@@ -67,7 +67,7 @@ export function ChatroomActionsMenu({
   const [menuOpen, setMenuOpen] = useState(false);
 
   // All hooks run before this return.
-  if (!canArchive && !canMarkAsCurrent && !entry.menuItemVisible) return null;
+  if (!canComplete && !canMarkAsCurrent && !entry.menuItemVisible) return null;
 
   const handleNewEphemeral = (e: React.MouseEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -132,11 +132,11 @@ export function ChatroomActionsMenu({
             </span>
           </DropdownMenuItem>
         )}
-        {entry.menuItemVisible && canArchive && <DropdownMenuSeparator />}
-        {canArchive && (
-          <DropdownMenuItem onClick={onArchive}>
+        {entry.menuItemVisible && canComplete && <DropdownMenuSeparator />}
+        {canComplete && (
+          <DropdownMenuItem onClick={onComplete}>
             <CheckCircle size={14} className="mr-2" />
-            {CHATROOM_MENU.archive}
+            {CHATROOM_MENU.complete}
           </DropdownMenuItem>
         )}
         {canMarkAsCurrent && (

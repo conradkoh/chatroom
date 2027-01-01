@@ -38,9 +38,11 @@ vi.mock('convex-helpers/react/sessions', () => ({
 const CHILD_ID = 'child-1' as Id<'chatroom_rooms'>;
 
 function progress(overrides: Partial<EphemeralSetupProgress> = {}): EphemeralSetupProgress {
+  const completed = overrides.completed ?? false;
   return {
     phase: 'preparing',
-    archived: false,
+    completed,
+    archived: completed,
     steps: initialSteps(),
     ...overrides,
   };
@@ -451,9 +453,9 @@ describe('EphemeralSetupHeader', () => {
     }
   });
 
-  it('hides the header for archived, ready, deleting and delete-failed children', () => {
+  it('hides the header for completed, ready, deleting and delete-failed children', () => {
     for (const state of [
-      progress({ archived: true }),
+      progress({ completed: true }),
       progress({ phase: 'ready' }),
       progress({ phase: 'deleting' }),
       progress({ phase: 'delete-failed' }),

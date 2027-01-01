@@ -1868,7 +1868,7 @@ function ChatroomDashboardContent({
   // the status reads that feed the gate are pending.
   const isEphemeralChatroom =
     chatroom != null && normalizeChatroomType(chatroom.type) === 'ephemeral';
-  const canArchive = chatroom != null && !isChatroomCompleted(chatroom, chatroomStatus?.state);
+  const canComplete = chatroom != null && !isChatroomCompleted(chatroom, chatroomStatus?.state);
   const isMainChatroom = chatroom != null && normalizeChatroomType(chatroom.type) === 'main';
   const isMainStatusLoading = isMainChatroom && agentPanelData.isStatusLoading;
   const isSetupMode =
@@ -1948,8 +1948,8 @@ function ChatroomDashboardContent({
             }
             newEphemeralDisabled={newEphemeralEntry.disabled}
             newEphemeralReason={newEphemeralEntry.reason}
-            canArchive={canArchive}
-            archiveVariant={isEphemeralChatroom ? 'ephemeral-child' : 'chatroom'}
+            canComplete={canComplete}
+            completeVariant={isEphemeralChatroom ? 'ephemeral-child' : 'chatroom'}
           />
         ),
         right: (
@@ -2007,7 +2007,7 @@ function ChatroomDashboardContent({
     newEphemeralEntry,
     handleOpenNewEphemeralChatroomDialog,
     activeWorkspace,
-    canArchive,
+    canComplete,
     isEphemeralChatroom,
     privacyModeActive,
     togglePrivacyMode,

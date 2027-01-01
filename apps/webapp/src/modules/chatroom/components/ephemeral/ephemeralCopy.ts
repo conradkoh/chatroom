@@ -97,7 +97,7 @@ export const EPHEMERAL_STATE_LABELS = {
   'delete-failed': 'Delete failed',
 } as const;
 
-export const EPHEMERAL_ARCHIVED_LABEL = 'Completed';
+export const EPHEMERAL_COMPLETED_LABEL = 'Completed';
 
 /** Host failure codes only. The row never renders raw host text. */
 const DELETE_FAILED_LABELS = {
@@ -113,7 +113,7 @@ export function lookupDeleteFailure(reason: string | undefined): string {
   return DELETE_FAILED_LABELS.fallback;
 }
 
-/** One muted line under an archived child while its workspace cleanup runs or fails. */
+/** One muted line under a completed child while its workspace cleanup runs or fails. */
 export const EPHEMERAL_CLEANUP_COPY = {
   pending: 'Removing the copied workspace…',
   failedOffline: 'The copied workspace was not removed. The host is offline.',
@@ -128,7 +128,7 @@ export function lookupCleanupFailure(reason: string | undefined): string {
   return EPHEMERAL_CLEANUP_COPY.failedFallback;
 }
 
-/** The parent-level recovery block for archived children whose workspace cleanup failed. */
+/** The parent-level recovery block for completed children whose workspace cleanup failed. */
 export const EPHEMERAL_CLEANUP_RECOVERY = {
   heading: 'Workspace cleanup failed',
   groupLabel: 'Failed workspace cleanup',
@@ -151,8 +151,8 @@ export const CHILD_ACTIONS = {
   retryDelete: 'Retry delete',
 } as const;
 
-/** The child archive confirmation. Four facts, no impacts query and no Completed-tab move. */
-export const EPHEMERAL_ARCHIVE_CONFIRM = {
+/** The child completion confirmation. Four facts, no impacts query and no Completed-tab move. */
+export const EPHEMERAL_COMPLETE_CONFIRM = {
   title: 'Mark this ephemeral chatroom as complete?',
   facts: [
     'Running agents and command runs stop. In-flight work is lost.',
@@ -161,7 +161,7 @@ export const EPHEMERAL_ARCHIVE_CONFIRM = {
     'It is not moved to the Completed tab.',
   ],
   cancelled: 'Cancel',
-  confirm: CHATROOM_MENU.archive,
+  confirm: CHATROOM_MENU.complete,
   busy: 'Marking as complete...',
   failed: 'Could not mark this chatroom as complete. Try again.',
 } as const;

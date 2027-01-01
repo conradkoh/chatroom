@@ -53,7 +53,7 @@ export const ChatroomCard = memo(function ChatroomCard({
   onNewEphemeralChatroom,
   focusListingFallback,
 }: ChatroomCardProps) {
-  const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
+  const [completeDialogOpen, setCompleteDialogOpen] = useState(false);
   const { opening, handleSelect } = useChatroomOpening(onSelect, chatroom._id);
   const {
     pending: markAsCurrentPending,
@@ -82,9 +82,9 @@ export const ChatroomCard = memo(function ChatroomCard({
     [toggleFavorite, chatroom._id]
   );
 
-  const handleArchive = useCallback((e: React.MouseEvent) => {
+  const handleComplete = useCallback((e: React.MouseEvent) => {
     e.stopPropagation(); // Prevent card click
-    setArchiveDialogOpen(true);
+    setCompleteDialogOpen(true);
   }, []);
 
   if (!isChatroomShownInTab(chatroom, state, activeTab)) {
@@ -142,12 +142,12 @@ export const ChatroomCard = memo(function ChatroomCard({
               />
               <ChatroomActionsMenu
                 chatroomId={chatroom._id}
-                canArchive={!completed}
+                canComplete={!completed}
                 canMarkAsCurrent={completed}
                 markAsCurrentPending={markAsCurrentPending}
                 allowNewEphemeral={!completed}
                 triggerHoverClassName="hover:bg-chatroom-bg-hover"
-                onArchive={handleArchive}
+                onComplete={handleComplete}
                 onMarkAsCurrent={markAsCurrent}
                 onNewEphemeralChatroom={onNewEphemeralChatroom}
                 focusListingFallback={focusListingFallback}
@@ -174,10 +174,10 @@ export const ChatroomCard = memo(function ChatroomCard({
       />
 
       <LifecycleConfirmDialog
-        open={archiveDialogOpen}
-        onOpenChange={setArchiveDialogOpen}
+        open={completeDialogOpen}
+        onOpenChange={setCompleteDialogOpen}
         chatroomId={chatroom._id as Id<'chatroom_rooms'>}
-        action="archive"
+        action="complete"
       />
     </div>
   );

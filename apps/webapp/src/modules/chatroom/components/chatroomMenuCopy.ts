@@ -1,14 +1,14 @@
 /**
  * The normal chatroom menu labels. The sidebar row, the title menu, the
  * ephemeral child row, the listing actions menu, the settings action, and
- * both confirmation dialogs read `archive` from here, so the one action
+ * both confirmation dialogs read `complete` from here, so the one action
  * label cannot drift between surfaces.
  */
 export const CHATROOM_MENU = {
   markAsRead: 'Mark as Read',
   markAsUnread: 'Mark as Unread',
   rename: 'Rename Chat',
-  archive: 'Mark as Complete',
+  complete: 'Mark as Complete',
   markAsCurrent: 'Mark as Current',
   markSensitive: 'Mark as Sensitive',
   clearSensitive: 'Clear Sensitive Mark',

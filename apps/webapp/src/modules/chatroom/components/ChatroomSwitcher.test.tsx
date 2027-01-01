@@ -137,13 +137,15 @@ function child(
   parentChatroomId: string,
   overrides: Record<string, unknown> = {}
 ) {
+  const completed = overrides.completed === true;
   return {
     chatroomId,
     parentChatroomId,
     type: 'ephemeral',
     name: `${chatroomId} copy`,
     phase: 'ready',
-    archived: false,
+    completed,
+    archived: completed,
     hasUnread: false,
     sensitive: false,
     effectiveSensitive: false,
@@ -370,13 +372,13 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
     expect(childOption.querySelector('.text-xs')?.textContent).toBe('chr-alpha-2 copy');
   });
 
-  it('hides an archived child row in browse mode', () => {
+  it('hides a completed child row in browse mode', () => {
     mocks.listing.childrenByParentId = new Map([
       [
         'chr-parent',
         [
-          child('chr-alpha-archived', 'chr-parent', {
-            archived: true,
+          child('chr-alpha-completed', 'chr-parent', {
+            completed: true,
             cleanupState: 'failed',
           }),
         ],
@@ -386,17 +388,17 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
     cmdK();
 
     expect(optionValues()).toEqual(['chr-parent', 'chr-beta']);
-    expect(screen.queryByText('chr-alpha-archived copy')).toBeNull();
+    expect(screen.queryByText('chr-alpha-completed copy')).toBeNull();
   });
 
-  it('returns no parent row when a search matches only an archived child', () => {
+  it('returns no parent row when a search matches only a completed child', () => {
     mocks.listing.childrenByParentId = new Map([
       [
         'chr-parent',
         [
-          child('chr-alpha-archived', 'chr-parent', {
-            name: 'archived-only',
-            archived: true,
+          child('chr-alpha-completed', 'chr-parent', {
+            name: 'completed-only',
+            completed: true,
           }),
         ],
       ],
@@ -404,7 +406,7 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
     ({ unmount } = renderSwitcher());
     cmdK();
 
-    fireEvent.change(commandInput(), { target: { value: 'archived-only' } });
+    fireEvent.change(commandInput(), { target: { value: 'completed-only' } });
 
     expect(screen.queryAllByRole('option')).toEqual([]);
   });
@@ -524,7 +526,7 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
     }
   );
 
-  it('hides deleting, delete-failed and archived child rows', () => {
+  it('hides deleting, delete-failed and completed child rows', () => {
     mocks.listing.childrenByParentId = new Map([
       [
         'chr-parent',
@@ -535,9 +537,9 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
             name: 'Delete failed child',
             phase: 'delete-failed',
           }),
-          child('chr-archived', 'chr-parent', {
-            name: 'Archived child',
-            archived: true,
+          child('chr-completed', 'chr-parent', {
+            name: 'Completed child',
+            completed: true,
             cleanupState: 'failed',
           }),
         ],
@@ -549,7 +551,7 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
     expect(optionValues()).toEqual(['chr-parent', 'chr-preparing', 'chr-beta']);
     expect(screen.queryByText('Deleting child')).toBeNull();
     expect(screen.queryByText('Delete failed child')).toBeNull();
-    expect(screen.queryByText('Archived child')).toBeNull();
+    expect(screen.queryByText('Completed child')).toBeNull();
   });
 });
 

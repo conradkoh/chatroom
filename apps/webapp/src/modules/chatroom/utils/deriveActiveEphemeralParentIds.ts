@@ -6,7 +6,7 @@ import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 
 /**
  * The main chatroom ids that join the Active section because of an ephemeral
- * child: at least one non-archived child has state `active` or `attention`.
+ * child: at least one non-completed child has state `active` or `attention`.
  * The chatroom sidebar and the `/app` listing both read this one set, so the
  * two surfaces cannot disagree.
  */
@@ -17,7 +17,7 @@ export function deriveActiveEphemeralParentIds(
   const parentIds = new Set<string>();
   for (const [parentChatroomId, children] of ephemeralChildrenByParentId) {
     const hasActiveChild = children.some(
-      (child) => !child.archived && isChatroomActiveState(statuses.get(child.chatroomId)?.state)
+      (child) => !child.completed && isChatroomActiveState(statuses.get(child.chatroomId)?.state)
     );
     if (hasActiveChild) parentIds.add(parentChatroomId);
   }

@@ -61,7 +61,7 @@ function withoutGeneratedId(element: HTMLElement): HTMLElement {
 }
 
 function renderMenu(overrides: Partial<ChatroomActionsMenuProps> = {}) {
-  const onArchive = vi.fn();
+  const onComplete = vi.fn();
   const onNewEphemeralChatroom = vi.fn();
   const onMarkAsCurrent = vi.fn(async (): Promise<MarkAsCurrentOutcome> => 'failed');
   const focusListingFallback = vi.fn();
@@ -70,12 +70,12 @@ function renderMenu(overrides: Partial<ChatroomActionsMenuProps> = {}) {
     <div onClick={onAncestorClick}>
       <ChatroomActionsMenu
         chatroomId={CHATROOM_ID}
-        canArchive
+        canComplete
         canMarkAsCurrent={false}
         markAsCurrentPending={false}
         allowNewEphemeral
         triggerHoverClassName="hover:bg-chatroom-bg-hover"
-        onArchive={onArchive}
+        onComplete={onComplete}
         onMarkAsCurrent={onMarkAsCurrent}
         focusListingFallback={focusListingFallback}
         onNewEphemeralChatroom={onNewEphemeralChatroom}
@@ -86,7 +86,7 @@ function renderMenu(overrides: Partial<ChatroomActionsMenuProps> = {}) {
   );
   const { rerender } = render(tree());
   return {
-    onArchive,
+    onComplete,
     onNewEphemeralChatroom,
     onMarkAsCurrent,
     focusListingFallback,
@@ -236,9 +236,9 @@ describe('ChatroomActionsMenu', () => {
     });
   }
 
-  it('skips the eligibility read and renders no trigger when the chatroom cannot archive or create', () => {
+  it('skips the eligibility read and renders no trigger when the chatroom cannot complete or create', () => {
     mocks.eligibilityByChatroom.set(CHATROOM_ID, ELIGIBLE);
-    renderMenu({ allowNewEphemeral: false, canArchive: false });
+    renderMenu({ allowNewEphemeral: false, canComplete: false });
 
     expect(screen.queryByRole('button', { name: 'Chatroom actions' })).toBeNull();
     expect(mocks.queryCalls.length).toBeGreaterThan(0);
@@ -255,9 +255,9 @@ describe('ChatroomActionsMenu', () => {
     expect(mocks.queryCalls.every((call) => call.args === 'skip')).toBe(true);
   });
 
-  it('keeps the trigger when canArchive is false and the item is visible, with no Mark as Complete', async () => {
+  it('keeps the trigger when canComplete is false and the item is visible, with no Mark as Complete', async () => {
     mocks.eligibilityByChatroom.set(CHATROOM_ID, ELIGIBLE);
-    renderMenu({ canArchive: false });
+    renderMenu({ canComplete: false });
     await openMenu();
 
     expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
@@ -269,7 +269,7 @@ describe('ChatroomActionsMenu', () => {
 
   it('opens the dialog from the item without selecting the row and passes the trigger', async () => {
     mocks.eligibilityByChatroom.set(CHATROOM_ID, ELIGIBLE);
-    const { onNewEphemeralChatroom, onAncestorClick, onArchive } = renderMenu();
+    const { onNewEphemeralChatroom, onAncestorClick, onComplete } = renderMenu();
     const { user, trigger } = await openMenu();
 
     await user.click(screen.getByTestId('listing-new-ephemeral-chatroom'));
@@ -277,11 +277,11 @@ describe('ChatroomActionsMenu', () => {
     expect(onNewEphemeralChatroom).toHaveBeenCalledTimes(1);
     expect(onNewEphemeralChatroom).toHaveBeenCalledWith(CHATROOM_ID, trigger);
     expect(onAncestorClick).not.toHaveBeenCalled();
-    expect(onArchive).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
   });
 
   it('matches the target markup for the Mark as Current item', async () => {
-    renderMenu({ canArchive: false, canMarkAsCurrent: true, allowNewEphemeral: false });
+    renderMenu({ canComplete: false, canMarkAsCurrent: true, allowNewEphemeral: false });
     await openMenu();
 
     const item = withoutGeneratedId(screen.getByTestId('listing-mark-as-current'));
@@ -319,7 +319,7 @@ describe('ChatroomActionsMenu', () => {
   });
 
   it('shows only Mark as Current for a completed chatroom', async () => {
-    renderMenu({ canArchive: false, canMarkAsCurrent: true, allowNewEphemeral: false });
+    renderMenu({ canComplete: false, canMarkAsCurrent: true, allowNewEphemeral: false });
 
     const trigger = screen.getByRole('button', { name: 'Chatroom actions' });
     expect(trigger.className).toContain('w-7 h-7');
@@ -352,7 +352,7 @@ describe('ChatroomActionsMenu', () => {
     });
     const onMarkAsCurrent = vi.fn(() => write);
     const { rerenderMenu, onAncestorClick } = renderMenu({
-      canArchive: false,
+      canComplete: false,
       canMarkAsCurrent: true,
       allowNewEphemeral: false,
       onMarkAsCurrent,
@@ -385,7 +385,7 @@ describe('ChatroomActionsMenu', () => {
     });
     const onMarkAsCurrent = vi.fn(() => write);
     const { rerenderMenu } = renderMenu({
-      canArchive: false,
+      canComplete: false,
       canMarkAsCurrent: true,
       allowNewEphemeral: false,
       onMarkAsCurrent,
@@ -408,7 +408,7 @@ describe('ChatroomActionsMenu', () => {
   it('closes on failure and returns focus to the trigger', async () => {
     const onMarkAsCurrent = vi.fn(async (): Promise<MarkAsCurrentOutcome> => 'failed');
     const { onAncestorClick } = renderMenu({
-      canArchive: false,
+      canComplete: false,
       canMarkAsCurrent: true,
       allowNewEphemeral: false,
       onMarkAsCurrent,
@@ -427,7 +427,7 @@ describe('ChatroomActionsMenu', () => {
     const onMarkAsCurrent = vi.fn(async (): Promise<MarkAsCurrentOutcome> => 'restored');
     const focusListingFallback = vi.fn();
     renderMenu({
-      canArchive: false,
+      canComplete: false,
       canMarkAsCurrent: true,
       allowNewEphemeral: false,
       onMarkAsCurrent,
@@ -441,7 +441,7 @@ describe('ChatroomActionsMenu', () => {
   });
 
   it('opens from the keyboard, highlights the item, and returns focus to the trigger on Escape', async () => {
-    renderMenu({ canArchive: false, canMarkAsCurrent: true, allowNewEphemeral: false });
+    renderMenu({ canComplete: false, canMarkAsCurrent: true, allowNewEphemeral: false });
     const user = userEvent.setup();
     const trigger = screen.getByRole('button', { name: 'Chatroom actions' });
     trigger.focus();
@@ -457,12 +457,12 @@ describe('ChatroomActionsMenu', () => {
 
   it('keeps Mark as Complete working alongside the new item', async () => {
     mocks.eligibilityByChatroom.set(CHATROOM_ID, ELIGIBLE);
-    const { onArchive, onNewEphemeralChatroom } = renderMenu();
+    const { onComplete, onNewEphemeralChatroom } = renderMenu();
     const { user } = await openMenu();
 
     await user.click(screen.getByText('Mark as Complete'));
 
-    expect(onArchive).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
     expect(onNewEphemeralChatroom).not.toHaveBeenCalled();
   });
 });
