@@ -6,9 +6,9 @@
  * Dispatch the pending setup-period message wake.
  *
  * This is the one mutation body that settles the marker a setup-period user
- * message set. It guards on the marker, checks `ready`, starts inherited agents
- * from the parent's saved launch configuration, clears the marker, and
- * schedules the normal wake. A repeat call, a repeat `complete` and a retry all
+ * message set. It guards on the marker, checks `ready`, starts the child's
+ * agents from the child's effective launch configuration, clears the marker,
+ * and schedules the normal wake. A repeat call, a repeat `complete` and a retry all
  * observe the cleared marker and start nothing. A marker on an inactive or
  * deleting child settles without starting agents.
  */

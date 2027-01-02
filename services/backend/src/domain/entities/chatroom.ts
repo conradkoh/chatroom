@@ -152,6 +152,25 @@ export function deriveEphemeralPhase(input: DeriveEphemeralPhaseInput): Ephemera
   return 'preparing';
 }
 
+// ─── Create-time agent model preset choice ──────────────────────────────────
+
+/**
+ * How `createEphemeralChatroom` resolved the child's agent model preset.
+ * `'inherit'` copies the parent selection and starts from the parent launch
+ * rows. `'chosen'` means the create call chose a preset or `none`; the child
+ * selection and child launch rows are authoritative. An absent value on an
+ * older setup row reads as `'inherit'`.
+ */
+const ephemeralAgentModelPresetChoiceSchema = z.enum(['inherit', 'chosen']);
+
+/** TS type for the stored create-time preset choice record. */
+export type EphemeralAgentModelPresetChoice = z.infer<typeof ephemeralAgentModelPresetChoiceSchema>;
+
+/** Convex validator for `chatroom_ephemeralSetups.agentModelPresetChoice`. */
+export const ephemeralAgentModelPresetChoiceValidator = v.union(
+  ...toLiteralValidators(ephemeralAgentModelPresetChoiceSchema.options)
+);
+
 // ─── Name and delete constants ──────────────────────────────────────────────
 
 /** The existing rename limit, so a generated name can always be saved again. */

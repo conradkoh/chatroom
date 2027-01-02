@@ -14,6 +14,7 @@ import {
 } from '../src/domain/entities/apply-to-machine';
 import {
   chatroomTypeValidator,
+  ephemeralAgentModelPresetChoiceValidator,
   ephemeralCleanupKindValidator,
   ephemeralDeleteStateValidator,
 } from '../src/domain/entities/chatroom';
@@ -495,6 +496,13 @@ export default defineSchema({
     sourceMachineId: v.string(),
     /** The parent workspace directory the copy reads from. */
     sourceWorkingDir: v.string(),
+    /**
+     * The create-time agent model preset choice. `'inherit'` (also absent on
+     * older rows) copies the parent selection and starts from the parent launch
+     * rows. `'chosen'` means the create call chose a preset or `none`. Never
+     * changes after create; a retry keeps it.
+     */
+    agentModelPresetChoice: v.optional(ephemeralAgentModelPresetChoiceValidator),
     /**
      * @deprecated The Docker-era ephemeral machine this setup produced.
      * Retained so existing documents validate; `unsetEphemeralSetupMachineId`

@@ -495,7 +495,7 @@ marker. `retryEphemeralChatroom` keeps the marker, so a message sent while
 
 On the ready transition, `internal.ephemeralRuns.dispatch` settles the pending
 first message, then the pending run, then the message wake. The message-wake
-dispatch starts the inherited agents from the parent's saved launch
+dispatch starts the child's agents from the child's effective launch
 configuration, clears the marker, and schedules
 `internal.agents.startNonRunningAgentsForChatroom`. A repeated dispatch, a
 repeated ready report, and a retry observe the cleared marker and start no extra
@@ -645,6 +645,28 @@ three outcomes:
 - `'none'` writes no selection row;
 - a named preset id writes one selection row for the child with the caller as
   `userId` and the create time as `updatedAt`.
+
+The create call also records `agentModelPresetChoice` on the setup row:
+`'inherit'` when `agentModelPresetId` is absent and `'chosen'` when it is a
+preset id or `'none'`. A retry keeps the stored value. Older rows have no value
+and read as `'inherit'`.
+
+At child start, each role in the child's active team takes its harness and
+model from the first source that has an entry for the role:
+
+1. the child's saved launch row for the role in the child workspace;
+2. when `agentModelPresetChoice` is `'chosen'`, the entry for the role in the
+   preset named by the child's selection row;
+3. when the child inherited, the parent's newest saved launch row for the role.
+
+`'none'` writes no selection row, so a `'none'` child starts no role until the
+user applies a preset or saves a child launch configuration. A source that is
+missing or unusable skips the role and never blocks the message. A child team
+switch deletes the selection row, so the child starts no role until the user
+applies a new preset. Parent launch rows match only the child's active
+`teamStructureId`, so a changed `teamPresetId` inherits no parent rows. A retry
+registers a new child workspace, so child launch rows for the old workspace no
+longer apply.
 
 A named preset must belong to the caller, match the child's effective team
 kind, and match the parent's source machine. Effective team kind means the
@@ -857,12 +879,12 @@ Closing the dialog during setup is immediate, and the child still runs the item
 when setup becomes ready. A closed dialog does not navigate to the child.
 
 When the start request becomes ready, `internal.ephemeralRuns.dispatch` runs
-once. It starts the child's agents from the parent's saved launch
-configuration. The parent supplies the model and harness. The child supplies
-its copied workspace and working directory. Each start uses
-`wantResume: false`, so a fresh copy never resumes a parent session. Each
-started role gets a child launch snapshot for later message wakes. A role with
-no usable parent configuration is skipped and does not block the run.
+once. It starts the child's agents from the child's effective launch
+configuration (see Preset selection inheritance). The child supplies its
+copied workspace and working directory. Each start uses `wantResume: false`,
+so a fresh copy never resumes a parent session. Each started role gets a child
+launch snapshot for later message wakes. A role with no usable configuration
+is skipped and does not block the run.
 
 The dispatch then writes exactly one user message:
 
@@ -899,7 +921,7 @@ so a later Run in Chatroom on the same child still arms and delivers its run.
 
 On the ready transition, `internal.ephemeralRuns.dispatch` settles the pending
 first message before the pending run. It writes one user message with the
-stored text, starts the inherited agents, and schedules the message wake. The
+stored text, starts the child's agents, and schedules the message wake. The
 same transaction clears the marker and content and stores
 `firstMessageDispatchedAt` and `firstMessageMessageId`. A repeat dispatch, a
 repeat ready report, a setup retry and a sweep rescue send nothing more.
