@@ -170,7 +170,7 @@ describe('daemonStartBackground', () => {
     expect(String(logSpy.mock.calls[0]?.[0])).toContain('Status: Daemon running and current');
   });
 
-  it('prints a DaemonCommandResult JSON line and exits 1 at the deadline', async () => {
+  it('prints a failed START_TIMEOUT result and exits 1 at the deadline', async () => {
     const h = createActionDeps(() => ({
       supervisor: { state: supervisorState({ phase: 'starting' }), alive: true },
     }));
@@ -182,7 +182,41 @@ describe('daemonStartBackground', () => {
     expect(line).not.toContain('\n');
     const parsed = parseDaemonCommandResult(JSON.parse(line));
     expect(parsed?.ok).toBe(false);
-    expect(parsed?.snapshot.state).toBe('starting');
+    expect(parsed?.snapshot.state).toBe('failed');
+    expect(parsed?.snapshot.failure).toEqual({
+      code: 'START_TIMEOUT',
+      detail: null,
+      fallbackCommand: 'chatroom machine daemon start --owner-user-id user-1',
+    });
+  });
+
+  it('returns failed with START_FAILED when the supervisor stops before ready', async () => {
+    let calls = 0;
+    const h = createActionDeps(() => {
+      calls += 1;
+      if (calls === 1) return {};
+      return {
+        supervisor: {
+          state: supervisorState({ runId: 'run-2', phase: 'stopped', workerPid: null }),
+          alive: false,
+        },
+      };
+    });
+
+    const result = await daemonStartBackground(
+      { ownerUserId: 'owner-7', daemonUrl: DAEMON_URL, format: 'json' },
+      h.deps
+    );
+
+    expect(result).toEqual({ exitCode: 1 });
+    const parsed = parseDaemonCommandResult(JSON.parse(String(logSpy.mock.calls[0]?.[0])));
+    expect(parsed?.ok).toBe(false);
+    expect(parsed?.snapshot.state).toBe('failed');
+    expect(parsed?.snapshot.failure).toEqual({
+      code: 'START_FAILED',
+      detail: null,
+      fallbackCommand: 'chatroom machine daemon start --owner-user-id owner-7',
+    });
   });
 
   it('returns failed when the supervisor reaches the restart limit', async () => {
@@ -208,7 +242,44 @@ describe('daemonStartBackground', () => {
     const parsed = parseDaemonCommandResult(JSON.parse(String(logSpy.mock.calls[0]?.[0])));
     expect(parsed?.ok).toBe(false);
     expect(parsed?.snapshot.state).toBe('failed');
-    expect(parsed?.snapshot.failure?.code).toBe('RESTART_LIMIT_REACHED');
+    expect(parsed?.snapshot.failure).toEqual({
+      code: 'RESTART_LIMIT_REACHED',
+      detail: 'exit_code=1',
+      fallbackCommand: 'chatroom machine daemon start --owner-user-id user-1',
+    });
+  });
+
+  it('keeps a prerequisite failure named by the derived status', async () => {
+    let calls = 0;
+    const h = createActionDeps(() => {
+      calls += 1;
+      if (calls === 1) return {};
+      return {
+        health: OLD_HEALTH,
+        supervisor: { state: supervisorState({ phase: 'running' }), alive: true },
+      };
+    });
+    h.status.readAuth = vi.fn(async () => ({
+      authenticated: false,
+      session: 'invalid' as const,
+      userId: 'user-1',
+      machineOwnership: 'owned' as const,
+    }));
+
+    const result = await daemonStartBackground(
+      { ownerUserId: 'user-1', daemonUrl: DAEMON_URL, format: 'json' },
+      h.deps
+    );
+
+    expect(result).toEqual({ exitCode: 1 });
+    const parsed = parseDaemonCommandResult(JSON.parse(String(logSpy.mock.calls[0]?.[0])));
+    expect(parsed?.ok).toBe(false);
+    expect(parsed?.snapshot.state).toBe('failed');
+    expect(parsed?.snapshot.failure).toEqual({
+      code: 'PREREQUISITE_MISSING',
+      detail: 'sign_in',
+      fallbackCommand: 'chatroom auth login --owner-user-id user-1',
+    });
   });
 
   it('spawns nothing when the daemon URL is not local', async () => {

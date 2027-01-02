@@ -12,10 +12,15 @@ import {
   DAEMON_ACTION_WAIT_MS,
   daemonHttpPort,
   deriveDaemonStatus,
+  formatDaemonStartCommand,
   isHttpDaemonUrl,
   isLocalDaemonHost,
+  withActionFailure,
 } from '@workspace/shared/domain/daemon-lifecycle';
-import type { DaemonStatusSnapshot } from '@workspace/shared/domain/daemon-lifecycle';
+import type {
+  DaemonFailureCode,
+  DaemonStatusSnapshot,
+} from '@workspace/shared/domain/daemon-lifecycle';
 
 import { buildChatroomSpawnEnv } from '../../../infrastructure/convex/spawn-env.js';
 import {
@@ -46,8 +51,41 @@ export type DaemonBackgroundResult = {
   snapshot: DaemonStatusSnapshot;
 };
 
+/** The action that waits for the daemon. It selects the failure code. */
+export type DaemonBackgroundAction = 'start' | 'restart';
+
+type DaemonNonRunningCause = 'stopped' | 'timeout';
+
+const ACTION_FAILURE_CODES: Record<
+  DaemonBackgroundAction,
+  Record<DaemonNonRunningCause, DaemonFailureCode>
+> = {
+  start: { stopped: 'START_FAILED', timeout: 'START_TIMEOUT' },
+  restart: { stopped: 'RESTART_FAILED', timeout: 'RESTART_TIMEOUT' },
+};
+
 const WAIT_POLL_MS = 250;
 const LOG_FILE_MODE = 0o600;
+
+/** An existing cause, such as RESTART_LIMIT_REACHED, stays visible. */
+function keepsExistingFailure(snapshot: DaemonStatusSnapshot): boolean {
+  return snapshot.state === 'failed' && snapshot.failure !== null;
+}
+
+function notRunningResult(
+  action: DaemonBackgroundAction,
+  cause: DaemonNonRunningCause,
+  snapshot: DaemonStatusSnapshot
+): DaemonBackgroundResult {
+  return {
+    exitCode: 1,
+    snapshot: withActionFailure(snapshot, {
+      code: ACTION_FAILURE_CODES[action][cause],
+      detail: null,
+      fallbackCommand: formatDaemonStartCommand(snapshot.ownerUserId),
+    }),
+  };
+}
 
 /**
  * Core of the background start. It never prints; `restart` and `update` reuse
@@ -56,7 +94,8 @@ const LOG_FILE_MODE = 0o600;
 // fallow-ignore-next-line complexity
 export async function daemonStartBackgroundCore(
   options: DaemonStartBackgroundOptions,
-  deps: DaemonActionDeps
+  deps: DaemonActionDeps,
+  action: DaemonBackgroundAction
 ): Promise<DaemonBackgroundResult> {
   const daemonUrl = resolveDaemonUrlOption(options.daemonUrl, deps.resolvePort);
   const expectedOwnerUserId = options.ownerUserId ?? null;
@@ -111,9 +150,13 @@ export async function daemonStartBackgroundCore(
       // spawned supervisor writes its own state.
       const currentRunId = (await deps.status.readSupervisor()).state?.runId ?? null;
       const stale = previousRunId !== null && currentRunId === previousRunId;
-      if (!stale) return { exitCode: 1, snapshot };
+      if (!stale) {
+        return keepsExistingFailure(snapshot)
+          ? { exitCode: 1, snapshot }
+          : notRunningResult(action, 'stopped', snapshot);
+      }
     }
-    if (deps.now() >= deadline) return { exitCode: 1, snapshot };
+    if (deps.now() >= deadline) return notRunningResult(action, 'timeout', snapshot);
     await deps.sleep(WAIT_POLL_MS);
   }
 }
@@ -128,7 +171,7 @@ export async function daemonStartBackground(
     console.error(DETACHED_START_REFUSAL);
     return { exitCode: 1 };
   }
-  const result = await daemonStartBackgroundCore(options, resolvedDeps);
+  const result = await daemonStartBackgroundCore(options, resolvedDeps, 'start');
   printDaemonCommandResult(
     { ok: isRunningDaemonState(result.snapshot.state), snapshot: result.snapshot },
     format

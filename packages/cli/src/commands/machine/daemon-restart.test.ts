@@ -211,9 +211,61 @@ describe('daemonRestart', () => {
     const result = await daemonRestart({ daemonUrl: DAEMON_URL, format: 'json' }, h.deps);
 
     expect(result.exitCode).toBe(1);
+    expect(result.snapshot.state).toBe('failed');
+    expect(result.snapshot.failure).toEqual({
+      code: 'RESTART_LIMIT_REACHED',
+      detail: 'not_ready',
+      fallbackCommand: 'chatroom machine daemon start --owner-user-id user-1',
+    });
     const parsed = parseDaemonCommandResult(JSON.parse(String(logSpy.mock.calls[0]?.[0])));
     expect(parsed?.ok).toBe(false);
-    expect(parsed?.snapshot.failure?.code).toBe('RESTART_LIMIT_REACHED');
+    expect(parsed?.snapshot.failure).toEqual(result.snapshot.failure);
+  });
+
+  it('returns failed with RESTART_FAILED when the new supervisor stops before ready', async () => {
+    let calls = 0;
+    const h = createActionDeps(() => {
+      calls += 1;
+      if (calls === 1) return {};
+      return {
+        supervisor: {
+          state: supervisorState({ runId: 'run-2', phase: 'stopped', workerPid: null }),
+          alive: false,
+        },
+      };
+    });
+
+    const result = await daemonRestart({ daemonUrl: DAEMON_URL, format: 'json' }, h.deps);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.snapshot.state).toBe('failed');
+    expect(result.snapshot.failure).toEqual({
+      code: 'RESTART_FAILED',
+      detail: null,
+      fallbackCommand: 'chatroom machine daemon start --owner-user-id user-1',
+    });
+    const parsed = parseDaemonCommandResult(JSON.parse(String(logSpy.mock.calls[0]?.[0])));
+    expect(parsed?.ok).toBe(false);
+    expect(parsed?.snapshot.failure).toEqual(result.snapshot.failure);
+  });
+
+  it('returns failed with RESTART_TIMEOUT at the deadline', async () => {
+    const h = createActionDeps(() => ({
+      supervisor: { state: supervisorState({ runId: 'run-2', phase: 'starting' }), alive: true },
+    }));
+
+    const result = await daemonRestart({ daemonUrl: DAEMON_URL, format: 'json' }, h.deps);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.snapshot.state).toBe('failed');
+    expect(result.snapshot.failure).toEqual({
+      code: 'RESTART_TIMEOUT',
+      detail: null,
+      fallbackCommand: 'chatroom machine daemon start --owner-user-id user-1',
+    });
+    const parsed = parseDaemonCommandResult(JSON.parse(String(logSpy.mock.calls[0]?.[0])));
+    expect(parsed?.ok).toBe(false);
+    expect(parsed?.snapshot.failure).toEqual(result.snapshot.failure);
   });
 
   it('refuses on win32 without stopping or spawning', async () => {

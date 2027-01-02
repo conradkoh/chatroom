@@ -39,7 +39,7 @@ export async function daemonRestartCore(
   deps: DaemonActionDeps
 ): Promise<DaemonActionResult> {
   await deps.stopDaemon();
-  return daemonStartBackgroundCore(options, deps);
+  return daemonStartBackgroundCore(options, deps, 'restart');
 }
 
 export async function daemonRestart(
