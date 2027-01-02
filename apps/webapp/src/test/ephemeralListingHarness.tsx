@@ -7,6 +7,7 @@
  * re-renders query subscribers when a mutation finishes, like a Convex
  * subscription push.
  */
+import type { ListedEphemeralChild } from '@workspace/backend/src/domain/usecase/chatroom/ephemeral-child';
 import type { ChatroomActivityStatus } from '@workspace/shared/domain/chatroom-activity-status';
 import {
   deriveChatroomState,
@@ -60,7 +61,13 @@ export function makeStatus(
 function mainRow(
   id: string,
   name: string,
-  overrides: { branch?: string; sensitive?: boolean } = {}
+  overrides: {
+    teamName?: string;
+    branch?: string;
+    rememberedBranch?: string;
+    defaultBranch?: string;
+    sensitive?: boolean;
+  } = {}
 ) {
   return {
     _id: id,
@@ -77,19 +84,42 @@ function mainRow(
   };
 }
 
-export function childRow(chatroomId: string, parentChatroomId: string, name: string) {
+/** The field values a test may override on a child row; the child view owns each type. */
+type ChildRowOverrides = Partial<
+  Pick<
+    ListedEphemeralChild,
+    | 'branch'
+    | 'rememberedBranch'
+    | 'defaultBranch'
+    | 'sensitive'
+    | 'effectiveSensitive'
+    | 'phase'
+    | 'missingParent'
+    | 'parentChatroomId'
+  >
+>;
+
+export function childRow(
+  chatroomId: string,
+  parentChatroomId: string,
+  name: string,
+  overrides: ChildRowOverrides = {}
+) {
   return {
     chatroomId,
     parentChatroomId,
     type: 'ephemeral' as const,
     name,
     phase: 'ready' as const,
+    completed: false,
+    /** @deprecated Use `completed`. */
     archived: false,
     hasUnread: false,
     sensitive: false,
     effectiveSensitive: false,
     missingParent: false,
     createdAt: 1,
+    ...overrides,
   };
 }
 
@@ -142,12 +172,14 @@ export function seedOfflineParentWithOnlineChild(
   overrides: {
     activityStatus?: ChatroomActivityStatus;
     remoteAgentStatus?: ChatroomRemoteAgentStatus;
-    archived?: boolean;
+    completed?: boolean;
   } = {}
 ) {
+  const completed = overrides.completed ?? false;
   const child = {
     ...childRow(CHILD_ID, PARENT_ID, 'Child room'),
-    archived: overrides.archived ?? false,
+    completed,
+    archived: completed,
   };
   seedOfflineParentAndIdleRoom();
   listingState.ownedChildren = [child];
@@ -162,13 +194,13 @@ export function seedOfflineParentWithOnlineChild(
   );
 }
 
-/** Mark the child archived and push the update to every query subscriber. */
-function archiveChild(chatroomId: string) {
-  const archive = (child: ChildRow) =>
-    child.chatroomId === chatroomId ? { ...child, archived: true } : child;
-  listingState.ownedChildren = listingState.ownedChildren.map(archive);
+/** Mark the child completed and push the update to every query subscriber. */
+function completeChild(chatroomId: string) {
+  const complete = (child: ChildRow) =>
+    child.chatroomId === chatroomId ? { ...child, completed: true, archived: true } : child;
+  listingState.ownedChildren = listingState.ownedChildren.map(complete);
   for (const [parentId, children] of listingState.childrenByParent) {
-    listingState.childrenByParent.set(parentId, children.map(archive));
+    listingState.childrenByParent.set(parentId, children.map(complete));
   }
   store.emit();
 }
@@ -237,6 +269,7 @@ function useListingQueries(queries: Record<string, { args?: { chatroomId?: strin
   );
 }
 
+// fallow-ignore-next-line complexity
 function useListingSessionQuery(
   queryRef: { name?: string },
   args?: { chatroomId?: string; parentChatroomId?: string }
@@ -261,8 +294,8 @@ function useListingSessionQuery(
 }
 
 const LISTING_MUTATIONS: Record<string, (args: never) => Promise<unknown>> = {
-  'chatrooms:archive': (args: { chatroomId: string }) => {
-    archiveChild(args.chatroomId);
+  'chatrooms:complete': (args: { chatroomId: string }) => {
+    completeChild(args.chatroomId);
     return Promise.resolve({ success: true, disabledPromptCount: 0 });
   },
   'chatrooms:setSensitive': (args: { chatroomId: string; sensitive: boolean }) =>
@@ -289,6 +322,11 @@ export const sessionHooksMock = {
 };
 
 export const apiMock = {
+  agentModelPresets: {
+    listEphemeralCreatePresetOptions: {
+      name: 'agentModelPresets:listEphemeralCreatePresetOptions',
+    },
+  },
   chatrooms: {
     listByUser: { name: 'chatrooms:listByUser' },
     listFavoriteIds: { name: 'chatrooms:listFavoriteIds' },
@@ -299,11 +337,11 @@ export const apiMock = {
     markAsRead: { name: 'chatrooms:markAsRead' },
     markAsUnread: { name: 'chatrooms:markAsUnread' },
     setSensitive: { name: 'chatrooms:setSensitive' },
-    archive: { name: 'chatrooms:archive' },
+    complete: { name: 'chatrooms:complete' },
     getLifecycleImpacts: { name: 'chatrooms:getLifecycleImpacts' },
     retryEphemeralChatroom: { name: 'chatrooms:retryEphemeralChatroom' },
     deleteEphemeralChatroom: { name: 'chatrooms:deleteEphemeralChatroom' },
-    retryEphemeralArchiveCleanup: { name: 'chatrooms:retryEphemeralArchiveCleanup' },
+    retryEphemeralCompletionCleanup: { name: 'chatrooms:retryEphemeralCompletionCleanup' },
     createEphemeralChatroom: { name: 'chatrooms:createEphemeralChatroom' },
     getEphemeralEligibility: { name: 'chatrooms:getEphemeralEligibility' },
   },

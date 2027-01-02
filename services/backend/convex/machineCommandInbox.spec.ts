@@ -2,11 +2,11 @@
 import type { SessionId } from 'convex-helpers/server/sessions';
 import { describe, expect, test } from 'vitest';
 
+import { api, internal } from './_generated/api';
+import type { Id } from './_generated/dataModel';
 import { MACHINE_COMMAND_CLAIM_BATCH_MAX } from '../config/reliability';
 import { enqueueMachineCommand } from '../src/domain/usecase/machine/enqueue-machine-command';
 import { t } from '../test.setup';
-import { api, internal } from './_generated/api';
-import type { Id } from './_generated/dataModel';
 
 let machineId = 'inbox-test-machine';
 let n = 0;

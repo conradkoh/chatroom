@@ -3,21 +3,26 @@ import { describe, expect, it } from 'vitest';
 import {
   CHILD_ACTIONS,
   CREATE_FAILED_COPY,
+  createFailureMessage,
   ELIGIBILITY_REASON_LABELS,
-  EPHEMERAL_ARCHIVED_LABEL,
-  EPHEMERAL_ARCHIVE_CONFIRM,
+  EPHEMERAL_COMPLETED_LABEL,
+  EPHEMERAL_COMPLETE_CONFIRM,
   EPHEMERAL_BRANCH_LABELS,
   EPHEMERAL_CHILD_FALLBACK_NAME,
+  EPHEMERAL_CHILD_NAME_SEPARATOR,
   EPHEMERAL_CHILD_FEEDBACK,
   EPHEMERAL_CLEANUP_COPY,
   EPHEMERAL_CLEANUP_RECOVERY,
   EPHEMERAL_CLEANUP_RETRY_LABEL,
+  EPHEMERAL_CREATE_CHOICES,
+  EPHEMERAL_CREATE_FIELD_COPY,
   EPHEMERAL_CREDENTIAL_WARNING_LABELS,
   EPHEMERAL_ERROR_LABELS,
   EPHEMERAL_GROUP_LABEL,
   EPHEMERAL_LISTING,
   EPHEMERAL_STATE_LABELS,
   EPHEMERAL_STEP_LABELS,
+  formatPreviousBranchLabel,
   lookupCleanupFailure,
   lookupDeleteFailure,
   NEW_EPHEMERAL_CHATROOM_DIALOG,
@@ -34,8 +39,19 @@ describe('ephemeralCopy', () => {
     expect(EPHEMERAL_CHILD_FALLBACK_NAME).toBe('Ephemeral chatroom');
   });
 
+  it('pins the one displayed-name delimiter', () => {
+    expect(EPHEMERAL_CHILD_NAME_SEPARATOR).toBe(' · ');
+    expect(EPHEMERAL_CHILD_FALLBACK_NAME).toBe('Ephemeral chatroom');
+  });
+
   it('pins the detached-head branch label', () => {
     expect(EPHEMERAL_BRANCH_LABELS).toEqual({ detachedHead: 'detached HEAD' });
+  });
+
+  it('formats the one previous-branch clause', () => {
+    expect(formatPreviousBranchLabel('main', 'feat/invoices')).toBe(
+      'main (previously: feat/invoices)'
+    );
   });
 
   it('covers the three non-not-main eligibility reasons', () => {
@@ -78,7 +94,7 @@ describe('ephemeralCopy', () => {
     expect(EPHEMERAL_STEP_LABELS['register-workspace']).toBe('Register the workspace');
   });
 
-  it('maps the five non-ready phases to their words and the archived state separately', () => {
+  it('maps the five non-ready phases to their words and the completed state separately', () => {
     expect(EPHEMERAL_STATE_LABELS).toEqual({
       preparing: 'Preparing',
       starting: 'Starting',
@@ -86,7 +102,7 @@ describe('ephemeralCopy', () => {
       deleting: 'Deleting',
       'delete-failed': 'Delete failed',
     });
-    expect(EPHEMERAL_ARCHIVED_LABEL).toBe('Completed');
+    expect(EPHEMERAL_COMPLETED_LABEL).toBe('Completed');
     expect(EPHEMERAL_STATE_LABELS).not.toHaveProperty('ready');
   });
 
@@ -125,18 +141,18 @@ describe('ephemeralCopy', () => {
     expect(lookupCleanupFailure(undefined)).toBe('The copied workspace was not removed.');
   });
 
-  it('pins the child archive confirmation with four facts', () => {
-    expect(EPHEMERAL_ARCHIVE_CONFIRM.title).toBe('Mark this ephemeral chatroom as complete?');
-    expect(EPHEMERAL_ARCHIVE_CONFIRM.facts).toEqual([
+  it('pins the child completion confirmation with four facts', () => {
+    expect(EPHEMERAL_COMPLETE_CONFIRM.title).toBe('Mark this ephemeral chatroom as complete?');
+    expect(EPHEMERAL_COMPLETE_CONFIRM.facts).toEqual([
       'Running agents and command runs stop. In-flight work is lost.',
       'Its copied workspace is removed.',
       'The chatroom leaves the list. Its history stays readable at its direct link.',
       'It is not moved to the Completed tab.',
     ]);
-    expect(EPHEMERAL_ARCHIVE_CONFIRM.cancelled).toBe('Cancel');
-    expect(EPHEMERAL_ARCHIVE_CONFIRM.confirm).toBe('Mark as Complete');
-    expect(EPHEMERAL_ARCHIVE_CONFIRM.busy).toBe('Marking as complete...');
-    expect(EPHEMERAL_ARCHIVE_CONFIRM.failed).toBe(
+    expect(EPHEMERAL_COMPLETE_CONFIRM.cancelled).toBe('Cancel');
+    expect(EPHEMERAL_COMPLETE_CONFIRM.confirm).toBe('Mark as Complete');
+    expect(EPHEMERAL_COMPLETE_CONFIRM.busy).toBe('Marking as complete...');
+    expect(EPHEMERAL_COMPLETE_CONFIRM.failed).toBe(
       'Could not mark this chatroom as complete. Try again.'
     );
   });
@@ -170,5 +186,50 @@ describe('ephemeralCopy', () => {
       'Create Chatroom opens the new chatroom at once. An empty message creates it without a first message.'
     );
     expect(NEW_EPHEMERAL_CHATROOM_DIALOG.title).toBe(NEW_EPHEMERAL_CHATROOM_LABEL);
+  });
+
+  it('pins the create choice copy string by string', () => {
+    expect(EPHEMERAL_CREATE_CHOICES).toEqual({
+      teamLabel: 'Team',
+      presetLabel: 'Model preset',
+      inherit: 'Inherit from parent',
+      none: 'No preset',
+      parentTeamPrefix: 'Parent: ',
+      parentPresetPrefix: 'Parent: ',
+      parentNoPreset: 'Parent has no preset',
+      loadingPresets: 'Loading presets...',
+      loadingChoices: 'Loading chatroom options',
+      noPresets: 'No saved presets for this team.',
+      noPresetMatch: 'No presets match.',
+      presetsUnavailable: 'Presets are unavailable for this chatroom.',
+      searchPlaceholder: 'Search presets...',
+    });
+  });
+
+  it('pins the field failure copy string by string', () => {
+    expect(EPHEMERAL_CREATE_FIELD_COPY).toEqual({
+      agentModelPresetId:
+        'That model preset is not available. Choose another preset and try again.',
+      teamPresetId: 'That team is not available. Choose another team and try again.',
+    });
+  });
+
+  it('maps a rejected create to the field copy or the fallback', () => {
+    expect(createFailureMessage('offline')).toBe(CREATE_FAILED_COPY);
+    expect(createFailureMessage(null)).toBe(CREATE_FAILED_COPY);
+    expect(createFailureMessage(new Error('offline'))).toBe(CREATE_FAILED_COPY);
+    expect(
+      createFailureMessage({ data: { code: 'VALIDATION_ERROR', fields: ['agentModelPresetId'] } })
+    ).toBe(EPHEMERAL_CREATE_FIELD_COPY.agentModelPresetId);
+    expect(
+      createFailureMessage({ data: { code: 'VALIDATION_ERROR', fields: ['teamPresetId'] } })
+    ).toBe(EPHEMERAL_CREATE_FIELD_COPY.teamPresetId);
+    expect(createFailureMessage({ data: { code: 'VALIDATION_ERROR', fields: [] } })).toBe(
+      CREATE_FAILED_COPY
+    );
+    expect(createFailureMessage({ data: { code: 'VALIDATION_ERROR' } })).toBe(CREATE_FAILED_COPY);
+    expect(createFailureMessage({ data: { code: 'CONFLICT', fields: ['teamPresetId'] } })).toBe(
+      CREATE_FAILED_COPY
+    );
   });
 });

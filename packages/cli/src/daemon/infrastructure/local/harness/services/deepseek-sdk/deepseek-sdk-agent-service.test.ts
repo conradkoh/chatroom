@@ -221,15 +221,15 @@ function createTurnObserver(result: SpawnResult): {
 }
 
 describe('DeepseekSdkAgentService detection', () => {
-  it('reports installed and the exact pinned version when dsh reports 0.3.0-rc.4', async () => {
-    await installFakeDsh('0.3.0-rc.4');
+  it('reports installed and the exact pinned version when dsh reports 0.4.0-rc.2', async () => {
+    await installFakeDsh('0.4.0-rc.2');
     const service = new DeepseekSdkAgentService();
 
     expect(service.id).toBe('deepseek-sdk');
     expect(service.displayName).toBe('DeepSeek (SDK)');
     expect(service.command).toBe('dsh');
     await expect(service.isInstalled()).resolves.toBe(true);
-    await expect(service.getVersion()).resolves.toEqual({ version: '0.3.0-rc.4', major: 0 });
+    await expect(service.getVersion()).resolves.toEqual({ version: '0.4.0-rc.2', major: 0 });
     await expect(Effect.runPromise(service.detectInstallationEffect())).resolves.toEqual({
       _tag: 'Installed',
     });
@@ -256,7 +256,7 @@ describe('DeepseekSdkAgentService detection', () => {
     expect(result._tag).toBe('DetectionError');
     if (result._tag !== 'DetectionError') return;
     expect(result.reason).toContain('0.2.0');
-    expect(result.reason).toContain('npm install -g @deepseek-ai/dsh@0.3.0-rc.4');
+    expect(result.reason).toContain('npm install -g @deepseek-ai/dsh@0.4.0-rc.2');
   });
 });
 

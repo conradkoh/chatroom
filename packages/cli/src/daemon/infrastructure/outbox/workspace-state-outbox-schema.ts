@@ -61,7 +61,12 @@ const commandSchema = z.strictObject({
  * union and is joined to the `kind` union below.
  */
 const headUnitSchema = z.discriminatedUnion('status', [
-  z.strictObject({ kind: z.literal('head'), status: z.literal('available'), branch: z.string() }),
+  z.strictObject({
+    kind: z.literal('head'),
+    status: z.literal('available'),
+    branch: z.string(),
+    defaultBranch: z.exactOptional(z.string()),
+  }),
   z.strictObject({ kind: z.literal('head'), status: z.literal('not_found') }),
   z.strictObject({ kind: z.literal('head'), status: z.literal('error'), errorMessage: z.string() }),
 ]);

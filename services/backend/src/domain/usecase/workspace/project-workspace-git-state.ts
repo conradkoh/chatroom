@@ -28,13 +28,23 @@ function toErrorView(head: HeadRow): ErrorView {
   };
 }
 
+function toHeadFields(
+  head: HeadRow
+): Pick<AvailableView, 'branch' | 'rememberedBranch' | 'defaultBranch'> {
+  return {
+    branch: head.branch ?? 'HEAD',
+    ...(head.rememberedBranch === undefined ? {} : { rememberedBranch: head.rememberedBranch }),
+    ...(head.defaultBranch === undefined ? {} : { defaultBranch: head.defaultBranch }),
+  };
+}
+
 function toWorkingTreeFields(
   rows: WorkspaceGitUnitRows,
   head: HeadRow
-): Pick<AvailableView, 'branch' | 'isDirty' | 'diffStat'> {
+): Pick<AvailableView, 'branch' | 'rememberedBranch' | 'defaultBranch' | 'isDirty' | 'diffStat'> {
   const worktree = rows.worktree;
   return {
-    branch: head.branch ?? 'HEAD',
+    ...toHeadFields(head),
     isDirty: worktree ? worktree.isDirty : false,
     diffStat: worktree ? worktree.diffStat : { filesChanged: 0, insertions: 0, deletions: 0 },
   };

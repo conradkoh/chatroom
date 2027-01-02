@@ -521,11 +521,11 @@ describe('ephemeral run skip reasons', () => {
     expect(setup.runSkipReason).toBe('item-unavailable');
   });
 
-  test('an archived child is settled by the sweep with chatroom-not-active', async () => {
-    const session = await owner('run-archived-child');
-    const parent = await seedEligibleParent(session, 'run-archived-child');
+  test('a completed child is settled by the sweep with chatroom-not-active', async () => {
+    const session = await owner('run-completed-child');
+    const parent = await seedEligibleParent(session, 'run-completed-child');
     const itemId = await seedItem(session, parent.parentId);
-    const child = await createChild(session, parent.parentId, 'run-archived-child', itemId);
+    const child = await createChild(session, parent.parentId, 'run-completed-child', itemId);
     await t.run((ctx) => ctx.db.patch('chatroom_rooms', child.chatroomId, { status: 'completed' }));
 
     at(EPHEMERAL_RUN_DISPATCH_GRACE_MS + 1);
@@ -974,14 +974,14 @@ describe('ephemeral first message dispatch', () => {
     });
   });
 
-  test('an archived child settles a pending first message and a pending run together', async () => {
-    const session = await owner('first-message-archived-both');
-    const parent = await seedEligibleParent(session, 'first-message-archived-both');
+  test('a completed child settles a pending first message and a pending run together', async () => {
+    const session = await owner('first-message-completed-both');
+    const parent = await seedEligibleParent(session, 'first-message-completed-both');
     const itemId = await seedItem(session, parent.parentId);
     const child = await createChild(
       session,
       parent.parentId,
-      'first-message-archived-both',
+      'first-message-completed-both',
       itemId,
       FIRST_MESSAGE
     );
@@ -1031,10 +1031,10 @@ describe('ephemeral first message dispatch', () => {
     expect(await messagesFor(child.chatroomId)).toHaveLength(1);
   });
 
-  test('an archived child settles the first message with chatroom-not-active', async () => {
-    const session = await owner('first-message-archived');
-    const parent = await seedEligibleParent(session, 'first-message-archived');
-    const child = await firstMessageChild(session, parent.parentId, 'first-message-archived');
+  test('a completed child settles the first message with chatroom-not-active', async () => {
+    const session = await owner('first-message-completed');
+    const parent = await seedEligibleParent(session, 'first-message-completed');
+    const child = await firstMessageChild(session, parent.parentId, 'first-message-completed');
     await t.run((ctx) => ctx.db.patch('chatroom_rooms', child.chatroomId, { status: 'completed' }));
 
     at(EPHEMERAL_RUN_DISPATCH_GRACE_MS + 1);
@@ -1344,7 +1344,7 @@ describe('ephemeral message wake', () => {
     expect(await startCommandsFor(child.chatroomId)).toHaveLength(TEAM_ROLES.length);
   });
 
-  test('the sweep clears a message wake on an archived child and on a deleting child without starting agents', async () => {
+  test('the sweep clears a message wake on a completed child and on a deleting child without starting agents', async () => {
     const session = await owner('wake-sweep-settle');
     const parent = await seedEligibleParent(session, 'wake-sweep-settle');
     await seedParentSnapshots(
@@ -1355,11 +1355,11 @@ describe('ephemeral message wake', () => {
       TEAM_ROLES
     );
 
-    const archived = await createChild(session, parent.parentId, 'wake-archived');
+    const completed = await createChild(session, parent.parentId, 'wake-completed');
     await claim(session, parent.hostId);
-    await sendUserMessage(session, archived.chatroomId, 'Message before archive');
+    await sendUserMessage(session, completed.chatroomId, 'Message before completion');
     await t.run((ctx) =>
-      ctx.db.patch('chatroom_rooms', archived.chatroomId, { status: 'completed' })
+      ctx.db.patch('chatroom_rooms', completed.chatroomId, { status: 'completed' })
     );
 
     const deleting = await createChild(session, parent.parentId, 'wake-deleting');
@@ -1370,18 +1370,18 @@ describe('ephemeral message wake', () => {
       chatroomId: deleting.chatroomId,
     });
 
-    expect((await setupFor(archived.chatroomId)).messageWakeRequestedAt).toBe(T0);
+    expect((await setupFor(completed.chatroomId)).messageWakeRequestedAt).toBe(T0);
     expect((await setupFor(deleting.chatroomId)).messageWakeRequestedAt).toBe(T0);
 
     at(EPHEMERAL_RUN_DISPATCH_GRACE_MS + 1);
     await t.mutation(internal.ephemeralStarts.sweep, {});
     await finishScheduled();
 
-    expect((await setupFor(archived.chatroomId)).messageWakeRequestedAt).toBeUndefined();
+    expect((await setupFor(completed.chatroomId)).messageWakeRequestedAt).toBeUndefined();
     expect((await setupFor(deleting.chatroomId)).messageWakeRequestedAt).toBeUndefined();
-    expect(await startCommandsFor(archived.chatroomId)).toHaveLength(0);
+    expect(await startCommandsFor(completed.chatroomId)).toHaveLength(0);
     expect(await startCommandsFor(deleting.chatroomId)).toHaveLength(0);
-    expect(await messagesFor(archived.chatroomId)).toHaveLength(1);
+    expect(await messagesFor(completed.chatroomId)).toHaveLength(1);
     expect(await messagesFor(deleting.chatroomId)).toHaveLength(1);
   });
 

@@ -3,7 +3,7 @@
  *
  * The lookup is the shared "has chatroom" seam for the repository ledger and bulk create:
  * an active, owner-matching chatroom must have an active workspace row for the machine and
- * normalized working directory. Archived chatrooms, removed workspaces, other owners and
+ * normalized working directory. Completed chatrooms, removed workspaces, other owners and
  * other machines never match; legacy un-normalized workspace keys do not match either.
  */
 
@@ -61,12 +61,12 @@ describe('findActiveChatroomForWorkingDir', () => {
     expect(await find(ownerId, 'machine-find-active-2', '/work/never-registered')).toBeNull();
   });
 
-  test('returns null for an archived chatroom', async () => {
+  test('returns null for a completed chatroom', async () => {
     const { sessionId, ownerId, chatroomId } = await setup(
       'find-active-3',
       'machine-find-active-3'
     );
-    await t.mutation(api.chatrooms.archive, { sessionId, chatroomId });
+    await t.mutation(api.chatrooms.complete, { sessionId, chatroomId });
 
     expect(await find(ownerId, 'machine-find-active-3', WORKING_DIR)).toBeNull();
   });

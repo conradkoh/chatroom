@@ -1,15 +1,20 @@
-import { formatBranchLabel, shouldMaskBranch } from '../components/ephemeral/ephemeralRowState';
+import { resolveEphemeralChildDisplayName } from '../components/ephemeral/ephemeralRowState';
 import type { HandoffNotificationTarget } from '../context/ChatroomListingContext';
 
 export type HandoffNotificationContentInput = Pick<
   HandoffNotificationTarget,
-  'name' | 'teamName' | 'parentName' | 'branch' | 'missingParent' | 'sensitive'
+  | 'type'
+  | 'name'
+  | 'teamName'
+  | 'parentName'
+  | 'branch'
+  | 'rememberedBranch'
+  | 'missingParent'
+  | 'sensitive'
 >;
 
 const BODY = 'Tasks complete';
 const FALLBACK_TITLE = 'Chatroom';
-const FALLBACK_PARENT_NAME = 'Chatroom';
-const TITLE_SEPARATOR = ' · ';
 
 export function buildHandoffNotificationContent(
   chatroom: HandoffNotificationContentInput,
@@ -18,13 +23,19 @@ export function buildHandoffNotificationContent(
   title: string;
   body: string;
 } {
-  const branch = formatBranchLabel(
-    chatroom.branch,
-    shouldMaskBranch(chatroom.sensitive === true, privacyModeActive)
-  );
-  if (branch !== null && chatroom.missingParent !== true) {
-    const parent = chatroom.parentName?.trim() || FALLBACK_PARENT_NAME;
-    return { title: `${parent}${TITLE_SEPARATOR}${branch}`, body: BODY };
+  if (chatroom.type === 'ephemeral') {
+    const { displayName } = resolveEphemeralChildDisplayName(
+      {
+        name: chatroom.name,
+        branch: chatroom.branch,
+        rememberedBranch: chatroom.rememberedBranch,
+        effectiveSensitive: chatroom.sensitive === true,
+        missingParent: chatroom.missingParent === true,
+        parentDisplayName: chatroom.parentName,
+      },
+      privacyModeActive
+    );
+    return { title: displayName, body: BODY };
   }
   const name = chatroom.name?.trim();
   const teamName = chatroom.teamName?.trim();

@@ -14,16 +14,20 @@ import { splitEphemeralListing } from './ephemeralRowState';
 
 interface EphemeralChildrenProps {
   parentChatroomId: Id<'chatroom_rooms'>;
+  /** Parent row display name; undefined when the parent row is missing. */
+  parentDisplayName?: string | undefined;
   /** The open chatroom ID, used to highlight the matching child row. */
   activeChatroomId?: string | undefined;
   /** Replaces the default route push so a parent surface can react to the click. */
   onSelect?: ((chatroomId: string) => void) | undefined;
-  /** The element that receives focus after a confirmed child archive or accepted cleanup retry. */
+  /** The element that receives focus after a confirmed child completion or accepted cleanup retry. */
   finalFocus?: RefObject<HTMLElement | null> | undefined;
 }
 
+// fallow-ignore-next-line complexity
 function ChildrenList({
   parentChatroomId,
+  parentDisplayName,
   activeChatroomId,
   onSelect,
   finalFocus,
@@ -51,6 +55,7 @@ function ChildrenList({
         activeChatroomId={activeChatroomId}
         onOpen={openChild}
         finalFocus={finalFocus}
+        parentDisplayName={parentDisplayName}
       />
       <EphemeralCleanupRecovery
         items={cleanupRecovery}
@@ -64,6 +69,7 @@ function ChildrenList({
 /** A failed children read stays invisible in the sidebar; the subscription reconnects on its own. */
 export function EphemeralChildren({
   parentChatroomId,
+  parentDisplayName,
   activeChatroomId,
   onSelect,
   finalFocus,
@@ -72,6 +78,7 @@ export function EphemeralChildren({
     <ErrorBoundary fallback={null}>
       <ChildrenList
         parentChatroomId={parentChatroomId}
+        parentDisplayName={parentDisplayName}
         activeChatroomId={activeChatroomId}
         onSelect={onSelect}
         finalFocus={finalFocus}

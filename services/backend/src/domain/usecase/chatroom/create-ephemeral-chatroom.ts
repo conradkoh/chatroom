@@ -1,16 +1,17 @@
 /**
  * Create and retry an ephemeral chatroom.
  *
- * Create is one transaction: the chatroom row, its inherited team assignment,
- * standing instruction snapshot and active agent model preset selection, its
- * setup facts and the slice 4 start request either all commit or none. The
- * call returns the chatroom id and the request id at once; readiness takes
- * minutes and is watched through the request.
+ * Create is one transaction: the chatroom row, its team assignment, standing
+ * instruction snapshot and agent model preset selection (each inherited or
+ * chosen), its setup facts and the slice 4 start request either all commit or
+ * none. The call returns the chatroom id and the request id at once; readiness
+ * takes minutes and is watched through the request.
  *
  * A repeat call with the same `(user, idempotencyKey)` returns the stored ids.
  * A retry reuses the same chatroom and setup row and replaces the request.
  */
 
+import { isSelectableTeamPresetId } from '@workspace/shared/domain/team-kind';
 import { ConvexError } from 'convex/values';
 
 import { cleanupHostsFor } from './delete-ephemeral-chatroom';
@@ -26,9 +27,12 @@ import {
   isValidIdempotencyKey,
 } from '../../entities/ephemeral-start';
 import { getActiveStandingInstructions } from '../../entities/standing-instructions';
+import { getTeamStructure } from '../../entities/team-presets';
 import {
   copyPresetSelection,
   deletePresetSelectionsForChatroom,
+  presetFitsScope,
+  upsertPresetSelection,
 } from '../agent/agent-model-presets';
 import { validateAttachedBacklogItems } from '../backlog/attached-backlog-items';
 import { resolveAttachedCodeSketches } from '../codesketch/attach-codesketch';
@@ -37,10 +41,14 @@ import {
   inheritedTeamRoomFields,
   resolveInheritedTeamAssignment,
   upsertActiveTeamStructure,
+  type InheritedTeamAssignment,
 } from '../team/active-team-structure';
 import { deleteChatroomWorkspaceRows } from '../workspace/delete-chatroom-workspace-rows';
 
 type SetupRow = Doc<'chatroom_ephemeralSetups'>;
+
+/** The preset choice: a named preset, or `none` for no selection row. */
+export type AgentModelPresetChoice = Id<'chatroom_agentModelPresets'> | 'none';
 
 export interface CreateEphemeralChatroomInput {
   userId: Id<'users'>;
@@ -51,6 +59,10 @@ export interface CreateEphemeralChatroomInput {
   /** When present, the child's first user message, delivered once its setup is ready. */
   firstMessage?: string | undefined;
   attachedCodeSketchDraftIds?: Id<'chatroom_codesketchDrafts'>[] | undefined;
+  /** A selectable builtin team preset id. Absent inherits the parent active team. */
+  teamPresetId?: string | undefined;
+  /** `'none'` writes no selection; an id selects one preset; absent inherits the parent row. */
+  agentModelPresetId?: AgentModelPresetChoice | undefined;
   now: number;
 }
 
@@ -131,6 +143,55 @@ function inheritedStandingInstructionFields(
   };
 }
 
+async function resolveCreateTeamAssignment(
+  ctx: MutationCtx,
+  parentChatroomId: Id<'chatroom_rooms'>,
+  teamPresetId: string | undefined
+): Promise<InheritedTeamAssignment> {
+  if (teamPresetId === undefined)
+    return await resolveInheritedTeamAssignment(ctx, parentChatroomId);
+  if (!isSelectableTeamPresetId(teamPresetId)) {
+    throw validationError('teamPresetId must be a selectable team preset', ['teamPresetId']);
+  }
+  return {
+    teamStructureId: getTeamStructure({ teamId: teamPresetId }).teamStructureId,
+    persistedRoles: undefined,
+    persistedEntryPoint: undefined,
+  };
+}
+
+type CreatePresetWrite =
+  | { kind: 'inherit' }
+  | { kind: 'none' }
+  | { kind: 'preset'; presetId: Id<'chatroom_agentModelPresets'> };
+
+async function resolveCreatePresetWrite(
+  ctx: MutationCtx,
+  args: {
+    userId: Id<'users'>;
+    sourceMachineId: string;
+    effectiveTeamKind: string;
+    agentModelPresetId: AgentModelPresetChoice | undefined;
+  }
+): Promise<CreatePresetWrite> {
+  if (args.agentModelPresetId === undefined) return { kind: 'inherit' };
+  if (args.agentModelPresetId === 'none') return { kind: 'none' };
+  const preset = await ctx.db.get('chatroom_agentModelPresets', args.agentModelPresetId);
+  if (
+    !presetFitsScope(
+      preset,
+      { teamId: args.effectiveTeamKind, machineId: args.sourceMachineId },
+      args.userId
+    )
+  ) {
+    throw validationError(
+      'agentModelPresetId must be an owned preset for the child team kind and source machine',
+      ['agentModelPresetId']
+    );
+  }
+  return { kind: 'preset', presetId: preset._id };
+}
+
 /**
  * Accept one ephemeral chatroom create. The same `(userId, idempotencyKey)`
  * returns the existing row and request and inserts nothing.
@@ -203,6 +264,11 @@ export async function createEphemeralChatroom(
         ? attachedCodesketches[0].name
         : undefined;
 
+  // Resolve the team choice before any write. An absent choice inherits the
+  // parent active team; a chosen preset writes its structure id.
+  const teamAssignment = await resolveCreateTeamAssignment(ctx, parent._id, input.teamPresetId);
+  const effectiveTeamKind = getTeamStructure({ teamId: teamAssignment.teamStructureId }).teamId;
+
   const eligibility = await getEphemeralEligibility(ctx, {
     userId: input.userId,
     parentChatroomId: parent._id,
@@ -219,7 +285,14 @@ export async function createEphemeralChatroom(
     throw conflict('The ephemeral chatroom cannot start: the workspace host is not bound');
   }
 
-  const inherited = await resolveInheritedTeamAssignment(ctx, parent._id);
+  // The preset choice needs the parent source machine, so it resolves after
+  // eligibility and still before the first write.
+  const presetWrite = await resolveCreatePresetWrite(ctx, {
+    userId: input.userId,
+    sourceMachineId: eligibility.sourceMachineId,
+    effectiveTeamKind,
+    agentModelPresetId: input.agentModelPresetId,
+  });
 
   const chatroomId = await ctx.db.insert('chatroom_rooms', {
     status: 'active',
@@ -227,26 +300,37 @@ export async function createEphemeralChatroom(
     type: 'ephemeral',
     parentChatroomId: parent._id,
     name: defaultEphemeralName(parent.name, input.now),
-    ...inheritedTeamRoomFields(inherited),
+    ...inheritedTeamRoomFields(teamAssignment),
     ...inheritedStandingInstructionFields(parent),
   });
 
-  // The child starts on its parent's team. This mutation is one transaction, so
-  // a later failure in this call rolls this write back too.
+  // The child stores its create-time team assignment. This mutation is one
+  // transaction, so a later failure in this call rolls this write back too.
   await upsertActiveTeamStructure(ctx, {
     chatroomId,
-    teamStructureId: inherited.teamStructureId,
+    teamStructureId: teamAssignment.teamStructureId,
     updatedBy: input.userId,
     now: input.now,
   });
 
-  // The child also starts under its parent's active agent model preset. The
-  // copy is a snapshot: a later parent change never reaches the child.
-  await copyPresetSelection(ctx, {
-    sourceChatroomId: parent._id,
-    chatroomId,
-    now: input.now,
-  });
+  if (presetWrite.kind === 'inherit') {
+    // Inherit copies the parent's active selection as a snapshot: a later parent
+    // change never reaches the child.
+    await copyPresetSelection(ctx, {
+      sourceChatroomId: parent._id,
+      chatroomId,
+      now: input.now,
+    });
+  } else if (presetWrite.kind === 'preset') {
+    // A chosen preset writes one selection row, also a create-time snapshot.
+    await upsertPresetSelection(ctx, {
+      chatroomId,
+      userId: input.userId,
+      presetId: presetWrite.presetId,
+      now: input.now,
+    });
+  }
+  // 'none' writes no selection row.
 
   const setupId = await ctx.db.insert('chatroom_ephemeralSetups', {
     chatroomId,
@@ -262,7 +346,9 @@ export async function createEphemeralChatroom(
       ? {
           firstMessageContent,
           firstMessageRequestedAt: input.now,
-          ...(attachedCodesketches?.length ? { firstMessageCodesketches: attachedCodesketches } : {}),
+          ...(attachedCodesketches?.length
+            ? { firstMessageCodesketches: attachedCodesketches }
+            : {}),
         }
       : {}),
     createdAt: input.now,

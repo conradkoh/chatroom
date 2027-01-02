@@ -4,22 +4,25 @@ import { describe, expect, it } from 'vitest';
 import {
   MASKED_BRANCH,
   formatBranchLabel,
+  getEphemeralChildBranch,
   getEphemeralChildRowModel,
   getMainChatroomBranch,
   orderEphemeralChildren,
-  shouldMaskBranch,
+  resolveEphemeralChildDisplayName,
   splitEphemeralListing,
 } from './ephemeralRowState';
 import type { EphemeralChild } from './types';
 
 function child(overrides: Partial<EphemeralChild> = {}): EphemeralChild {
+  const completed = overrides.completed ?? false;
   return {
     chatroomId: 'child-1' as EphemeralChild['chatroomId'],
     name: 'Alpha copy',
     type: 'ephemeral',
     phase: 'preparing',
     missingParent: false,
-    archived: false,
+    completed,
+    archived: completed,
     hasUnread: false,
     sensitive: false,
     effectiveSensitive: false,
@@ -31,10 +34,145 @@ function child(overrides: Partial<EphemeralChild> = {}): EphemeralChild {
 function rowModel(
   childValue: EphemeralChild,
   activityStatus: ChatroomActivityStatus | undefined,
-  privacyModeActive = true
+  privacyModeActive = true,
+  parentDisplayName?: string
 ) {
-  return getEphemeralChildRowModel(childValue, activityStatus, privacyModeActive);
+  return getEphemeralChildRowModel(
+    childValue,
+    activityStatus,
+    privacyModeActive,
+    parentDisplayName
+  );
 }
+
+describe('resolveEphemeralChildDisplayName', () => {
+  it('composes the child name from the parent display name and the remembered branch', () => {
+    expect(
+      resolveEphemeralChildDisplayName(
+        {
+          name: 'fix-login',
+          branch: 'main',
+          rememberedBranch: 'fix-login',
+          effectiveSensitive: false,
+          missingParent: false,
+          parentDisplayName: 'my-project',
+        },
+        true
+      )
+    ).toEqual({ displayName: 'my-project · fix-login', composed: true });
+  });
+
+  it('uses the live branch when no remembered branch exists', () => {
+    expect(
+      resolveEphemeralChildDisplayName(
+        {
+          name: 'fix-login',
+          branch: 'main',
+          effectiveSensitive: false,
+          missingParent: false,
+          parentDisplayName: 'my-project',
+        },
+        true
+      ).displayName
+    ).toBe('my-project · main');
+  });
+
+  it('falls back to the own name for a missing parent, no branch part, or detached head', () => {
+    const base = {
+      name: 'fix-login',
+      branch: 'main',
+      rememberedBranch: 'fix-login',
+      effectiveSensitive: false,
+      missingParent: false,
+      parentDisplayName: 'my-project',
+    };
+    expect(
+      resolveEphemeralChildDisplayName({ ...base, parentDisplayName: undefined }, true).displayName
+    ).toBe('fix-login');
+    expect(
+      resolveEphemeralChildDisplayName({ ...base, missingParent: true }, true).displayName
+    ).toBe('fix-login');
+    expect(resolveEphemeralChildDisplayName({ ...base, branch: 'HEAD' }, true).displayName).toBe(
+      'my-project · fix-login'
+    );
+    expect(
+      resolveEphemeralChildDisplayName(
+        { ...base, rememberedBranch: undefined, branch: 'HEAD' },
+        true
+      ).displayName
+    ).toBe('fix-login');
+    expect(
+      resolveEphemeralChildDisplayName(
+        { ...base, name: undefined, branch: undefined, rememberedBranch: undefined },
+        true
+      ).displayName
+    ).toBe('Ephemeral chatroom');
+  });
+
+  it('masks only the branch part while the mask rule applies', () => {
+    const sensitive = {
+      name: 'fix-login',
+      branch: 'main',
+      rememberedBranch: 'fix-login',
+      effectiveSensitive: true,
+      missingParent: false,
+      parentDisplayName: 'my-project',
+    };
+    expect(resolveEphemeralChildDisplayName(sensitive, true).displayName).toBe(
+      `my-project · ${MASKED_BRANCH}`
+    );
+    expect(resolveEphemeralChildDisplayName(sensitive, false).displayName).toBe(
+      'my-project · fix-login'
+    );
+  });
+
+  it('keeps a present parent with no name as Chatroom', () => {
+    expect(
+      resolveEphemeralChildDisplayName(
+        {
+          name: 'fix-login',
+          branch: 'main',
+          effectiveSensitive: false,
+          missingParent: false,
+          parentDisplayName: 'Chatroom',
+        },
+        true
+      ).displayName
+    ).toBe('Chatroom · main');
+  });
+
+  it('never composes a partial name', () => {
+    expect(
+      resolveEphemeralChildDisplayName(
+        {
+          name: 'fix-login',
+          branch: 'HEAD',
+          effectiveSensitive: false,
+          missingParent: false,
+          parentDisplayName: 'my-project',
+        },
+        true
+      )
+    ).toEqual({ displayName: 'fix-login', composed: false });
+  });
+});
+
+describe('getEphemeralChildBranch', () => {
+  it('never adds a previous clause to a child branch label', () => {
+    expect(
+      getEphemeralChildBranch(
+        child({
+          completed: false,
+          phase: 'ready',
+          branch: 'main',
+          rememberedBranch: 'fix-login',
+          defaultBranch: 'main',
+        }),
+        true
+      )
+    ).toBe('main');
+  });
+});
 
 describe('getEphemeralChildRowModel', () => {
   it('maps a ready child to the activity dot and no word', () => {
@@ -57,14 +195,14 @@ describe('getEphemeralChildRowModel', () => {
     }
   });
 
-  it('opens preparing, starting, failed, ready and archived rows and keeps deleting and delete-failed closed', () => {
+  it('opens preparing, starting, failed, ready and completed rows and keeps deleting and delete-failed closed', () => {
     for (const phase of ['preparing', 'starting', 'failed', 'ready'] as const) {
       expect(rowModel(child({ phase }), undefined).navigable).toBe(true);
     }
     for (const phase of ['deleting', 'delete-failed'] as const) {
       expect(rowModel(child({ phase }), undefined).navigable).toBe(false);
     }
-    expect(rowModel(child({ archived: true, phase: 'deleting' }), undefined).navigable).toBe(true);
+    expect(rowModel(child({ completed: true, phase: 'deleting' }), undefined).navigable).toBe(true);
   });
 
   it('shows credential warnings below starting and ready rows but keeps failures first', () => {
@@ -140,7 +278,7 @@ describe('getEphemeralChildRowModel', () => {
     expect(model.hasMenu).toBe(false);
     expect(model.menu).toEqual({
       canToggleRead: false,
-      canArchive: false,
+      canComplete: false,
       canRetryCleanup: false,
       canMarkSensitive: false,
       canRename: false,
@@ -149,13 +287,13 @@ describe('getEphemeralChildRowModel', () => {
     expect(model.navigable).toBe(false);
   });
 
-  it('lets the archived flag win over a delete phase and hides both normal menu items', () => {
+  it('lets the completed flag win over a delete phase and hides both normal menu items', () => {
     const model = rowModel(
-      child({ phase: 'delete-failed', archived: true, deleteError: 'host-offline' }),
+      child({ phase: 'delete-failed', completed: true, deleteError: 'host-offline' }),
       'completed'
     );
 
-    expect(model.archived).toBe(true);
+    expect(model.completed).toBe(true);
     expect(model.navigable).toBe(true);
     expect(model.word).toBe('Completed');
     expect(model.indicatorClassName).toContain('bg-chatroom-text-muted');
@@ -163,14 +301,14 @@ describe('getEphemeralChildRowModel', () => {
     expect(model.showRetryDelete).toBe(false);
     expect(model.showAgentControls).toBe(false);
     expect(model.menu.canToggleRead).toBe(false);
-    expect(model.menu.canArchive).toBe(false);
+    expect(model.menu.canComplete).toBe(false);
     expect(model.menu.canMarkSensitive).toBe(true);
     expect(model.hasMenu).toBe(true);
   });
 
-  it('shows the pending and failed cleanup notes for an archived child', () => {
+  it('shows the pending and failed cleanup notes for a completed child', () => {
     const pending = rowModel(
-      child({ archived: true, phase: 'deleting', cleanupState: 'pending' }),
+      child({ completed: true, phase: 'deleting', cleanupState: 'pending' }),
       undefined
     );
     expect(pending.note).toEqual({
@@ -182,7 +320,7 @@ describe('getEphemeralChildRowModel', () => {
 
     const failed = rowModel(
       child({
-        archived: true,
+        completed: true,
         phase: 'delete-failed',
         cleanupState: 'failed',
         deleteError: 'host-lost',
@@ -197,27 +335,27 @@ describe('getEphemeralChildRowModel', () => {
     });
     expect(failed.note?.text).not.toContain('host-lost');
 
-    const finished = rowModel(child({ archived: true }), undefined);
+    const finished = rowModel(child({ completed: true }), undefined);
     expect(finished.note).toBeNull();
   });
 
-  it('offers the cleanup retry only when the archived cleanup failed', () => {
-    const failed = rowModel(child({ archived: true, cleanupState: 'failed' }), undefined);
+  it('offers the cleanup retry only when the completed cleanup failed', () => {
+    const failed = rowModel(child({ completed: true, cleanupState: 'failed' }), undefined);
     expect(failed.menu.canRetryCleanup).toBe(true);
     expect(failed.hasMenu).toBe(true);
 
-    const pending = rowModel(child({ archived: true, cleanupState: 'pending' }), undefined);
+    const pending = rowModel(child({ completed: true, cleanupState: 'pending' }), undefined);
     expect(pending.menu.canRetryCleanup).toBe(false);
-    // The archived row still offers the sensitive item.
+    // The completed row still offers the sensitive item.
     expect(pending.menu.canMarkSensitive).toBe(true);
     expect(pending.hasMenu).toBe(true);
   });
 
-  it('offers no agent controls outside a ready, non-archived child', () => {
+  it('offers no agent controls outside a ready, non-completed child', () => {
     for (const phase of ['preparing', 'starting', 'failed', 'deleting', 'delete-failed'] as const) {
       expect(rowModel(child({ phase }), 'working').showAgentControls).toBe(false);
     }
-    expect(rowModel(child({ phase: 'ready', archived: true }), 'working').showAgentControls).toBe(
+    expect(rowModel(child({ phase: 'ready', completed: true }), 'working').showAgentControls).toBe(
       false
     );
   });
@@ -236,9 +374,10 @@ describe('getEphemeralChildRowModel', () => {
     }
   });
 
-  it('omits the branch for archived, preparing and starting rows', () => {
+  it('omits the branch for completed, preparing and starting rows', () => {
     expect(
-      rowModel(child({ phase: 'ready', archived: true, branch: 'feat/invoices' }), undefined).branch
+      rowModel(child({ phase: 'ready', completed: true, branch: 'feat/invoices' }), undefined)
+        .branch
     ).toBeNull();
     for (const phase of ['preparing', 'starting'] as const) {
       expect(rowModel(child({ phase, branch: 'feat/invoices' }), undefined).branch).toBeNull();
@@ -289,12 +428,12 @@ describe('getEphemeralChildRowModel', () => {
     ).toBeNull();
   });
 
-  it('keeps archived and pre-copy masked rows without a branch line', () => {
+  it('keeps completed and pre-copy masked rows without a branch line', () => {
     expect(
       rowModel(
         child({
           phase: 'ready',
-          archived: true,
+          completed: true,
           branch: 'feat/invoices',
           effectiveSensitive: true,
         }),
@@ -313,7 +452,7 @@ describe('getEphemeralChildRowModel', () => {
     }
   });
 
-  it('offers the sensitive item on every non-archived row except deleting and delete-failed', () => {
+  it('offers the sensitive item on every non-completed row except deleting and delete-failed', () => {
     for (const phase of ['preparing', 'starting', 'ready', 'failed'] as const) {
       const model = rowModel(child({ phase }), undefined);
       expect(model.menu.canMarkSensitive).toBe(true);
@@ -327,56 +466,84 @@ describe('getEphemeralChildRowModel', () => {
     }
   });
 
-  it('offers the sensitive item on archived rows for every cleanup state', () => {
-    for (const archived of [
-      child({ archived: true, cleanupState: 'pending' }),
-      child({ archived: true }),
+  it('offers the sensitive item on completed rows for every cleanup state', () => {
+    for (const completed of [
+      child({ completed: true, cleanupState: 'pending' }),
+      child({ completed: true }),
     ]) {
-      const model = rowModel(archived, undefined);
+      const model = rowModel(completed, undefined);
       expect(model.menu.canMarkSensitive).toBe(true);
       expect(model.hasMenu).toBe(true);
     }
   });
+
+  it('puts the composed displayed name and the masked branch part in the row model', () => {
+    const childValue = child({
+      phase: 'ready',
+      name: 'fix-login',
+      branch: 'main',
+      rememberedBranch: 'fix-login',
+      effectiveSensitive: true,
+    });
+    const masked = rowModel(childValue, undefined, true, 'my-project');
+    expect(masked.displayName).toBe(`my-project · ${MASKED_BRANCH}`);
+    expect(masked.branch).toBe(MASKED_BRANCH);
+
+    const unmasked = rowModel(childValue, undefined, false, 'my-project');
+    expect(unmasked.displayName).toBe('my-project · fix-login');
+    expect(unmasked.branch).toBe('main');
+  });
+
+  it('hides Rename while the name is composed and keeps it in the fallback', () => {
+    const childValue = child({
+      phase: 'ready',
+      name: 'fix-login',
+      branch: 'main',
+      rememberedBranch: 'fix-login',
+    });
+    expect(rowModel(childValue, undefined, true, 'my-project').menu.canRename).toBe(false);
+    expect(rowModel(childValue, undefined, true, undefined).menu.canRename).toBe(true);
+  });
 });
 
 describe('orderEphemeralChildren', () => {
-  it('keeps active children in query order and appends archived children', () => {
+  it('keeps active children in query order and appends completed children', () => {
     const ready = child({ chatroomId: 'ready' as EphemeralChild['chatroomId'], phase: 'ready' });
-    const archivedNew = child({
-      chatroomId: 'archived-new' as EphemeralChild['chatroomId'],
-      archived: true,
+    const completedNew = child({
+      chatroomId: 'completed-new' as EphemeralChild['chatroomId'],
+      completed: true,
       createdAt: 3,
     });
     const preparing = child({ chatroomId: 'preparing' as EphemeralChild['chatroomId'] });
-    const archivedOld = child({
-      chatroomId: 'archived-old' as EphemeralChild['chatroomId'],
-      archived: true,
+    const completedOld = child({
+      chatroomId: 'completed-old' as EphemeralChild['chatroomId'],
+      completed: true,
       createdAt: 2,
     });
 
     expect(
-      orderEphemeralChildren([archivedNew, ready, archivedOld, preparing]).map(
+      orderEphemeralChildren([completedNew, ready, completedOld, preparing]).map(
         (entry) => entry.chatroomId
       )
-    ).toEqual(['ready', 'preparing', 'archived-new', 'archived-old']);
+    ).toEqual(['ready', 'preparing', 'completed-new', 'completed-old']);
   });
 
-  it('keeps archived order stable', () => {
-    const archivedOne = child({
+  it('keeps completed order stable', () => {
+    const completedOne = child({
       chatroomId: 'one' as EphemeralChild['chatroomId'],
-      archived: true,
+      completed: true,
     });
-    const archivedTwo = child({
+    const completedTwo = child({
       chatroomId: 'two' as EphemeralChild['chatroomId'],
-      archived: true,
+      completed: true,
     });
 
     expect(
-      orderEphemeralChildren([archivedTwo, archivedOne]).map((entry) => entry.chatroomId)
+      orderEphemeralChildren([completedTwo, completedOne]).map((entry) => entry.chatroomId)
     ).toEqual(['two', 'one']);
   });
 
-  it('returns the same array contents when nothing is archived', () => {
+  it('returns the same array contents when nothing is completed', () => {
     const children = [
       child({ chatroomId: 'one' as EphemeralChild['chatroomId'], phase: 'ready' }),
       child({ chatroomId: 'two' as EphemeralChild['chatroomId'] }),
@@ -394,66 +561,57 @@ describe('splitEphemeralListing', () => {
       chatroomId: 'active-new' as EphemeralChild['chatroomId'],
       createdAt: 4,
     });
-    const archivedPending = child({
-      chatroomId: 'archived-pending' as EphemeralChild['chatroomId'],
-      archived: true,
+    const completedPending = child({
+      chatroomId: 'completed-pending' as EphemeralChild['chatroomId'],
+      completed: true,
       cleanupState: 'pending',
       createdAt: 3,
     });
-    const archivedFailedNew = child({
-      chatroomId: 'archived-failed-new' as EphemeralChild['chatroomId'],
-      archived: true,
+    const completedFailedNew = child({
+      chatroomId: 'completed-failed-new' as EphemeralChild['chatroomId'],
+      completed: true,
       cleanupState: 'failed',
       createdAt: 2,
     });
-    const archivedFailedOld = child({
-      chatroomId: 'archived-failed-old' as EphemeralChild['chatroomId'],
-      archived: true,
+    const completedFailedOld = child({
+      chatroomId: 'completed-failed-old' as EphemeralChild['chatroomId'],
+      completed: true,
       cleanupState: 'failed',
       createdAt: 1,
     });
 
     const split = splitEphemeralListing([
-      archivedFailedNew,
-      archivedPending,
+      completedFailedNew,
+      completedPending,
       activeNew,
-      archivedFailedOld,
+      completedFailedOld,
     ]);
 
     expect(split.rows.map((entry) => entry.chatroomId)).toEqual(['active-new']);
     expect(split.cleanupRecovery.map((entry) => entry.chatroomId)).toEqual([
-      'archived-failed-new',
-      'archived-failed-old',
+      'completed-failed-new',
+      'completed-failed-old',
     ]);
   });
 
-  it('returns no recovery items for pending or finished archived cleanup', () => {
+  it('returns no recovery items for pending or finished completed cleanup', () => {
     expect(
       splitEphemeralListing([
-        child({ archived: true, cleanupState: 'pending' }),
-        child({ chatroomId: 'finished' as EphemeralChild['chatroomId'], archived: true }),
+        child({ completed: true, cleanupState: 'pending' }),
+        child({ chatroomId: 'finished' as EphemeralChild['chatroomId'], completed: true }),
       ])
     ).toEqual({ rows: [], cleanupRecovery: [] });
   });
 
-  it('keeps missingParent archived failed children in recovery and out of rows', () => {
+  it('keeps missingParent completed failed children in recovery and out of rows', () => {
     const orphan = child({
       chatroomId: 'orphan' as EphemeralChild['chatroomId'],
-      archived: true,
+      completed: true,
       cleanupState: 'failed',
       missingParent: true,
     });
 
     expect(splitEphemeralListing([orphan])).toEqual({ rows: [], cleanupRecovery: [orphan] });
-  });
-});
-
-describe('shouldMaskBranch', () => {
-  it('masks only a sensitive chatroom while privacy mode is on', () => {
-    expect(shouldMaskBranch(true, true)).toBe(true);
-    expect(shouldMaskBranch(true, false)).toBe(false);
-    expect(shouldMaskBranch(false, true)).toBe(false);
-    expect(shouldMaskBranch(false, false)).toBe(false);
   });
 });
 
@@ -465,36 +623,98 @@ describe('formatBranchLabel', () => {
   });
 
   it('returns a known branch unchanged after trimming', () => {
-    expect(formatBranchLabel('feat/invoices')).toBe('feat/invoices');
-    expect(formatBranchLabel('  feat/invoices  ')).toBe('feat/invoices');
+    expect(formatBranchLabel({ branch: 'feat/invoices' })).toBe('feat/invoices');
+    expect(formatBranchLabel({ branch: '  feat/invoices  ' })).toBe('feat/invoices');
   });
 
   it('maps a raw HEAD branch to detached HEAD', () => {
-    expect(formatBranchLabel('HEAD')).toBe('detached HEAD');
+    expect(formatBranchLabel({ branch: 'HEAD' })).toBe('detached HEAD');
   });
 
   it('returns null for a missing or blank branch', () => {
-    expect(formatBranchLabel(undefined)).toBeNull();
-    expect(formatBranchLabel('')).toBeNull();
-    expect(formatBranchLabel('   ')).toBeNull();
+    expect(formatBranchLabel({})).toBeNull();
+    expect(formatBranchLabel({ branch: undefined })).toBeNull();
+    expect(formatBranchLabel({ branch: '' })).toBeNull();
+    expect(formatBranchLabel({ branch: '   ' })).toBeNull();
   });
 
   it('returns the mask for a masked non-empty branch and no part of the branch', () => {
-    expect(formatBranchLabel('feat/x', true)).toBe(MASKED_BRANCH);
-    expect(formatBranchLabel('HEAD', true)).toBe(MASKED_BRANCH);
-    expect(formatBranchLabel('feat/x', true)).not.toContain('feat');
-    expect(formatBranchLabel('feat/x', true)).not.toContain('HEAD');
+    expect(formatBranchLabel({ branch: 'feat/x' }, true)).toBe(MASKED_BRANCH);
+    expect(formatBranchLabel({ branch: 'HEAD' }, true)).toBe(MASKED_BRANCH);
+    expect(formatBranchLabel({ branch: 'feat/x' }, true)).not.toContain('feat');
+    expect(formatBranchLabel({ branch: 'feat/x' }, true)).not.toContain('HEAD');
   });
 
   it('keeps the real label when masking is false or absent', () => {
-    expect(formatBranchLabel('feat/x', false)).toBe('feat/x');
-    expect(formatBranchLabel('HEAD', false)).toBe('detached HEAD');
+    expect(formatBranchLabel({ branch: 'feat/x' }, false)).toBe('feat/x');
+    expect(formatBranchLabel({ branch: 'HEAD' }, false)).toBe('detached HEAD');
   });
 
   it('returns null for blank input even when masked', () => {
-    expect(formatBranchLabel(undefined, true)).toBeNull();
-    expect(formatBranchLabel('', true)).toBeNull();
-    expect(formatBranchLabel('   ', true)).toBeNull();
+    expect(formatBranchLabel({ branch: undefined }, true)).toBeNull();
+    expect(formatBranchLabel({ branch: '' }, true)).toBeNull();
+    expect(formatBranchLabel({ branch: '   ' }, true)).toBeNull();
+  });
+
+  it('appends the previous clause only for a resting current branch', () => {
+    expect(
+      formatBranchLabel({
+        branch: 'main',
+        rememberedBranch: 'feat/invoices',
+        defaultBranch: 'main',
+      })
+    ).toBe('main (previously: feat/invoices)');
+    expect(
+      formatBranchLabel({
+        branch: 'feat/bar',
+        rememberedBranch: 'feat/invoices',
+        defaultBranch: 'main',
+      })
+    ).toBe('feat/bar');
+    expect(formatBranchLabel({ branch: 'main', rememberedBranch: 'feat/invoices' })).toBe(
+      'main (previously: feat/invoices)'
+    );
+    expect(
+      formatBranchLabel({
+        branch: 'staging',
+        rememberedBranch: 'feat/invoices',
+        defaultBranch: 'staging',
+      })
+    ).toBe('staging (previously: feat/invoices)');
+    expect(
+      formatBranchLabel({
+        branch: 'main',
+        rememberedBranch: 'feat/invoices',
+        defaultBranch: 'staging',
+      })
+    ).toBe('main');
+    expect(
+      formatBranchLabel({ branch: 'main', rememberedBranch: 'master', defaultBranch: 'main' })
+    ).toBe('main (previously: master)');
+  });
+
+  it('keeps the mask, detached head, and no-previous cases unchanged', () => {
+    expect(
+      formatBranchLabel(
+        { branch: 'main', rememberedBranch: 'feat/invoices', defaultBranch: 'main' },
+        true
+      )
+    ).toBe(MASKED_BRANCH);
+    expect(formatBranchLabel({ branch: 'HEAD', rememberedBranch: 'feat/invoices' })).toBe(
+      'detached HEAD'
+    );
+    expect(formatBranchLabel({ branch: '   ' })).toBeNull();
+    expect(
+      formatBranchLabel({ branch: 'main', rememberedBranch: 'main', defaultBranch: 'main' })
+    ).toBe('main');
+    expect(formatBranchLabel({ branch: 'main' })).toBe('main');
+    expect(
+      formatBranchLabel({
+        branch: 'main',
+        rememberedBranch: 'develop',
+        defaultBranch: 'develop',
+      })
+    ).toBe('main');
   });
 });
 

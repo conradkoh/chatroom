@@ -1,8 +1,9 @@
 import type { CSSProperties } from 'react';
 
 /**
- * Horizontal safe-area padding for mid-stack chatroom footers on mobile
- * curved-edge screens (e.g. MessageInput sitting above the bottom bar).
+ * Horizontal safe-area padding for mobile chatroom footers on curved-edge
+ * screens. The 8 px floor matches the desktop content inset (`px-2`), so mobile
+ * content sits at the same inset when no safe area is present.
  * These footers must NOT own the bottom inset — only the bottommost element
  * (`WorkspaceBottomBarShell`) should apply `paddingBottom`.
  */
@@ -13,8 +14,8 @@ export function getChatroomMobileFooterHorizontalSafeAreaStyle(mobile: boolean):
   const safeRight = 'env(safe-area-inset-right, 0px)';
 
   return {
-    paddingLeft: `max(16px, ${safeLeft})`,
-    paddingRight: `max(16px, ${safeRight})`,
+    paddingLeft: `max(8px, ${safeLeft})`,
+    paddingRight: `max(8px, ${safeRight})`,
   };
 }
 

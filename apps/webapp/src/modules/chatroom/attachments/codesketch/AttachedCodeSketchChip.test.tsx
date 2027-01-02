@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -62,7 +62,9 @@ describe('AttachedCodeSketchChip editable preview', () => {
     };
     renderChip();
     await userEvent.click(screen.getByRole('button', { name: 'View attached codesketch' }));
-    expect(await screen.findByText(/export function login/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('dialog')).toHaveTextContent(/export function login/);
+    });
     expect(screen.getAllByText('src/auth/login.ts').length).toBeGreaterThan(0);
   });
 

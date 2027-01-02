@@ -36,7 +36,12 @@ export function composeNativeSystemPrompt(input: InitPromptInput): string {
       { includeHistory: false }
     ),
     getRoleGuidanceSection(selectorCtx),
-    getNativeCommandsReferenceSection({ chatroomId, role, cli: selectorCtx.cli }),
+    getNativeCommandsReferenceSection({
+      chatroomId,
+      role,
+      cli: selectorCtx.cli,
+      chatroomType: input.chatroomType,
+    }),
   ];
 
   return composeSections(sections);

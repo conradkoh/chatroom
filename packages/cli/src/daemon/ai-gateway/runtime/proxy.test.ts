@@ -2421,3 +2421,195 @@ describe('AI Gateway proxy', () => {
     expect(combinedLogs).not.toContain('key-B-abort-pending');
   });
 });
+
+function requestProxy(
+  port: number,
+  method: string,
+  path: string,
+  options: { token?: string | null } = {}
+): Promise<{ status: number; headers: IncomingHttpHeaders; body: Buffer }> {
+  const token = options.token === undefined ? activeToken : options.token;
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        host: '127.0.0.1',
+        port,
+        path,
+        method,
+        headers: token ? { 'x-chatroom-gateway-token': token } : {},
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => {
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+            body: Buffer.concat(chunks),
+          });
+        });
+      }
+    );
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+describe('AI Gateway usage route', () => {
+  it('returns 401 for GET /usage with a missing or wrong token and makes zero upstream calls', async () => {
+    const { fixture, port, token, events } = await setup((_req, res) => {
+      res.writeHead(200);
+      res.end('{}');
+    });
+
+    const missing = await requestProxy(port, 'GET', '/usage', { token: null });
+    expect(missing.status).toBe(401);
+    expect(jsonBody(missing.body)).toEqual({ error: 'unauthorized' });
+
+    const wrong = await requestProxy(port, 'GET', '/usage', { token: `${token}-wrong` });
+    expect(wrong.status).toBe(401);
+    expect(jsonBody(wrong.body)).toEqual({ error: 'unauthorized' });
+
+    expect(fixture.requests).toHaveLength(0);
+    expect(trafficPushes(events)).toEqual([]);
+  });
+
+  it('returns 200 with an empty provider list for GET /usage while disabled and keeps 503 for other paths', async () => {
+    const { fixture, port, events } = await setup((_req, res) => {
+      res.writeHead(200);
+      res.end('{}');
+    });
+
+    const usage = await requestProxy(port, 'GET', '/usage');
+    expect(usage.status).toBe(200);
+    const body = jsonBody(usage.body);
+    expect(body.providers).toEqual([]);
+    expect(Number.isFinite(Date.parse(body.fetchedAt as string))).toBe(true);
+
+    const unknown = await requestProxy(port, 'GET', '/v1/unknown');
+    expect(unknown.status).toBe(503);
+    expect(fixture.requests).toHaveLength(0);
+    expect(trafficPushes(events)).toEqual([]);
+  });
+
+  it('returns the usage report for GET /usage with a connection and records no traffic entry or push', async () => {
+    const { runtime, fixture, port, events } = await setup((req, res) => {
+      if (req.method === 'GET' && req.url === '/v1/usage') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            usage: {
+              rolling: { status: 'ok', percent: 30, resetsAt: '2026-11-21T15:00:00.000Z' },
+            },
+          })
+        );
+        return;
+      }
+      res.writeHead(404);
+      res.end('unexpected');
+    });
+    const connection = await runtime.createConnection({
+      label: 'Primary',
+      apiKey: 'key-usage-proxy-secret',
+    });
+    const before = runtime.getSnapshot();
+    const eventsBefore = events.length;
+
+    const result = await requestProxy(port, 'GET', '/usage');
+
+    expect(result.status).toBe(200);
+    const body = jsonBody(result.body);
+    expect(body.providers).toEqual([
+      {
+        providerId: 'opencode-go',
+        label: 'OpenCode Go',
+        connections: [
+          {
+            connectionId: connection.id,
+            label: 'Primary',
+            enabled: true,
+            status: 'ok',
+            httpStatus: 200,
+            meters: [
+              { name: 'rolling', status: 'ok', percent: 30, resetsAt: '2026-11-21T15:00:00.000Z' },
+            ],
+          },
+        ],
+      },
+    ]);
+    expect(fixture.requests).toHaveLength(1);
+    expect(fixture.requests[0]).toMatchObject({ method: 'GET', url: '/v1/usage' });
+    expect(fixture.requests[0]?.headers.authorization).toBe('Bearer key-usage-proxy-secret');
+    expect(JSON.stringify(body)).not.toContain('key-usage-proxy-secret');
+
+    const after = runtime.getSnapshot();
+    expect(after.traffic).toEqual(before.traffic);
+    expect(after.traffic.recent).toEqual([]);
+    expect(after.keyChecks).toEqual(before.keyChecks);
+    expect(after.keyRotations).toEqual(before.keyRotations);
+    expect(after.failoverEvents).toEqual(before.failoverEvents);
+    expect(after.statuses).toEqual(before.statuses);
+    expect(events.slice(eventsBefore)).toEqual([]);
+  });
+
+  it('returns 404 not_found for POST /usage with a valid token', async () => {
+    const { runtime, fixture, port } = await setup((_req, res) => {
+      res.writeHead(200);
+      res.end('{}');
+    });
+    await runtime.createConnection({ label: 'Primary', apiKey: 'key-usage-post-1111' });
+
+    const result = await postProxy(port, '/usage', { body: '{}' });
+
+    expect(result.status).toBe(404);
+    expect(jsonBody(result.body)).toEqual({ error: 'not_found' });
+    expect(fixture.requests).toHaveLength(0);
+  });
+
+  it('aborts in-flight upstream probes when the client disconnects', async () => {
+    let onClosed: (() => void) | undefined;
+    const upstreamClosed = new Promise<void>((resolve) => {
+      onClosed = resolve;
+    });
+    const { runtime, fixture, port, events } = await setup((req, res) => {
+      if (req.method === 'GET' && req.url === '/v1/usage') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.on('close', () => onClosed?.());
+        return;
+      }
+      res.writeHead(404);
+      res.end('unexpected');
+    });
+    await runtime.createConnection({ label: 'Slow', apiKey: 'key-usage-abort-secret' });
+    const before = runtime.getSnapshot();
+    const eventsBefore = events.length;
+
+    const req = httpRequest({
+      host: '127.0.0.1',
+      port,
+      path: '/usage',
+      method: 'GET',
+      headers: { 'x-chatroom-gateway-token': activeToken },
+    });
+    req.on('error', () => {
+      // Expected after the intentional client abort.
+    });
+    req.end();
+    await waitForCondition(() => fixture.requests.length === 1);
+    req.destroy();
+
+    await Promise.race([
+      upstreamClosed,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('upstream was not aborted')), 3000)
+      ),
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const after = runtime.getSnapshot();
+    expect(after.traffic).toEqual(before.traffic);
+    expect(after.keyChecks).toEqual(before.keyChecks);
+    expect(after.statuses).toEqual(before.statuses);
+    expect(events.slice(eventsBefore)).toEqual([]);
+    expect(fixture.requests).toHaveLength(1);
+  });
+});

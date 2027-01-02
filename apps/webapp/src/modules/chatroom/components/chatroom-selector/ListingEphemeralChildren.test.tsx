@@ -36,9 +36,9 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       markAsRead: { name: 'chatrooms:markAsRead' },
       markAsUnread: { name: 'chatrooms:markAsUnread' },
       setSensitive: { name: 'chatrooms:setSensitive' },
-      retryEphemeralArchiveCleanup: { name: 'chatrooms:retryEphemeralArchiveCleanup' },
+      retryEphemeralCompletionCleanup: { name: 'chatrooms:retryEphemeralCompletionCleanup' },
       getLifecycleImpacts: { name: 'chatrooms:getLifecycleImpacts' },
-      archive: { name: 'chatrooms:archive' },
+      complete: { name: 'chatrooms:complete' },
     },
     commands: { stopAllCommandRunsForChatroom: { name: 'commands:stopAllCommandRuns' } },
     agents: {
@@ -73,13 +73,15 @@ function listedChild(
   chatroomId: string,
   overrides: Partial<ListedEphemeralChild> = {}
 ): ListedEphemeralChild {
+  const completed = overrides.completed ?? false;
   return {
     chatroomId: chatroomId as ListedEphemeralChild['chatroomId'],
     parentChatroomId: PARENT_ID as ListedEphemeralChild['parentChatroomId'],
     type: 'ephemeral',
     name: `${chatroomId} copy`,
     phase: 'ready',
-    archived: false,
+    completed,
+    archived: completed,
     hasUnread: false,
     sensitive: false,
     effectiveSensitive: false,
@@ -98,6 +100,7 @@ function renderChildren(
     <ChatroomListingProvider>
       <ListingEphemeralChildren
         parentChatroomId={parentChatroomId}
+        parentDisplayName="Parent room"
         onOpen={onOpen}
         surface={surface}
       />
@@ -117,6 +120,7 @@ function renderChildrenWithPrivacy(
         <PrivacyModeToggleProbe />
         <ListingEphemeralChildren
           parentChatroomId={parentChatroomId}
+          parentDisplayName="Parent room"
           onOpen={onOpen}
           surface={surface}
         />
@@ -137,6 +141,7 @@ function renderChildrenWithFallback(surface: ListingEphemeralSurface) {
         <ChatroomListingProvider>
           <ListingEphemeralChildren
             parentChatroomId={PARENT_ID}
+            parentDisplayName="Parent room"
             onOpen={vi.fn()}
             surface={surface}
             finalFocus={ref}
@@ -177,7 +182,12 @@ describe('ListingEphemeralChildren', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = undefined;
     const { unmount } = render(
       <ChatroomListingProvider>
-        <ListingEphemeralChildren parentChatroomId={PARENT_ID} onOpen={vi.fn()} surface="card" />
+        <ListingEphemeralChildren
+          parentChatroomId={PARENT_ID}
+          parentDisplayName="Parent room"
+          onOpen={vi.fn()}
+          surface="card"
+        />
       </ChatroomListingProvider>
     );
 
@@ -301,6 +311,20 @@ describe('ListingEphemeralChildren', () => {
     }
   );
 
+  it('shows the composed child name in the listing row', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      listedChild('chr_child_a', {
+        name: 'fix-login',
+        branch: 'main',
+        rememberedBranch: 'fix-login',
+      }),
+    ];
+    renderChildren();
+
+    expect(screen.getByTestId('ephemeral-child-row')).toHaveTextContent('Parent room · fix-login');
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('main');
+  });
+
   it('shows the real branch of a sensitive child when no privacy provider wraps the listing', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
       listedChild('chr_child_a', {
@@ -390,13 +414,13 @@ describe('ListingEphemeralChildren', () => {
     }
   );
 
-  it('hides archived children without agent controls even when their status is known', () => {
+  it('hides completed children without agent controls even when their status is known', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
-      listedChild('chr_child_archived', { archived: true }),
-      listedChild('chr_child_pending', { archived: true, cleanupState: 'pending' }),
+      listedChild('chr_child_completed', { completed: true }),
+      listedChild('chr_child_pending', { completed: true, cleanupState: 'pending' }),
     ];
     mockUseQueries.mockReturnValue({
-      chr_child_archived: {
+      chr_child_completed: {
         activityStatus: 'working',
         state: 'active',
         canStop: true,
@@ -410,10 +434,10 @@ describe('ListingEphemeralChildren', () => {
     expect(screen.queryByText('Completed')).toBeNull();
   });
 
-  it('renders a failed archived child as recovery in the indented group, not as a listing row', () => {
+  it('renders a failed completed child as recovery in the indented group, not as a listing row', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
       listedChild('chr_child_failed', {
-        archived: true,
+        completed: true,
         cleanupState: 'failed',
         deleteError: 'host-offline',
       }),
@@ -430,10 +454,10 @@ describe('ListingEphemeralChildren', () => {
     expect(retry).toHaveClass('min-h-11');
   });
 
-  it('renders no group when every child is archived with pending or finished cleanup', () => {
+  it('renders no group when every child is completed with pending or finished cleanup', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
-      listedChild('chr_pending', { archived: true, cleanupState: 'pending' }),
-      listedChild('chr_finished', { archived: true }),
+      listedChild('chr_pending', { completed: true, cleanupState: 'pending' }),
+      listedChild('chr_finished', { completed: true }),
     ];
     renderChildren();
 
@@ -445,7 +469,7 @@ describe('ListingEphemeralChildren', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
       listedChild('chr_active'),
       listedChild('chr_failed', {
-        archived: true,
+        completed: true,
         cleanupState: 'failed',
         deleteError: 'host-offline',
       }),
@@ -464,7 +488,7 @@ describe('ListingEphemeralChildren', () => {
     async (surface) => {
       sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
         listedChild('chr_child_failed', {
-          archived: true,
+          completed: true,
           cleanupState: 'failed',
           deleteError: 'host-offline',
         }),

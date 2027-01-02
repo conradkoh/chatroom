@@ -32,6 +32,7 @@ import {
   formatClaudeSdkLoadError,
   resolvePathToClaudeCodeExecutable,
 } from '../infrastructure/local/harness/services/claude-sdk/claude-sdk-package.js';
+import { createHostPowerProbe } from '../infrastructure/local/host-power-probe.js';
 import { createLogServer, resolveLogsDbPath } from '../infrastructure/repository/log/index.js';
 import { createPersistenceStore } from '../infrastructure/repository/persistence/index.js';
 import { ingestChatroomEvent } from '../local-web/client/lib/socket.js';
@@ -347,6 +348,7 @@ export async function startDaemon(options: StartDaemonOptions): Promise<void> {
       commandHandlerSlot,
       onAgentStopCommand,
       pendingRowSlots,
+      hostPowerProbe: createHostPowerProbe(),
       onNativeDeliveryReady: (manager) => {
         nativeDelivery = manager;
       },

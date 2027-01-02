@@ -42,6 +42,15 @@ describe('ChatroomBranchLine', () => {
     expect(icon).toHaveAttribute('height', '10');
   });
 
+  it('renders a composed resting label in one passive truncate span', () => {
+    render(<ChatroomBranchLine branch="main (previously: feat/invoices)" testId="row-branch" />);
+    const text = screen.getByTestId('row-branch');
+    expect(text).toHaveTextContent('main (previously: feat/invoices)');
+    expect(text).toHaveClass('min-w-0', 'flex-1', 'truncate');
+    expect(text.parentElement).toHaveAttribute('aria-hidden', 'true');
+    expect(text.parentElement).not.toHaveAttribute('title');
+  });
+
   it('matches the shared passive branch line markup', () => {
     const { container } = render(<ChatroomBranchLine branch="feat/invoices" testId="row-branch" />);
 

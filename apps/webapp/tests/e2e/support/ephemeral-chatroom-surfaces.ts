@@ -85,7 +85,7 @@ export async function seedWarning(room: SeededChatroom): Promise<void> {
 export const CHILD_PHASES = Object.keys(CHILD_NAMES) as (keyof typeof CHILD_NAMES)[];
 
 /** Phases where the setup progress header is visible. The header is hidden for
- * `ready`, `deleting`, `delete-failed`, and archived children. */
+ * `ready`, `deleting`, `delete-failed`, and completed children. */
 export const HEADER_PHASES = new Set<keyof typeof CHILD_NAMES>(['preparing', 'starting', 'failed']);
 
 /**
@@ -188,14 +188,14 @@ export async function seedRecoveryScenario(room: SeededChatroom): Promise<void> 
       {
         phase: 'ready',
         name: RECOVERY_NAMES.failedOld,
-        archived: true,
+        completed: true,
         cleanupState: 'failed',
         deleteError: 'host-offline',
       },
       {
         phase: 'ready',
         name: RECOVERY_NAMES.failedNew,
-        archived: true,
+        completed: true,
         cleanupState: 'failed',
         deleteError: 'host-offline',
       },
@@ -236,8 +236,12 @@ export async function seedBranchChildren(
   ) as Record<keyof typeof BRANCH_NAMES, Id<'chatroom_rooms'>>;
 }
 
-export function branchRow(surface: Locator, name: string): Locator {
-  return surface.locator(`[data-testid="ephemeral-child-row"]:has-text("${name}")`);
+/**
+ * Locate a child row by its stable chatroom id, not by its displayed text. A
+ * row with a branch part shows `<parent display name> · <branch part>`.
+ */
+export function branchRow(surface: Locator, chatroomId: Id<'chatroom_rooms'>): Locator {
+  return surface.locator(`[data-testid="ephemeral-child-row"][data-chatroom-id="${chatroomId}"]`);
 }
 
 export async function expectOptionHeight(option: Locator, height: number): Promise<void> {
@@ -273,7 +277,7 @@ export async function forceNextRetryCleanupFailure(page: Page): Promise<void> {
           if (
             message?.type === 'Mutation' &&
             typeof message.udfPath === 'string' &&
-            message.udfPath.includes('retryEphemeralArchiveCleanup') &&
+            message.udfPath.includes('retryEphemeralCompletionCleanup') &&
             state.__failNextRetryCleanup
           ) {
             state.__failNextRetryCleanup = false;
@@ -342,7 +346,7 @@ export async function enableNextRetrySetupDelay(page: Page): Promise<void> {
   });
 }
 
-export async function expectArchivedHidden(
+export async function expectCompletedHidden(
   surface: Locator,
   chatroomId: string,
   expectedRowCount: number

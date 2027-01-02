@@ -78,7 +78,7 @@ vi.mock('../features/scheduled-prompts/components/ScheduledPromptCard', () => {
   return {
     ScheduledPromptCard: ({ prompt, setEnabled, onEdit }: any) => {
       const [actionsOpen, setActionsOpen] = React.useState(false);
-      const isArchiveDisabled = prompt.disabledReason === 'archive';
+      const isCompletionDisabled = prompt.disabledReason === 'archive';
       const isActive = prompt.disabledReason === undefined;
       const displayName = prompt.name || prompt.prompt.slice(0, 60);
       const isDesktop = desktopMock.value;
@@ -87,7 +87,7 @@ vi.mock('../features/scheduled-prompts/components/ScheduledPromptCard', () => {
         'div',
         {
           'data-testid': 'scheduled-prompt-card',
-          onClick: () => !isArchiveDisabled && setActionsOpen(true),
+          onClick: () => !isCompletionDisabled && setActionsOpen(true),
         },
         React.createElement('span', null, displayName),
         React.createElement(
@@ -112,7 +112,7 @@ vi.mock('../features/scheduled-prompts/components/ScheduledPromptCard', () => {
           type: 'checkbox',
           role: 'switch',
           checked: isActive,
-          disabled: isArchiveDisabled,
+          disabled: isCompletionDisabled,
           onChange: (e: any) => {
             if (e.target.checked !== isActive) {
               setEnabled({ scheduledPromptId: prompt._id, enabled: e.target.checked });
@@ -122,7 +122,7 @@ vi.mock('../features/scheduled-prompts/components/ScheduledPromptCard', () => {
           'data-testid': 'switch',
         }),
         actionsOpen &&
-          !isArchiveDisabled &&
+          !isCompletionDisabled &&
           (isDesktop
             ? React.createElement(
                 'div',
@@ -170,7 +170,7 @@ const PROMPT_ACTIVE = {
   lastRunAt: Date.now() - 86400000,
 };
 
-const PROMPT_ARCHIVE = {
+const PROMPT_COMPLETION_DISABLED = {
   ...PROMPT_ACTIVE,
   _id: 'prompt-2',
   name: 'Completion-held prompt',
@@ -213,7 +213,7 @@ describe('ScheduledPromptsTab', () => {
   });
 
   it('renders list when prompts returned', async () => {
-    mocks.list.mockReturnValue([PROMPT_ACTIVE, PROMPT_ARCHIVE, PROMPT_USER_DISABLED]);
+    mocks.list.mockReturnValue([PROMPT_ACTIVE, PROMPT_COMPLETION_DISABLED, PROMPT_USER_DISABLED]);
     render(<ScheduledPromptsTab chatroomId="room-1" />);
 
     await waitFor(() => {
@@ -241,7 +241,7 @@ describe('ScheduledPromptsTab', () => {
   });
 
   it('completion-disabled row has disabled Switch and shows Disabled by completion badge', async () => {
-    mocks.list.mockReturnValue([PROMPT_ARCHIVE]);
+    mocks.list.mockReturnValue([PROMPT_COMPLETION_DISABLED]);
     render(<ScheduledPromptsTab chatroomId="room-1" />);
 
     await waitFor(() => {

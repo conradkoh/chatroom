@@ -5,8 +5,7 @@ import { Moon, Sun } from 'lucide-react';
 import { oppositeThemeAppearance, resolveThemeAppearance } from './theme-utils';
 import { useTheme } from './ThemeProvider';
 
-const headerIconButtonClassName =
-  'bg-transparent text-chatroom-text-secondary w-8 h-8 flex items-center justify-center cursor-pointer transition-all duration-100 hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary outline-none focus:outline-none focus-visible:outline-none';
+import { headerIconButtonClassName } from '@/components/ui/headerIconButtonStyles';
 
 export function ThemeToggleButton() {
   const { theme, setTheme, isThemeReady } = useTheme();

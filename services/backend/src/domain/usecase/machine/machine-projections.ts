@@ -1,5 +1,5 @@
 /**
- * Machine projection rows — the status, liveness and capability read models.
+ * Machine projection rows — the status, liveness, capability and host power read models.
  *
  * Both the delete transaction and the e2e seeder remove them by machine id. One
  * helper keeps the table list and the read shape identical on both paths.
@@ -12,6 +12,7 @@ const MACHINE_PROJECTION_TABLES = [
   'chatroom_machineStatus',
   'chatroom_machineLiveness',
   'chatroom_machineCapabilities',
+  'chatroom_machineHostPower',
 ] as const;
 
 /** Delete the machine's projection rows, if any. Idempotent. */

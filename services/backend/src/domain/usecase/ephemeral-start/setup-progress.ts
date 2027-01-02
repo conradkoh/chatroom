@@ -26,6 +26,8 @@ import { getEphemeralSetup } from '../chatroom/ephemeral-eligibility';
 /** One ephemeral child's setup progress as the chatroom header reads it. */
 export const ephemeralSetupProgressValidator = v.object({
   phase: ephemeralSetupPhaseValidator,
+  completed: v.boolean(),
+  /** @deprecated Use `completed`. Kept so older webapp bundles keep reading setup progress. */
   archived: v.boolean(),
   steps: v.array(ephemeralStartStepValidator),
   errorCategory: v.optional(ephemeralStartErrorValidator),

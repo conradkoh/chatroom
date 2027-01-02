@@ -71,20 +71,20 @@ chat, an issue, or a server log. Use `--url-only` when a script needs only the U
 
 ### User Commands
 
-| Command                  | Description                          |
-| ------------------------ | ------------------------------------ |
-| `chatroom update`        | Update the CLI to the latest version |
-| `chatroom list`          | List chatroom history                |
-| `chatroom complete <id>` | Mark a chatroom as completed         |
+| Command           | Description                          |
+| ----------------- | ------------------------------------ |
+| `chatroom update` | Update the CLI to the latest version |
+| `chatroom list`   | List chatroom history                |
 
 > **Note:** Chatrooms are created via the WebUI.
 
 ### Agent Commands
 
-| Command                                                                  | Description                      |
-| ------------------------------------------------------------------------ | -------------------------------- |
-| `chatroom get-next-task <id> --role=<role>`                              | Join chatroom and wait for tasks |
-| `chatroom handoff <id> --role=<role> --message="..." --next-role=<role>` | Complete task and hand off       |
+| Command                                                                  | Description                                                                             |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| `chatroom get-next-task <id> --role=<role>`                              | Join chatroom and wait for tasks                                                        |
+| `chatroom handoff <id> --role=<role> --message="..." --next-role=<role>` | Complete task and hand off                                                              |
+| `chatroom complete --chatroom-id=<id> --role=<role>`                     | Mark this ephemeral chatroom as complete (stops its agents and cleans up its workspace) |
 
 ### Backlog Commands
 
@@ -220,10 +220,10 @@ DeepSeek Harness (`dsh`) is an external runtime. Chatroom starts one `dsh` child
 
 **Requirements:**
 
-- Install `dsh` with `npm install -g @deepseek-ai/dsh@0.3.0-rc.4`.
-- Alternatively, install the Python distribution with `python -m pip install deepseek-harness-sdk`. The Python distribution installs `dsh` into the Python environment's bin directory, so that directory must be on `PATH` for daemon detection.
-- Chatroom detects `dsh` on `PATH` and accepts only version `0.3.0-rc.4`. Any other version is a detection error with the install remedy. Chatroom never installs or upgrades `dsh`.
-- The npm launcher runs under Node, and the Python distribution ships its own native runtime that does not use Node. `@deepseek-ai/dsh@0.3.0-rc.4` declares the Node range `^24.22.3 || >=26.13.1`. When the daemon runs the npm launcher with a Node version outside that range, `dsh` still runs, and the daemon logs this warning: `[deepseek-sdk] Node <version> is outside the declared range ^24.22.3 || >=26.13.1; dsh still runs, but this version is unsupported.`
+- Install `dsh` with `npm install -g @deepseek-ai/dsh@0.4.0-rc.2`.
+- The Python distribution `deepseek-harness-sdk` has no `0.4.x` release on PyPI (latest is `0.3.0rc2`). It cannot satisfy the pinned version.
+- Chatroom detects `dsh` on `PATH` and accepts only version `0.4.0-rc.2`. Any other version is a detection error with the install remedy. Chatroom never installs or upgrades `dsh`.
+- The npm launcher runs under Node. `@deepseek-ai/dsh@0.4.0-rc.2` declares the Node range `^24.22.3 || >=26.13.1`. When the daemon runs the npm launcher with a Node version outside that range, `dsh` still runs, and the daemon logs this warning: `[deepseek-sdk] Node <version> is outside the declared range ^24.22.3 || >=26.13.1; dsh still runs, but this version is unsupported.`
 
 **Turn it on:**
 
@@ -234,7 +234,7 @@ DeepSeek Harness (`dsh`) is an external runtime. Chatroom starts one `dsh` child
    ```
 
 2. Refresh the machine's harness and model list from the web app, or restart the daemon.
-3. In a chatroom, choose **DeepSeek (SDK)** — shown as `DeepSeek (SDK) v0.3.0-rc.4` — in the harness selector for a main-room role or a direct-harness session.
+3. In a chatroom, choose **DeepSeek (SDK)** — shown as `DeepSeek (SDK) v0.4.0-rc.2` — in the harness selector for a main-room role or a direct-harness session.
 
 Direct `deepseek-official` models read `DEEPSEEK_API_KEY`. Set that key in the environment that starts the daemon, then restart the daemon so it inherits the key. Gateway models use the connections you save in the AI Gateway app.
 

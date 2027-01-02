@@ -1,6 +1,6 @@
 {
   "name": "@workspace/shared",
-  "version": "1.187.0",
+  "version": "1.189.1",
   "private": true,
   "type": "module",
   "exports": {
@@ -23,6 +23,7 @@
     "./domain/codesketch": "./src/domain/codesketch.ts",
     "./domain/machine-backup": "./src/domain/machine-backup.ts",
     "./domain/folder-browse": "./src/domain/folder-browse.ts",
+    "./domain/resting-branch": "./src/domain/resting-branch.ts",
     "./domain/errors": "./src/domain/errors/index.ts"
   },
   "scripts": {

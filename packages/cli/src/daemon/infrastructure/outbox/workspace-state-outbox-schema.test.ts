@@ -7,6 +7,7 @@ const DIFF_STAT = { filesChanged: 1, insertions: 2, deletions: 3 };
 
 const VALID_UNITS: WorkspaceStateUnit[] = [
   { kind: 'head', status: 'available', branch: 'main' },
+  { kind: 'head', status: 'available', branch: 'main', defaultBranch: 'trunk' },
   { kind: 'head', status: 'not_found' },
   { kind: 'head', status: 'error', errorMessage: 'detached' },
   { kind: 'worktree', isDirty: true, diffStat: DIFF_STAT },

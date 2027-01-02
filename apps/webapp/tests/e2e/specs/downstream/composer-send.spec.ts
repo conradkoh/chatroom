@@ -166,9 +166,8 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
       // The toggle is one-shot.
       await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 
-      // The navigator names the session grouping and keeps the label band.
+      // The navigator names the session grouping.
       const navigator = page.getByTestId('conversation-page-navigator');
-      const pageLabel = page.getByTestId('conversation-page-label');
       const expectNavigatorHeight = async (expected: number) => {
         const box = await navigator.boundingBox();
         expect(box).not.toBeNull();
@@ -181,7 +180,6 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
         page.getByRole('button', { name: 'Jump to latest session page' })
       ).toBeDisabled();
       await expect(page.getByRole('button', { name: 'Next session page' })).toBeDisabled();
-      await expect(pageLabel).toHaveText('Session');
       await expect(page.getByLabel('Previous user message')).toHaveCount(0);
       await expect(page.getByLabel('Next user message')).toHaveCount(0);
       const messageList = page.getByTestId('conversation-message-list');
@@ -193,7 +191,7 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
       // The header row keeps its 32px height and never overflows at the smallest width.
       for (const width of [320, 375, 640]) {
         await page.setViewportSize({ width, height: 800 });
-        if (width === 320 || width === 640) await expectNavigatorHeight(62);
+        if (width === 320 || width === 640) await expectNavigatorHeight(38);
         const header = marked.getByTestId('timeline-message-header');
         const headerRow = header.locator(':scope > div').first();
         const headerBox = await headerRow.boundingBox();
@@ -206,7 +204,7 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
       }
 
       await page.setViewportSize({ width: 1280, height: 800 });
-      await expectNavigatorHeight(82);
+      await expectNavigatorHeight(54);
 
       // A second fresh room proves the unmarked case. The first room has a pending
       // task, so a second send there would queue and never reach the timeline.

@@ -1,7 +1,7 @@
 'use client';
 
 import { Loader2 } from 'lucide-react';
-import { useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import {
   DEFAULT_NOTIFICATION_SOUND_SETTINGS,
@@ -10,7 +10,10 @@ import {
   getNotificationSoundSettings,
   setNotificationSoundSettings,
 } from '../utils/notificationSoundSettings';
-import { playNotificationSound } from '../utils/playNotificationSound';
+import {
+  playNotificationSound,
+  type NotificationSoundPreview,
+} from '../utils/playNotificationSound';
 
 import {
   Dialog,
@@ -27,6 +30,7 @@ export interface NotificationSoundSettingsDialogProps {
 }
 
 const DIALOG_BODY_MIN_HEIGHT_CLASS = 'min-h-[260px]';
+const VOLUME_PREVIEW_DEBOUNCE_MS = 200;
 
 export function NotificationSoundSettingsDialog({
   open,
@@ -37,36 +41,84 @@ export function NotificationSoundSettingsDialog({
   );
   const [volume, setVolume] = useState(DEFAULT_NOTIFICATION_SOUND_SETTINGS.volume);
   const [isHydrated, setIsHydrated] = useState(false);
+  const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isDraggingVolumeRef = useRef(false);
+  const latestPreviewRef = useRef<NotificationSoundPreview>({
+    profile: DEFAULT_NOTIFICATION_SOUND_SETTINGS.profile,
+    volume: DEFAULT_NOTIFICATION_SOUND_SETTINGS.volume,
+  });
+
+  const cancelPendingPreview = useCallback(() => {
+    if (previewTimerRef.current !== null) {
+      clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => cancelPendingPreview();
+  }, [cancelPendingPreview]);
+
+  const scheduleVolumePreview = useCallback(() => {
+    if (isDraggingVolumeRef.current) return;
+    cancelPendingPreview();
+    previewTimerRef.current = setTimeout(() => {
+      previewTimerRef.current = null;
+      playNotificationSound({ force: true, preview: latestPreviewRef.current });
+    }, VOLUME_PREVIEW_DEBOUNCE_MS);
+  }, [cancelPendingPreview]);
 
   useLayoutEffect(() => {
     if (!open) {
       setIsHydrated(false);
+      isDraggingVolumeRef.current = false;
+      cancelPendingPreview();
       return;
     }
     const s = getNotificationSoundSettings();
     setProfile(s.profile);
     setVolume(s.volume);
+    latestPreviewRef.current = { profile: s.profile, volume: s.volume };
     setIsHydrated(true);
-  }, [open]);
+  }, [open, cancelPendingPreview]);
 
   const handleProfileChange = (next: NotificationSoundProfile) => {
+    cancelPendingPreview();
+    isDraggingVolumeRef.current = false;
     setProfile(next);
     setNotificationSoundSettings({ profile: next, volume });
+    latestPreviewRef.current = { profile: next, volume };
     playNotificationSound({ force: true, preview: { profile: next, volume } });
   };
 
   const handleVolumeChange = (pct: number) => {
-    const nextVolume = pct / 100;
+    if (!Number.isFinite(pct)) return;
+    const nextVolume = Math.min(1, Math.max(0, pct / 100));
     setVolume(nextVolume);
     setNotificationSoundSettings({ profile, volume: nextVolume });
-    playNotificationSound({ force: true, preview: { profile, volume: nextVolume } });
+    latestPreviewRef.current = { profile, volume: nextVolume };
+    scheduleVolumePreview();
+  };
+
+  const handleVolumePointerDown = () => {
+    isDraggingVolumeRef.current = true;
+    cancelPendingPreview();
+  };
+
+  const handleVolumeRelease = () => {
+    if (!isDraggingVolumeRef.current) return;
+    isDraggingVolumeRef.current = false;
+    scheduleVolumePreview();
   };
 
   const handleReset = () => {
+    cancelPendingPreview();
+    isDraggingVolumeRef.current = false;
     const defaults = DEFAULT_NOTIFICATION_SOUND_SETTINGS;
     setProfile(defaults.profile);
     setVolume(defaults.volume);
     setNotificationSoundSettings({ profile: defaults.profile, volume: defaults.volume });
+    latestPreviewRef.current = { profile: defaults.profile, volume: defaults.volume };
     playNotificationSound({
       force: true,
       preview: { profile: defaults.profile, volume: defaults.volume },
@@ -146,6 +198,10 @@ export function NotificationSoundSettingsDialog({
                 step={5}
                 value={Math.round(volume * 100)}
                 onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                onPointerDown={handleVolumePointerDown}
+                onPointerUp={handleVolumeRelease}
+                onPointerCancel={handleVolumeRelease}
+                onBlur={handleVolumeRelease}
                 className="w-full accent-chatroom-status-info"
                 data-testid="notification-sound-volume-slider"
               />

@@ -16,7 +16,7 @@ export function getChatroomDisplayName(
 
 /**
  * Completed when either the listing or the live status says so. Every chatroom list, the sidebar
- * and the archive check use this rule.
+ * and the completion check use this rule.
  */
 export function isChatroomCompleted(
   chatroom: Pick<ChatroomWithStatus, 'status'>,
@@ -27,7 +27,7 @@ export function isChatroomCompleted(
 
 /**
  * Active when the chatroom's own projected state is `active` or `attention`, or when it owns a
- * non-archived ephemeral child in one of those states (`activeEphemeralParentIds`). The sidebar,
+ * non-completed ephemeral child in one of those states (`activeEphemeralParentIds`). The sidebar,
  * the `/app` listing and the Cmd+K switcher use this one rule.
  */
 export function isChatroomActiveForListing(

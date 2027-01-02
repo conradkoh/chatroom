@@ -17,7 +17,7 @@ import {
   delayNextRetrySetup,
   enableNextRetryCleanupFailure,
   enableNextRetrySetupDelay,
-  expectArchivedHidden,
+  expectCompletedHidden,
   expectListingRowsAttached,
   expectNoHorizontalScroll,
   expectOptionHeight,
@@ -312,7 +312,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
   test.use({ viewport: { width: 1440, height: 1000 } });
   test.describe.configure({ timeout: 120_000 });
 
-  test('shows live status, controls, menus and archived history', async ({
+  test('shows live status, controls, menus and completed history', async ({
     authenticatedPage: page,
   }) => {
     const room = await createChatroom(page);
@@ -423,17 +423,17 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
       page.getByText('The chatroom leaves the list. Its history stays readable at its direct link.')
     ).toBeVisible();
     await page.getByRole('button', { name: 'Cancel' }).click();
-    await expect(ready).not.toHaveAttribute('data-archived', 'true');
+    await expect(ready).not.toHaveAttribute('data-completed', 'true');
     await ready.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Mark as Complete' }).click();
     await page.getByRole('button', { name: 'Mark as Complete', exact: true }).click();
     await expect(page.getByText('Mark this ephemeral chatroom as complete?')).toHaveCount(0);
     const parentRow = group.locator('xpath=preceding-sibling::*[@role="button"][1]');
     await expect(parentRow).toBeFocused();
-    await expectArchivedHidden(group, readyId, 5);
+    await expectCompletedHidden(group, readyId, 5);
     await expect(group.locator('[data-phase="ready"]')).toHaveCount(0);
 
-    // The archived history stays readable at its direct route.
+    // The completed history stays readable at its direct route.
     await page.goto(`/app/chatroom?id=${readyId}`);
     await dismissSetupChecklistIfShown(page);
     await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyId}`));
@@ -441,7 +441,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
       timeout: 15_000,
     });
 
-    // The archived child does not enter the /app Complete tab.
+    // The completed child does not enter the /app Complete tab.
     await page.goto('/app');
     await page.getByRole('button', { name: 'Complete', exact: true }).click();
     await expect(page.getByText(CHILD_NAMES.ready, { exact: true })).toHaveCount(0);
@@ -460,7 +460,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await expectNoHorizontalScroll(page);
   });
 
-  test('offers one recovery item for an archived failed cleanup', async ({
+  test('offers one recovery item for a completed failed cleanup', async ({
     authenticatedPage: page,
   }) => {
     const room = await createChatroom(page);
@@ -470,8 +470,8 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
       children: [
         {
           phase: 'ready',
-          name: 'Archived child',
-          archived: true,
+          name: 'Completed child',
+          completed: true,
           cleanupState: 'failed',
           deleteError: 'host-offline',
         },
@@ -481,12 +481,12 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     const group = page.getByRole('group', { name: 'Ephemeral chatrooms' });
     await expect(group.getByTestId('ephemeral-child-row')).toHaveCount(0);
     const recovery = group.getByRole('group', { name: 'Failed workspace cleanup' });
-    await expect(recovery.getByTestId('ephemeral-cleanup-name')).toHaveText('Archived child');
+    await expect(recovery.getByTestId('ephemeral-cleanup-name')).toHaveText('Completed child');
     await expect(recovery.getByTestId('ephemeral-cleanup-reason')).toHaveText(
       'The copied workspace was not removed. The host is offline.'
     );
     const retry = recovery.getByRole('button', {
-      name: 'Retry workspace cleanup for Archived child',
+      name: 'Retry workspace cleanup for Completed child',
     });
     await retry.focus();
     await page.keyboard.press('Enter');
@@ -564,7 +564,7 @@ test.describe('ephemeral chatroom nested rows', { tag: [TAG_DOWNSTREAM] }, () =>
     await expectNoHorizontalScroll(page);
   });
 
-  test('hides archived children from the Cmd K switcher and its search', async ({
+  test('hides completed children from the Cmd K switcher and its search', async ({
     authenticatedPage: page,
   }) => {
     const room = await createChatroom(page);
@@ -698,35 +698,38 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
   }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     const room = await createChatroom(page);
-    await seedBranchChildren(room);
+    const ids = await seedBranchChildren(room);
     await openChatroom(page, room.chatroomId);
     const group = page.getByRole('group', { name: 'Ephemeral chatrooms' });
     await expect(group).toBeVisible({ timeout: 15_000 });
     await expect(group.getByTestId('ephemeral-child-row')).toHaveCount(5);
 
-    const known = branchRow(group, BRANCH_NAMES.known);
+    const known = branchRow(group, ids.known);
     await expect(known).toHaveAttribute('data-density', 'nested');
+    // The parent row has no name and no team name, so its display name is Chatroom.
+    await expect(known).toContainText('Chatroom · feat/invoices');
+    await expect(known).not.toContainText(BRANCH_NAMES.known);
     await expect(known.getByTestId('ephemeral-child-branch')).toHaveText('feat/invoices');
     await expectReadyControls(known);
 
-    const detached = branchRow(group, BRANCH_NAMES.detached);
+    const detached = branchRow(group, ids.detached);
     await expect(detached.getByTestId('ephemeral-child-branch')).toHaveText('detached HEAD');
 
-    const long = branchRow(group, BRANCH_NAMES.long);
+    const long = branchRow(group, ids.long);
     const longLabel = long.getByTestId('ephemeral-child-branch');
     await expect(longLabel).toHaveText(LONG_BRANCH);
     expect(await longLabel.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
     await expectRowActionsInside(long);
 
-    for (const name of [BRANCH_NAMES.none, BRANCH_NAMES.starting]) {
-      const row = branchRow(group, name);
+    for (const key of ['none', 'starting'] as const) {
+      const row = branchRow(group, ids[key]);
       await expect(row.getByTestId('ephemeral-child-branch')).toHaveCount(0);
       await expect(row).not.toContainText('unknown');
       await expect(row).not.toContainText('no branch');
     }
-    await expect(
-      branchRow(group, BRANCH_NAMES.starting).getByTestId('ephemeral-child-state')
-    ).toHaveText('Starting');
+    await expect(branchRow(group, ids.starting).getByTestId('ephemeral-child-state')).toHaveText(
+      'Starting'
+    );
     await expectNoHorizontalScroll(page);
   });
 
@@ -788,7 +791,7 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
     authenticatedPage: page,
   }) => {
     const room = await createChatroom(page);
-    await seedBranchChildren(room);
+    const ids = await seedBranchChildren(room);
 
     for (const width of [320, 768]) {
       await page.setViewportSize({ width, height: 568 });
@@ -801,14 +804,17 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
         await expect(group).toBeVisible({ timeout: 15_000 });
         await expect(group).toHaveAttribute('data-surface', view === 'grid' ? 'card' : 'table');
 
-        const known = branchRow(group, BRANCH_NAMES.known);
+        const known = branchRow(group, ids.known);
         await expect(known).toHaveAttribute('data-density', 'listing');
+        // The parent row has no name and no team name, so its display name is Chatroom.
+        await expect(known).toContainText('Chatroom · feat/invoices');
+        await expect(known).not.toContainText(BRANCH_NAMES.known);
         await expect(known.getByTestId('ephemeral-child-branch')).toHaveText('feat/invoices');
         await expect(
-          branchRow(group, BRANCH_NAMES.detached).getByTestId('ephemeral-child-branch')
+          branchRow(group, ids.detached).getByTestId('ephemeral-child-branch')
         ).toHaveText('detached HEAD');
 
-        const long = branchRow(group, BRANCH_NAMES.long);
+        const long = branchRow(group, ids.long);
         const longLabel = long.getByTestId('ephemeral-child-branch');
         await expect(longLabel).toHaveText(LONG_BRANCH);
         // Only the 768px table view has a label box wide enough for the whole branch text.
@@ -816,12 +822,16 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
         expect(await longLabel.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(truncates);
         await expectRowActionsInside(long);
 
-        for (const name of [BRANCH_NAMES.none, BRANCH_NAMES.starting]) {
-          await expect(branchRow(group, name).getByTestId('ephemeral-child-branch')).toHaveCount(0);
+        for (const key of ['none', 'starting'] as const) {
+          await expect(
+            branchRow(group, ids[key]).getByTestId('ephemeral-child-branch')
+          ).toHaveCount(0);
         }
         // Measure the row body: the wrapper adds a 1px group divider to non-last rows.
-        for (const name of [BRANCH_NAMES.known, BRANCH_NAMES.none, BRANCH_NAMES.long]) {
-          const box = await branchRow(group, name).locator(':scope > :first-child').boundingBox();
+        for (const key of ['known', 'none', 'long'] as const) {
+          const box = await branchRow(group, ids[key])
+            .locator(':scope > :first-child')
+            .boundingBox();
           expect(box).not.toBeNull();
           expect(Math.round(box!.height)).toBe(44);
         }
@@ -834,31 +844,37 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
     authenticatedPage: page,
   }) => {
     const room = await createChatroom(page);
-    await seedBranchChildren(room);
+    const ids = await seedBranchChildren(room);
 
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 568 });
-      const { sheet } = await openSheet(page, room.chatroomId);
+      const { sheet, parentName } = await openSheet(page, room.chatroomId);
+      expect(parentName).not.toBe('');
 
-      const known = branchRow(sheet, BRANCH_NAMES.known);
+      const known = branchRow(sheet, ids.known);
       await expect(known).toHaveAttribute('data-density', 'panel');
+      // The sheet composes the child name with the open parent display name and the branch part.
+      await expect(known).toContainText(`${parentName} · feat/invoices`);
+      await expect(known).not.toContainText(BRANCH_NAMES.known);
       await expect(known.getByTestId('ephemeral-child-branch')).toHaveText('feat/invoices');
-      await expect(
-        branchRow(sheet, BRANCH_NAMES.detached).getByTestId('ephemeral-child-branch')
-      ).toHaveText('detached HEAD');
+      await expect(branchRow(sheet, ids.detached).getByTestId('ephemeral-child-branch')).toHaveText(
+        'detached HEAD'
+      );
 
-      const long = branchRow(sheet, BRANCH_NAMES.long);
+      const long = branchRow(sheet, ids.long);
       const longLabel = long.getByTestId('ephemeral-child-branch');
       await expect(longLabel).toHaveText(LONG_BRANCH);
       expect(await longLabel.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
       await expectRowActionsInside(long);
 
-      for (const name of [BRANCH_NAMES.none, BRANCH_NAMES.starting]) {
-        await expect(branchRow(sheet, name).getByTestId('ephemeral-child-branch')).toHaveCount(0);
+      for (const key of ['none', 'starting'] as const) {
+        await expect(branchRow(sheet, ids[key]).getByTestId('ephemeral-child-branch')).toHaveCount(
+          0
+        );
       }
       // The 44px targets plus py-2 padding and the 1px bottom border.
-      for (const name of [BRANCH_NAMES.known, BRANCH_NAMES.none, BRANCH_NAMES.long]) {
-        const box = await branchRow(sheet, name).boundingBox();
+      for (const key of ['known', 'none', 'long'] as const) {
+        const box = await branchRow(sheet, ids[key]).boundingBox();
         expect(box).not.toBeNull();
         expect(Math.round(box!.height)).toBe(61);
       }
@@ -1207,7 +1223,7 @@ const MOBILE_VIEWPORTS = [
 ] as const;
 
 /**
- * Each mobile viewport checks the entry, the sheet body and the archive path.
+ * Each mobile viewport checks the entry, the sheet body and the completion path.
  * The row selectors stay scoped through the sheet; see `openSheet`.
  */
 test.describe('ephemeral chatroom mobile listing', { tag: [TAG_DOWNSTREAM] }, () => {
@@ -1215,7 +1231,7 @@ test.describe('ephemeral chatroom mobile listing', { tag: [TAG_DOWNSTREAM] }, ()
 
   for (const viewport of MOBILE_VIEWPORTS) {
     test(
-      `reaches a ready child and keeps its archived history at ${viewport.name}`,
+      `reaches a ready child and keeps its completed history at ${viewport.name}`,
       { tag: [TAG_MAIN] },
       async ({ authenticatedPage: page }) => {
         await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -1276,11 +1292,11 @@ test.describe('ephemeral chatroom mobile listing', { tag: [TAG_DOWNSTREAM] }, ()
         await expect(page.getByRole('menu')).toBeHidden();
 
         const reopened = await openSheet(page, room.chatroomId);
-        const archiveTarget = reopened.sheet.locator(
+        const completeTarget = reopened.sheet.locator(
           '[data-testid="ephemeral-child-row"][data-phase="ready"]'
         );
-        await expectReadyControls(archiveTarget);
-        await archiveTarget.getByRole('button', { name: 'Chatroom actions' }).click();
+        await expectReadyControls(completeTarget);
+        await completeTarget.getByRole('button', { name: 'Chatroom actions' }).click();
         await expect(page.getByRole('menuitem', { name: 'Mark as Unread' })).toBeVisible();
         await page.getByRole('menuitem', { name: 'Mark as Complete' }).click();
         await expect(page.getByText('Mark this ephemeral chatroom as complete?')).toBeVisible();
@@ -1288,7 +1304,7 @@ test.describe('ephemeral chatroom mobile listing', { tag: [TAG_DOWNSTREAM] }, ()
         await page.getByRole('button', { name: 'Mark as Complete', exact: true }).click();
         await expect(page.getByText('Mark this ephemeral chatroom as complete?')).toHaveCount(0);
         await expect(reopened.sheet.getByRole('button', { name: 'Close' })).toBeFocused();
-        await expectArchivedHidden(reopened.sheet, readyChatroomId!, 5);
+        await expectCompletedHidden(reopened.sheet, readyChatroomId!, 5);
         await expect(
           reopened.sheet.locator('[data-testid="ephemeral-child-row"][data-phase="ready"]')
         ).toHaveCount(0);
@@ -1296,7 +1312,7 @@ test.describe('ephemeral chatroom mobile listing', { tag: [TAG_DOWNSTREAM] }, ()
           reopened.sheet.getByRole('button', { name: 'Delete ephemeral chatroom' })
         ).toHaveCount(0);
 
-        // The archived history stays readable at its direct route.
+        // The completed history stays readable at its direct route.
         await page.goto(`/app/chatroom?id=${readyChatroomId}`);
         await dismissSetupChecklistIfShown(page);
         await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${readyChatroomId}`));
@@ -1675,7 +1691,7 @@ test.describe(
       await expectNoHorizontalScroll(page);
     });
 
-    test('hides archived children from /app card and table groups after archive', async ({
+    test('hides completed children from /app card and table groups after completion', async ({
       authenticatedPage: page,
     }) => {
       const room = await createChatroom(page);

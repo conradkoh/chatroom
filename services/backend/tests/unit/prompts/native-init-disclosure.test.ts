@@ -80,9 +80,13 @@ const CONVEX_URL = 'http://127.0.0.1:3210';
  * Measured again on 2026-12-31 after the UI design routing rule broadened to
  * cover reworked existing UI: this prompt renders at 27,168 characters. The
  * fixed margin still leaves 163 characters spare.
+ *
+ * Measured again on 2027-01-01 after the chatroom id line joined the role
+ * guidance section: this prompt renders at 27,205 characters. The 27,331
+ * maximum holds with 126 characters spare.
  */
-const NATIVE_DUO_PLANNER_INIT_MEASURED_LENGTH = 27168;
-const NATIVE_DUO_PLANNER_INIT_MARGIN = 163;
+const NATIVE_DUO_PLANNER_INIT_MEASURED_LENGTH = 27205;
+const NATIVE_DUO_PLANNER_INIT_MARGIN = 126;
 const NATIVE_DUO_PLANNER_INIT_MAX_LENGTH =
   NATIVE_DUO_PLANNER_INIT_MEASURED_LENGTH + NATIVE_DUO_PLANNER_INIT_MARGIN;
 

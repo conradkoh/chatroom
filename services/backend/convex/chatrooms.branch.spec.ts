@@ -103,6 +103,8 @@ async function seedHeadRow(input: {
   workingDir: string;
   status?: 'available' | 'not_found' | 'error';
   branch?: string;
+  rememberedBranch?: string;
+  defaultBranch?: string;
 }): Promise<void> {
   await t.run((ctx) =>
     ctx.db.insert('chatroom_workspaceGitHead', {
@@ -110,6 +112,8 @@ async function seedHeadRow(input: {
       workingDir: input.workingDir,
       status: input.status ?? 'available',
       ...(input.branch === undefined ? {} : { branch: input.branch }),
+      ...(input.rememberedBranch === undefined ? {} : { rememberedBranch: input.rememberedBranch }),
+      ...(input.defaultBranch === undefined ? {} : { defaultBranch: input.defaultBranch }),
       updatedAt: T0,
     })
   );
@@ -263,7 +267,54 @@ describe('main chatroom branch projection', () => {
     expect((await listedRoom(session, roomId)).branch).toBe('HEAD');
   });
 
-  test('listByUserWithStatus rows do not carry the branch', async () => {
+  test('listByUser returns branch, rememberedBranch and defaultBranch after a switch to a resting branch', async () => {
+    const session = await owner('main-branch-remembered');
+    const roomId = await seedRoom(session.userId, 'Main remembered');
+    await seedWorkspace(roomId, 'machine-main-remembered', '/main/remembered/repo');
+    await seedHeadRow({
+      machineId: 'machine-main-remembered',
+      workingDir: '/main/remembered/repo',
+      branch: 'feat/invoices',
+    });
+
+    const result = await t.mutation(api.workspaces.patchWorkspaceGitState, {
+      sessionId: session.sessionId,
+      machineId: 'machine-main-remembered',
+      workingDir: '/main/remembered/repo',
+      unit: {
+        kind: 'head',
+        status: 'available',
+        branch: 'main',
+        defaultBranch: 'main',
+      },
+    });
+    expect(result).toEqual({ applied: true });
+
+    const room = await listedRoom(session, roomId);
+    expect(room).toMatchObject({
+      branch: 'main',
+      rememberedBranch: 'feat/invoices',
+      defaultBranch: 'main',
+    });
+  });
+
+  test('rememberedBranch and defaultBranch are absent when unknown', async () => {
+    const session = await owner('main-branch-memory-absent');
+    const roomId = await seedRoom(session.userId, 'Main memory absent');
+    await seedWorkspace(roomId, 'machine-memory-absent', '/main/memory-absent/repo');
+    await seedHeadRow({
+      machineId: 'machine-memory-absent',
+      workingDir: '/main/memory-absent/repo',
+      branch: 'feat/invoices',
+    });
+
+    const room = await listedRoom(session, roomId);
+    expect(room.branch).toBe('feat/invoices');
+    expect(room).not.toHaveProperty('rememberedBranch');
+    expect(room).not.toHaveProperty('defaultBranch');
+  });
+
+  test('listByUserWithStatus rows do not carry the branch fields', async () => {
     const session = await owner('main-branch-with-status');
     const roomId = await seedRoom(session.userId, 'Main with status');
     await seedWorkspace(roomId, 'machine-with-status', '/main/with-status/repo');
@@ -271,6 +322,8 @@ describe('main chatroom branch projection', () => {
       machineId: 'machine-with-status',
       workingDir: '/main/with-status/repo',
       branch: 'feat/invoices',
+      rememberedBranch: 'feat/old',
+      defaultBranch: 'main',
     });
 
     const listed = await t.query(api.chatrooms.listByUserWithStatus, {
@@ -279,5 +332,7 @@ describe('main chatroom branch projection', () => {
     const room = listed.find((entry) => entry._id === roomId);
     expect(room).toBeDefined();
     expect(room).not.toHaveProperty('branch');
+    expect(room).not.toHaveProperty('rememberedBranch');
+    expect(room).not.toHaveProperty('defaultBranch');
   });
 });

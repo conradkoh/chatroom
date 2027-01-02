@@ -33,14 +33,19 @@ export async function fetchTaskSourceAttachments(
     backlogChatroomId?: Id<'chatroom_rooms'> | null | undefined;
   }
 ): Promise<TaskSourceAttachments> {
-  const [attachedBacklogItems, attachedSnippets, attachedTasks, attachedMessages, attachedCodesketches] =
-    await Promise.all([
-      fetchAttachedBacklogItems(ctx, task, options?.backlogChatroomId),
-      fetchAttachedSnippets(ctx, task),
-      fetchAttachedTasks(ctx, task),
-      fetchAttachedMessages(ctx, task, options?.includeMessageSessions),
-      fetchAttachedCodeSketches(ctx, task),
-    ]);
+  const [
+    attachedBacklogItems,
+    attachedSnippets,
+    attachedTasks,
+    attachedMessages,
+    attachedCodesketches,
+  ] = await Promise.all([
+    fetchAttachedBacklogItems(ctx, task, options?.backlogChatroomId),
+    fetchAttachedSnippets(ctx, task),
+    fetchAttachedTasks(ctx, task),
+    fetchAttachedMessages(ctx, task, options?.includeMessageSessions),
+    fetchAttachedCodeSketches(ctx, task),
+  ]);
 
   const result: TaskSourceAttachments = {};
   if (attachedBacklogItems.length > 0) result.attachedBacklogItems = attachedBacklogItems;

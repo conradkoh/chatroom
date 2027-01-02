@@ -91,6 +91,8 @@ type ChatroomFixture = {
   hasUnreadHandoff: boolean;
   sensitive: boolean;
   branch?: string;
+  rememberedBranch?: string;
+  defaultBranch?: string;
 };
 
 function chatroom(
@@ -137,13 +139,15 @@ function child(
   parentChatroomId: string,
   overrides: Record<string, unknown> = {}
 ) {
+  const completed = overrides.completed === true;
   return {
     chatroomId,
     parentChatroomId,
     type: 'ephemeral',
     name: `${chatroomId} copy`,
     phase: 'ready',
-    archived: false,
+    completed,
+    archived: completed,
     hasUnread: false,
     sensitive: false,
     effectiveSensitive: false,
@@ -370,13 +374,13 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
     expect(childOption.querySelector('.text-xs')?.textContent).toBe('chr-alpha-2 copy');
   });
 
-  it('hides an archived child row in browse mode', () => {
+  it('hides a completed child row in browse mode', () => {
     mocks.listing.childrenByParentId = new Map([
       [
         'chr-parent',
         [
-          child('chr-alpha-archived', 'chr-parent', {
-            archived: true,
+          child('chr-alpha-completed', 'chr-parent', {
+            completed: true,
             cleanupState: 'failed',
           }),
         ],
@@ -386,17 +390,17 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
     cmdK();
 
     expect(optionValues()).toEqual(['chr-parent', 'chr-beta']);
-    expect(screen.queryByText('chr-alpha-archived copy')).toBeNull();
+    expect(screen.queryByText('chr-alpha-completed copy')).toBeNull();
   });
 
-  it('returns no parent row when a search matches only an archived child', () => {
+  it('returns no parent row when a search matches only a completed child', () => {
     mocks.listing.childrenByParentId = new Map([
       [
         'chr-parent',
         [
-          child('chr-alpha-archived', 'chr-parent', {
-            name: 'archived-only',
-            archived: true,
+          child('chr-alpha-completed', 'chr-parent', {
+            name: 'completed-only',
+            completed: true,
           }),
         ],
       ],
@@ -404,7 +408,7 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
     ({ unmount } = renderSwitcher());
     cmdK();
 
-    fireEvent.change(commandInput(), { target: { value: 'archived-only' } });
+    fireEvent.change(commandInput(), { target: { value: 'completed-only' } });
 
     expect(screen.queryAllByRole('option')).toEqual([]);
   });
@@ -524,7 +528,7 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
     }
   );
 
-  it('hides deleting, delete-failed and archived child rows', () => {
+  it('hides deleting, delete-failed and completed child rows', () => {
     mocks.listing.childrenByParentId = new Map([
       [
         'chr-parent',
@@ -535,9 +539,9 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
             name: 'Delete failed child',
             phase: 'delete-failed',
           }),
-          child('chr-archived', 'chr-parent', {
-            name: 'Archived child',
-            archived: true,
+          child('chr-completed', 'chr-parent', {
+            name: 'Completed child',
+            completed: true,
             cleanupState: 'failed',
           }),
         ],
@@ -549,7 +553,7 @@ describe('ChatroomSwitcher ephemeral child rows', () => {
     expect(optionValues()).toEqual(['chr-parent', 'chr-preparing', 'chr-beta']);
     expect(screen.queryByText('Deleting child')).toBeNull();
     expect(screen.queryByText('Delete failed child')).toBeNull();
-    expect(screen.queryByText('Archived child')).toBeNull();
+    expect(screen.queryByText('Completed child')).toBeNull();
   });
 });
 
@@ -603,7 +607,7 @@ describe('ChatroomSwitcher branch labels', () => {
         <span
           class="min-w-0 truncate text-xs font-bold uppercase leading-4 tracking-wide text-chatroom-text-primary"
         >
-          chr-alpha-2 copy
+          Alpha · feat/invoices
         </span>
         <span
           aria-hidden="true"
@@ -675,7 +679,7 @@ describe('ChatroomSwitcher branch labels', () => {
     );
     expect(branchLine).toHaveAttribute('aria-hidden', 'true');
     const identity = branchLine.parentElement!;
-    expect(identity.firstElementChild).toHaveTextContent('chr-alpha-2 copy');
+    expect(identity.firstElementChild).toHaveTextContent('Alpha · feat/invoices');
     expect(identity.lastElementChild).toBe(branchLine);
     const icon = option.querySelector('svg.lucide-git-branch');
     expect(icon).not.toBeNull();
@@ -753,12 +757,12 @@ describe('ChatroomSwitcher branch labels', () => {
     [
       'a preparing row with a branch',
       { phase: 'preparing', branch: 'feat/invoices' },
-      'chr-alpha-2 copy Preparing',
+      'Alpha · feat/invoices Preparing',
     ],
     [
       'a starting row with a branch',
       { phase: 'starting', branch: 'feat/invoices' },
-      'chr-alpha-2 copy Starting',
+      'Alpha · feat/invoices Starting',
     ],
   ] as [string, Record<string, unknown>, string][])(
     'renders no branch element and a 32 px row for %s',
@@ -792,14 +796,39 @@ describe('ChatroomSwitcher branch labels', () => {
     expect(option.style.height).toBe('46px');
   });
 
-  it('keeps the option accessible name free of the branch', () => {
+  it('keeps the option accessible name as the displayed name plus the phase word', () => {
     renderChildren([
       child('chr-alpha-2', 'chr-parent', { branch: 'feat/invoices' }),
       child('chr-failed', 'chr-parent', { phase: 'failed', branch: 'fix/login' }),
     ]);
 
-    expect(screen.getByRole('option', { name: 'chr-alpha-2 copy' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'chr-failed copy Failed' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Alpha · feat/invoices' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Alpha · fix/login Failed' })).toBeInTheDocument();
+  });
+
+  it('shows the composed child name, keeps 46 px, and finds it by the remembered branch', () => {
+    renderChildRow({ name: 'fix-login', branch: 'main', rememberedBranch: 'fix-login' });
+    const option = optionFor('chr-alpha-2');
+    expect(option).toHaveTextContent('Alpha · fix-login');
+    expect(within(option).getByTestId('chatroom-switcher-child-branch')).toHaveTextContent('main');
+    expect(option.style.height).toBe('46px');
+
+    fireEvent.change(commandInput(), { target: { value: 'fix-login' } });
+    expect(optionValues()).toEqual(['chr-alpha-2']);
+  });
+
+  it('matches a masked composed child only on the mask', () => {
+    renderChildRow({
+      name: 'fix-login',
+      branch: 'main',
+      rememberedBranch: 'fix-login',
+      effectiveSensitive: true,
+    });
+
+    fireEvent.change(commandInput(), { target: { value: 'fix-login' } });
+    expect(optionValues()).toEqual([]);
+    fireEvent.change(commandInput(), { target: { value: MASKED_BRANCH } });
+    expect(optionValues()).toEqual(['chr-alpha-2']);
   });
 
   it('matches a child by its displayed branch, omits the non-matching parent row and opens the child', () => {
@@ -857,7 +886,6 @@ describe('ChatroomSwitcher branch labels', () => {
   it.each([
     ['a missing branch', {}],
     ['a blank branch', { branch: '   ' }],
-    ['a preparing child', { phase: 'preparing', branch: 'feat/invoices' }],
   ] as [string, Record<string, unknown>][])(
     'adds no branch search match for %s',
     (_label, overrides) => {
@@ -868,6 +896,14 @@ describe('ChatroomSwitcher branch labels', () => {
       expect(optionValues()).toEqual([]);
     }
   );
+
+  it('matches a preparing child by the branch part in its displayed name', () => {
+    renderChildRow({ phase: 'preparing', branch: 'feat/invoices' });
+
+    fireEvent.change(commandInput(), { target: { value: 'invoices' } });
+
+    expect(optionValues()).toEqual(['chr-alpha-2']);
+  });
 });
 
 describe('ChatroomSwitcher main item branch labels', () => {
@@ -986,6 +1022,45 @@ describe('ChatroomSwitcher main item branch labels', () => {
 
     expect(screen.getByRole('option', { name: 'Alpha' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /invoices/i })).toBeNull();
+  });
+
+  it('shows the resting label with its previous clause and finds the room by the remembered branch', () => {
+    renderItems([
+      chatroom('chr-alpha', 'Alpha', {
+        branch: 'main',
+        rememberedBranch: 'feat/invoices',
+        defaultBranch: 'main',
+      }),
+    ]);
+    const option = screen.getByRole('option', { name: 'Alpha' });
+    const label = within(option).getByTestId('chatroom-switcher-item-branch');
+    expect(label).toHaveTextContent('main (previously: feat/invoices)');
+    expect(option.style.height).toBe('46px');
+
+    fireEvent.change(commandInput(), { target: { value: 'invoices' } });
+    expect(optionValues()).toEqual(['chr-alpha']);
+  });
+
+  it('matches only the mask for a masked resting label', () => {
+    renderItems([
+      chatroom('chr-secret', 'Secret room', {
+        branch: 'main',
+        rememberedBranch: 'feat/invoices',
+        defaultBranch: 'main',
+        sensitive: true,
+      }),
+    ]);
+    const option = screen.getByRole('option', { name: 'Secret room' });
+    expect(within(option).getByTestId('chatroom-switcher-item-branch')).toHaveTextContent(
+      MASKED_BRANCH
+    );
+    expect(option.innerHTML).not.toContain('feat/invoices');
+
+    fireEvent.change(commandInput(), { target: { value: 'invoices' } });
+    expect(optionValues()).toEqual([]);
+
+    fireEvent.change(commandInput(), { target: { value: MASKED_BRANCH } });
+    expect(optionValues()).toEqual(['chr-secret']);
   });
 
   it('finds a non-sensitive room by branch and excludes a sensitive room while privacy mode is on', () => {

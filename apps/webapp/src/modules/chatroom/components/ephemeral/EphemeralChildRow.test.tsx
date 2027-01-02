@@ -16,7 +16,7 @@ const {
   mockMarkAsUnread,
   mockSetSensitive,
   mockRetryCleanup,
-  mockArchive,
+  mockComplete,
   mockRename,
 } = vi.hoisted(() => ({
   // The real session mutations return promises, so the doubles must too.
@@ -26,7 +26,7 @@ const {
   mockMarkAsUnread: vi.fn(async () => undefined),
   mockSetSensitive: vi.fn(async () => ({ sensitive: true })),
   mockRetryCleanup: vi.fn(async () => undefined),
-  mockArchive: vi.fn(async () => ({ success: true, disabledPromptCount: 0 })),
+  mockComplete: vi.fn(async () => ({ success: true, disabledPromptCount: 0 })),
   mockRename: vi.fn(async () => ({ success: true, name: 'Beta copy' })),
 }));
 
@@ -39,9 +39,9 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       markAsUnread: { name: 'markAsUnread' },
       setSensitive: { name: 'setSensitive' },
       rename: { name: 'rename' },
-      archive: { name: 'archive' },
+      complete: { name: 'complete' },
       getLifecycleImpacts: { name: 'getLifecycleImpacts' },
-      retryEphemeralArchiveCleanup: { name: 'retryEphemeralArchiveCleanup' },
+      retryEphemeralCompletionCleanup: { name: 'retryEphemeralCompletionCleanup' },
     },
     commands: { stopAllCommandRunsForChatroom: { name: 'stopAllCommandRunsForChatroom' } },
     agents: {
@@ -60,8 +60,8 @@ const SESSION_MUTATIONS = {
   markAsUnread: mockMarkAsUnread,
   setSensitive: mockSetSensitive,
   rename: mockRename,
-  retryEphemeralArchiveCleanup: mockRetryCleanup,
-  archive: mockArchive,
+  retryEphemeralCompletionCleanup: mockRetryCleanup,
+  complete: mockComplete,
   stopAllCommandRunsForChatroom: vi.fn(async () => undefined),
   applyTopAgentFavorites: vi.fn(async () => undefined),
   requestChatroomAgentOperation: vi.fn(async () => ({ requested: [{}], skipped: [], failed: [] })),
@@ -83,13 +83,15 @@ vi.mock('convex-helpers/react/sessions', () => ({
 }));
 
 function child(overrides: Partial<EphemeralChild> = {}): EphemeralChild {
+  const completed = overrides.completed ?? false;
   return {
     chatroomId: 'child-1' as EphemeralChild['chatroomId'],
     name: 'Alpha copy',
     type: 'ephemeral',
     phase: 'preparing',
     missingParent: false,
-    archived: false,
+    completed,
+    archived: completed,
     hasUnread: false,
     sensitive: false,
     effectiveSensitive: false,
@@ -117,6 +119,7 @@ function renderRow(
     density?: 'nested' | 'panel' | 'listing';
     activeChatroomId?: string;
     privacyModeActive?: boolean;
+    parentDisplayName?: string;
   } = {}
 ) {
   const onOpen = options.onOpen ?? vi.fn();
@@ -128,6 +131,7 @@ function renderRow(
         status={options.status}
         density={options.density}
         activeChatroomId={options.activeChatroomId}
+        parentDisplayName={options.parentDisplayName}
         onOpen={onOpen}
       />
     </PrivacyModeProvider>
@@ -165,14 +169,14 @@ describe('EphemeralChildRow', () => {
     vi.restoreAllMocks();
   });
 
-  it('matches the archived nested row target markup', () => {
-    renderRow({ archived: true, phase: 'deleting', cleanupState: 'pending' });
+  it('matches the completed nested row target markup', () => {
+    renderRow({ completed: true, phase: 'deleting', cleanupState: 'pending' });
 
     expect(row()).toMatchInlineSnapshot(`
       <div
-        data-archived="true"
         data-chatroom-id="child-1"
         data-cleanup-state="pending"
+        data-completed="true"
         data-density="nested"
         data-phase="deleting"
         data-testid="ephemeral-child-row"
@@ -219,17 +223,17 @@ describe('EphemeralChildRow', () => {
     `);
   });
 
-  it('matches the archived listing row target markup', () => {
+  it('matches the completed listing row target markup', () => {
     renderRow(
-      { archived: true, phase: 'deleting', cleanupState: 'pending' },
+      { completed: true, phase: 'deleting', cleanupState: 'pending' },
       { density: 'listing' }
     );
 
     expect(row()).toMatchInlineSnapshot(`
       <div
-        data-archived="true"
         data-chatroom-id="child-1"
         data-cleanup-state="pending"
+        data-completed="true"
         data-density="listing"
         data-phase="deleting"
         data-testid="ephemeral-child-row"
@@ -525,7 +529,7 @@ describe('EphemeralChildRow', () => {
 
     render(
       <EphemeralChildRow
-        child={child({ phase: 'ready', archived: true })}
+        child={child({ phase: 'ready', completed: true })}
         status={status()}
         onOpen={vi.fn()}
       />
@@ -614,6 +618,37 @@ describe('EphemeralChildRow', () => {
     expect(screen.getByRole('menuitem', { name: 'Mark as Unread' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Mark as Complete' })).toBeInTheDocument();
   });
+
+  it('shows a neutral Mark as Complete item with a red CheckCircle icon in the context menu', () => {
+    renderRow({ phase: 'ready' }, { status: status() });
+
+    openContextMenu();
+
+    const completeItem = screen.getByRole('menuitem', { name: 'Mark as Complete' });
+    expect(completeItem).not.toHaveClass('text-chatroom-status-error');
+    const icon = completeItem.querySelector('svg');
+    expect(icon).toHaveClass('lucide-circle-check-big');
+    expect(icon).toHaveClass('text-chatroom-status-error');
+    const sensitive = screen.getByRole('menuitem', { name: 'Mark as Sensitive' });
+    expect(sensitive.querySelector('svg')).not.toHaveClass('text-chatroom-status-error');
+  });
+
+  it.each(['panel', 'listing'] as const)(
+    'shows a neutral Mark as Complete item with a red CheckCircle icon in the %s dropdown menu',
+    (density) => {
+      renderRow({ phase: 'ready' }, { status: status(), density });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
+
+      const completeItem = screen.getByRole('menuitem', { name: 'Mark as Complete' });
+      expect(completeItem).not.toHaveClass('text-chatroom-status-error');
+      const icon = completeItem.querySelector('svg');
+      expect(icon).toHaveClass('lucide-circle-check-big');
+      expect(icon).toHaveClass('text-chatroom-status-error');
+      const sensitive = screen.getByRole('menuitem', { name: 'Mark as Sensitive' });
+      expect(sensitive.querySelector('svg')).not.toHaveClass('text-chatroom-status-error');
+    }
+  );
 
   it('offers Mark as Read when the child is unread', () => {
     renderRow({ phase: 'ready', hasUnread: true }, { status: status() });
@@ -732,6 +767,102 @@ describe('EphemeralChildRow', () => {
     expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices');
   });
 
+  it('shows the live branch only in every density and never the previous clause', () => {
+    for (const density of ['nested', 'panel', 'listing'] as const) {
+      cleanup();
+      renderRow(
+        {
+          phase: 'ready',
+          branch: 'main',
+          rememberedBranch: 'feat/invoices',
+          defaultBranch: 'main',
+        },
+        { status: status(), density }
+      );
+      const label = screen.getByTestId('ephemeral-child-branch');
+      expect(label).toHaveTextContent('main');
+      expect(label).not.toHaveTextContent('(previously');
+      expect(label).toHaveClass('min-w-0', 'flex-1', 'truncate');
+    }
+  });
+
+  it('keeps a long live branch in the same single truncate span', () => {
+    const long = `feature/${'a'.repeat(40)}`;
+    renderRow({ phase: 'ready', branch: long }, { status: status() });
+    const label = screen.getByTestId('ephemeral-child-branch');
+    expect(label).toHaveTextContent(long);
+    expect(label).toHaveClass('min-w-0', 'flex-1', 'truncate');
+  });
+
+  it('shows the composed name in all three densities with the live branch line', () => {
+    for (const density of ['nested', 'panel', 'listing'] as const) {
+      cleanup();
+      renderRow(
+        {
+          phase: 'ready',
+          name: 'fix-login',
+          branch: 'main',
+          rememberedBranch: 'fix-login',
+        },
+        { status: status(), density, parentDisplayName: 'my-project' }
+      );
+      expect(row()).toHaveTextContent('my-project · fix-login');
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('main');
+      expect(screen.getByTestId('ephemeral-child-branch')).not.toHaveTextContent('(previously');
+    }
+  });
+
+  it('keeps the accessible name as the displayed name plus the phase word', () => {
+    renderRow(
+      {
+        phase: 'preparing',
+        name: 'fix-login',
+        branch: 'main',
+        rememberedBranch: 'fix-login',
+      },
+      { status: status(), density: 'nested', parentDisplayName: 'my-project' }
+    );
+    expect(
+      screen.getByRole('button', { name: 'my-project · fix-login, Preparing' })
+    ).toBeInTheDocument();
+  });
+
+  it('masks the branch part of the composed name and keeps the parent name', () => {
+    renderRow(
+      {
+        phase: 'ready',
+        name: 'fix-login',
+        branch: 'main',
+        rememberedBranch: 'fix-login',
+        effectiveSensitive: true,
+      },
+      {
+        status: status(),
+        density: 'nested',
+        parentDisplayName: 'my-project',
+        privacyModeActive: true,
+      }
+    );
+    expect(row()).toHaveTextContent(`my-project · ${MASKED_BRANCH}`);
+    expect(row().innerHTML).not.toContain('fix-login');
+  });
+
+  it('hides Rename Chat while the name is composed and keeps it in the fallback', () => {
+    renderRow(
+      { phase: 'ready', name: 'fix-login', branch: 'main', rememberedBranch: 'fix-login' },
+      { status: status(), parentDisplayName: 'my-project' }
+    );
+    fireEvent.contextMenu(screen.getByText('my-project · fix-login'));
+    expect(screen.queryByRole('menuitem', { name: 'Rename Chat' })).toBeNull();
+    cleanup();
+    renderRow(
+      { phase: 'ready', name: 'fix-login', branch: 'main', rememberedBranch: 'fix-login' },
+      { status: status(), parentDisplayName: undefined }
+    );
+    fireEvent.contextMenu(screen.getByText('fix-login'));
+    expect(screen.getByRole('menuitem', { name: 'Rename Chat' })).toBeInTheDocument();
+  });
+
   it('shows Mark as Sensitive for an inherited mask while its branch stays masked', () => {
     renderRow(
       {
@@ -771,7 +902,7 @@ describe('EphemeralChildRow', () => {
     expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
   });
 
-  it('opens no menu for deleting and delete-failed but offers the sensitive item on archived rows', () => {
+  it('opens no menu for deleting and delete-failed but offers the sensitive item on completed rows', () => {
     for (const overrides of [
       { phase: 'deleting' as const },
       { phase: 'delete-failed' as const, deleteError: 'host-offline' },
@@ -784,7 +915,7 @@ describe('EphemeralChildRow', () => {
 
     render(
       <EphemeralChildRow
-        child={child({ phase: 'deleting', archived: true, cleanupState: 'pending' })}
+        child={child({ phase: 'deleting', completed: true, cleanupState: 'pending' })}
         onOpen={vi.fn()}
       />
     );
@@ -821,8 +952,8 @@ describe('EphemeralChildRow', () => {
       await waitFor(() => expect(screen.queryByLabelText('Chatroom name')).toBeNull());
     });
 
-    it('archived child renames with no archive item', () => {
-      renderRow({ archived: true });
+    it('completed child renames with no completion item', () => {
+      renderRow({ completed: true });
       openContextMenu();
       expect(screen.getByRole('menuitem', { name: 'Rename Chat' })).toBeInTheDocument();
       expect(screen.queryByRole('menuitem', { name: 'Mark as Complete' })).toBeNull();
@@ -868,7 +999,7 @@ describe('EphemeralChildRow', () => {
     });
   });
 
-  it('archives only after the dialog confirms', async () => {
+  it('completes only after the dialog confirms', async () => {
     renderRow({ phase: 'ready' }, { status: status() });
 
     openContextMenu();
@@ -876,16 +1007,16 @@ describe('EphemeralChildRow', () => {
 
     expect(screen.getByText('Mark this ephemeral chatroom as complete?')).toBeInTheDocument();
     expect(screen.getByText('Its copied workspace is removed.')).toBeInTheDocument();
-    expect(mockArchive).not.toHaveBeenCalled();
+    expect(mockComplete).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Mark as Complete' }));
 
-    await waitFor(() => expect(mockArchive).toHaveBeenCalledTimes(1));
-    expect(mockArchive).toHaveBeenCalledWith({ chatroomId: 'child-1' });
+    await waitFor(() => expect(mockComplete).toHaveBeenCalledTimes(1));
+    expect(mockComplete).toHaveBeenCalledWith({ chatroomId: 'child-1' });
   });
 
-  it('keeps the dialog open with an inline error when archive rejects', async () => {
-    mockArchive.mockRejectedValueOnce(new Error('host refused'));
+  it('keeps the dialog open with an inline error when complete rejects', async () => {
+    mockComplete.mockRejectedValueOnce(new Error('host refused'));
     renderRow({ phase: 'ready' }, { status: status() });
 
     openContextMenu();
@@ -900,10 +1031,10 @@ describe('EphemeralChildRow', () => {
     expect(screen.getByText('Mark this ephemeral chatroom as complete?')).toBeInTheDocument();
   });
 
-  it('shows the cleanup retry item only for an archived failed cleanup', () => {
+  it('shows the cleanup retry item only for a completed failed cleanup', () => {
     const { unmount } = render(
       <EphemeralChildRow
-        child={child({ archived: true, cleanupState: 'failed', deleteError: 'host-offline' })}
+        child={child({ completed: true, cleanupState: 'failed', deleteError: 'host-offline' })}
         onOpen={vi.fn()}
       />
     );
@@ -918,7 +1049,7 @@ describe('EphemeralChildRow', () => {
   it('renders the cleanup notes with their test id and state', () => {
     const { unmount } = render(
       <EphemeralChildRow
-        child={child({ archived: true, phase: 'deleting', cleanupState: 'pending' })}
+        child={child({ completed: true, phase: 'deleting', cleanupState: 'pending' })}
         onOpen={vi.fn()}
       />
     );
@@ -930,7 +1061,7 @@ describe('EphemeralChildRow', () => {
     render(
       <EphemeralChildRow
         child={child({
-          archived: true,
+          completed: true,
           phase: 'delete-failed',
           cleanupState: 'failed',
           deleteError: 'host-offline',
@@ -944,8 +1075,8 @@ describe('EphemeralChildRow', () => {
     expect(screen.queryByTestId('ephemeral-child-failure')).toBeNull();
   });
 
-  it('keeps an archived row navigable and without agent controls', () => {
-    const { onOpen } = renderRow({ archived: true }, { status: status() });
+  it('keeps a completed row navigable and without agent controls', () => {
+    const { onOpen } = renderRow({ completed: true }, { status: status() });
 
     const region = screen.getByRole('button', { name: 'Alpha copy, Completed' });
     expect(region).toHaveAttribute('tabindex', '0');
@@ -980,7 +1111,7 @@ describe('EphemeralChildRow', () => {
 
   it('reports a failed cleanup retry inline', async () => {
     mockRetryCleanup.mockRejectedValueOnce(new Error('unavailable'));
-    renderRow({ archived: true, cleanupState: 'failed' });
+    renderRow({ completed: true, cleanupState: 'failed' });
     openContextMenu();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Retry workspace cleanup' }));
     await waitFor(() =>
@@ -1333,7 +1464,7 @@ describe('EphemeralChildRow', () => {
     fireEvent.keyDown(row, { key: 'Enter' });
     expect(onOpen).toHaveBeenCalledTimes(1);
 
-    // The row stays as the only tab stop. The archive action stays in its menu.
+    // The row stays as the only tab stop. The completion action stays in its menu.
     expect(screen.getAllByRole('button')).toHaveLength(1);
     expect(screen.getByTestId('ephemeral-child-credential-warning')).not.toHaveAttribute(
       'tabindex'
@@ -1421,10 +1552,10 @@ describe('EphemeralChildRow', () => {
     expect(row()).toHaveAttribute('data-density', 'nested');
   });
 
-  it('exposes the archived and cleanup state on the row', () => {
-    renderRow({ archived: true, cleanupState: 'pending', phase: 'deleting' });
+  it('exposes the completed and cleanup state on the row', () => {
+    renderRow({ completed: true, cleanupState: 'pending', phase: 'deleting' });
 
-    expect(row()).toHaveAttribute('data-archived', 'true');
+    expect(row()).toHaveAttribute('data-completed', 'true');
     expect(row()).toHaveAttribute('data-cleanup-state', 'pending');
   });
 
@@ -1462,14 +1593,14 @@ describe('EphemeralChildRow', () => {
     expect(screen.queryByText(/no branch|unknown/i)).toBeNull();
   });
 
-  it('renders no branch element for preparing, starting and archived rows with a branch', () => {
+  it('renders no branch element for preparing, starting and completed rows with a branch', () => {
     for (const phase of ['preparing', 'starting'] as const) {
       cleanup();
       renderRow({ phase, branch: 'feat/invoices' });
       expect(screen.queryByTestId('ephemeral-child-branch')).toBeNull();
     }
     cleanup();
-    renderRow({ phase: 'ready', archived: true, branch: 'feat/invoices' });
+    renderRow({ phase: 'ready', completed: true, branch: 'feat/invoices' });
     expect(screen.queryByTestId('ephemeral-child-branch')).toBeNull();
   });
 

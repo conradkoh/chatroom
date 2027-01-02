@@ -1,12 +1,12 @@
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 import { fuzzyFilter } from '@/lib/fuzzyMatch';
-import { EPHEMERAL_CHILD_FALLBACK_NAME } from '@/modules/chatroom/components/ephemeral/ephemeralCopy';
 import {
   getEphemeralChildBranch,
   getMainChatroomBranch,
   hasEphemeralChildBranchLine,
   isEphemeralChildNavigable,
   orderEphemeralChildren,
+  resolveEphemeralChildDisplayName,
   splitEphemeralListing,
   type EphemeralBranchLineChild,
   type MainChatroomBranchFields,
@@ -63,7 +63,7 @@ export type ChatroomSwitcherRow =
  * real branch text.
  */
 export function getChatroomSwitcherKeywords(
-  chatroom: Pick<ChatroomWithStatus, 'name' | 'teamName' | 'branch' | 'sensitive'>,
+  chatroom: Pick<ChatroomWithStatus, 'name' | 'teamName'> & MainChatroomBranchFields,
   privacyModeActive: boolean
 ): string[] {
   const displayName = getChatroomDisplayName(chatroom);
@@ -88,8 +88,24 @@ function scoreChatroomForSearch(
   );
 }
 
-export function getEphemeralChildSwitcherName(child: ListedEphemeralChild): string {
-  return child.name || EPHEMERAL_CHILD_FALLBACK_NAME;
+/** The Cmd K child name: the one displayed-name rule. */
+// fallow-ignore-next-line unused-export
+export function getEphemeralChildSwitcherName(
+  child: ListedEphemeralChild,
+  parentDisplayName: string | undefined,
+  privacyModeActive: boolean
+): string {
+  return resolveEphemeralChildDisplayName(
+    {
+      name: child.name,
+      branch: child.branch,
+      rememberedBranch: child.rememberedBranch,
+      effectiveSensitive: child.effectiveSensitive,
+      missingParent: child.missingParent,
+      parentDisplayName,
+    },
+    privacyModeActive
+  ).displayName;
 }
 
 /**
@@ -134,10 +150,12 @@ export function sortChatroomSwitcherChatrooms(
 function scoreEphemeralChildForSearch(
   child: ListedEphemeralChild,
   search: string,
-  privacyModeActive: boolean
+  privacyModeActive: boolean,
+  parentDisplayName: string | undefined
 ): number {
-  const name = getEphemeralChildSwitcherName(child);
+  const name = getEphemeralChildSwitcherName(child, parentDisplayName, privacyModeActive);
   const branch = getEphemeralChildBranch(child, privacyModeActive);
+  // The displayed name already contains the parent name and the branch part.
   return fuzzyFilter(child.chatroomId, search, branch === null ? [name] : [name, branch]);
 }
 
@@ -154,6 +172,7 @@ function orderListedEphemeralChildren(
 
 interface ChildGroup {
   parent: ChatroomWithStatus;
+  parentName: string;
   /**
    * Render the parent row before its children. False only in search mode
    * when the parent alone does not match and only children match.
@@ -212,14 +231,13 @@ function selectVisibleGroups(
 }
 
 function groupRows(group: ChildGroup, isSearching: boolean): ChatroomSwitcherRow[] {
-  const parentName = getChatroomDisplayName(group.parent);
   const children: ChatroomSwitcherRow[] = group.children
     .filter((entry) => !isSearching || entry.score > 0)
     .map((entry) => ({
       type: 'child',
       id: entry.child.chatroomId,
       child: entry.child,
-      parentName,
+      parentName: group.parentName,
     }));
   const parentRow: ChatroomSwitcherRow[] = group.showParentRow
     ? [{ type: 'item', id: group.parent._id, chatroom: group.parent }]
@@ -239,14 +257,18 @@ function childGroup(
   const listed = splitEphemeralListing(childrenByParentId.get(parent._id) ?? []).rows.filter(
     isEphemeralChildNavigable
   );
+  const parentName = getChatroomDisplayName(parent);
   const children = orderListedEphemeralChildren(listed).map((child) => ({
     child,
-    score: isSearching ? scoreEphemeralChildForSearch(child, query, privacyModeActive) : 0,
+    score: isSearching
+      ? scoreEphemeralChildForSearch(child, query, privacyModeActive, parentName)
+      : 0,
   }));
   const parentScore = isSearching ? scoreChatroomForSearch(parent, query, privacyModeActive) : 0;
   const childScore = children.reduce((best, entry) => Math.max(best, entry.score), 0);
   return {
     parent,
+    parentName,
     // Browse mode always shows the parent. Search mode shows the parent
     // only when the parent alone matches (score above zero).
     showParentRow: !isSearching || parentScore > 0,

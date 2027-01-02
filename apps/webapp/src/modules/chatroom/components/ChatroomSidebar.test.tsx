@@ -21,7 +21,7 @@ import type { ChatroomRemoteAgentStatus, ChatroomStatus } from '@/domain/entitie
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 
-const mockArchiveChatroom = vi.fn().mockResolvedValue({ success: true, disabledPromptCount: 0 });
+const mockCompleteChatroom = vi.fn().mockResolvedValue({ success: true, disabledPromptCount: 0 });
 const mockRequestChatroomStop = vi.fn().mockResolvedValue({ stopCommandId: 'stop' });
 const mockRequestChatroomStart = vi
   .fn()
@@ -97,8 +97,8 @@ vi.mock('convex-helpers/react/sessions', () => ({
       if (name === 'rename') {
         return mockRename;
       }
-      if (name === 'archive') {
-        return mockArchiveChatroom;
+      if (name === 'complete') {
+        return mockCompleteChatroom;
       }
       if (name === 'stopAllCommandRunsForChatroom') {
         return mockStopAllCommandRuns;
@@ -114,7 +114,7 @@ vi.mock('convex-helpers/react/sessions', () => ({
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
     chatrooms: {
-      archive: { name: 'archive' },
+      complete: { name: 'complete' },
       getLifecycleImpacts: { name: 'getLifecycleImpacts' },
       markAsUnread: { name: 'markAsUnread' },
       markAsRead: { name: 'markAsRead' },
@@ -124,7 +124,7 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       getTeamStructureForChatroom: { name: 'getTeamStructureForChatroom' },
       retryEphemeralChatroom: { name: 'retryEphemeralChatroom' },
       deleteEphemeralChatroom: { name: 'deleteEphemeralChatroom' },
-      retryEphemeralArchiveCleanup: { name: 'retryEphemeralArchiveCleanup' },
+      retryEphemeralCompletionCleanup: { name: 'retryEphemeralCompletionCleanup' },
     },
     workspaces: {
       listWorkspacesForChatroom: { name: 'listWorkspacesForChatroom' },
@@ -243,8 +243,8 @@ const renderSidebar = (chatrooms: ChatroomWithStatus[], activeChatroomId = chatr
 
 describe('ChatroomSidebar', () => {
   beforeEach(() => {
-    mockArchiveChatroom.mockReset();
-    mockArchiveChatroom.mockResolvedValue({ success: true, disabledPromptCount: 0 });
+    mockCompleteChatroom.mockReset();
+    mockCompleteChatroom.mockResolvedValue({ success: true, disabledPromptCount: 0 });
     mockRequestChatroomStop.mockReset();
     mockRequestChatroomStop.mockResolvedValue({ stopCommandId: 'stop' });
     mockRequestChatroomStart.mockReset();
@@ -288,6 +288,7 @@ describe('ChatroomSidebar', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -304,6 +305,7 @@ describe('ChatroomSidebar', () => {
         name: 'Child room',
         type: 'ephemeral',
         phase: 'ready',
+        completed: false,
         archived: false,
         hasUnread: true,
         sensitive: false,
@@ -339,6 +341,7 @@ describe('ChatroomSidebar', () => {
         type: 'ephemeral',
         phase: 'preparing',
         missingParent: false,
+        completed: false,
         archived: false,
         hasUnread: false,
         sensitive: false,
@@ -368,6 +371,7 @@ describe('ChatroomSidebar', () => {
         name: 'Child room',
         type: 'ephemeral',
         phase: 'ready',
+        completed: false,
         archived: false,
         hasUnread: false,
         sensitive: false,
@@ -394,6 +398,7 @@ describe('ChatroomSidebar', () => {
         name: 'Child room',
         type: 'ephemeral',
         phase: 'ready',
+        completed: false,
         archived: false,
         hasUnread: false,
         sensitive: false,
@@ -425,6 +430,7 @@ describe('ChatroomSidebar', () => {
         name: 'Child room',
         type: 'ephemeral',
         phase: 'ready',
+        completed: false,
         archived: false,
         hasUnread: false,
         sensitive: false,
@@ -539,6 +545,7 @@ describe('ChatroomSidebar', () => {
         name: 'Child room',
         type: 'ephemeral',
         phase: 'ready',
+        completed: false,
         archived: false,
         hasUnread: false,
         missingParent: false,
@@ -619,7 +626,50 @@ describe('ChatroomSidebar', () => {
     });
   });
 
-  it('selecting "Mark as Complete" opens archive confirmation dialog (does not call mutation directly)', async () => {
+  it('long press on a row opens the context menu without selecting that chatroom', () => {
+    vi.useFakeTimers();
+    const chatroom = makeChatroom();
+    renderSidebar([chatroom], 'other-chatroom');
+    const sidebarItem = screen.getByText('Test Chat').closest('[role="button"]');
+    expect(sidebarItem).toBeInTheDocument();
+
+    act(() => {
+      fireEvent.touchStart(sidebarItem!, { touches: [{ clientX: 10, clientY: 10 }] });
+    });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(screen.getByText('Mark as Complete')).toBeInTheDocument();
+
+    act(() => {
+      fireEvent.touchEnd(sidebarItem!);
+      fireEvent.click(sidebarItem!);
+    });
+
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('shows a neutral Mark as Complete item with a red CheckCircle icon in the row context menu', async () => {
+    const chatroom = makeChatroom();
+    renderSidebar([chatroom]);
+
+    const sidebarItem = screen.getByText('Test Chat').closest('[role="button"]');
+    expect(sidebarItem).toBeInTheDocument();
+
+    if (sidebarItem) {
+      fireEvent.contextMenu(sidebarItem, { button: 2 });
+    }
+
+    const item = await screen.findByRole('menuitem', { name: 'Mark as Complete' });
+    expect(item).not.toHaveClass('text-chatroom-status-error');
+    const icon = item.querySelector('svg');
+    expect(icon).toHaveClass('lucide-circle-check-big');
+    expect(icon).toHaveClass('text-chatroom-status-error');
+    const renameIcon = screen.getByRole('menuitem', { name: 'Rename Chat' }).querySelector('svg');
+    expect(renameIcon).not.toHaveClass('text-chatroom-status-error');
+  });
+
+  it('selecting "Mark as Complete" opens completion confirmation dialog (does not call mutation directly)', async () => {
     const chatroom = makeChatroom();
     renderSidebar([chatroom]);
 
@@ -633,15 +683,15 @@ describe('ChatroomSidebar', () => {
       expect(screen.getByText('Mark as Complete')).toBeInTheDocument();
     });
 
-    const archiveMenuItem = screen.getByText('Mark as Complete');
-    fireEvent.click(archiveMenuItem);
+    const completeMenuItem = screen.getByText('Mark as Complete');
+    fireEvent.click(completeMenuItem);
 
     await waitFor(() => {
       expect(screen.getByRole('alertdialog')).toBeInTheDocument();
     });
 
     // Mutation should NOT be called on menu select — only on dialog confirm
-    expect(mockArchiveChatroom).not.toHaveBeenCalled();
+    expect(mockCompleteChatroom).not.toHaveBeenCalled();
   });
 
   it('shows "Mark as Unread" in context menu for active chatrooms', async () => {
@@ -713,7 +763,7 @@ describe('ChatroomSidebar', () => {
     });
   });
 
-  it('completed chatroom items do NOT show context menu archive option', async () => {
+  it('completed chatroom items do NOT show context menu completion option', async () => {
     const completedChatroom = makeCompletedChatroom();
     renderSidebar([completedChatroom]);
 
@@ -1078,7 +1128,7 @@ describe('ChatroomSidebar', () => {
       await waitFor(() => expect(screen.queryByLabelText('Chatroom name')).toBeNull());
     });
 
-    it('completed row renames with no archive item', async () => {
+    it('completed row renames with no completion item', async () => {
       renderSidebar([makeChatroom(), makeCompletedChatroom()]);
       fireEvent.click(screen.getByText(/Completed/));
       await waitFor(() => expect(screen.getByText('Completed Chat')).toBeInTheDocument());
@@ -1322,6 +1372,18 @@ describe('ChatroomSidebar main row branch', () => {
     expect(stack).toHaveClass('flex', 'min-w-0', 'flex-1', 'flex-col');
     expect(stack.firstElementChild).toHaveTextContent('Test Chat');
     expect(stack.lastElementChild).toBe(line);
+  });
+
+  it('shows the resting branch label with its previous clause and keeps the row accessible name', () => {
+    renderSidebar([
+      makeChatroom({ branch: 'main', rememberedBranch: 'feat/invoices', defaultBranch: 'main' }),
+    ]);
+    const row = screen.getByText('Test Chat').closest('[role="button"]') as HTMLElement;
+    const label = within(row).getByTestId('chatroom-sidebar-item-branch');
+    expect(label).toHaveTextContent('main (previously: feat/invoices)');
+    expect(label).toHaveClass('min-w-0', 'flex-1', 'truncate');
+    expect(label).not.toHaveAttribute('tabindex');
+    expect(label.parentElement).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('keeps the star, unread dot and agent button on a row with a branch', () => {

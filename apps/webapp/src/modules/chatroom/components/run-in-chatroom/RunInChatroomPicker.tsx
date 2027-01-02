@@ -25,7 +25,7 @@ import { InlineFeedback } from '@/components/inline-feedback';
 /** One child of the parent query, including the derived phase. */
 type PickerChild = FunctionReturnType<typeof api.chatrooms.listEphemeralChildren>[number];
 
-/** One selectable row: a runnable, unarchived ephemeral child. */
+/** One selectable row: a runnable, non-completed ephemeral child. */
 type RunTarget = {
   id: Id<'chatroom_rooms'>;
   name: string;
@@ -41,11 +41,11 @@ type ChildListSnapshot =
 /** The child list itself reports only `loading` or `ready`. The boundary reports `error`. */
 type LoadedChildListSnapshot = Exclude<ChildListSnapshot, { status: 'error' }>;
 
-/** Keep only runnable, unarchived children and flag the rows this hides. */
+/** Keep only runnable, non-completed children and flag the rows this hides. */
 function toChildListSnapshot(children: PickerChild[] | undefined): LoadedChildListSnapshot {
   if (children === undefined) return { status: 'loading' };
   const targets = children.flatMap((child) =>
-    child.archived || !isEphemeralRunTargetPhase(child.phase)
+    child.completed || !isEphemeralRunTargetPhase(child.phase)
       ? []
       : [
           {

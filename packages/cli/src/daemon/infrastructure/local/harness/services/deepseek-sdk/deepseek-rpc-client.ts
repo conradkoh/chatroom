@@ -2,7 +2,7 @@
 /**
  * Stdio JSON-RPC 2.0 client for the DeepSeek Harness (`dsh --profile sdk`) runtime.
  *
- * Wire shapes are copied from `@deepseek-ai/dsh-sdk-protocol@0.3.0-rc.4`. Do not add
+ * Wire shapes are copied from `@deepseek-ai/dsh-sdk-protocol@0.4.0-rc.2`. Do not add
  * the protocol or SDK packages as CLI dependencies. The transport is
  * newline-delimited JSON-RPC over the child's stdin and stdout, with bounded line
  * framing. Server requests answer `approval/request` with `{ outcome: 'rejected' }`
@@ -13,7 +13,7 @@
 import type { Readable, Writable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 
-// ─── Wire shapes (copied from @deepseek-ai/dsh-sdk-protocol@0.3.0-rc.4) ──────
+// ─── Wire shapes (copied from @deepseek-ai/dsh-sdk-protocol@0.4.0-rc.2) ──────
 
 export interface InitializeParams {
   cwd: string;

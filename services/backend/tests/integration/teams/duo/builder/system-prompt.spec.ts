@@ -267,6 +267,8 @@ describe('Duo Team > Builder > System Prompt', () => {
 
       Use the plain-language principles in ISO 24495-1 for user-facing text and for prose in documents and handoffs. This includes summaries and overviews. Put the reader's goal first. Use familiar words and clear labels. Give readers enough information to act. In user-facing handoffs, favor conciseness over grammatical correctness. Apply both sets of rules where their scope overlaps.
 
+      **Chatroom ID:** \`000000000000010002chatroom_rooms\`
+
 
        **Duo Team Context:**
        - You work with a planner who coordinates work and communicates with the user

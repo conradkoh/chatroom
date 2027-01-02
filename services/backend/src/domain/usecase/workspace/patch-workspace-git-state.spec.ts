@@ -277,4 +277,131 @@ describe('patchWorkspaceGitState', () => {
     expect(result).toEqual({ applied: true });
     expect((await readUnitRows(target)).head).toMatchObject({ branch: 'main' });
   });
+
+  test('a switch from a work branch to a resting branch records the work branch', async () => {
+    const { target } = await setupWorkspace('remember-work-to-resting');
+    await patch(target, { kind: 'head', status: 'available', branch: 'feature/foo' });
+    expect((await readUnitRows(target)).head!.rememberedBranch).toBe('feature/foo');
+
+    await patch(target, { kind: 'head', status: 'available', branch: 'main' }, NOW + 1_000);
+
+    expect((await readUnitRows(target)).head).toMatchObject({
+      branch: 'main',
+      rememberedBranch: 'feature/foo',
+    });
+  });
+
+  test('two work-branch switches keep the latest work branch', async () => {
+    const { target } = await setupWorkspace('remember-latest');
+    await patch(target, { kind: 'head', status: 'available', branch: 'feature/foo' });
+    await patch(target, { kind: 'head', status: 'available', branch: 'feature/bar' }, NOW + 1_000);
+    await patch(target, { kind: 'head', status: 'available', branch: 'main' }, NOW + 2_000);
+
+    expect((await readUnitRows(target)).head!.rememberedBranch).toBe('feature/bar');
+  });
+
+  test('a resting-to-resting switch records nothing and keeps memory', async () => {
+    const { target } = await setupWorkspace('remember-resting-switch');
+    await patch(target, { kind: 'head', status: 'available', branch: 'feature/foo' });
+    await patch(target, { kind: 'head', status: 'available', branch: 'main' }, NOW + 1_000);
+    await patch(target, { kind: 'head', status: 'available', branch: 'master' }, NOW + 2_000);
+
+    expect((await readUnitRows(target)).head).toMatchObject({
+      branch: 'master',
+      rememberedBranch: 'feature/foo',
+    });
+  });
+
+  test('main to work branch to main records the work branch', async () => {
+    const { target } = await setupWorkspace('remember-main-work-main');
+    await patch(target, { kind: 'head', status: 'available', branch: 'main' });
+    await patch(target, { kind: 'head', status: 'available', branch: 'feature/foo' }, NOW + 1_000);
+    await patch(target, { kind: 'head', status: 'available', branch: 'main' }, NOW + 2_000);
+
+    expect((await readUnitRows(target)).head!.rememberedBranch).toBe('feature/foo');
+  });
+
+  test('resolved default trunk makes trunk resting and main a work branch', async () => {
+    const { target } = await setupWorkspace('remember-trunk');
+    await patch(target, {
+      kind: 'head',
+      status: 'available',
+      branch: 'main',
+      defaultBranch: 'trunk',
+    });
+    await patch(
+      target,
+      { kind: 'head', status: 'available', branch: 'trunk', defaultBranch: 'trunk' },
+      NOW + 1_000
+    );
+
+    expect((await readUnitRows(target)).head).toMatchObject({
+      branch: 'trunk',
+      defaultBranch: 'trunk',
+      rememberedBranch: 'main',
+    });
+  });
+
+  test('detached HEAD keeps the remembered branch', async () => {
+    const { target } = await setupWorkspace('remember-detached');
+    await patch(target, { kind: 'head', status: 'available', branch: 'feature/foo' });
+    await patch(target, { kind: 'head', status: 'available', branch: 'HEAD' }, NOW + 1_000);
+
+    expect((await readUnitRows(target)).head).toMatchObject({
+      branch: 'HEAD',
+      rememberedBranch: 'feature/foo',
+    });
+  });
+
+  test('error and not_found head writes keep the remembered branch', async () => {
+    const { target } = await setupWorkspace('remember-unavailable');
+    await patch(target, { kind: 'head', status: 'available', branch: 'feature/foo' });
+    await patch(target, { kind: 'head', status: 'error', errorMessage: 'boom' }, NOW + 1_000);
+    expect((await readUnitRows(target)).head!.rememberedBranch).toBe('feature/foo');
+
+    await patch(target, { kind: 'head', status: 'not_found' }, NOW + 2_000);
+    expect((await readUnitRows(target)).head!.rememberedBranch).toBe('feature/foo');
+  });
+
+  test('an identical head payload with the same memory is unchanged and keeps updatedAt', async () => {
+    const { target } = await setupWorkspace('remember-identical');
+    await patch(target, { kind: 'head', status: 'available', branch: 'feature/foo' });
+    await patch(target, { kind: 'head', status: 'available', branch: 'main' }, NOW + 1_000);
+    const before = (await readUnitRows(target)).head!;
+
+    const result = await patch(
+      target,
+      { kind: 'head', status: 'available', branch: 'main' },
+      NOW + 2_000
+    );
+
+    expect(result).toEqual({ applied: false, reason: 'unchanged' });
+    const after = (await readUnitRows(target)).head!;
+    expect(after.updatedAt).toBe(before.updatedAt);
+    expect(after.rememberedBranch).toBe('feature/foo');
+  });
+
+  test('defaultBranch is stored and cleared when a later unit omits it', async () => {
+    const { target } = await setupWorkspace('default-branch-clear');
+    await patch(target, {
+      kind: 'head',
+      status: 'available',
+      branch: 'main',
+      defaultBranch: 'trunk',
+    });
+    expect((await readUnitRows(target)).head!.defaultBranch).toBe('trunk');
+
+    await patch(target, { kind: 'head', status: 'available', branch: 'main' }, NOW + 1_000);
+
+    expect((await readUnitRows(target)).head!.defaultBranch).toBeUndefined();
+  });
+
+  test('a first write on resting main leaves rememberedBranch absent', async () => {
+    const { target } = await setupWorkspace('remember-first-resting');
+    await patch(target, { kind: 'head', status: 'available', branch: 'main' });
+
+    const head = (await readUnitRows(target)).head!;
+    expect(head.branch).toBe('main');
+    expect(head.rememberedBranch).toBeUndefined();
+  });
 });

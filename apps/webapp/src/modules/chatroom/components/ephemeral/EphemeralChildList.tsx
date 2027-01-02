@@ -18,6 +18,7 @@ export function EphemeralChildList({
   activeChatroomId,
   onOpen,
   finalFocus,
+  parentDisplayName,
 }: {
   children: readonly EphemeralChild[];
   density: EphemeralChildRowDensity;
@@ -25,6 +26,8 @@ export function EphemeralChildList({
   activeChatroomId?: string | undefined;
   onOpen: (chatroomId: Id<'chatroom_rooms'>) => void;
   finalFocus?: RefObject<HTMLElement | null> | undefined;
+  /** Parent row display name, passed to every row. */
+  parentDisplayName?: string | undefined;
 }) {
   const ordered = useMemo(
     () => orderEphemeralChildren(splitEphemeralListing(children).rows),
@@ -44,6 +47,7 @@ export function EphemeralChildList({
           activeChatroomId={activeChatroomId}
           onOpen={() => onOpen(child.chatroomId)}
           finalFocus={finalFocus}
+          parentDisplayName={parentDisplayName}
         />
       ))}
     </>

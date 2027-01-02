@@ -2,7 +2,7 @@
  * Use Case: Find the active chatroom for a machine working directory.
  *
  * "Has chatroom" = an active (status 'active'), owner-matching chatroom has a workspace row
- * for (machineId, normalized workingDir) whose removedAt is undefined. Archived chatrooms
+ * for (machineId, normalized workingDir) whose removedAt is undefined. Completed chatrooms
  * (status 'completed') and removed workspaces never match. Legacy rows stored with an
  * un-normalized path (e.g. a trailing slash) do not match: the input is normalized, the stored
  * key is compared exactly.

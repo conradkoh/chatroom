@@ -4,7 +4,7 @@ An ephemeral chatroom is a disposable child of a main chatroom. It has a copy
 of the parent workspace on the workspace host, and it uses the parent's
 backlog. The source machine daemon runs the child's agents in that copied
 workspace. Setup is host-only: it needs no Docker, image, container or machine
-credential. Archive retires the copied workspace and keeps the chatroom history.
+credential. Completion retires the copied workspace and keeps the chatroom history.
 
 This page records the backend contract, the host behaviour, and the webapp
 surfaces. At 1024px
@@ -82,21 +82,25 @@ chatrooms only. Each item carries its normalized `type` and the optional
 query. The webapp listing normalizes the mark to the boolean
 `ChatroomListingItem.sensitive`; an absent value reads false.
 
-`chatrooms.listByUser` also returns each main row with an optional `branch`: the
-live head branch of the main room's own primary workspace. The shared
-`readPrimaryWorkspaceBranch` rule in
+`chatrooms.listByUser` also returns each main row with optional `branch`,
+`rememberedBranch`, and `defaultBranch`. The shared `readPrimaryWorkspaceBranch`
+rule in
 `services/backend/src/domain/usecase/workspace/read-primary-workspace-branch.ts`
-resolves it for a main room and a child. The field is omitted when the room has
-no active workspace, the head row is missing or not available, or the branch is
-blank. The raw value `'HEAD'` means a detached head. Nothing stores the
-main-room branch: no schema field, no stored copy, and no migration.
-`listByUserWithStatus` and both child queries keep their current shape.
+resolves the branch facts of the main room's own primary workspace for a main
+room and a child. `branch` is the live head branch, `rememberedBranch` is the
+last non-resting branch the server recorded on a head write, and `defaultBranch`
+is the repository default branch the daemon reported from the local remote HEAD.
+Each field is omitted when absent or blank; `branch` is also omitted when the
+room has no active workspace or the head row is missing or not available. The raw
+value `'HEAD'` means a detached head. The head row stores `rememberedBranch` and
+`defaultBranch` as optional fields; no migration and no backfill run.
+`listByUserWithStatus` keeps its current shape and carries no branch fields.
 
 `chatrooms.listEphemeralChildren({ parentChatroomId })` returns one parent's
-children newest first. Each child carries its name, optional `branch`, the
-derived phase, the failure category and step when there is one, the delete
+children newest first. Each child carries its name, optional `branch`,
+`rememberedBranch`, and `defaultBranch`, the derived phase, the failure category and step when there is one, the delete
 reason when there is one, the credential warning code when there is one,
-`missingParent`, `archived`, `hasUnread`, `sensitive`, `effectiveSensitive`, and
+`missingParent`, `completed`, the deprecated `archived` alias with the same value, `hasUnread`, `sensitive`, `effectiveSensitive`, and
 optional `cleanupState`. A legacy `machineId` on an old setup row may still be
 present until Phase 2.
 
@@ -112,13 +116,12 @@ plus `parentChatroomId`. One read serves the `/app` listing and the Cmd K
 switcher, so neither surface subscribes once per parent. The read also finds
 children of a deleted parent, so it can show `missingParent` and offer delete.
 
-`branch` is the live head branch of the child's own primary workspace. The read
-resolves the primary workspace and reads `chatroom_workspaceGitHead` for its
-machine and directory. The field is omitted when the child has no active
-workspace, when the head row is missing or not available, or when the branch is
-blank. The raw value `'HEAD'` means a detached head. Nothing stores `branch`: no
-schema field, no stored copy, no migration, and no fallback to the parent
-workspace.
+`branch`, `rememberedBranch`, and `defaultBranch` are the branch facts of the
+child's own primary workspace. The read resolves the primary workspace and reads
+`chatroom_workspaceGitHead` for its machine and directory. Each field is omitted
+when absent or blank; `branch` is also omitted when the child has no active
+workspace or the head row is missing or not available. The raw value `'HEAD'`
+means a detached head. The read never falls back to the parent workspace.
 
 The phase is derived at read time and never stored:
 
@@ -132,7 +135,7 @@ The phase is derived at read time and never stored:
 | `deleteState` is `requested` or `claimed`    | `deleting`      |
 | `deleteState` is `failed`                    | `delete-failed` |
 
-Setup churn stays in `chatroom_ephemeralSetups`. Creating, archiving, or deleting
+Setup churn stays in `chatroom_ephemeralSetups`. Creating, completing, or deleting
 a chatroom changes the room row.
 
 ## Task-completion notifications
@@ -145,8 +148,9 @@ the agent sidebar Current and Queued sections and the backend
 `handoffEventAt` from `chatrooms.listUnreadStatus` onto owned children and
 exposes one combined handoff target list to the global listener
 (`GlobalNotificationListener` through `useGlobalHandoffNotification`). The
-global listener is the single delivery owner: it delivers one notification and
-one sound for each done event, main or ephemeral, including the open chatroom.
+global listener is the single delivery owner: it delivers one notification for
+each done event, main or ephemeral, including the open chatroom, and plays the
+notification sound.
 `ConversationPanel` does not deliver a notification or a sound, and the
 per-chatroom message watcher (`useHandoffNotification`) is deleted. If the
 owned-child read fails, main-room notifications continue.
@@ -176,20 +180,25 @@ owned-child read fails, main-room notifications continue.
   exists. It uses the window `Notification` fallback when permission is
   granted and no controller exists. It plays the sound for every delivered
   notification, including when the browser blocks the notification, and it
-  resumes a suspended audio context. When notifications cannot be shown, the
+  resumes a suspended audio context. A global 750 ms minimum gap coalesces
+  sounds from events that arrive close together into one sound; each
+  notification still delivers. When notifications cannot be shown, the
   authenticated shell shows a persistent notice from `NotificationBlockedNotice`.
   `useNotificationBlockedReason` is the only owner of
   `Notification.requestPermission()`: it requests permission on mount and again
   on the first user gesture.
 
-For an ephemeral child target, the notification title is `<parent name> · <branch>`
-when a branch is known and the parent exists. An effectively sensitive child
-shows the mask in place of the branch name while privacy mode is on, and its
-real branch while privacy mode is off. The parent name falls back to `Chatroom`
-when the parent has no name. A missing parent or an unknown branch keeps the
-child name as the title. The body stays `Tasks complete`, and neither the title
-nor the body contains a chatroom id. The main chatroom notification title and
-body stay unchanged.
+For an ephemeral child target, the notification title is the child displayed
+name: `<parent display name> · <branch part>`. The parent part is the parent
+row display name: its name, else its team name, else `Chatroom`. The branch
+part is the workspace `rememberedBranch`, else the named live head branch. The
+delimiter is one space, U+00B7, one space. An effectively sensitive child shows
+`MASKED_BRANCH` in place of the branch part while privacy mode is on, and its
+real branch part while privacy mode is off. The parent display name stays
+visible. A missing parent row, a detached head with no remembered branch, or
+an unknown branch keeps the child name as the title, else `Ephemeral chatroom`.
+The body stays `Tasks complete`, and neither the title nor the body contains a
+chatroom id. The main chatroom notification title and body stay unchanged.
 
 ## Where children appear
 
@@ -205,64 +214,103 @@ child name aligns with the parent name column; below 1024px it stays inset 16px.
 The desktop sidebar and the `/app` listing carry the same rows and recovery
 block.
 
-Each active child row shows the live `branch` of its own primary workspace when
-it is known. A detached head shows `detached HEAD`, never the literal `HEAD`. An
-effectively sensitive child shows `MASKED_BRANCH` in place of the branch name
-only while privacy mode is on, including a detached head. This applies to the
-sidebar nested child row, the mobile ephemeral sheet child row, the `/app`
-listing child row, the Cmd K child row, and the handoff notification title. A
-non-sensitive child shows its real branch with privacy mode on and off. With
-privacy mode off, every surface shows the real branch of a sensitive child too.
-The open chatroom bottom bar never masks its branch. It shows the real branch of
-a main chatroom and of an ephemeral child on the desktop branch trigger and its
-title, the mobile compact bar, and the mobile workspace-details branch row, with
-privacy mode on and off. It keeps the `formatBranchLabel` handling: a detached
-head shows `detached HEAD`, and an unknown branch stays empty. A main chatroom is
-sensitive on its own `sensitive` mark. An ephemeral child is sensitive on
-`effectiveSensitive`, the child's own mark or its parent main chatroom's mark.
-Privacy mode is stored in browser `localStorage` under the `chatroom:privacy-mode`
-key, so the preference survives reloads and chatroom switches. It starts on when
-nothing is stored, and an invalid stored value falls back to on. A storage
-failure does not break the view. One `PrivacyModeProvider` in the `/app` layout
-owns the preference for the `/app` listing, Cmd K, the sidebar, the sheet, and
-the handoff notification listener. A missing provider reads privacy mode as off,
-so the branch labels fail open. The top-right privacy-mode toggle changes every
-masked surface in place without a reload. The mask replaces only the branch
-text: the branch line and the `GitBranch` icon stay. A row with an unknown
-branch, and a `preparing`, `starting`, or `archived` row, shows no branch line
-and no placeholder. The label is passive text: it adds no action, no focus stop,
-and no change to the row accessible name.
+Each active child row shows the one child displayed name above its branch line.
+The displayed name is `<parent display name> · <branch part>` when the parent
+row exists and a branch part exists. The parent part is the parent row display
+name: its name, else its team name, else `Chatroom`. The branch part is the
+child workspace remembered non-resting branch (`rememberedBranch`), else the
+live head branch when it is a named branch. The raw value `'HEAD'` means a
+detached head and gives no branch part. The delimiter is one space, U+00B7, one
+space (`EPHEMERAL_CHILD_NAME_SEPARATOR`). One pure rule,
+`resolveEphemeralChildDisplayName`, builds the name. When the parent row is
+missing, or the workspace has no branch part, the row shows the child's own
+name, else `EPHEMERAL_CHILD_FALLBACK_NAME` (`Ephemeral chatroom`). The name
+never shows only a parent part or only a branch part. The displayed name is one
+`truncate` text node on every row, so a long name keeps its end ellipsis.
+
+The same displayed name appears in the sidebar nested child row, the mobile
+ephemeral sheet child row, the `/app` listing card and table child rows, the
+Cmd K child row, the child handoff notification title, the open ephemeral
+chatroom header, and the browser tab title. The open chatroom header and the
+browser tab title never mask.
+
+The child branch line shows only the live branch of the child's own primary
+workspace when it is known. A detached head shows `detached HEAD`, never the
+literal `HEAD`. The line never adds a previous clause. The line stays when
+the branch part repeats the live branch, and the row keeps its 46 px height
+with a branch line and 32 px without one. An effectively sensitive child shows
+`MASKED_BRANCH` alone in place of the branch line while privacy mode is on,
+including a detached head; the mask shows no part of the branch name. The
+composed name masks only its branch part: `<parent display name> · MASKED_BRANCH`;
+the parent display name stays visible. The own-name fallback never masks. A
+non-sensitive child shows its real branch line with privacy mode on and off.
+With privacy mode off, every surface shows the real name and branch of a
+sensitive child too.
+
+The child row menu shows `Rename Chat` and the open chatroom title menu shows
+`Edit Name` only while the row or header shows the child's own name. The
+stored name and the rename mutation do not change.
+
+The open chatroom bottom bar never masks its branch. It shows the live branch
+only for an ephemeral child: `<live branch>`, `detached HEAD`, or empty. It
+never adds a previous clause on its desktop branch trigger and its title, the
+mobile compact bar, or the mobile workspace-details branch row, with privacy
+mode on and off. A main chatroom keeps its previous clause. The desktop label
+caps at 200 px with one-line end truncation. It keeps the `formatBranchLabel`
+handling: a detached head shows `detached HEAD`, and an unknown branch stays
+empty. A main chatroom is sensitive on its own `sensitive` mark. An ephemeral
+child is sensitive on `effectiveSensitive`, the child's own mark or its parent
+main chatroom's mark. Privacy mode is stored in browser `localStorage` under
+the `chatroom:privacy-mode` key, so the preference survives reloads and
+chatroom switches. It starts on when nothing is stored, and an invalid stored
+value falls back to on. A storage failure does not break the view. One
+`PrivacyModeProvider` in the `/app` layout owns the preference for the `/app`
+listing, Cmd K, the sidebar, the sheet, and the handoff notification listener.
+A missing provider reads privacy mode as off, so the branch labels and the
+composed branch part fail open. The top-right privacy-mode toggle changes
+every masked surface in place without a reload. The mask replaces only the
+branch text: the branch line and the `GitBranch` icon stay. A row with an
+unknown branch, and a `preparing`, `starting`, or completed row, shows no
+branch line and no placeholder. The label is passive text: it adds no action,
+no focus stop, and no change to the row accessible name shape. The row
+accessible name stays `<displayed name>` or `<displayed name>, <phase word>`.
 
 The Cmd K `Chatrooms` dialog shows one child row under its parent at every width.
 A `preparing`, `starting`, `failed`, or `ready` child has a row. `deleting`,
-`delete-failed`, and archived children never have a row. An archived child never
+`delete-failed`, and completed children never have a row. A completed child never
 matches the dialog search, including a search that matches only that child. A
 child row opens the same `/app/chatroom?id=` route as its parent.
 
-The Cmd K dialog matches a child on its chatroom id, its display name, and the
-branch label its row shows. A sensitive child with privacy mode on matches only
-`MASKED_BRANCH`, never its real branch. With privacy mode off, it matches its
-real branch. A detached head matches as `detached HEAD`. A row with no branch
-line adds no branch search term: a missing or blank branch, and a `preparing`,
-`starting`, or archived row. A branch match keeps the parent row as the anchor
-above the matching child row.
+The Cmd K dialog matches a child on its chatroom id, its displayed name, and the
+branch label its row shows. Because the displayed name contains the parent name
+and the remembered branch, a query matches the child by the parent name and by
+the remembered branch. A masked child matches only the masked displayed name and
+`MASKED_BRANCH`, never its real branch. The child's own name is not a separate
+term while the row shows the composed name; in the own-name fallback, a query
+matches the child's own name. With privacy mode off, a sensitive child matches
+the real displayed name. A detached head matches as `detached HEAD`. A row with
+no branch line adds no separate branch search term: a missing or blank branch,
+and a `preparing`, `starting`, or completed row. A `preparing` or `starting` row
+whose displayed name includes the branch part still matches that part through
+the name. A branch match keeps the parent row as the anchor above the matching
+child row.
 
 A child row with a branch shows the branch under its name in the sidebar's nested
 branch style with a `GitBranch` icon. That row is 46 px tall; a child row without
 a branch stays 32 px. A long branch truncates on one line. The branch is passive
-text and keeps the row's accessible name unchanged.
+text and keeps the row's accessible name shape unchanged.
 
-The list shows only active children, in query order. An archived child never
+The list shows only active children, in query order. A completed child never
 renders as a listing row, regardless of cleanup state. A parent with only
-archived children renders no group in the sidebar or `/app` listing, the
+completed children renders no group in the sidebar or `/app` listing, the
 existing empty panel in the mobile sheet, and its parent row only in the Cmd K
 dialog.
 
 The chatroom listing sidebar and the `/app` listing use one rule for the
 `Active` section. A main chatroom belongs in `Active` when its own status state
 is `active` or `attention`. It also belongs in `Active` when at least one
-non-archived ephemeral child has status state `active` or `attention`. An
-archived child never places its parent in `Active`. The child group stays
+non-completed ephemeral child has status state `active` or `attention`. A
+completed child never places its parent in `Active`. The child group stays
 nested under its parent. An offline parent with an online child moves into
 `Active` with its group.
 
@@ -284,16 +332,22 @@ shows its primary workspace branch only.
 
 The display rule is `getMainChatroomBranch` in
 `apps/webapp/src/modules/chatroom/components/ephemeral/ephemeralRowState.ts`.
-The shared passive component `ChatroomBranchLine` renders the label. A detached
-head shows `detached HEAD` and never the literal `HEAD`. An unknown branch
-shows no branch line and no placeholder. A main chatroom is sensitive on its
-own `sensitive` mark. A sensitive room shows `MASKED_BRANCH` in place of the
-branch and keeps the `GitBranch` icon and the line only while privacy mode is
-on, as a sensitive child does. Privacy mode off shows the real branch. A
-sensitive room with an unknown branch shows no branch line. The `/app` listing,
-the sidebar, and the Cmd K dialog read the one `PrivacyModeProvider` in the
-`/app` layout; a missing provider reads privacy mode off, so the labels fail
-open.
+It calls `formatBranchLabel`, and the copy helper `formatPreviousBranchLabel`
+in `ephemeralCopy.ts` builds the one previous clause. The label is
+`<current> (previously: <remembered>)` when the current branch is resting, a
+remembered non-resting branch exists, and the two names differ. The resting set
+is the resolved `defaultBranch` alone; when `defaultBranch` is absent, `main`
+and `master` are resting and no other name is. A non-resting current branch
+shows its branch alone. A detached head shows `detached HEAD` and never the
+literal `HEAD`, with no previous clause. An unknown branch shows no branch line
+and no placeholder. The shared passive component `ChatroomBranchLine` renders
+the label. A main chatroom is sensitive on its own `sensitive` mark. A
+sensitive room shows `MASKED_BRANCH` alone in place of the whole label and keeps
+the `GitBranch` icon and the line only while privacy mode is on, as a sensitive
+child does. Privacy mode off shows the real label. A sensitive room with an
+unknown branch shows no branch line. The `/app` listing, the sidebar, and the
+Cmd K dialog read the one `PrivacyModeProvider` in the `/app` layout; a missing
+provider reads privacy mode off, so the labels fail open.
 
 The branch label is passive text: it is `aria-hidden`, has no click target and
 no focus stop, and does not change the row accessible name. A long branch
@@ -304,17 +358,18 @@ the Cmd K dialog a main item row is 46 px with a branch and 32 px without one;
 estimate.
 
 `/app` search (`filterChatrooms`) and Cmd K search (`getChatroomSwitcherKeywords`)
-match the branch label the row shows, including `detached HEAD`. The search and
-the row read one privacy state: a sensitive room with privacy mode on matches
-only `MASKED_BRANCH` and never its real branch; with privacy mode off it
-matches its real branch. A display-name match still returns the room. A branch
-change updates the line in place on the next listing read. Gaining or losing a
-branch adds or removes the line without a reload.
+match the branch label the row shows, including the previous clause and
+`detached HEAD`. The search and the row read one privacy state: a sensitive room
+with privacy mode on matches only `MASKED_BRANCH` and never its real branch or
+remembered branch; with privacy mode off it matches its real branch. A
+display-name match still returns the room. A branch change updates the line in
+place on the next listing read. Gaining or losing a branch adds or removes the
+line without a reload.
 
 ## Child row status and controls
 
 The sidebar, mobile sheet, and `/app` listing use one child list and one row model.
-Active children keep query order. Archived children never render as listing rows.
+Active children keep query order. Completed children never render as listing rows.
 
 A ready child uses the normal chatroom activity dot:
 
@@ -330,8 +385,8 @@ An unresolved or failed status read shows the muted loading dot without agent co
 A ready child shows no Ready word.
 Preparing, Starting, and Deleting use an amber pulsing dot.
 Failed and Delete failed use a red dot.
-Archived takes priority over every phase and uses a muted dot without a pulse.
-Listing surfaces hide archived children.
+Completed takes priority over every phase and uses a muted dot without a pulse.
+Listing surfaces hide completed children.
 
 A ready child has the normal Stop, Start, and Restart controls.
 Stop appears when the room can stop. Start appears when its agents are stopped or absent.
@@ -343,9 +398,9 @@ Starting and ready rows show one muted host credential warning when the host rep
 A failure or delete failure keeps its own reason and hides the credential warning.
 
 A click on a child row opens `/app/chatroom?id=<childId>` for the phases
-`preparing`, `starting`, `failed`, `ready`, and archived.
-Enter and Space open an openable child (`preparing`, `starting`, `failed`, `ready`, archived).
-A navigable non-ready row keeps its phase word in the accessible name (`<name>, <word>`).
+`preparing`, `starting`, `failed`, `ready`, and completed.
+Enter and Space open an openable child (`preparing`, `starting`, `failed`, `ready`, completed).
+A navigable non-ready row keeps its phase word in the accessible name (`<displayed name>, <word>`).
 A navigable row has no `aria-haspopup`.
 The nested sidebar row menu opens from right-click, Shift+F10, or the context-menu key.
 The listing and sheet rows use the `Chatroom actions` control.
@@ -356,27 +411,27 @@ and no menu.
 
 Preparing, Starting, Ready, and Failed offer Mark as Read or Mark as Unread, plus Mark as Complete.
 Deleting and Delete failed have no menu.
-An archived child has no listing row, menu, or agent controls.
-A failed archive cleanup offers only Retry workspace cleanup in the parent recovery block.
+A completed child has no listing row, menu, or agent controls.
+A failed completion cleanup offers only Retry workspace cleanup in the parent recovery block.
 
-Archive asks for confirmation before it stops agents and command runs.
+Completion asks for confirmation before it stops agents and command runs.
 The dialog states that in-flight work and the copied workspace are removed.
 The user approved removing the copied workspace, including uncommitted files.
 Cancel leaves the room active.
-A failed archive leaves the dialog open with an inline error and permits another attempt.
+A failed completion leaves the dialog open with an inline error and permits another attempt.
 
-An archived child leaves the list when `chatrooms.archive` succeeds, regardless
+A completed child leaves the list when `chatrooms.complete` succeeds, regardless
 of cleanup state. It keeps its messages and history, and stays readable at its
 direct `/app/chatroom?id=` link. It does not enter the main chatroom Completed
-section or the `/app` Complete tab. After a confirmed archive removes the row,
+section or the `/app` Complete tab. After a confirmed completion removes the row,
 focus moves to the parent row, the parent card or table row, or the sheet Close
 button.
 
-A pending or finished archived cleanup shows no row and no recovery item. A
-parent with only archived pending or finished children shows the existing empty
-drawings. A failed archived cleanup shows one parent-level `WORKSPACE CLEANUP FAILED`
+A pending or finished completed cleanup shows no row and no recovery item. A
+parent with only completed pending or finished children shows the existing empty
+drawings. A failed completed cleanup shows one parent-level `WORKSPACE CLEANUP FAILED`
 recovery block on the sidebar, mobile sheet, and `/app` card and table groups at
-every width. Each item names the archived chatroom, shows the mapped
+every width. Each item names the completed chatroom, shows the mapped
 host failure, and offers Retry workspace cleanup. A failed retry shows the inline
 error under that item only. An accepted retry returns cleanup to pending and
 removes the item.
@@ -386,15 +441,15 @@ removes the item.
 The chatroom-scoped read `ephemeralStarts.getForChatroom({ chatroomId })` returns
 `null` for an unauthenticated caller, another owner, a main chatroom, and a
 room with no setup row. For an owned ephemeral child it returns `phase`,
-`archived`, `steps`, and the optional `errorCategory`, `errorMessage`,
+`completed`, the deprecated `archived` alias with the same value, `steps`, and the optional `errorCategory`, `errorMessage`,
 `failedStep`, and `credentialWarning`. `steps` defaults to the initial three
 pending steps. Retired stored error categories and failed steps map to
 `undefined`. The read updates as the host reports a step or the phase changes.
 
-The header shows in the main content column in normal flow for a non-archived
+The header shows in the main content column in normal flow for a non-completed
 ephemeral child in `preparing`, `starting`, or `failed`. It renders nothing
 while `ephemeralStarts.getForChatroom` is pending, and it is hidden for
-`ready`, archived, `deleting`, and `delete-failed`.
+`ready`, completed, `deleting`, and `delete-failed`.
 
 The header stacks vertically at every width. The heading block sits above the
 body. The three steps form a vertical checklist. In the failed state, the failed
@@ -449,7 +504,7 @@ agents.
 The sweep selects pending wakes through `by_messageWakeRequestedAt` with the
 same grace window and batch bound as the first message and run. It rescues a
 ready child whose scheduled dispatch never ran. It clears the marker on an
-archived, deleting, or expired child without deleting the stored message. A wake
+completed, deleting, or expired child without deleting the stored message. A wake
 abandoned past the seven-day window settles while the message and task stay in
 the timeline.
 
@@ -475,21 +530,28 @@ The workspace host stores `servedMachineId` on its presence row.
 
 ## Create and retry
 
-`chatrooms.createEphemeralChatroom({ parentChatroomId, idempotencyKey })`
-writes the child, its setup row and a targeted start request in one
-transaction. It returns `{ chatroomId, startRequestId }` at once; readiness
-takes minutes and is watched through the request. An owned main chatroom
-writes the child under itself. An owned ephemeral chatroom id writes the new
-child under its main parent, so the child is a sibling. The child inherits the
-main parent team, standing instructions, and primary workspace.
+`chatrooms.createEphemeralChatroom({ parentChatroomId, idempotencyKey,
+teamPresetId?, agentModelPresetId? })` writes the child, its setup row and a
+targeted start request in one transaction. It returns `{ chatroomId,
+startRequestId }` at once; readiness takes minutes and is watched through the
+request. An owned main chatroom writes the child under itself. An owned
+ephemeral chatroom id writes the new child under its main parent, so the child
+is a sibling. The child inherits the main parent team, standing instructions,
+and primary workspace. The optional `teamPresetId` and `agentModelPresetId`
+choices override the inherited team and preset selection; an absent choice
+inherits from the parent.
 
-The same `(user, idempotencyKey)` returns the stored ids and writes nothing. A
-different key creates a second child. A missing, foreign, or orphan chatroom is
-rejected before any write. No `chatroom_rooms.parentChatroomId` stores an
-ephemeral chatroom id.
+The same `(user, idempotencyKey)` returns the stored ids and writes nothing. It
+ignores `teamPresetId` and `agentModelPresetId`, including an invalid choice. A
+different key creates a second child with its own choices. A missing, foreign,
+or orphan chatroom is rejected before any write. A rejected team or preset
+choice fails with `VALIDATION_ERROR`, names `teamPresetId` or
+`agentModelPresetId` in `fields`, and writes no row. No
+`chatroom_rooms.parentChatroomId` stores an ephemeral chatroom id.
 
 `chatrooms.retryEphemeralChatroom({ chatroomId })` starts one new request for
-the same child. A child that is not `failed` returns its current request id and
+the same child. It takes no team or preset argument and keeps the stored team
+and selection. A child that is not `failed` returns its current request id and
 creates nothing. A retry removes the child's old workspace and primary rows and
 clears the copy facts (`copyCompletedAt`, `copyHostId`) and the credential
 warning, so the phase returns to `preparing` and no stale warning describes the
@@ -498,6 +560,54 @@ in `staleCopyHostIds`. A new copy on the same host removes that host from the
 list. A requestless setup that already has a copy refuses a retry with
 `CONFLICT`.
 
+### New Ephemeral Chatroom dialog
+
+The shared dialog shows two create-time choices below the message input:
+`Team` and `Model preset`. Both default to `Inherit from parent`. The team
+choice sends `teamPresetId` when it is a preset, and omits it on inherit. The
+preset choice sends `agentModelPresetId` for a named preset, sends `'none'` for
+`No preset`, and omits it on inherit.
+
+The team panel lists `Inherit from parent`, then `Duo`, `Solo`, and `Trio v2`.
+It offers no preset create, edit, or delete action. Each row shows the team
+roles below the name.
+
+The preset panel lists `Inherit from parent` only when `inheritAvailable` is
+true or the listing is unavailable. It then lists `No preset` and the owner's
+presets for the effective team kind and the parent source machine. A named
+preset list includes the `Search presets...` field. The inherit row shows
+`Parent: <name>` when the parent preset resolves, else `Parent has no preset`.
+
+A team change clears the explicit preset pick. When the new team kind matches
+the parent team kind, the preset choice resets to `Inherit from parent`. When
+it differs, the preset choice resets to `No preset`.
+
+While the eligibility read loads, the choices show a two-field skeleton with
+the loaded geometry and no triggers. While the preset options read is pending
+for a chosen team, the preset trigger reads `Loading presets...`, the preset
+trigger is disabled, and `Create Chatroom` is disabled. With the team choice on
+`Inherit from parent`, `Create Chatroom` stays enabled and sends no choice
+arguments.
+
+When the owner has no saved preset for the effective team kind and machine, the
+preset panel shows the note `No saved presets for this team.`. When the listing
+is unavailable, the preset panel shows the note `Presets are unavailable for
+this chatroom.` and no search field. The team choice and `Create Chatroom`
+stay available in both states.
+
+A rejected create keeps the dialog open and keeps every input. The existing
+inline feedback line shows the failure. `VALIDATION_ERROR` with
+`fields: ['agentModelPresetId']` shows the preset message. `VALIDATION_ERROR`
+with `fields: ['teamPresetId']` shows the team message. Any other failure shows
+`CREATE_FAILED_COPY`. The line clears on the next message edit, team change,
+preset pick, or Dismiss.
+
+The desktop dialog height is `sm:h-[26rem]`. At 640 px and wider, the two
+choices sit in one row of two equal columns. At 360 px, they stack in one
+column. The tab order is message textarea, `Add Attachment`, Team trigger,
+Model preset trigger, `Create Chatroom`, `Cancel`, and header `Close`. Escape
+with a picker panel open closes the panel and keeps the dialog open.
+
 ## Team inheritance
 
 A new child starts with its parent's active team. The create call writes the
@@ -505,6 +615,14 @@ child's team assignment in the same transaction as the chatroom row, so a failed
 create writes no team. For a custom or imported parent, the child copies the
 parent's deprecated `teamRoles` and `teamEntryPoint` fields. A preset parent
 resolves its own roles, so a preset child keeps those fields absent.
+
+An absent `teamPresetId` inherits the parent's active team. A chosen
+`teamPresetId` accepts only the selectable builtin presets `duo`, `solo`, and
+`trio-v2`. A retired `trio` or a custom structure reaches a child through
+inherit only. A chosen preset writes its structure id (`duo@1`, `solo@1`,
+`trio-v2@1`) and leaves the deprecated `teamRoles` and `teamEntryPoint` fields
+absent. Any other `teamPresetId` is rejected with `VALIDATION_ERROR` and
+`fields: ['teamPresetId']` before any write.
 
 A parent with no active team yields the default preset, `trio-v2`. A parent row
 that is absent yields the same default. One additive migration,
@@ -516,6 +634,47 @@ change the child. The user can switch the child's team directly.
 
 The team picker marks only the team assigned to the room. An unassigned room
 shows `Select team` and marks no option, so one click selects a team.
+
+## Preset selection inheritance
+
+`createEphemeralChatroom` accepts an optional `agentModelPresetId`. It has
+three outcomes:
+
+- absent inherits: the child copies the parent's selection row unchanged, or
+  writes no row when the parent has none;
+- `'none'` writes no selection row;
+- a named preset id writes one selection row for the child with the caller as
+  `userId` and the create time as `updatedAt`.
+
+A named preset must belong to the caller, match the child's effective team
+kind, and match the parent's source machine. Effective team kind means the
+chosen team kind, else the parent's active team kind, else `trio-v2`. Source
+machine means the parent's primary workspace machine. A preset that is missing,
+another owner's, a different team kind, or a different machine is rejected with
+`VALIDATION_ERROR` and `fields: ['agentModelPresetId']` before any write.
+
+An absent `agentModelPresetId` with a chosen team of another kind still copies
+the parent selection row unchanged. The dialog sends `'none'` in that case.
+
+`agentModelPresets.listEphemeralCreatePresetOptions({ parentChatroomId,
+teamPresetId? })` returns the preset options for the dialog. The available
+result has `teamKind`, `parentTeamKind`, `inheritAvailable`, `inheritedPreset`,
+and `presets`. Presets are the caller's presets for the parent source machine
+and the effective team kind. `inheritAvailable` is true only when `teamKind`
+equals `parentTeamKind`. `inheritedPreset` is the parent selection summary when
+it resolves in that scope, else null. An owned ephemeral child address resolves
+its main parent. A missing, foreign, or orphan room returns
+`{ available: false, reason: 'not-main' }`. A parent with no active primary
+workspace returns `{ available: false, reason: 'workspace-missing' }`. A
+non-selectable `teamPresetId` is rejected with `VALIDATION_ERROR` and
+`fields: ['teamPresetId']`.
+
+The selection is a create-time snapshot. A later parent change never reaches
+the child. A child team switch deletes the child selection row and leaves the
+parent row unchanged. A repeat create with the same `(user, idempotencyKey)`
+ignores `teamPresetId` and `agentModelPresetId`, and a new key creates a second
+child with its own choices. Existing children are not backfilled, and no
+migration runs.
 
 ## Standing instruction inheritance
 
@@ -669,7 +828,7 @@ A read on a child with a missing parent returns the caller's user-scoped
 commands only. A write that resolves to a missing parent fails with
 `INVALID_STATE`.
 
-Deleting or archiving a child keeps the main chatroom's commands.
+Deleting or completing a child keeps the main chatroom's commands.
 `migrations:moveEphemeralSavedCommandsToMainParent` moves every existing
 chatroom-scoped row stored against an ephemeral chatroom to its main parent. It
 leaves a row untouched when the parent is missing or the name collides on the
@@ -680,7 +839,7 @@ parent. A second run changes nothing.
 "Run in Chatroom" lists only the item's runnable ephemeral children. It never
 lists the main chatroom or any non-ephemeral chatroom. A child row appears in
 `preparing`, `starting` or `ready`. The picker hides `failed`, `deleting`,
-`delete-failed` and archived children, and states that rule in one muted line.
+`delete-failed` and completed children, and states that rule in one muted line.
 
 The primary action is `Run in a new ephemeral chatroom`. It starts a new child
 without a child selection, requires a connected workspace host, and opens the
@@ -790,21 +949,29 @@ it to the parent row, and the sheet moves it to `Close`. The row hands that
 target to the dialog as its final focus, and only a confirmed delete redirects
 the dialog's own restore.
 
-## Archive
+## Complete
 
-Archiving a child retires its copied workspace and keeps the chatroom as
-history. The room is archived at once, so an offline host never blocks the
+Completing a child retires its copied workspace and keeps the chatroom as
+history. The room is completed at once, so an offline host never blocks the
 owner.
 
-1. `chatrooms.archive({ chatroomId })` keeps the main-chatroom behavior and
+The deprecated `chatrooms.archive` and `chatrooms.retryEphemeralArchiveCleanup`
+names, the `getLifecycleImpacts` `action: 'archive'` value, and the view field
+`archived` remain as deprecated aliases for older webapp bundles. The stored
+values `cleanupKind: 'archive'`, `disabledReason: 'archive'`, and
+`reason: 'parent_archived'` are data and stay unchanged; a rename needs a
+migration.
+
+1. `chatrooms.complete({ chatroomId })` keeps the main-chatroom behavior and
    branches for an ephemeral child.
-2. The archive use case stops the child's agents and command runs while the
+2. The completion use case stops the child's agents and command runs while the
    workspace rows still exist.
 3. It cancels a live start request. A late step, completion or copy report then
    changes nothing.
 4. It sets `chatroom_rooms.status` to `completed` in the same transaction.
 5. A child with no host work finishes locally: the setup facts are removed.
-6. Otherwise the setup row records `cleanupKind: 'archive'` and
+6. Otherwise the setup row records `cleanupKind: 'archive'` (stored data;
+   keep the literal) and
    `deleteState: 'requested'` for every recorded host (current copy host,
    claimed request host and stale retry hosts). The existing workspace host
    claim and sweep then run the host cleanup one host at a time through
@@ -817,22 +984,33 @@ acknowledgement moves cleanup to the next recorded host through
 acknowledgement removes the setup, primary selection and workspace rows, and
 keeps the chatroom row with its messages and its read state.
 
-Archive takes effect even when the host is offline. While the cleanup waits, the
+Completion takes effect even when the host is offline. While the cleanup waits, the
 child view reports `cleanupState: 'pending'`. A cleanup that no host claims
 within fifteen minutes fails with `host-offline`; three lost claims fail it with
-`host-lost`. A failed cleanup keeps the room archived and reports
+`host-lost`. A failed cleanup keeps the room completed and reports
 `cleanupState: 'failed'` with the reason. The recorded host's acknowledgement
 still finishes the cleanup after the row reads `failed`. Another host cannot
 acknowledge. The owner then retries it with
-`chatrooms.retryEphemeralArchiveCleanup({ chatroomId })`, which requeues the
-same cleanup kind, recorded host and remaining host queue. The retry requires an
-archived child. An active child is refused with `CONFLICT`, even when its delete
+`chatrooms.retryEphemeralCompletionCleanup({ chatroomId })`, which requeues the
+same cleanup kind, recorded host and remaining host queue. The retry requires a
+completed child. An active child is refused with `CONFLICT`, even when its delete
 is queued or claimed; the delete path owns that cleanup.
 
-A repeated archive returns success and repeats no destructive work. A delete on
-an archived child is refused. Archive never cascades: archiving a parent leaves
+A repeated completion returns success and repeats no destructive work. A delete on
+a completed child is refused. Completion never cascades: completing a parent leaves
 every child active. Marking a chatroom as current is refused for an ephemeral
 child with `CONFLICT`; restoring a parent never revives its children.
+
+An agent marks its current ephemeral chatroom complete with
+`chatroom complete --chatroom-id=<id> --role=<role>`. The command calls
+`chatrooms.complete({ chatroomId, ephemeralOnly: true })`. With `ephemeralOnly`,
+an owned main chatroom is refused with `CHATROOM_NOT_EPHEMERAL` and writes
+nothing; a completed main chatroom refuses the same way. A missing setup row or
+a cleanup in progress still throws `CONFLICT` with its own message. A new
+completion returns `cleanup: 'requested'` or `'finished'`, and a repeat returns
+`{ success: true, disabledPromptCount: 0, cleanup: null }` with no new stop or
+cleanup. The completion stops the chatroom's agents, so the agent stops after a
+successful completion and sends no handoff.
 
 ## Parent delete
 

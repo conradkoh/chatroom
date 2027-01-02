@@ -60,12 +60,19 @@ function SheetLoadError({ onRetry }: { onRetry: () => void }) {
 
 interface SheetBodyProps {
   parentChatroomId: Id<'chatroom_rooms'>;
+  /** Parent row display name. */
+  parentDisplayName: string;
   onOpenChild: (childChatroomId: Id<'chatroom_rooms'>) => void;
-  /** The sheet's Close button, so a confirmed archive returns focus to it. */
+  /** The sheet's Close button, so a confirmed completion returns focus to it. */
   finalFocus: RefObject<HTMLElement | null>;
 }
 
-function SheetBody({ parentChatroomId, onOpenChild, finalFocus }: SheetBodyProps) {
+function SheetBody({
+  parentChatroomId,
+  parentDisplayName,
+  onOpenChild,
+  finalFocus,
+}: SheetBodyProps) {
   const children = useSessionQuery(api.chatrooms.listEphemeralChildren, { parentChatroomId });
 
   if (children === undefined) {
@@ -109,6 +116,7 @@ function SheetBody({ parentChatroomId, onOpenChild, finalFocus }: SheetBodyProps
         density="panel"
         onOpen={onOpenChild}
         finalFocus={finalFocus}
+        parentDisplayName={parentDisplayName}
       />
       <EphemeralCleanupRecovery
         items={cleanupRecovery}
@@ -196,6 +204,7 @@ export function EphemeralChatroomsSheet({
               // The key remounts the subscription so the retry issues a new read.
               key={retryToken}
               parentChatroomId={parentChatroomId}
+              parentDisplayName={parentName}
               onOpenChild={handleOpenChild}
               finalFocus={closeButtonRef}
             />

@@ -145,6 +145,31 @@ describe('workspace git state from per-unit tables', () => {
     });
   });
 
+  test('a head write with defaultBranch and a branch switch exposes rememberedBranch on the view', async () => {
+    const { sid, machineId, workingDir } = await setup('remembered');
+    await patch(sid, machineId, workingDir, {
+      kind: 'head',
+      status: 'available',
+      branch: 'feat/invoices',
+      defaultBranch: 'main',
+    });
+    await patch(sid, machineId, workingDir, {
+      kind: 'head',
+      status: 'available',
+      branch: 'main',
+      defaultBranch: 'main',
+    });
+
+    const view = await getState(sid, machineId, workingDir);
+
+    expect(view).toMatchObject({
+      status: 'available',
+      branch: 'main',
+      rememberedBranch: 'feat/invoices',
+      defaultBranch: 'main',
+    });
+  });
+
   test('no head row returns loading', async () => {
     const { sid, machineId, workingDir } = await setup('no-head');
 

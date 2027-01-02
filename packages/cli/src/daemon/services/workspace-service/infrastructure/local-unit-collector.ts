@@ -15,6 +15,7 @@ import {
   getBranch,
   getCommitsAhead,
   getCommitsBehind,
+  getDefaultBranch,
   getDiffStat,
   getRecentCommits,
   getRemotes,
@@ -53,7 +54,8 @@ export type LocalCollectResult = {
  *   on git, so it is still collected for a non-repo working directory.
  *
  * Reader failures surface as the head `error` variant or as zero values, matching the existing
- * git-state pipeline. This function does not throw on git failures.
+ * git-state pipeline. A default-branch read failure omits `defaultBranch`; it is not an error.
+ * This function does not throw on git failures.
  */
 export async function collectLocalUnits(
   workingDir: string,
@@ -126,21 +128,32 @@ type HeadRead = {
  * - not a repo → `not_found` unit
  * - `getBranch` `not_found` → no unit (the unit set omits head entirely)
  * - `getBranch` `error` → `error` unit carrying the message
+ * - available head reads the default branch; null omits `defaultBranch`
  */
 async function readHead(workingDir: string): Promise<HeadRead> {
   if (!(await isGitRepo(workingDir))) {
     return { units: [{ kind: 'head', status: 'not_found' }], branch: null };
   }
-  return headFromBranchResult(await getBranch(workingDir));
+  const result = await getBranch(workingDir);
+  if (result.status !== 'available') return headFromBranchResult(result);
+  const defaultBranch = await getDefaultBranch(workingDir);
+  return {
+    units: [
+      {
+        kind: 'head',
+        status: 'available',
+        branch: result.branch,
+        ...(defaultBranch === null ? {} : { defaultBranch }),
+      },
+    ],
+    branch: result.branch,
+  };
 }
 
-function headFromBranchResult(result: GitBranchResult): HeadRead {
+type UnavailableBranchResult = Exclude<GitBranchResult, { status: 'available' }>;
+
+function headFromBranchResult(result: UnavailableBranchResult): HeadRead {
   switch (result.status) {
-    case 'available':
-      return {
-        units: [{ kind: 'head', status: 'available', branch: result.branch }],
-        branch: result.branch,
-      };
     case 'error':
       return {
         units: [{ kind: 'head', status: 'error', errorMessage: result.message }],
