@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { api } from '@workspace/backend/convex/_generated/api';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ExplorerContent } from './ChatroomDashboard';
+import { ExplorerContent, resolveOpenChatroomDisplayName } from './ChatroomDashboard';
+import type { ListedEphemeralChild } from './context/ChatroomListingContext';
 import type { EditorTab, UseFileTabsReturn } from './workspace/hooks/useFileTabs';
 
 const mockRequestGitRefresh = vi.hoisted(() => vi.fn());
@@ -153,5 +154,63 @@ describe('ExplorerContent open-on-remote feedback', () => {
       'role',
       'status'
     );
+  });
+});
+
+describe('resolveOpenChatroomDisplayName', () => {
+  const childRow = {
+    name: 'fix-login',
+    branch: 'main',
+    rememberedBranch: 'fix-login',
+    effectiveSensitive: true,
+    missingParent: false,
+    parentChatroomId: 'p1' as ListedEphemeralChild['parentChatroomId'],
+  };
+
+  it('composes the open ephemeral child name and never masks it', () => {
+    expect(
+      resolveOpenChatroomDisplayName({
+        isEphemeralChatroom: true,
+        ownDisplayName: 'fix-login',
+        ownName: 'fix-login',
+        childRow,
+        parentDisplayName: 'my-project',
+      })
+    ).toEqual({ displayName: 'my-project · fix-login', composed: true });
+
+    expect(
+      resolveOpenChatroomDisplayName({ isEphemeralChatroom: false, ownDisplayName: 'My Project' })
+    ).toEqual({ displayName: 'My Project', composed: false });
+  });
+
+  it('uses the live branch when no remembered branch exists', () => {
+    expect(
+      resolveOpenChatroomDisplayName({
+        isEphemeralChatroom: true,
+        ownDisplayName: 'fix-login',
+        ownName: 'fix-login',
+        childRow: { ...childRow, rememberedBranch: undefined },
+        parentDisplayName: 'my-project',
+      })
+    ).toEqual({ displayName: 'my-project · main', composed: true });
+  });
+
+  it('falls back to the own name when the child row or branch part is missing', () => {
+    expect(
+      resolveOpenChatroomDisplayName({
+        isEphemeralChatroom: true,
+        ownDisplayName: 'fix-login',
+        ownName: 'fix-login',
+      })
+    ).toEqual({ displayName: 'fix-login', composed: false });
+    expect(
+      resolveOpenChatroomDisplayName({
+        isEphemeralChatroom: true,
+        ownDisplayName: 'fix-login',
+        ownName: 'fix-login',
+        childRow: { ...childRow, branch: 'HEAD', rememberedBranch: undefined },
+        parentDisplayName: 'my-project',
+      })
+    ).toEqual({ displayName: 'fix-login', composed: false });
   });
 });

@@ -783,6 +783,33 @@ describe('WorkspaceBottomBar branch display', () => {
     expect(screen.getAllByText('main (previously: feat/invoices)')).toHaveLength(2);
     expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
   });
+
+  it('child: shows the live branch only and never the previous clause', () => {
+    mockUseIsDesktop.mockReturnValue(true);
+    mockUseWorkspaceGit.mockReturnValue(
+      gitAvailable({ branch: 'main', rememberedBranch: 'fix-login', defaultBranch: 'main' })
+    );
+    render(<WorkspaceBottomBar isEphemeralChatroom />);
+
+    const trigger = screen.getByTitle('main');
+    expect(trigger).toHaveTextContent('main');
+    expect(document.body.innerHTML).not.toContain('previously');
+    expect(document.body.innerHTML).not.toContain('fix-login');
+  });
+
+  it('mobile child: shows the live branch only in the compact bar and the details row', () => {
+    mockUseIsDesktop.mockReturnValue(false);
+    mockUseWorkspaceGit.mockReturnValue(
+      gitAvailable({ branch: 'main', rememberedBranch: 'fix-login', defaultBranch: 'main' })
+    );
+    render(<WorkspaceBottomBar isEphemeralChatroom />);
+
+    expect(screen.getAllByText('main')).toHaveLength(1);
+    fireEvent.click(screen.getByTitle('View workspace details'));
+    expect(screen.getAllByText('main')).toHaveLength(2);
+    expect(document.body.innerHTML).not.toContain('previously');
+    expect(document.body.innerHTML).not.toContain('fix-login');
+  });
 });
 
 describe('MobileStatusContent workspace identity', () => {
