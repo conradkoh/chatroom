@@ -136,4 +136,70 @@ describe('ContextMenu', () => {
 
     expect(onClick).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps the release click when the finger moves past the long press threshold', () => {
+    vi.useFakeTimers();
+    const onClick = vi.fn();
+    render(<TestContextMenuTrigger onClick={onClick} />);
+    const trigger = screen.getByTestId('trigger');
+
+    act(() => {
+      fireEvent.touchStart(trigger, { touches: [{ clientX: 10, clientY: 10 }] });
+      fireEvent.touchMove(trigger, { touches: [{ clientX: 40, clientY: 10 }] });
+    });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(screen.queryByText('Item')).not.toBeInTheDocument();
+
+    act(() => {
+      fireEvent.touchEnd(trigger);
+      fireEvent.click(trigger);
+    });
+
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the long press guard when the finger moves less than 10 px per axis', () => {
+    vi.useFakeTimers();
+    const onClick = vi.fn();
+    render(<TestContextMenuTrigger onClick={onClick} />);
+    const trigger = screen.getByTestId('trigger');
+
+    act(() => {
+      fireEvent.touchStart(trigger, { touches: [{ clientX: 10, clientY: 10 }] });
+      fireEvent.touchMove(trigger, { touches: [{ clientX: 18, clientY: 18 }] });
+    });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(screen.getByText('Item')).toBeInTheDocument();
+
+    act(() => {
+      fireEvent.touchEnd(trigger);
+      fireEvent.click(trigger);
+    });
+
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('does not suppress the click after a cancelled touch', () => {
+    vi.useFakeTimers();
+    const onClick = vi.fn();
+    render(<TestContextMenuTrigger onClick={onClick} />);
+    const trigger = screen.getByTestId('trigger');
+
+    act(() => {
+      fireEvent.touchStart(trigger, { touches: [{ clientX: 10, clientY: 10 }] });
+      fireEvent.touchCancel(trigger);
+    });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(screen.queryByText('Item')).not.toBeInTheDocument();
+
+    fireEvent.click(trigger);
+
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
 });
