@@ -3,12 +3,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { publishDesktopUserId } from './desktop-user-marker';
 
-function readMarker(): unknown {
-  return (window as unknown as Record<string, unknown>)[DESKTOP_USER_ID_GLOBAL];
+function readMarker(): string | null | undefined {
+  return window[DESKTOP_USER_ID_GLOBAL];
 }
 
 afterEach(() => {
-  delete (window as unknown as Record<string, unknown>)[DESKTOP_USER_ID_GLOBAL];
+  delete window[DESKTOP_USER_ID_GLOBAL];
 });
 
 describe('publishDesktopUserId', () => {
