@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { UpdateDeps } from './deps.js';
-import { update } from './index.js';
+import { runCliUpdate, update } from './index.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -130,5 +130,104 @@ describe('update', () => {
       expect(getAllErrorOutput()).toContain('permission denied');
       expect(getAllErrorOutput()).toContain('sudo npm install');
     });
+  });
+});
+
+describe('runCliUpdate', () => {
+  it('returns updated with both versions on success', async () => {
+    const deps = createMockDeps({
+      getVersion: vi.fn().mockReturnValue('1.0.0'),
+      exec: vi
+        .fn()
+        .mockResolvedValueOnce({ stdout: '9.0.0', stderr: '' })
+        .mockResolvedValueOnce({ stdout: '2.0.0', stderr: '' })
+        .mockResolvedValueOnce({ stdout: 'installed', stderr: '' }),
+    });
+
+    await expect(runCliUpdate(deps)).resolves.toEqual({
+      ok: true,
+      status: 'updated',
+      fromVersion: '1.0.0',
+      toVersion: '2.0.0',
+    });
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(logSpy).not.toHaveBeenCalled();
+  });
+
+  it('returns up_to_date without installing', async () => {
+    const deps = createMockDeps({
+      getVersion: vi.fn().mockReturnValue('2.0.0'),
+      exec: vi.fn().mockResolvedValue({ stdout: '2.0.0', stderr: '' }),
+    });
+
+    await expect(runCliUpdate(deps)).resolves.toEqual({
+      ok: true,
+      status: 'up_to_date',
+      fromVersion: '2.0.0',
+      toVersion: '2.0.0',
+    });
+    expect(deps.exec).not.toHaveBeenCalledWith('npm install -g chatroom-cli@latest');
+  });
+
+  it('returns npm_not_available when npm is missing', async () => {
+    const deps = createMockDeps({
+      exec: vi.fn().mockRejectedValue(new Error('npm not found')),
+    });
+
+    await expect(runCliUpdate(deps)).resolves.toEqual({
+      ok: false,
+      code: 'npm_not_available',
+      message: 'npm is not available',
+    });
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  it('returns version_check_failed when the latest version is unknown', async () => {
+    const deps = createMockDeps({
+      exec: vi
+        .fn()
+        .mockResolvedValueOnce({ stdout: '9.0.0', stderr: '' })
+        .mockRejectedValueOnce(new Error('Network error')),
+    });
+
+    await expect(runCliUpdate(deps)).resolves.toEqual({
+      ok: false,
+      code: 'version_check_failed',
+      message: 'Could not check the latest version',
+    });
+  });
+
+  it('returns update_failed with the install error message', async () => {
+    const deps = createMockDeps({
+      exec: vi
+        .fn()
+        .mockResolvedValueOnce({ stdout: '9.0.0', stderr: '' })
+        .mockResolvedValueOnce({ stdout: '2.0.0', stderr: '' })
+        .mockRejectedValueOnce(new Error('EACCES: permission denied')),
+    });
+
+    await expect(runCliUpdate(deps)).resolves.toEqual({
+      ok: false,
+      code: 'update_failed',
+      message: 'EACCES: permission denied',
+    });
+  });
+
+  it('prints progress lines only when a logger is passed', async () => {
+    const lines: string[] = [];
+    const deps = createMockDeps({
+      getVersion: vi.fn().mockReturnValue('1.0.0'),
+      exec: vi
+        .fn()
+        .mockResolvedValueOnce({ stdout: '9.0.0', stderr: '' })
+        .mockResolvedValueOnce({ stdout: '2.0.0', stderr: '' })
+        .mockResolvedValueOnce({ stdout: 'installed', stderr: '' }),
+    });
+
+    await runCliUpdate(deps, (line) => lines.push(line));
+
+    expect(lines.join('\n')).toContain('Current version: 1.0.0');
+    expect(lines.join('\n')).toContain('1.0.0 → 2.0.0');
+    expect(logSpy).not.toHaveBeenCalled();
   });
 });

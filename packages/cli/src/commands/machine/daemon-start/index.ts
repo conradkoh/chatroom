@@ -18,6 +18,8 @@ export async function daemonStart(options: StartDaemonOptions): Promise<void> {
   await startDaemon(options);
 }
 
+export { daemonStartBackground } from './background.js';
+
 // ─── Re-exports for Testing ─────────────────────────────────────────────────
 
 export type {

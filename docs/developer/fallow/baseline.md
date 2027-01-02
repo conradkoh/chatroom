@@ -38,6 +38,8 @@ Fallow runs **only on local machines** via the Husky pre-commit hook. It is inte
 
 Pre-commit (`.husky/pre-commit`) runs `fallow audit` after lint-staged. It compares against the upstream merge-base (or `master`) and fails only on **new** issues (`audit.gate: new-only`), with dead-code checked against `.fallow/baseline.json`.
 
+A merge commit skips `fallow audit` and the upstream-template guard. Its staged diff against the first parent holds the whole merged branch, which each parent already validated on its own branch. Convex codegen and lint-staged still run on the merged tree.
+
 ## Configuration
 
 - [`.fallowrc.jsonc`](../../../.fallowrc.jsonc) — migrated from `knip.jsonc`

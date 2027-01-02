@@ -48,6 +48,11 @@ vi.mock('../../commands/machine/pid.js', () => ({
   releaseLock: vi.fn(),
 }));
 
+vi.mock('../../infrastructure/machine/daemon-supervisor-state.js', () => ({
+  clearSupervisorState: vi.fn(),
+  writeStopRequest: vi.fn(),
+}));
+
 vi.mock('../../infrastructure/auth/storage.js', () => ({
   getSessionId: vi.fn().mockResolvedValue('session-123'),
   getOtherSessionUrls: vi.fn().mockResolvedValue([]),

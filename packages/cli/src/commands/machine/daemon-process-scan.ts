@@ -12,10 +12,21 @@ import { existsSync, readFileSync } from 'node:fs';
 import { CONVEX_URL, getConvexUrl } from '../../infrastructure/convex/client.js';
 
 const DAEMON_START_ARGV = 'machine daemon start';
+const DAEMON_SUPERVISE_ARGV = 'machine daemon supervise';
 
 // fallow-ignore-next-line unused-export
 export function commandLooksLikeDaemonStart(command: string): boolean {
   return command.includes(DAEMON_START_ARGV);
+}
+
+// fallow-ignore-next-line unused-export
+export function commandLooksLikeDaemonSupervisor(command: string): boolean {
+  return command.includes(DAEMON_SUPERVISE_ARGV);
+}
+
+// fallow-ignore-next-line unused-export
+export function commandLooksLikeDaemonProcess(command: string): boolean {
+  return commandLooksLikeDaemonStart(command) || commandLooksLikeDaemonSupervisor(command);
 }
 
 /**
@@ -118,7 +129,9 @@ function listDaemonStartProcesses(): { pid: number; command: string }[] {
       encoding: 'utf-8',
       timeout: 5_000,
     });
-    return parsePsPidCommandLines(stdout).filter((row) => commandLooksLikeDaemonStart(row.command));
+    return parsePsPidCommandLines(stdout).filter((row) =>
+      commandLooksLikeDaemonProcess(row.command)
+    );
   } catch {
     return [];
   }

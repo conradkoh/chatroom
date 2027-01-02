@@ -1,6 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
+import { LOCAL_WEB_HEALTH_SERVICE } from '@workspace/shared/domain/daemon-lifecycle';
+
 import type { HarnessStreamEvent, StreamHub } from './stream-hub.js';
+import { getVersion } from '../../../version.js';
 import type { PersistenceStore } from '../../infrastructure/repository/persistence/index.js';
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -9,7 +12,12 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
 }
 
 export function handleHealth(_req: IncomingMessage, res: ServerResponse): void {
-  sendJson(res, 200, { status: 'ok', service: 'v2-local-web' });
+  sendJson(res, 200, {
+    status: 'ok',
+    service: LOCAL_WEB_HEALTH_SERVICE,
+    version: getVersion(),
+    pid: process.pid,
+  });
 }
 
 // fallow-ignore-next-line complexity

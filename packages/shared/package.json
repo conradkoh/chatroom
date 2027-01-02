@@ -22,6 +22,7 @@
     "./domain/file-attachment": "./src/domain/file-attachment.ts",
     "./domain/codesketch": "./src/domain/codesketch.ts",
     "./domain/machine-backup": "./src/domain/machine-backup.ts",
+    "./domain/daemon-lifecycle": "./src/domain/daemon-lifecycle.ts",
     "./domain/folder-browse": "./src/domain/folder-browse.ts",
     "./domain/resting-branch": "./src/domain/resting-branch.ts",
     "./domain/errors": "./src/domain/errors/index.ts"
