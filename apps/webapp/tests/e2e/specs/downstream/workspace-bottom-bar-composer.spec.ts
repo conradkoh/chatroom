@@ -288,7 +288,9 @@ test.describe('Workspace bottom bar and chat composer geometry', { tag: [TAG_DOW
 
       for (const width of RIGHT_ALIGNED_STATUS_WIDTHS) {
         await page.setViewportSize({ width, height: STATUS_VIEWPORT_HEIGHT });
-        await expect(spacer).toBeVisible();
+        // The spacer is an empty flex-1 box, so its height is 0 and Playwright calls it hidden.
+        // Assert it stays in layout; the polls below prove the right alignment.
+        await expect(spacer).toHaveCSS('display', 'block');
         await expect
           .poll(async () =>
             Math.round((await readStatusAlignment(page, STATUS_BRANCH)).rightGutterPx)
