@@ -698,35 +698,38 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
   }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     const room = await createChatroom(page);
-    await seedBranchChildren(room);
+    const ids = await seedBranchChildren(room);
     await openChatroom(page, room.chatroomId);
     const group = page.getByRole('group', { name: 'Ephemeral chatrooms' });
     await expect(group).toBeVisible({ timeout: 15_000 });
     await expect(group.getByTestId('ephemeral-child-row')).toHaveCount(5);
 
-    const known = branchRow(group, BRANCH_NAMES.known);
+    const known = branchRow(group, ids.known);
     await expect(known).toHaveAttribute('data-density', 'nested');
+    // The parent row has no name and no team name, so its display name is Chatroom.
+    await expect(known).toContainText('Chatroom · feat/invoices');
+    await expect(known).not.toContainText(BRANCH_NAMES.known);
     await expect(known.getByTestId('ephemeral-child-branch')).toHaveText('feat/invoices');
     await expectReadyControls(known);
 
-    const detached = branchRow(group, BRANCH_NAMES.detached);
+    const detached = branchRow(group, ids.detached);
     await expect(detached.getByTestId('ephemeral-child-branch')).toHaveText('detached HEAD');
 
-    const long = branchRow(group, BRANCH_NAMES.long);
+    const long = branchRow(group, ids.long);
     const longLabel = long.getByTestId('ephemeral-child-branch');
     await expect(longLabel).toHaveText(LONG_BRANCH);
     expect(await longLabel.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
     await expectRowActionsInside(long);
 
-    for (const name of [BRANCH_NAMES.none, BRANCH_NAMES.starting]) {
-      const row = branchRow(group, name);
+    for (const key of ['none', 'starting'] as const) {
+      const row = branchRow(group, ids[key]);
       await expect(row.getByTestId('ephemeral-child-branch')).toHaveCount(0);
       await expect(row).not.toContainText('unknown');
       await expect(row).not.toContainText('no branch');
     }
-    await expect(
-      branchRow(group, BRANCH_NAMES.starting).getByTestId('ephemeral-child-state')
-    ).toHaveText('Starting');
+    await expect(branchRow(group, ids.starting).getByTestId('ephemeral-child-state')).toHaveText(
+      'Starting'
+    );
     await expectNoHorizontalScroll(page);
   });
 
@@ -788,7 +791,7 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
     authenticatedPage: page,
   }) => {
     const room = await createChatroom(page);
-    await seedBranchChildren(room);
+    const ids = await seedBranchChildren(room);
 
     for (const width of [320, 768]) {
       await page.setViewportSize({ width, height: 568 });
@@ -801,14 +804,17 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
         await expect(group).toBeVisible({ timeout: 15_000 });
         await expect(group).toHaveAttribute('data-surface', view === 'grid' ? 'card' : 'table');
 
-        const known = branchRow(group, BRANCH_NAMES.known);
+        const known = branchRow(group, ids.known);
         await expect(known).toHaveAttribute('data-density', 'listing');
+        // The parent row has no name and no team name, so its display name is Chatroom.
+        await expect(known).toContainText('Chatroom · feat/invoices');
+        await expect(known).not.toContainText(BRANCH_NAMES.known);
         await expect(known.getByTestId('ephemeral-child-branch')).toHaveText('feat/invoices');
         await expect(
-          branchRow(group, BRANCH_NAMES.detached).getByTestId('ephemeral-child-branch')
+          branchRow(group, ids.detached).getByTestId('ephemeral-child-branch')
         ).toHaveText('detached HEAD');
 
-        const long = branchRow(group, BRANCH_NAMES.long);
+        const long = branchRow(group, ids.long);
         const longLabel = long.getByTestId('ephemeral-child-branch');
         await expect(longLabel).toHaveText(LONG_BRANCH);
         // Only the 768px table view has a label box wide enough for the whole branch text.
@@ -816,12 +822,16 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
         expect(await longLabel.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(truncates);
         await expectRowActionsInside(long);
 
-        for (const name of [BRANCH_NAMES.none, BRANCH_NAMES.starting]) {
-          await expect(branchRow(group, name).getByTestId('ephemeral-child-branch')).toHaveCount(0);
+        for (const key of ['none', 'starting'] as const) {
+          await expect(
+            branchRow(group, ids[key]).getByTestId('ephemeral-child-branch')
+          ).toHaveCount(0);
         }
         // Measure the row body: the wrapper adds a 1px group divider to non-last rows.
-        for (const name of [BRANCH_NAMES.known, BRANCH_NAMES.none, BRANCH_NAMES.long]) {
-          const box = await branchRow(group, name).locator(':scope > :first-child').boundingBox();
+        for (const key of ['known', 'none', 'long'] as const) {
+          const box = await branchRow(group, ids[key])
+            .locator(':scope > :first-child')
+            .boundingBox();
           expect(box).not.toBeNull();
           expect(Math.round(box!.height)).toBe(44);
         }
@@ -834,31 +844,37 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
     authenticatedPage: page,
   }) => {
     const room = await createChatroom(page);
-    await seedBranchChildren(room);
+    const ids = await seedBranchChildren(room);
 
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 568 });
-      const { sheet } = await openSheet(page, room.chatroomId);
+      const { sheet, parentName } = await openSheet(page, room.chatroomId);
+      expect(parentName).not.toBe('');
 
-      const known = branchRow(sheet, BRANCH_NAMES.known);
+      const known = branchRow(sheet, ids.known);
       await expect(known).toHaveAttribute('data-density', 'panel');
+      // The sheet composes the child name with the open parent display name and the branch part.
+      await expect(known).toContainText(`${parentName} · feat/invoices`);
+      await expect(known).not.toContainText(BRANCH_NAMES.known);
       await expect(known.getByTestId('ephemeral-child-branch')).toHaveText('feat/invoices');
-      await expect(
-        branchRow(sheet, BRANCH_NAMES.detached).getByTestId('ephemeral-child-branch')
-      ).toHaveText('detached HEAD');
+      await expect(branchRow(sheet, ids.detached).getByTestId('ephemeral-child-branch')).toHaveText(
+        'detached HEAD'
+      );
 
-      const long = branchRow(sheet, BRANCH_NAMES.long);
+      const long = branchRow(sheet, ids.long);
       const longLabel = long.getByTestId('ephemeral-child-branch');
       await expect(longLabel).toHaveText(LONG_BRANCH);
       expect(await longLabel.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
       await expectRowActionsInside(long);
 
-      for (const name of [BRANCH_NAMES.none, BRANCH_NAMES.starting]) {
-        await expect(branchRow(sheet, name).getByTestId('ephemeral-child-branch')).toHaveCount(0);
+      for (const key of ['none', 'starting'] as const) {
+        await expect(branchRow(sheet, ids[key]).getByTestId('ephemeral-child-branch')).toHaveCount(
+          0
+        );
       }
       // The 44px targets plus py-2 padding and the 1px bottom border.
-      for (const name of [BRANCH_NAMES.known, BRANCH_NAMES.none, BRANCH_NAMES.long]) {
-        const box = await branchRow(sheet, name).boundingBox();
+      for (const key of ['known', 'none', 'long'] as const) {
+        const box = await branchRow(sheet, ids[key]).boundingBox();
         expect(box).not.toBeNull();
         expect(Math.round(box!.height)).toBe(61);
       }
