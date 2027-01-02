@@ -706,6 +706,9 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
 
     const known = branchRow(group, ids.known);
     await expect(known).toHaveAttribute('data-density', 'nested');
+    // The parent row has no name and no team name, so its display name is Chatroom.
+    await expect(known).toContainText('Chatroom · feat/invoices');
+    await expect(known).not.toContainText(BRANCH_NAMES.known);
     await expect(known.getByTestId('ephemeral-child-branch')).toHaveText('feat/invoices');
     await expectReadyControls(known);
 
@@ -803,6 +806,9 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
 
         const known = branchRow(group, ids.known);
         await expect(known).toHaveAttribute('data-density', 'listing');
+        // The parent row has no name and no team name, so its display name is Chatroom.
+        await expect(known).toContainText('Chatroom · feat/invoices');
+        await expect(known).not.toContainText(BRANCH_NAMES.known);
         await expect(known.getByTestId('ephemeral-child-branch')).toHaveText('feat/invoices');
         await expect(
           branchRow(group, ids.detached).getByTestId('ephemeral-child-branch')
@@ -842,10 +848,14 @@ test.describe('ephemeral chatroom branch labels', { tag: [TAG_DOWNSTREAM] }, () 
 
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 568 });
-      const { sheet } = await openSheet(page, room.chatroomId);
+      const { sheet, parentName } = await openSheet(page, room.chatroomId);
+      expect(parentName).not.toBe('');
 
       const known = branchRow(sheet, ids.known);
       await expect(known).toHaveAttribute('data-density', 'panel');
+      // The sheet composes the child name with the open parent display name and the branch part.
+      await expect(known).toContainText(`${parentName} · feat/invoices`);
+      await expect(known).not.toContainText(BRANCH_NAMES.known);
       await expect(known.getByTestId('ephemeral-child-branch')).toHaveText('feat/invoices');
       await expect(branchRow(sheet, ids.detached).getByTestId('ephemeral-child-branch')).toHaveText(
         'detached HEAD'
