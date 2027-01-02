@@ -1,9 +1,17 @@
 /** Shared helpers for provider usage meters. */
 
+function sanitizeMeterToken(raw: string): string {
+  return raw.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 32);
+}
+
 /** Cap a provider meter name to a safe token. */
 export function sanitizeMeterName(raw: string): string {
-  const safe = raw.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 32);
-  return safe || 'usage';
+  return sanitizeMeterToken(raw) || 'usage';
+}
+
+/** Sanitize a provider meter status token; undefined when no allowed character remains. */
+export function sanitizeMeterStatus(raw: string): string | undefined {
+  return sanitizeMeterToken(raw) || undefined;
 }
 
 /** Normalize an ISO 8601 string or epoch seconds/milliseconds to an ISO string. */

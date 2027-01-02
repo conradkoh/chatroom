@@ -1,6 +1,6 @@
 import type { UsageMeterView } from '../types.js';
 import type { NodeHttpUpstream, UpstreamUsageProbe } from './upstream.js';
-import { parseResetTimestamp, sanitizeMeterName } from './usage-meter.js';
+import { parseResetTimestamp, sanitizeMeterName, sanitizeMeterStatus } from './usage-meter.js';
 import type { UsageProvider, UsageProviderOutcome } from './usage-report.js';
 
 // fallow-ignore-next-line unused-export
@@ -13,11 +13,6 @@ const KNOWN_METER_NAMES: ReadonlySet<string> = new Set(KNOWN_METER_ORDER);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function sanitizeMeterStatus(raw: string): string | undefined {
-  const safe = raw.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 32);
-  return safe || undefined;
 }
 
 function finitePercent(value: unknown): number | undefined {
