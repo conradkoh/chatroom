@@ -1,11 +1,9 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  HOST_POWER_LOW_BATTERY_PERCENT,
-  HostPowerChip,
-  HostPowerDetail,
-} from './HostPowerIndicators';
+import { HostPowerChip, HostPowerDetail } from './HostPowerIndicators';
+
+import type { MachineHostPower } from '@/hooks/useMachineHostPower';
 
 const mockUseMachineHostPower = vi.fn();
 const mockUseDaemonConnected = vi.fn();
@@ -17,7 +15,7 @@ vi.mock('@/hooks/useDaemonConnected', () => ({
   useDaemonConnected: (machineId: string | null) => mockUseDaemonConnected(machineId),
 }));
 
-function setReading(reading: { batteryPercent: number; onAcPower: boolean | null } | null) {
+function setReading(reading: MachineHostPower | null | undefined) {
   mockUseMachineHostPower.mockReturnValue(reading);
 }
 
@@ -122,7 +120,7 @@ describe('HostPowerChip', () => {
   });
 
   it('applies the error tone below the low-battery threshold on battery', () => {
-    setReading({ batteryPercent: HOST_POWER_LOW_BATTERY_PERCENT - 1, onAcPower: false });
+    setReading({ batteryPercent: 19, onAcPower: false });
     const { container } = render(<HostPowerChip machineId="m1" />);
 
     expect(screen.getByTestId('mobile-host-power-chip')).toHaveClass('text-chatroom-status-error');
@@ -130,7 +128,7 @@ describe('HostPowerChip', () => {
   });
 
   it('does not apply the error tone at the low-battery threshold on battery', () => {
-    setReading({ batteryPercent: HOST_POWER_LOW_BATTERY_PERCENT, onAcPower: false });
+    setReading({ batteryPercent: 20, onAcPower: false });
     const { container } = render(<HostPowerChip machineId="m1" />);
 
     expect(screen.getByTestId('mobile-host-power-chip')).not.toHaveClass(
@@ -157,7 +155,7 @@ describe('HostPowerChip', () => {
   });
 
   it('renders nothing for an undefined (loading) reading', () => {
-    setReading(undefined as unknown as null);
+    setReading(undefined);
     const { container } = render(<HostPowerChip machineId="m1" />);
 
     expect(container).toBeEmptyDOMElement();
@@ -290,7 +288,7 @@ describe('HostPowerDetail', () => {
     expect(container).toBeEmptyDOMElement();
     unmount();
 
-    setReading(undefined as unknown as null);
+    setReading(undefined);
     const second = render(<HostPowerDetail machineId="m1" />);
     expect(second.container).toBeEmptyDOMElement();
   });

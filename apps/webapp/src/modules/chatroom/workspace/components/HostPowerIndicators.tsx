@@ -7,9 +7,7 @@ import { useMachineHostPower, type MachineHostPower } from '@/hooks/useMachineHo
 import { cn } from '@/lib/utils';
 
 /** Percent below which a reading on battery (or with unknown AC) uses the error tone. */
-// Exported as the threshold contract for the indicator tests.
-// fallow-ignore-next-line unused-export
-export const HOST_POWER_LOW_BATTERY_PERCENT = 20;
+const HOST_POWER_LOW_BATTERY_PERCENT = 20;
 
 const FULL_BATTERY_PERCENT = 80;
 const MEDIUM_BATTERY_PERCENT = 40;
