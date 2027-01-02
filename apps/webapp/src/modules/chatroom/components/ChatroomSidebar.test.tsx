@@ -288,6 +288,7 @@ describe('ChatroomSidebar', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -617,6 +618,29 @@ describe('ChatroomSidebar', () => {
       expect(screen.getByText('Mark as Complete')).toBeInTheDocument();
       expect(screen.queryByTestId('chatroom-action-export')).not.toBeInTheDocument();
     });
+  });
+
+  it('long press on a row opens the context menu without selecting that chatroom', () => {
+    vi.useFakeTimers();
+    const chatroom = makeChatroom();
+    renderSidebar([chatroom], 'other-chatroom');
+    const sidebarItem = screen.getByText('Test Chat').closest('[role="button"]');
+    expect(sidebarItem).toBeInTheDocument();
+
+    act(() => {
+      fireEvent.touchStart(sidebarItem!, { touches: [{ clientX: 10, clientY: 10 }] });
+    });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(screen.getByText('Mark as Complete')).toBeInTheDocument();
+
+    act(() => {
+      fireEvent.touchEnd(sidebarItem!);
+      fireEvent.click(sidebarItem!);
+    });
+
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
   it('selecting "Mark as Complete" opens archive confirmation dialog (does not call mutation directly)', async () => {
