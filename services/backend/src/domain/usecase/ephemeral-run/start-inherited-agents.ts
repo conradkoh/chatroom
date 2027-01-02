@@ -41,6 +41,14 @@ export interface StartInheritedAgentsResult {
 type RoleStartSource =
   { ok: true; agentHarness: AgentHarness; model: string } | { ok: false; reason: string };
 
+/**
+ * Where a role takes its harness and model when the child has no saved launch
+ * row: the chosen child preset, or the inherited parent launch rows.
+ */
+type RoleFallback =
+  | { kind: 'chosen'; preset: Doc<'chatroom_agentModelPresets'> | null }
+  | { kind: 'inherit'; parentRows: Map<string, Doc<'chatroom_agentLastSentLaunchRequests'>> };
+
 interface ChildStartContext {
   childChatroomId: Id<'chatroom_rooms'>;
   parentChatroomId: Id<'chatroom_rooms'>;
@@ -49,8 +57,7 @@ interface ChildStartContext {
   workspace: Doc<'chatroom_workspaces'>;
   ownerId: Id<'users'>;
   machine: Doc<'chatroom_machines'>;
-  ownsPresetChoice: boolean;
-  childPreset: Doc<'chatroom_agentModelPresets'> | null;
+  fallback: RoleFallback;
 }
 
 /** The newest snapshot per normalized role. */
@@ -88,10 +95,7 @@ async function readChildPreset(
 // fallow-ignore-next-line complexity
 async function resolveRoleStart(
   ctx: MutationCtx,
-  input: ChildStartContext & {
-    role: string;
-    parentRow: Doc<'chatroom_agentLastSentLaunchRequests'> | undefined;
-  }
+  input: ChildStartContext & { role: string }
 ): Promise<RoleStartSource> {
   const childTarget = await buildAgentConfigTarget(ctx, {
     chatroomId: input.childChatroomId,
@@ -114,15 +118,15 @@ async function resolveRoleStart(
   }
 
   // 2. The chosen child preset entry for this role.
-  if (input.ownsPresetChoice) {
-    const entry = input.childPreset?.entries.find(
+  if (input.fallback.kind === 'chosen') {
+    const preset = input.fallback.preset;
+    const entry = preset?.entries.find(
       (candidate) => candidate.role.trim().toLowerCase() === input.role.trim().toLowerCase()
     );
     if (entry === undefined) {
       return {
         ok: false,
-        reason:
-          input.childPreset === null ? 'No child preset selected' : 'No preset entry for role',
+        reason: preset === null ? 'No child preset selected' : 'No preset entry for role',
       };
     }
     const proposed = await validateProposedWorkspaceAgentConfig(ctx, {
@@ -140,7 +144,7 @@ async function resolveRoleStart(
   }
 
   // 3. The inherited parent launch row.
-  const parentRow = input.parentRow;
+  const parentRow = input.fallback.parentRows.get(input.role.trim().toLowerCase());
   if (parentRow === undefined) return { ok: false, reason: 'No saved parent configuration' };
   if (parentRow.workspaceId === undefined) return { ok: false, reason: 'Parent workspace is gone' };
   const parentWorkspace = await ctx.db.get('chatroom_workspaces', parentRow.workspaceId);
@@ -198,23 +202,26 @@ export async function startInheritedAgents(
   if (machine === null) return skipAll('The child machine is not registered');
 
   const setup = await getEphemeralSetup(ctx, input.childChatroomId);
-  const ownsPresetChoice = setup?.agentModelPresetChoice === 'chosen';
-  const childPreset = ownsPresetChoice
-    ? await readChildPreset(ctx, {
-        chatroomId: input.childChatroomId,
-        teamId: resolved.structure.teamId,
-        machineId: childWorkspace.machineId,
-        ownerId: input.ownerId,
-      })
-    : null;
-  const parentRows = ownsPresetChoice
-    ? new Map<string, Doc<'chatroom_agentLastSentLaunchRequests'>>()
-    : newestByRole(
-        await listLastSentLaunchRequestsForChatroom(ctx, {
-          chatroomId: input.parentChatroomId,
-          teamStructureId: resolved.active.teamStructureId,
-        })
-      );
+  const fallback: RoleFallback =
+    setup?.agentModelPresetChoice === 'chosen'
+      ? {
+          kind: 'chosen',
+          preset: await readChildPreset(ctx, {
+            chatroomId: input.childChatroomId,
+            teamId: resolved.structure.teamId,
+            machineId: childWorkspace.machineId,
+            ownerId: input.ownerId,
+          }),
+        }
+      : {
+          kind: 'inherit',
+          parentRows: newestByRole(
+            await listLastSentLaunchRequestsForChatroom(ctx, {
+              chatroomId: input.parentChatroomId,
+              teamStructureId: resolved.active.teamStructureId,
+            })
+          ),
+        };
 
   const source: ChildStartContext = {
     childChatroomId: input.childChatroomId,
@@ -224,18 +231,13 @@ export async function startInheritedAgents(
     workspace: childWorkspace,
     ownerId: input.ownerId,
     machine,
-    ownsPresetChoice,
-    childPreset,
+    fallback,
   };
   const started: string[] = [];
   const skipped: SkippedInheritedRole[] = [];
 
   for (const role of roles) {
-    const start = await resolveRoleStart(ctx, {
-      ...source,
-      role,
-      parentRow: parentRows.get(role.trim().toLowerCase()),
-    });
+    const start = await resolveRoleStart(ctx, { ...source, role });
     if (!start.ok) {
       skipped.push({ role, reason: start.reason });
       continue;
