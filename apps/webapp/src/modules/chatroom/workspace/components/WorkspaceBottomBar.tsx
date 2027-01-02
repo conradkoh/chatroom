@@ -33,6 +33,7 @@ import { memo, useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { SiGithub, SiGitlab, SiBitbucket } from 'react-icons/si';
 
 import { CommitStatusIndicator } from './CommitStatusIndicator';
+import { HostPowerChip, HostPowerDetail } from './HostPowerIndicators';
 import { GitDiffStatClickable, InlineDiffStat } from './shared';
 import { StatusChecksSection } from './StatusChecksSection';
 import { formatBranchLabel } from '../../components/ephemeral/ephemeralRowState';
@@ -474,7 +475,9 @@ const WorkspaceStatusContent = memo(function WorkspaceStatusContent({
 /**
  * Compact status for the mobile bottom bar.
  * Left: workspace name and machine (same labels as the desktop selector).
- * Right: branch + PR number, commit status, and diff stat (same order as desktop).
+ * Right: branch + PR number, commit status, diff stat, then the host power chip.
+ * The chip is the last item in every state: inside the status group when git is
+ * available, otherwise at the right end of the row.
  * Read-only: the enclosing bar button opens MobileWorkspaceModal.
  */
 const MobileStatusContent = memo(function MobileStatusContent({
@@ -559,6 +562,8 @@ const MobileStatusContent = memo(function MobileStatusContent({
               commitsBehind={commitsBehind}
             />
           </span>
+
+          <HostPowerChip machineId={workspace.machineId} />
         </div>
       )}
 
@@ -569,6 +574,13 @@ const MobileStatusContent = memo(function MobileStatusContent({
         >
           loading…
         </span>
+      )}
+
+      {!isAvailable && (
+        <HostPowerChip
+          machineId={workspace.machineId}
+          className={isLoading ? undefined : 'ml-auto'}
+        />
       )}
     </div>
   );
@@ -688,6 +700,8 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
                   </span>
                 </div>
               )}
+              {/* Host power detail — read-only, stays visible when the header collapses */}
+              <HostPowerDetail machineId={workspace.machineId} className="px-3 pb-2.5" />
               {hasWorkspaceActions && workspaceExpanded && (
                 <div className="flex flex-col gap-0.5 ml-3 pl-4 border-l-2 border-chatroom-border-strong mb-1">
                   {/* Switch workspace options */}
@@ -1277,9 +1291,12 @@ export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
                           >
                             {getWorkspaceName(ws.workingDir)}
                           </span>
-                          <span className="text-[10px] text-chatroom-text-muted">
-                            {getWorkspaceDisplayHostname(ws)}
-                          </span>
+                          <div className="flex min-w-0 items-center gap-1.5 text-[10px] text-chatroom-text-muted">
+                            <span className="min-w-0 truncate">
+                              {getWorkspaceDisplayHostname(ws)}
+                            </span>
+                            <HostPowerDetail machineId={ws.machineId} />
+                          </div>
                         </div>
                       </DropdownMenuSubTrigger>
                       <DropdownMenuSubContent className="min-w-[180px]">
