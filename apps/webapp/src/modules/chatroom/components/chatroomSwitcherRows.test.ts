@@ -781,8 +781,6 @@ describe('buildChatroomSwitcherRows branch search', () => {
   it.each([
     ['a missing branch', {}],
     ['a blank branch', { branch: '   ' }],
-    ['a preparing child', { phase: 'preparing', branch: 'feat/invoices' }],
-    ['a starting child', { phase: 'starting', branch: 'feat/invoices' }],
     ['a completed child', { completed: true, branch: 'feat/invoices' }],
   ] as [string, Partial<ListedEphemeralChild>][])(
     'adds no branch search term for %s',
@@ -790,6 +788,52 @@ describe('buildChatroomSwitcherRows branch search', () => {
       expect(rowsForChild(overrides, 'invoices')).toEqual([]);
     }
   );
+
+  it('matches a preparing child by the branch part in its displayed name', () => {
+    expect(
+      rowsForChild({ phase: 'preparing', branch: 'feat/invoices' }, 'invoices').map((row) => row.id)
+    ).toEqual(['child-a']);
+  });
+});
+
+describe('buildChatroomSwitcherRows displayed child name search', () => {
+  const chatrooms = [makeChatroom({ _id: 'c1', name: 'my-project' })];
+
+  function childrenFor(overrides: Partial<ListedEphemeralChild>) {
+    return new Map([
+      [
+        'c1',
+        [
+          makeChild('child-a', 'c1', {
+            name: 'fix-login',
+            branch: 'main',
+            rememberedBranch: 'fix-login',
+            defaultBranch: 'main',
+            ...overrides,
+          }),
+        ],
+      ],
+    ]);
+  }
+
+  it('matches a child by the parent name and the remembered branch', () => {
+    const children = childrenFor({});
+    expect(rowsByParent(chatrooms, 'my-project', children, true).map((row) => row.id)).toContain(
+      'child-a'
+    );
+    expect(rowsByParent(chatrooms, 'fix-login', children, true).map((row) => row.id)).toEqual([
+      'child-a',
+    ]);
+  });
+
+  it('matches a masked child only on the masked name and mask', () => {
+    const masked = childrenFor({ effectiveSensitive: true });
+
+    expect(rowsByParent(chatrooms, 'fix-login', masked, true)).toEqual([]);
+    expect(rowsByParent(chatrooms, MASKED_BRANCH, masked, true).map((row) => row.id)).toEqual([
+      'child-a',
+    ]);
+  });
 });
 
 describe('buildChatroomSwitcherRows main room branch search', () => {
@@ -823,9 +867,26 @@ describe('buildChatroomSwitcherRows main room branch search', () => {
 
 describe('getEphemeralChildSwitcherName', () => {
   it('uses the fallback name for an unnamed child', () => {
-    expect(getEphemeralChildSwitcherName(makeChild('child-a', 'c1', { name: undefined }))).toBe(
-      'Ephemeral chatroom'
-    );
+    expect(
+      getEphemeralChildSwitcherName(
+        makeChild('child-a', 'c1', { name: undefined }),
+        'my-project',
+        true
+      )
+    ).toBe('Ephemeral chatroom');
+  });
+
+  it('names a child from the parent display name and the remembered branch', () => {
+    const child = makeChild('child-a', 'c1', {
+      name: 'fix-login',
+      branch: 'main',
+      rememberedBranch: 'fix-login',
+    });
+    expect(getEphemeralChildSwitcherName(child, 'my-project', true)).toBe('my-project · fix-login');
+    expect(getEphemeralChildSwitcherName(child, undefined, true)).toBe('fix-login');
+    expect(
+      getEphemeralChildSwitcherName({ ...child, effectiveSensitive: true }, 'my-project', true)
+    ).toBe(`my-project · ${MASKED_BRANCH}`);
   });
 });
 
