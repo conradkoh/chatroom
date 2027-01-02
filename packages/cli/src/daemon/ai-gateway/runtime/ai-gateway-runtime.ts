@@ -19,11 +19,13 @@ import {
   setActiveAIGatewayRouting,
 } from '../../infrastructure/local/harness/gateway-routing/active-routing.js';
 import {
+  buildDeepseekGatewayModelDefinitions,
   loadDeepseekGatewayModelDefinitions,
   writeDeepseekGatewayPatch,
 } from '../../infrastructure/local/harness/gateway-routing/deepseek-routing.js';
 import type { DeepseekGatewayModelDefinition } from '../../infrastructure/local/harness/gateway-routing/deepseek-routing.js';
 import {
+  buildPiGatewayModelDefinitions,
   loadPiGatewayModelDefinitions,
   writePiGatewayModels,
 } from '../../infrastructure/local/harness/gateway-routing/pi-routing.js';
@@ -85,15 +87,21 @@ export interface CreateAIGatewayOptions {
   keyCheckTimeoutMs?: number;
   /** Test seam for the raw opencode-go catalog source. */
   fetchRawModelCatalog?: () => Promise<OpencodeProviderModel[]>;
-  /** Test seam for the bundled Pi gateway model definitions. */
+  /** Test seam for the bundled Pi gateway model definitions; used on an id match and as the empty-live fallback. */
   loadPiGatewayModelDefinitions?: () => Promise<PiGatewayModelDefinition[]>;
-  /** Test seam for the gateway-owned DeepSeek model definitions. */
+  /** Test seam for the static DeepSeek gateway model definitions; used on an id match and as the empty-live fallback. */
   loadDeepseekGatewayModelDefinitions?: () => Promise<DeepseekGatewayModelDefinition[]>;
 }
 
 export interface AIGatewayRuntime {
   start(): Promise<void>;
   stop(): Promise<void>;
+  /**
+   * Re-fetch the OpenCode catalog, reload the gateway model definitions,
+   * rewrite the Pi gateway models file and DeepSeek patch, and republish
+   * routing. It does nothing unless the runtime is ready and never rejects.
+   */
+  refreshModelCatalog(): Promise<void>;
   getStatus(): GatewayStatusView;
   getRouting(): HarnessGatewayRouting | undefined;
   getPiModelsPath(): string;
@@ -129,6 +137,11 @@ function normalizeKeyCheckTimeout(value: number | undefined): number {
 
 function cloneKeyCheck(entry: KeyCheckEntryView): KeyCheckEntryView {
   return { ...entry };
+}
+
+interface RuntimeTarget {
+  handle: ProxyServerHandle;
+  token: string;
 }
 
 interface CatalogResult {
@@ -277,6 +290,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
   let startPromise: Promise<void> | undefined;
   let stopPromise: Promise<void> | undefined;
   let catalogPromise: Promise<CatalogResult> | undefined;
+  let catalogGeneration = 0;
   let opencodeModels: OpencodeProviderModel[] = [];
   let deepseekModels: DeepseekGatewayModelDefinition[] = [];
   let deepseekPatchPath: string | undefined;
@@ -510,7 +524,10 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
         };
         const loadGatewayModels =
           options.loadPiGatewayModelDefinitions ?? loadPiGatewayModelDefinitions;
-        const gatewayModels = await loadGatewayModels();
+        const gatewayModels = buildPiGatewayModelDefinitions({
+          liveModels: opencodeModels,
+          bundled: await loadGatewayModels(),
+        });
         if (gatewayModels.length === 0) {
           throw new Error('AI Gateway Pi model definitions are unavailable');
         }
@@ -520,33 +537,8 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
           routing,
           gatewayModels,
         });
-        const loadDeepseekModels =
-          options.loadDeepseekGatewayModelDefinitions ?? loadDeepseekGatewayModelDefinitions;
-        try {
-          deepseekModels = await loadDeepseekModels();
-        } catch (error) {
-          log(`[ai-gateway] DeepSeek gateway model definitions failed: ${errorMessageOf(error)}`);
-          deepseekModels = [];
-        }
-        const deepseekPatchTarget = aiGatewayDeepseekPatchPath(options.machineId, homeDir);
-        if (deepseekModels.length > 0) {
-          try {
-            await writeDeepseekGatewayPatch({
-              targetPath: deepseekPatchTarget,
-              routing,
-              models: deepseekModels,
-            });
-            deepseekPatchPath = deepseekPatchTarget;
-          } catch (error) {
-            log(`[ai-gateway] DeepSeek gateway patch write failed: ${errorMessageOf(error)}`);
-            deepseekModels = [];
-            deepseekPatchPath = undefined;
-            await fs.rm(deepseekPatchTarget, { force: true }).catch(() => undefined);
-          }
-        } else {
-          deepseekPatchPath = undefined;
-          await fs.rm(deepseekPatchTarget, { force: true }).catch(() => undefined);
-        }
+        const deepseekDefinitions = await loadDeepseekDefinitions(opencodeModels);
+        await applyDeepseekState(routing, deepseekDefinitions, 'clear');
         token = rotatedToken;
         proxyHandle = pendingProxy;
         setStatus({ state: 'ready', port: pendingProxy.port });
@@ -591,6 +583,9 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
       abortAllKeyChecks();
       clearActiveRoutingIfOwned();
       token = undefined;
+      catalogPromise = undefined;
+      catalogGeneration += 1;
+      opencodeModels = [];
       setActiveAIGatewayAvailability({ ready: false, enabled: false });
       setStatus({ state: 'stopped' });
     })();
@@ -618,15 +613,148 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
     };
   }
 
+  function readyRuntimeTarget(): RuntimeTarget | undefined {
+    if (status.state !== 'ready' || !proxyHandle || !token) return undefined;
+    return { handle: proxyHandle, token };
+  }
+
+  function isSameRuntimeTarget(target: RuntimeTarget): boolean {
+    return status.state === 'ready' && proxyHandle === target.handle && token === target.token;
+  }
+
+  async function loadBundledPiModels(): Promise<PiGatewayModelDefinition[]> {
+    const loader = options.loadPiGatewayModelDefinitions ?? loadPiGatewayModelDefinitions;
+    try {
+      return await loader();
+    } catch (error) {
+      log(`[ai-gateway] Pi gateway model definitions failed: ${errorMessageOf(error)}`);
+      return [];
+    }
+  }
+
+  async function writePiModelsSafely(
+    routing: HarnessGatewayRouting,
+    gatewayModels: readonly PiGatewayModelDefinition[]
+  ): Promise<void> {
+    try {
+      await writePiGatewayModels({
+        userModelsPath: userPiModelsPath,
+        targetPath: piModelsPath,
+        routing,
+        gatewayModels,
+      });
+    } catch (error) {
+      log(`[ai-gateway] Pi gateway models file refresh failed: ${errorMessageOf(error)}`);
+    }
+  }
+
+  async function loadDeepseekDefinitions(
+    liveModels: readonly OpencodeProviderModel[]
+  ): Promise<DeepseekGatewayModelDefinition[]> {
+    const loader =
+      options.loadDeepseekGatewayModelDefinitions ?? loadDeepseekGatewayModelDefinitions;
+    let bundled: DeepseekGatewayModelDefinition[] = [];
+    try {
+      bundled = await loader();
+    } catch (error) {
+      log(`[ai-gateway] DeepSeek gateway model definitions failed: ${errorMessageOf(error)}`);
+    }
+    return buildDeepseekGatewayModelDefinitions({ liveModels, bundled });
+  }
+
+  async function clearDeepseekState(targetPath: string): Promise<void> {
+    deepseekModels = [];
+    deepseekPatchPath = undefined;
+    await fs.rm(targetPath, { force: true }).catch(() => undefined);
+  }
+
+  /**
+   * Write the DeepSeek patch and update `deepseekModels`/`deepseekPatchPath`.
+   * Empty definitions clear state and remove the patch. On a write failure,
+   * `'clear'` removes the stale file and clears state; `'preserve'` keeps the
+   * previous state and patch path in place.
+   */
+  async function applyDeepseekState(
+    routing: HarnessGatewayRouting,
+    definitions: readonly DeepseekGatewayModelDefinition[],
+    onWriteFailure: 'clear' | 'preserve'
+  ): Promise<void> {
+    const target = aiGatewayDeepseekPatchPath(options.machineId, homeDir);
+    if (definitions.length === 0) {
+      await clearDeepseekState(target);
+      return;
+    }
+    try {
+      await writeDeepseekGatewayPatch({ targetPath: target, routing, models: definitions });
+      deepseekModels = [...definitions];
+      deepseekPatchPath = target;
+    } catch (error) {
+      log(`[ai-gateway] DeepSeek gateway patch write failed: ${errorMessageOf(error)}`);
+      if (onWriteFailure === 'clear') await clearDeepseekState(target);
+    }
+  }
+
+  async function refreshPiDeclarations(
+    target: RuntimeTarget,
+    routing: HarnessGatewayRouting,
+    rawCatalog: readonly OpencodeProviderModel[]
+  ): Promise<boolean> {
+    const bundledPiModels = await loadBundledPiModels();
+    if (!isSameRuntimeTarget(target)) return false;
+    const gatewayModels = buildPiGatewayModelDefinitions({
+      liveModels: rawCatalog,
+      bundled: bundledPiModels,
+    });
+    if (gatewayModels.length === 0) {
+      log('[ai-gateway] AI Gateway Pi model definitions are unavailable.');
+    } else {
+      await writePiModelsSafely(routing, gatewayModels);
+    }
+    return isSameRuntimeTarget(target);
+  }
+
+  /** Reload and rewrite both harness declarations; false when the runtime target moved. */
+  async function refreshGatewayDeclarations(
+    target: RuntimeTarget,
+    rawCatalog: readonly OpencodeProviderModel[]
+  ): Promise<boolean> {
+    const routing: HarnessGatewayRouting = {
+      baseUrl: `http://127.0.0.1:${target.handle.port}`,
+      token: target.token,
+    };
+    const deepseekDefinitions = await loadDeepseekDefinitions(rawCatalog);
+    if (!isSameRuntimeTarget(target)) return false;
+    await applyDeepseekState(routing, deepseekDefinitions, 'preserve');
+    if (!isSameRuntimeTarget(target)) return false;
+    return refreshPiDeclarations(target, routing, rawCatalog);
+  }
+
+  async function refreshModelCatalog(): Promise<void> {
+    const target = readyRuntimeTarget();
+    if (!target) return;
+    catalogPromise = undefined;
+    catalogGeneration += 1;
+    const catalog = await loadCatalog();
+    if (!isSameRuntimeTarget(target)) return;
+    if (!(await refreshGatewayDeclarations(target, catalog.raw))) return;
+    syncActivation();
+  }
+
+  /** Store the fetched models only while no stop or manual refresh discarded this fetch. */
+  function setCatalogModelsIfCurrent(generation: number, models: OpencodeProviderModel[]): void {
+    if (generation === catalogGeneration) opencodeModels = models;
+  }
+
   function loadCatalog(): Promise<CatalogResult> {
     if (!catalogPromise) {
+      const generation = catalogGeneration;
       catalogPromise = (async () => {
         try {
           const fetchRaw =
             options.fetchRawModelCatalog ??
             (() => fetchOpencodeRawModelCatalog(defaultCatalogDeps, process.cwd()));
           const raw = await fetchRaw();
-          opencodeModels = [...raw];
+          setCatalogModelsIfCurrent(generation, [...raw]);
           const groups = groupOpencodeGoModels(raw);
           if (groups.length === 0) {
             log('[ai-gateway] OpenCode model catalog is unavailable.');
@@ -634,7 +762,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
           }
           return { groups, raw };
         } catch (error) {
-          opencodeModels = [];
+          setCatalogModelsIfCurrent(generation, []);
           log(`[ai-gateway] OpenCode model catalog failed: ${errorMessageOf(error)}`);
           return { groups: [], raw: [], warning: 'OpenCode model catalog is unavailable.' };
         }
@@ -813,6 +941,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
   return {
     start,
     stop,
+    refreshModelCatalog,
     getStatus,
     getRouting,
     getPiModelsPath: () => piModelsPath,

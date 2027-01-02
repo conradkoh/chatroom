@@ -21,6 +21,7 @@ const localActionValidator = v.union(
       'git-pull',
       'git-push',
       'git-sync',
+      'reveal-in-finder',
     ] as const
   ).map(v.literal)
 );
@@ -92,6 +93,7 @@ export const machineCommandPayloadValidator = v.union(
     chatroomId: v.optional(v.string()),
     action: localActionValidator,
     workingDir: v.string(),
+    filePath: v.optional(v.string()),
   }),
   v.object({
     /**

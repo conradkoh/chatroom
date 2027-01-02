@@ -3,6 +3,7 @@ import { normalizeWorkingDirForLookup } from '../../daemon/domain/entities/works
 import { getSessionId } from '../../infrastructure/auth/storage.js';
 import { getConvexClient } from '../../infrastructure/convex/client.js';
 import type { BackendOps } from '../../infrastructure/deps/index.js';
+import { AUTH_LOGIN_HINT } from '../../utils/cli-command-formatting.js';
 
 export interface WorkspaceFileTreeDeps {
   backend: Pick<BackendOps, 'mutation' | 'query'>;
@@ -22,7 +23,7 @@ async function createDefaultDeps(): Promise<WorkspaceFileTreeDeps> {
 
 async function requireSession(deps: WorkspaceFileTreeDeps): Promise<string> {
   const sessionId = await deps.session.getSessionId();
-  if (!sessionId) throw new Error('Not authenticated. Please run: chatroom auth login');
+  if (!sessionId) throw new Error(`Not authenticated. Please run: ${AUTH_LOGIN_HINT}`);
   return sessionId;
 }
 

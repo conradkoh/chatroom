@@ -1,6 +1,6 @@
 import { webcrypto } from 'node:crypto';
 
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import type { ChatroomActivityStatus } from '@workspace/shared/domain/chatroom-activity-status';
 import {
   deriveChatroomState,
@@ -11,15 +11,17 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatroomSidebar } from './ChatroomSidebar';
+import { MASKED_BRANCH } from './ephemeral/ephemeralRowState';
 import type { ChatroomWithStatus } from '../context/ChatroomListingContext';
 import { useChatroomListing } from '../context/ChatroomListingContext';
+import { PrivacyModeProvider } from '../context/PrivacyModeContext';
 import { writeInflightImport } from '../features/transfer/lib/inflightImport';
 
 import type { ChatroomRemoteAgentStatus, ChatroomStatus } from '@/domain/entities/chatroom-status';
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 
-const mockArchiveChatroom = vi.fn().mockResolvedValue({ success: true, disabledPromptCount: 0 });
+const mockCompleteChatroom = vi.fn().mockResolvedValue({ success: true, disabledPromptCount: 0 });
 const mockRequestChatroomStop = vi.fn().mockResolvedValue({ stopCommandId: 'stop' });
 const mockRequestChatroomStart = vi
   .fn()
@@ -30,16 +32,13 @@ const mockRequestChatroomRestart = vi
 const mockStopAllCommandRuns = vi.fn().mockResolvedValue({ stoppedCount: 0 });
 const mockMarkAsUnread = vi.fn().mockResolvedValue(undefined);
 const mockMarkAsRead = vi.fn().mockResolvedValue(undefined);
+const mockSetSensitive = vi.fn().mockResolvedValue({ sensitive: true });
+const mockRename = vi.fn().mockResolvedValue({ success: true, name: 'New Name' });
 const mockPush = vi.fn();
 const mockApplyFavorites = vi.fn();
-// Convex boundary for the favourites check. The one-shot plan is answered by query name.
 const mockQueryData: Record<string, unknown> = {};
 /** Children returned by the mocked `listEphemeralChildren`, keyed by parent id. */
 const mockEphemeralChildren = new Map<string, unknown[]>();
-let mockPlanPending = false;
-let mockPlanError = false;
-let resolvePendingPlan: ((value: unknown) => void) | null = null;
-let mockPlan: unknown = { activeTeam: null, workspaceCount: 1, offers: [] };
 
 vi.mock('convex/react', async (importOriginal) => ({
   ...(await importOriginal<typeof ConvexReact>()),
@@ -55,14 +54,7 @@ vi.mock('convex/react', async (importOriginal) => ({
       ])
     ),
   useConvex: () => ({
-    query: (ref: { name: string }) => {
-      if (ref.name !== 'getAgentFavoritePlan') return Promise.resolve(undefined);
-      if (mockPlanError) return Promise.reject(new Error('plan unavailable'));
-      if (!mockPlanPending) return Promise.resolve(mockPlan);
-      return new Promise((resolve) => {
-        resolvePendingPlan = resolve;
-      });
-    },
+    query: () => Promise.resolve(undefined),
   }),
 }));
 
@@ -99,8 +91,14 @@ vi.mock('convex-helpers/react/sessions', () => ({
       if (name === 'markAsRead') {
         return mockMarkAsRead;
       }
-      if (name === 'archive') {
-        return mockArchiveChatroom;
+      if (name === 'setSensitive') {
+        return mockSetSensitive;
+      }
+      if (name === 'rename') {
+        return mockRename;
+      }
+      if (name === 'complete') {
+        return mockCompleteChatroom;
       }
       if (name === 'stopAllCommandRunsForChatroom') {
         return mockStopAllCommandRuns;
@@ -116,15 +114,17 @@ vi.mock('convex-helpers/react/sessions', () => ({
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
     chatrooms: {
-      archive: { name: 'archive' },
+      complete: { name: 'complete' },
       getLifecycleImpacts: { name: 'getLifecycleImpacts' },
       markAsUnread: { name: 'markAsUnread' },
       markAsRead: { name: 'markAsRead' },
+      setSensitive: { name: 'setSensitive' },
+      rename: { name: 'rename' },
       listEphemeralChildren: { name: 'listEphemeralChildren' },
       getTeamStructureForChatroom: { name: 'getTeamStructureForChatroom' },
       retryEphemeralChatroom: { name: 'retryEphemeralChatroom' },
       deleteEphemeralChatroom: { name: 'deleteEphemeralChatroom' },
-      retryEphemeralArchiveCleanup: { name: 'retryEphemeralArchiveCleanup' },
+      retryEphemeralCompletionCleanup: { name: 'retryEphemeralCompletionCleanup' },
     },
     workspaces: {
       listWorkspacesForChatroom: { name: 'listWorkspacesForChatroom' },
@@ -187,6 +187,7 @@ const makeChatroom = (overrides: TestChatroomOverrides = {}): ChatroomWithStatus
     isFavorite: false,
     hasUnread: false,
     hasUnreadHandoff: false,
+    sensitive: false,
     lastActivityAt: 1_000_000,
     ...chatroomOverrides,
   };
@@ -222,34 +223,28 @@ const renderSidebar = (chatrooms: ChatroomWithStatus[], activeChatroomId = chatr
     isLoading: false,
     ephemeralChildrenByParentId: new Map(),
   });
-  return render(<ChatroomSidebar activeChatroomId={activeChatroomId} />);
+  const result = render(
+    <PrivacyModeProvider>
+      <ChatroomSidebar activeChatroomId={activeChatroomId} />
+    </PrivacyModeProvider>
+  );
+  // Keep the provider mounted on rerender. Dropping it remounts the sidebar
+  // and resets its state, which hides highlight bugs.
+  const rerenderWithActive = (nextActiveChatroomId: string | undefined) =>
+    result.rerender(
+      <PrivacyModeProvider>
+        <ChatroomSidebar activeChatroomId={nextActiveChatroomId} />
+      </PrivacyModeProvider>
+    );
+  return { ...result, rerenderWithActive };
 };
-
-const CURRENT = { agentHarness: 'opencode-sdk', model: 'claude-opus-4-8[effort=high]' };
-const FAVOURITE = { agentHarness: 'pi-sdk', model: 'gpt-5.6-terra[reasoning=high]' };
-const ACTIVE_TEAM = { teamStructureId: 'team-1', updatedAt: 11 };
-
-const changeOffer = (overrides: Record<string, unknown> = {}) => ({
-  workspaceId: 'ws-1',
-  workspaceLabel: 'laptop:/repo',
-  role: 'builder',
-  kind: 'change' as const,
-  favourite: FAVOURITE,
-  previous: CURRENT,
-  expectedRequestId: 'request-1',
-  ...overrides,
-});
-
-function setStartPlan(offers: unknown[] = []) {
-  mockPlan = { activeTeam: ACTIVE_TEAM, workspaceCount: 1, offers };
-}
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('ChatroomSidebar', () => {
   beforeEach(() => {
-    mockArchiveChatroom.mockReset();
-    mockArchiveChatroom.mockResolvedValue({ success: true, disabledPromptCount: 0 });
+    mockCompleteChatroom.mockReset();
+    mockCompleteChatroom.mockResolvedValue({ success: true, disabledPromptCount: 0 });
     mockRequestChatroomStop.mockReset();
     mockRequestChatroomStop.mockResolvedValue({ stopCommandId: 'stop' });
     mockRequestChatroomStart.mockReset();
@@ -268,6 +263,10 @@ describe('ChatroomSidebar', () => {
     mockStopAllCommandRuns.mockResolvedValue({ stoppedCount: 0 });
     mockMarkAsUnread.mockReset();
     mockMarkAsRead.mockReset();
+    mockSetSensitive.mockReset();
+    mockSetSensitive.mockResolvedValue({ sensitive: true });
+    mockRename.mockReset();
+    mockRename.mockResolvedValue({ success: true, name: 'New Name' });
     mockPush.mockReset();
     mockApplyFavorites.mockReset();
     mockApplyFavorites.mockResolvedValue({
@@ -282,10 +281,6 @@ describe('ChatroomSidebar', () => {
         },
       ],
     });
-    mockPlanPending = false;
-    mockPlanError = false;
-    resolvePendingPlan = null;
-    setStartPlan([]);
     mockStatuses.clear();
     mockEphemeralChildren.clear();
     (useChatroomListing as ReturnType<typeof vi.fn>).mockClear();
@@ -309,8 +304,11 @@ describe('ChatroomSidebar', () => {
         name: 'Child room',
         type: 'ephemeral',
         phase: 'ready',
+        completed: false,
         archived: false,
         hasUnread: true,
+        sensitive: false,
+        effectiveSensitive: false,
         missingParent: false,
         createdAt: 1,
       },
@@ -332,7 +330,7 @@ describe('ChatroomSidebar', () => {
     expect(screen.queryByRole('button', { name: 'Delete ephemeral chatroom' })).toBeNull();
     fireEvent.contextMenu(within(child).getByText('Child room'));
     expect(screen.getByRole('menuitem', { name: 'Mark as Read' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Archive Chat' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Mark as Complete' })).toBeInTheDocument();
   });
 
   it('renders each parent only its own ephemeral children', () => {
@@ -342,8 +340,11 @@ describe('ChatroomSidebar', () => {
         type: 'ephemeral',
         phase: 'preparing',
         missingParent: false,
+        completed: false,
         archived: false,
         hasUnread: false,
+        sensitive: false,
+        effectiveSensitive: false,
         createdAt: 2,
         name: 'Child of one',
       },
@@ -369,8 +370,11 @@ describe('ChatroomSidebar', () => {
         name: 'Child room',
         type: 'ephemeral',
         phase: 'ready',
+        completed: false,
         archived: false,
         hasUnread: false,
+        sensitive: false,
+        effectiveSensitive: false,
         missingParent: false,
         createdAt: 1,
       },
@@ -393,8 +397,11 @@ describe('ChatroomSidebar', () => {
         name: 'Child room',
         type: 'ephemeral',
         phase: 'ready',
+        completed: false,
         archived: false,
         hasUnread: false,
+        sensitive: false,
+        effectiveSensitive: false,
         missingParent: false,
         createdAt: 1,
       },
@@ -422,8 +429,11 @@ describe('ChatroomSidebar', () => {
         name: 'Child room',
         type: 'ephemeral',
         phase: 'ready',
+        completed: false,
         archived: false,
         hasUnread: false,
+        sensitive: false,
+        effectiveSensitive: false,
         missingParent: false,
         createdAt: 1,
       },
@@ -440,6 +450,120 @@ describe('ChatroomSidebar', () => {
     expect(childBody).not.toHaveClass('bg-chatroom-bg-hover');
     expect(childBody).not.toHaveClass('border-l-chatroom-accent');
     expect(mainRow).not.toHaveClass('bg-chatroom-bg-ephemeral');
+  });
+
+  it('highlights a clicked row at once until the active chatroom prop changes', () => {
+    const chatrooms = [
+      makeChatroom({ _id: 'chr-1', name: 'First Chat' }),
+      makeChatroom({ _id: 'chr-2', name: 'Second Chat' }),
+    ];
+    const { rerenderWithActive } = renderSidebar(chatrooms, 'chr-1');
+
+    const firstRow = screen.getByText('First Chat').closest('[role="button"]');
+    const secondRow = screen.getByText('Second Chat').closest('[role="button"]');
+    expect(firstRow).toHaveClass('bg-chatroom-bg-hover', 'border-l-chatroom-accent');
+    expect(secondRow).toHaveClass('border-l-transparent');
+
+    // A repeat click on the pending row does not push the same route twice.
+    fireEvent.click(secondRow!);
+    fireEvent.click(secondRow!);
+
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledWith('/app/chatroom?id=chr-2');
+    expect(secondRow).toHaveClass('bg-chatroom-bg-hover', 'border-l-chatroom-accent');
+    expect(firstRow).toHaveClass('border-l-transparent');
+    expect(firstRow).not.toHaveClass('bg-chatroom-bg-hover');
+
+    // The route commits the new active id: the clicked row stays active.
+    rerenderWithActive('chr-2');
+
+    expect(screen.getByText('Second Chat').closest('[role="button"]')).toHaveClass(
+      'bg-chatroom-bg-hover',
+      'border-l-chatroom-accent'
+    );
+    expect(screen.getByText('First Chat').closest('[role="button"]')).toHaveClass(
+      'border-l-transparent'
+    );
+  });
+
+  it('drops the pending highlight when the route commits a different active chatroom', () => {
+    const chatrooms = [
+      makeChatroom({ _id: 'chr-1', name: 'First Chat' }),
+      makeChatroom({ _id: 'chr-2', name: 'Second Chat' }),
+      makeChatroom({ _id: 'chr-3', name: 'Third Chat' }),
+    ];
+    const { rerenderWithActive } = renderSidebar(chatrooms, 'chr-1');
+
+    fireEvent.click(screen.getByText('Second Chat').closest('[role="button"]')!);
+
+    rerenderWithActive('chr-3');
+
+    expect(screen.getByText('Third Chat').closest('[role="button"]')).toHaveClass(
+      'bg-chatroom-bg-hover',
+      'border-l-chatroom-accent'
+    );
+    expect(screen.getByText('Second Chat').closest('[role="button"]')).toHaveClass(
+      'border-l-transparent'
+    );
+  });
+
+  it('does not resurrect the pending highlight after back navigation to the source chatroom', () => {
+    const chatrooms = [
+      makeChatroom({ _id: 'chr-1', name: 'First Chat' }),
+      makeChatroom({ _id: 'chr-2', name: 'Second Chat' }),
+      makeChatroom({ _id: 'chr-3', name: 'Third Chat' }),
+    ];
+    const { rerenderWithActive } = renderSidebar(chatrooms, 'chr-1');
+
+    fireEvent.click(screen.getByText('Second Chat').closest('[role="button"]')!);
+    // The click must set the pending highlight before navigation starts.
+    expect(screen.getByText('Second Chat').closest('[role="button"]')).toHaveClass(
+      'bg-chatroom-bg-hover',
+      'border-l-chatroom-accent'
+    );
+
+    // The route commits the clicked chatroom, then the user views another
+    // chatroom, then navigates back to the click-time chatroom.
+    rerenderWithActive('chr-2');
+    rerenderWithActive('chr-3');
+    rerenderWithActive('chr-1');
+
+    expect(screen.getByText('First Chat').closest('[role="button"]')).toHaveClass(
+      'bg-chatroom-bg-hover',
+      'border-l-chatroom-accent'
+    );
+    const secondRow = screen.getByText('Second Chat').closest('[role="button"]');
+    expect(secondRow).toHaveClass('border-l-transparent');
+    expect(secondRow).not.toHaveClass('bg-chatroom-bg-hover');
+  });
+
+  it('highlights a clicked ephemeral child row at once', () => {
+    mockEphemeralChildren.set('chr-1', [
+      {
+        chatroomId: 'child-1',
+        name: 'Child room',
+        type: 'ephemeral',
+        phase: 'ready',
+        completed: false,
+        archived: false,
+        hasUnread: false,
+        missingParent: false,
+        createdAt: 1,
+      },
+    ]);
+    renderSidebar([makeChatroom({ _id: 'chr-1', name: 'Parent Chat' })], 'chr-1');
+
+    const childRow = screen.getByTestId('ephemeral-child-row');
+    const childBody = childRow.querySelector('[class~="group/child"]');
+    expect(childBody).toHaveClass('border-l-transparent');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Child room' }));
+
+    expect(mockPush).toHaveBeenCalledWith('/app/chatroom?id=child-1');
+    expect(childBody).toHaveClass('bg-chatroom-bg-hover', 'border-l-chatroom-accent');
+    expect(screen.getByText('Parent Chat').closest('[role="button"]')).toHaveClass(
+      'border-l-transparent'
+    );
   });
 
   it('renders working status with the shared blue indicator', () => {
@@ -484,7 +608,7 @@ describe('ChatroomSidebar', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('right-click on non-completed item shows context menu with "Archive Chat"', async () => {
+  it('right-click on non-completed item shows context menu with "Mark as Complete"', async () => {
     const chatroom = makeChatroom();
     renderSidebar([chatroom]);
 
@@ -496,12 +620,32 @@ describe('ChatroomSidebar', () => {
     }
 
     await waitFor(() => {
-      expect(screen.getByText('Archive Chat')).toBeInTheDocument();
+      expect(screen.getByText('Mark as Complete')).toBeInTheDocument();
       expect(screen.queryByTestId('chatroom-action-export')).not.toBeInTheDocument();
     });
   });
 
-  it('selecting "Archive Chat" opens archive confirmation dialog (does not call mutation directly)', async () => {
+  it('shows a neutral Mark as Complete item with a red CheckCircle icon in the row context menu', async () => {
+    const chatroom = makeChatroom();
+    renderSidebar([chatroom]);
+
+    const sidebarItem = screen.getByText('Test Chat').closest('[role="button"]');
+    expect(sidebarItem).toBeInTheDocument();
+
+    if (sidebarItem) {
+      fireEvent.contextMenu(sidebarItem, { button: 2 });
+    }
+
+    const item = await screen.findByRole('menuitem', { name: 'Mark as Complete' });
+    expect(item).not.toHaveClass('text-chatroom-status-error');
+    const icon = item.querySelector('svg');
+    expect(icon).toHaveClass('lucide-circle-check-big');
+    expect(icon).toHaveClass('text-chatroom-status-error');
+    const renameIcon = screen.getByRole('menuitem', { name: 'Rename Chat' }).querySelector('svg');
+    expect(renameIcon).not.toHaveClass('text-chatroom-status-error');
+  });
+
+  it('selecting "Mark as Complete" opens completion confirmation dialog (does not call mutation directly)', async () => {
     const chatroom = makeChatroom();
     renderSidebar([chatroom]);
 
@@ -512,18 +656,18 @@ describe('ChatroomSidebar', () => {
     }
 
     await waitFor(() => {
-      expect(screen.getByText('Archive Chat')).toBeInTheDocument();
+      expect(screen.getByText('Mark as Complete')).toBeInTheDocument();
     });
 
-    const archiveMenuItem = screen.getByText('Archive Chat');
-    fireEvent.click(archiveMenuItem);
+    const completeMenuItem = screen.getByText('Mark as Complete');
+    fireEvent.click(completeMenuItem);
 
     await waitFor(() => {
       expect(screen.getByRole('alertdialog')).toBeInTheDocument();
     });
 
     // Mutation should NOT be called on menu select — only on dialog confirm
-    expect(mockArchiveChatroom).not.toHaveBeenCalled();
+    expect(mockCompleteChatroom).not.toHaveBeenCalled();
   });
 
   it('shows "Mark as Unread" in context menu for active chatrooms', async () => {
@@ -595,7 +739,7 @@ describe('ChatroomSidebar', () => {
     });
   });
 
-  it('completed chatroom items do NOT show context menu archive option', async () => {
+  it('completed chatroom items do NOT show context menu completion option', async () => {
     const completedChatroom = makeCompletedChatroom();
     renderSidebar([completedChatroom]);
 
@@ -614,7 +758,7 @@ describe('ChatroomSidebar', () => {
     }
 
     await waitFor(() => {
-      expect(screen.queryByText('Archive Chat')).not.toBeInTheDocument();
+      expect(screen.queryByText('Mark as Complete')).not.toBeInTheDocument();
     });
   });
 
@@ -663,7 +807,7 @@ describe('ChatroomSidebar', () => {
     expect(screen.queryByText('Recent')).not.toBeInTheDocument();
   });
 
-  it('context menu does not appear for completed chatrooms in completed section', async () => {
+  it('completed chatroom context menu offers only the sensitive item', async () => {
     const activeChatroom = makeChatroom();
     const completedChatroom = makeCompletedChatroom();
     renderSidebar([activeChatroom, completedChatroom]);
@@ -682,7 +826,330 @@ describe('ChatroomSidebar', () => {
     }
 
     await waitFor(() => {
-      expect(screen.queryByText('Archive Chat')).not.toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Mark as Unread' })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: 'Mark as Complete' })).toBeNull();
+    });
+  });
+
+  it('flips the completed row sensitive label when the chatroom is sensitive', async () => {
+    renderSidebar([
+      makeChatroom({
+        _id: 'chr-2',
+        activityStatus: 'completed',
+        status: 'completed',
+        name: 'Completed Chat',
+        sensitive: true,
+      }),
+    ]);
+
+    fireEvent.click(screen.getByText(/Completed/));
+    await waitFor(() => expect(screen.getByText('Completed Chat')).toBeInTheDocument());
+
+    const item = screen.getByText('Completed Chat').closest('[role="button"]');
+    fireEvent.contextMenu(item!, { button: 2 });
+
+    const clear = await screen.findByRole('menuitem', { name: 'Clear Sensitive Mark' });
+    expect(clear.querySelector('.lucide-eye')).not.toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Mark as Sensitive' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Mark as Complete' })).toBeNull();
+  });
+
+  it('shows the sensitive item on active, recent and completed rows', async () => {
+    const now = Date.now();
+    const rows = [
+      makeChatroom({ _id: 'active-row', name: 'Active Row' }),
+      makeChatroom({
+        _id: 'recent-row',
+        name: 'Recent Row',
+        activityStatus: 'idle',
+        lastActivityAt: now,
+      }),
+      makeChatroom({
+        _id: 'completed-row',
+        name: 'Completed Row',
+        activityStatus: 'completed',
+        status: 'completed',
+      }),
+    ];
+    renderSidebar(rows);
+
+    fireEvent.click(screen.getByText(/Completed/));
+    await waitFor(() => expect(screen.getByText('Completed Row')).toBeInTheDocument());
+
+    for (const name of ['Active Row', 'Recent Row', 'Completed Row']) {
+      const item = screen.getByText(name).closest('[role="button"]');
+      fireEvent.contextMenu(item!, { button: 2 });
+      expect(
+        await screen.findByRole('menuitem', { name: 'Mark as Sensitive' })
+      ).toBeInTheDocument();
+      fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Mark as Sensitive' }), {
+        key: 'Escape',
+      });
+      await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
+    }
+  });
+
+  it('labels the sensitive item from chatroom.sensitive with the target state icon', async () => {
+    renderSidebar([makeChatroom({ sensitive: false })]);
+    fireEvent.contextMenu(screen.getByText('Test Chat').closest('[role="button"]')!, { button: 2 });
+    const mark = await screen.findByRole('menuitem', { name: 'Mark as Sensitive' });
+    expect(mark.querySelector('.lucide-eye-off')).not.toBeNull();
+    expect(mark.querySelector('svg')).toHaveAttribute('width', '14');
+    expect(screen.queryByRole('menuitem', { name: 'Clear Sensitive Mark' })).toBeNull();
+
+    cleanup();
+    renderSidebar([makeChatroom({ sensitive: true })]);
+    fireEvent.contextMenu(screen.getByText('Test Chat').closest('[role="button"]')!, { button: 2 });
+    const clear = await screen.findByRole('menuitem', { name: 'Clear Sensitive Mark' });
+    expect(clear.querySelector('.lucide-eye')).not.toBeNull();
+    expect(clear.querySelector('svg')).toHaveAttribute('width', '14');
+    expect(screen.queryByRole('menuitem', { name: 'Mark as Sensitive' })).toBeNull();
+  });
+
+  it('calls setSensitive with the flipped value and does not change the stored value itself', async () => {
+    const chatroom = makeChatroom({ sensitive: false });
+    renderSidebar([chatroom]);
+
+    fireEvent.contextMenu(screen.getByText('Test Chat').closest('[role="button"]')!, { button: 2 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark as Sensitive' }));
+
+    await waitFor(() =>
+      expect(mockSetSensitive).toHaveBeenCalledWith({
+        chatroomId: chatroom._id,
+        sensitive: true,
+      })
+    );
+    // The label flips only after the query pushes the new row.
+    expect(chatroom.sensitive).toBe(false);
+    fireEvent.contextMenu(screen.getByText('Test Chat').closest('[role="button"]')!, { button: 2 });
+    expect(await screen.findByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
+  });
+
+  it('clears a sensitive chatroom with the flipped value', async () => {
+    const chatroom = makeChatroom({ sensitive: true });
+    renderSidebar([chatroom]);
+
+    fireEvent.contextMenu(screen.getByText('Test Chat').closest('[role="button"]')!, { button: 2 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Clear Sensitive Mark' }));
+
+    await waitFor(() =>
+      expect(mockSetSensitive).toHaveBeenCalledWith({
+        chatroomId: chatroom._id,
+        sensitive: false,
+      })
+    );
+  });
+
+  it('keeps the old value and reports a failed sensitive write inline', async () => {
+    mockSetSensitive.mockRejectedValueOnce(new Error('offline'));
+    const chatroom = makeChatroom({ sensitive: false });
+    renderSidebar([chatroom]);
+
+    fireEvent.contextMenu(screen.getByText('Test Chat').closest('[role="button"]')!, { button: 2 });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark as Sensitive' }));
+
+    await waitFor(() => {
+      const feedback = screen.getByTestId('sidebar-feedback');
+      expect(feedback).toHaveAttribute('role', 'alert');
+      expect(feedback).toHaveTextContent('Could not update the sensitive mark. Try again.');
+    });
+    expect(chatroom.sensitive).toBe(false);
+    fireEvent.contextMenu(screen.getByText('Test Chat').closest('[role="button"]')!, { button: 2 });
+    expect(await screen.findByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
+  });
+
+  describe('right-click rename', () => {
+    async function openRenameEditor(name = 'Test Chat') {
+      const trigger = screen.getByText(name).closest('[role="button"]')!;
+      fireEvent.contextMenu(trigger, { button: 2 });
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename Chat' }));
+      return { trigger, input: screen.getByLabelText('Chatroom name') as HTMLInputElement };
+    }
+
+    it('menu shows rename first', async () => {
+      renderSidebar([makeChatroom()]);
+      const trigger = screen.getByText('Test Chat').closest('[role="button"]')!;
+      fireEvent.contextMenu(trigger, { button: 2 });
+      const item = await screen.findByRole('menuitem', { name: 'Rename Chat' });
+      expect(item).toBeInTheDocument();
+      expect(screen.getAllByRole('menuitem')[0]).toHaveTextContent('Rename Chat');
+      expect(item.querySelector('svg')).toHaveAttribute('width', '14');
+      expect(mockPush).not.toHaveBeenCalled();
+      expect(mockRename).not.toHaveBeenCalled();
+    });
+
+    it('menu opens the editor focused with the current name selected', async () => {
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      expect(input).toHaveValue('Test Chat');
+      expect(document.activeElement).toBe(input);
+      expect(input.selectionStart).toBe(0);
+      expect(input.selectionEnd).toBe('Test Chat'.length);
+      expect(mockPush).not.toHaveBeenCalled();
+    });
+
+    it('enter saves the trimmed name', async () => {
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      fireEvent.change(input, { target: { value: '  New Name  ' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() =>
+        expect(mockRename).toHaveBeenCalledWith({ chatroomId: 'chr-1', name: 'New Name' })
+      );
+      expect(mockRename).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(screen.queryByLabelText('Chatroom name')).toBeNull());
+    });
+
+    it('save button saves', async () => {
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      fireEvent.change(input, { target: { value: 'Saved Name' } });
+      fireEvent.click(screen.getByTitle('Save name'));
+      await waitFor(() =>
+        expect(mockRename).toHaveBeenCalledWith({ chatroomId: 'chr-1', name: 'Saved Name' })
+      );
+      await waitFor(() => expect(screen.queryByLabelText('Chatroom name')).toBeNull());
+    });
+
+    it('escape cancels and returns focus to the row', async () => {
+      renderSidebar([makeChatroom()]);
+      const { trigger, input } = await openRenameEditor();
+      fireEvent.change(input, { target: { value: 'Changed' } });
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect(screen.queryByLabelText('Chatroom name')).toBeNull();
+      expect(screen.getByText('Test Chat')).toBeInTheDocument();
+      expect(mockRename).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(trigger);
+    });
+
+    it('cancel button cancels and returns focus to the row', async () => {
+      renderSidebar([makeChatroom()]);
+      const { trigger, input } = await openRenameEditor();
+      fireEvent.change(input, { target: { value: 'Changed' } });
+      fireEvent.click(screen.getByTitle('Cancel'));
+      expect(screen.queryByLabelText('Chatroom name')).toBeNull();
+      expect(mockRename).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(trigger);
+    });
+
+    it('empty name cancels silently', async () => {
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      fireEvent.change(input, { target: { value: '   ' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(screen.queryByLabelText('Chatroom name')).toBeNull();
+      expect(mockRename).not.toHaveBeenCalled();
+      expect(screen.queryByText('Could not rename the chatroom. Try again.')).toBeNull();
+    });
+
+    it('unchanged name is a no-op', async () => {
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(screen.queryByLabelText('Chatroom name')).toBeNull();
+      expect(mockRename).not.toHaveBeenCalled();
+      expect(screen.queryByText('Could not rename the chatroom. Try again.')).toBeNull();
+    });
+
+    it('overlong name never saves and shows the error', async () => {
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      expect(input).toHaveAttribute('maxlength', '100');
+      fireEvent.change(input, { target: { value: 'x'.repeat(101) } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(mockRename).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Chatroom name')).toBeInTheDocument();
+      expect(screen.getByText('Could not rename the chatroom. Try again.')).toBeInTheDocument();
+    });
+
+    it('failed rename keeps the editor and retries on enter', async () => {
+      mockRename.mockRejectedValueOnce(new Error('boom'));
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      fireEvent.change(input, { target: { value: 'Retry Name' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() => {
+        const feedback = screen.getByTestId('sidebar-feedback');
+        expect(feedback).toHaveAttribute('role', 'alert');
+        expect(feedback).toHaveTextContent('Could not rename the chatroom. Try again.');
+      });
+      expect(screen.getByLabelText('Chatroom name')).toHaveValue('Retry Name');
+      fireEvent.keyDown(screen.getByLabelText('Chatroom name'), { key: 'Enter' });
+      await waitFor(() => expect(mockRename).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.queryByLabelText('Chatroom name')).toBeNull());
+    });
+
+    it('pending disables the editor and makes exactly one call', async () => {
+      let resolveRename!: (value: { success: boolean; name: string }) => void;
+      mockRename.mockImplementationOnce(
+        () =>
+          new Promise<{ success: boolean; name: string }>((resolve) => {
+            resolveRename = resolve;
+          })
+      );
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      fireEvent.change(input, { target: { value: 'Pending Name' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() => expect(input).toBeDisabled());
+      expect(screen.getByTitle('Save name')).toBeDisabled();
+      expect(screen.getByTitle('Cancel')).toBeDisabled();
+      fireEvent.keyDown(input, { key: 'Enter' });
+      fireEvent.click(screen.getByTitle('Save name'));
+      expect(mockRename).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        resolveRename({ success: true, name: 'Pending Name' });
+      });
+      await waitFor(() => expect(screen.queryByLabelText('Chatroom name')).toBeNull());
+    });
+
+    it('completed row renames with no completion item', async () => {
+      renderSidebar([makeChatroom(), makeCompletedChatroom()]);
+      fireEvent.click(screen.getByText(/Completed/));
+      await waitFor(() => expect(screen.getByText('Completed Chat')).toBeInTheDocument());
+      const trigger = screen.getByText('Completed Chat').closest('[role="button"]')!;
+      fireEvent.contextMenu(trigger, { button: 2 });
+      expect(await screen.findByRole('menuitem', { name: 'Rename Chat' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Mark as Complete' })).toBeNull();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Rename Chat' }));
+      const input = screen.getByLabelText('Chatroom name');
+      fireEvent.change(input, { target: { value: 'Renamed Completed' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() =>
+        expect(mockRename).toHaveBeenCalledWith({
+          chatroomId: 'chr-2',
+          name: 'Renamed Completed',
+        })
+      );
+    });
+
+    it('outside pointerdown cancels, then selection proceeds', async () => {
+      renderSidebar([makeChatroom(), makeChatroom({ _id: 'chr-2', name: 'Second Chat' })]);
+      await openRenameEditor();
+      const secondTrigger = screen.getByText('Second Chat').closest('[role="button"]')!;
+      fireEvent.pointerDown(secondTrigger);
+      expect(screen.queryByLabelText('Chatroom name')).toBeNull();
+      expect(mockRename).not.toHaveBeenCalled();
+      fireEvent.click(secondTrigger);
+      expect(mockPush).toHaveBeenCalledWith('/app/chatroom?id=chr-2');
+    });
+
+    it('input clicks never select', async () => {
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      fireEvent.click(input);
+      expect(mockPush).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Chatroom name')).toBeInTheDocument();
+    });
+
+    it('pasted path collapses to a basename', async () => {
+      renderSidebar([makeChatroom()]);
+      const { input } = await openRenameEditor();
+      fireEvent.paste(input, {
+        clipboardData: { getData: () => '/Users/tester/my-project' },
+      });
+      expect(input).toHaveValue('my-project');
     });
   });
 
@@ -697,11 +1164,12 @@ describe('ChatroomSidebar', () => {
       expect(mockRequestChatroomStart).toHaveBeenCalledWith({
         chatroomId: 'chr-1',
         operation: 'start',
-        expectedTeam: ACTIVE_TEAM,
       });
     });
     await act(async () => {});
     expect(screen.queryByTestId('sidebar-feedback')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('start-favourites-dialog')).not.toBeInTheDocument();
+    expect(mockApplyFavorites).not.toHaveBeenCalled();
   });
 
   it('reports a neutral message when no saved agent configuration exists', async () => {
@@ -790,7 +1258,6 @@ describe('ChatroomSidebar', () => {
       expect(mockRequestChatroomStart).toHaveBeenCalledWith({
         chatroomId: 'chr-1',
         operation: 'start',
-        expectedTeam: ACTIVE_TEAM,
       });
     });
     await act(async () => {});
@@ -860,185 +1327,123 @@ describe('ChatroomSidebar', () => {
     expect(within(box).getByText('Failed to restart 1 agent(s)')).toBeInTheDocument();
     expect(within(box).getByText('builder: Machine offline')).toBeInTheDocument();
   });
+});
 
-  describe('play button with favourites check', () => {
-    const clickPlay = () => fireEvent.click(screen.getByLabelText('Start agents'));
+describe('ChatroomSidebar main row branch', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
 
-    /**
-     * Renders the sidebar with the one-shot plan pending, starts the flow, reproduces the browser's
-     * focus loss from a disabled control, then resolves the plan so the dialog opens.
-     */
-    const renderWithDeferredCheck = () => {
-      mockPlanPending = true;
-      setStartPlan([changeOffer()]);
-      renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })]);
-      const play = screen.getByLabelText('Start agents');
-      play.focus();
-      clickPlay();
-      expect(play).toBeDisabled();
-      // Browsers move focus to <body> when the focused control becomes disabled; jsdom keeps focus and refuses
-      // to blur a disabled control, so move focus to the body explicitly. The popup records <body> as the
-      // element focused before open, which is why returning to the play button needs an explicit finalFocus.
-      act(() => {
-        document.body.setAttribute('tabindex', '-1');
-        document.body.focus();
-        document.body.removeAttribute('tabindex');
-      });
-      expect(play).not.toHaveFocus();
-      mockPlanPending = false;
-      act(() => {
-        resolvePendingPlan?.(mockPlan);
-        resolvePendingPlan = null;
-      });
-    };
+  it('renders the branch under the name inside the row button and hides it from assistive technology', () => {
+    renderSidebar([makeChatroom({ branch: 'feat/invoices' })]);
+    const row = screen.getByText('Test Chat').closest('[role="button"]') as HTMLElement;
 
-    it('starts immediately with no dialog when every agent is on its top favourite', async () => {
-      setStartPlan([]);
-      renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })]);
-      clickPlay();
-      await waitFor(() =>
-        expect(mockRequestChatroomStart).toHaveBeenCalledWith({
-          chatroomId: 'chr-1',
-          operation: 'start',
-          expectedTeam: ACTIVE_TEAM,
-        })
-      );
-      expect(screen.queryByTestId('start-favourites-dialog')).not.toBeInTheDocument();
-      expect(mockApplyFavorites).not.toHaveBeenCalled();
-      await act(async () => {});
-      expect(screen.queryByTestId('sidebar-feedback')).not.toBeInTheDocument();
-    });
+    const branch = within(row).getByTestId('chatroom-sidebar-item-branch');
+    expect(branch).toHaveTextContent('feat/invoices');
+    expect(branch).toHaveClass('min-w-0', 'flex-1', 'truncate');
 
-    it('opens the dialog listing current → favourite and starts nothing until the user chooses', async () => {
-      setStartPlan([changeOffer()]);
-      renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })]);
-      clickPlay();
-      const dialog = await screen.findByTestId('start-favourites-dialog');
-      const rows = within(dialog).getAllByTestId('start-favourites-row');
-      expect(rows).toHaveLength(1);
-      expect(
-        within(rows[0]).getByText('opencode-sdk · Claude Opus 4.8 [high]')
-      ).toBeInTheDocument();
-      expect(within(rows[0]).getByText('pi-sdk · Gpt 5.6 Terra [high]')).toBeInTheDocument();
-      expect(mockRequestChatroomStart).not.toHaveBeenCalled();
-      expect(mockApplyFavorites).not.toHaveBeenCalled();
-    });
+    const line = branch.parentElement!;
+    expect(line).toHaveAttribute('aria-hidden', 'true');
+    const stack = line.parentElement!;
+    expect(stack).toHaveClass('flex', 'min-w-0', 'flex-1', 'flex-col');
+    expect(stack.firstElementChild).toHaveTextContent('Test Chat');
+    expect(stack.lastElementChild).toBe(line);
+  });
 
-    it('Start with current starts without saving', async () => {
-      setStartPlan([changeOffer()]);
-      renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })]);
-      clickPlay();
-      fireEvent.click(await screen.findByTestId('start-favourites-current'));
-      await waitFor(() =>
-        expect(mockRequestChatroomStart).toHaveBeenCalledWith({
-          chatroomId: 'chr-1',
-          operation: 'start',
-          expectedTeam: ACTIVE_TEAM,
-        })
-      );
-      expect(mockApplyFavorites).not.toHaveBeenCalled();
-      await act(async () => {});
-      expect(screen.queryByTestId('sidebar-feedback')).not.toBeInTheDocument();
-    });
+  it('keeps the star, unread dot and agent button on a row with a branch', () => {
+    renderSidebar([makeChatroom({ branch: 'feat/invoices', isFavorite: true, hasUnread: true })]);
+    const row = screen.getByText('Test Chat').closest('[role="button"]') as HTMLElement;
 
-    it('Use favourites & start saves the favourite before starting and reports it', async () => {
-      setStartPlan([changeOffer()]);
-      renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })]);
-      clickPlay();
-      fireEvent.click(await screen.findByTestId('start-favourites-use'));
-      await waitFor(() =>
-        expect(mockRequestChatroomStart).toHaveBeenCalledWith({
-          chatroomId: 'chr-1',
-          operation: 'start',
-          expectedTeam: ACTIVE_TEAM,
-        })
-      );
-      expect(mockApplyFavorites).toHaveBeenCalledWith({
-        chatroomId: 'chr-1',
-        mode: 'start',
-        expectedTeam: ACTIVE_TEAM,
-        reviewed: [
-          {
-            role: 'builder',
-            workspaceId: 'ws-1',
-            favourite: FAVOURITE,
-            expectedRequestId: 'request-1',
-          },
-        ],
-      });
-      expect(mockApplyFavorites.mock.invocationCallOrder[0]).toBeLessThan(
-        mockRequestChatroomStart.mock.invocationCallOrder[0]
-      );
-      await act(async () => {});
-      expect(screen.queryByTestId('sidebar-feedback')).not.toBeInTheDocument();
-    });
+    expect(within(row).queryByTestId('chatroom-sidebar-item-branch')).not.toBeNull();
+    expect(row.querySelector('svg.lucide-star')).not.toBeNull();
+    expect(within(row).getByLabelText('Start agents')).toBeInTheDocument();
 
-    it('Cancel starts and saves nothing', async () => {
-      setStartPlan([changeOffer()]);
-      renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })]);
-      clickPlay();
-      fireEvent.click(await screen.findByTestId('start-favourites-cancel'));
-      await waitFor(() =>
-        expect(screen.queryByTestId('start-favourites-dialog')).not.toBeInTheDocument()
-      );
-      expect(mockRequestChatroomStart).not.toHaveBeenCalled();
-      expect(mockApplyFavorites).not.toHaveBeenCalled();
-    });
+    const nameRow = within(row).getByTestId('chatroom-sidebar-item-branch').parentElement!
+      .parentElement!.firstElementChild!;
+    expect(nameRow.querySelector('.bg-chatroom-accent')).not.toBeNull();
+    expect(nameRow).toHaveTextContent('Test Chat');
+  });
 
-    it('clicks, keys and context menus inside the dialog do not select the chatroom row or open its menu', async () => {
-      setStartPlan([changeOffer()]);
-      // Render the row inactive: selection is a no-op for the active chatroom, so it could not observe propagation.
-      renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })], 'chr-other');
-      clickPlay();
-      const row = await screen.findByTestId('start-favourites-row');
-      fireEvent.click(row);
-      fireEvent.keyDown(row, { key: 'Enter' });
-      fireEvent.contextMenu(row);
-      expect(mockPush).not.toHaveBeenCalled();
-      expect(mockRequestChatroomStart).not.toHaveBeenCalled();
-      expect(screen.queryByText('Archive Chat')).not.toBeInTheDocument();
-    });
+  it('renders no branch line for an absent or blank branch', () => {
+    renderSidebar([makeChatroom()]);
+    expect(screen.queryByTestId('chatroom-sidebar-item-branch')).toBeNull();
+    expect(document.querySelector('svg.lucide-git-branch')).toBeNull();
+  });
 
-    it('play button is disabled with aria-busy and a checking title while the check runs', () => {
-      mockPlanPending = true;
-      setStartPlan([changeOffer()]);
-      renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })]);
-      clickPlay();
-      const button = screen.getByTitle('Checking favourite models…');
-      expect(button).toBeDisabled();
-      expect(button).toHaveAttribute('aria-busy', 'true');
-      expect(mockRequestChatroomStart).not.toHaveBeenCalled();
-    });
+  it('renders no branch line for a blank branch', () => {
+    renderSidebar([makeChatroom({ branch: '   ' })]);
+    expect(screen.queryByTestId('chatroom-sidebar-item-branch')).toBeNull();
+    expect(document.querySelector('svg.lucide-git-branch')).toBeNull();
+  });
 
-    it('reports a failed favourites check in the sidebar feedback slot', async () => {
-      mockPlanError = true;
-      renderSidebar([makeChatroom({ remoteAgentStatus: 'stopped' })]);
-      clickPlay();
-      const feedback = await screen.findByTestId('sidebar-feedback');
-      expect(feedback).toHaveTextContent(
-        'The favourites could not be checked. Agents started with their current configuration.'
-      );
-      expect(mockRequestChatroomStart).toHaveBeenCalledTimes(1);
-    });
+  it('masks a sensitive room and keeps the raw branch out of the row HTML', () => {
+    renderSidebar([makeChatroom({ branch: 'feat/invoices', sensitive: true })]);
+    const row = screen.getByText('Test Chat').closest('[role="button"]') as HTMLElement;
 
-    it('returns focus to the play button after Cancel', async () => {
-      renderWithDeferredCheck();
-      fireEvent.click(await screen.findByTestId('start-favourites-cancel'));
-      await waitFor(() => expect(screen.getByLabelText('Start agents')).toHaveFocus());
-    });
+    expect(within(row).getByTestId('chatroom-sidebar-item-branch')).toHaveTextContent(
+      MASKED_BRANCH
+    );
+    expect(row.innerHTML).not.toContain('feat/invoices');
+    expect(row.querySelector('svg.lucide-git-branch')).not.toBeNull();
+  });
 
-    it('returns focus to the play button after Start with current', async () => {
-      renderWithDeferredCheck();
-      fireEvent.click(await screen.findByTestId('start-favourites-current'));
-      await waitFor(() =>
-        expect(mockRequestChatroomStart).toHaveBeenCalledWith({
-          chatroomId: 'chr-1',
-          operation: 'start',
-          expectedTeam: ACTIVE_TEAM,
-        })
-      );
-      await waitFor(() => expect(screen.getByLabelText('Start agents')).toHaveFocus());
-    });
+  it('renders detached HEAD for a raw HEAD branch', () => {
+    renderSidebar([makeChatroom({ branch: 'HEAD' })]);
+    const row = screen.getByText('Test Chat').closest('[role="button"]') as HTMLElement;
+
+    expect(within(row).getByTestId('chatroom-sidebar-item-branch')).toHaveTextContent(
+      'detached HEAD'
+    );
+  });
+
+  it('keeps a 90-character branch in the truncate span', () => {
+    const long = `feat/${'a'.repeat(85)}`;
+    renderSidebar([makeChatroom({ branch: long })]);
+    const row = screen.getByText('Test Chat').closest('[role="button"]') as HTMLElement;
+
+    const branch = within(row).getByTestId('chatroom-sidebar-item-branch');
+    expect(branch).toHaveTextContent(long);
+    expect(branch).toHaveClass('truncate');
+  });
+
+  it('shows the branch in the Active, recency, and Completed sections', async () => {
+    renderSidebar([
+      makeChatroom({ _id: 'active-row', name: 'Active Row', branch: 'feat/active' }),
+      makeChatroom({
+        _id: 'recent-row',
+        name: 'Recent Row',
+        activityStatus: 'idle',
+        lastActivityAt: Date.now(),
+        branch: 'feat/recent',
+      }),
+      makeChatroom({
+        _id: 'completed-row',
+        name: 'Completed Row',
+        activityStatus: 'completed',
+        status: 'completed',
+        branch: 'feat/done',
+      }),
+    ]);
+
+    expect(screen.getByText('Active')).toBeInTheDocument();
+    expect(screen.getByText('Last Day')).toBeInTheDocument();
+    const activeRow = screen.getByText('Active Row').closest('[role="button"]') as HTMLElement;
+    const recentRow = screen.getByText('Recent Row').closest('[role="button"]') as HTMLElement;
+    expect(within(activeRow).getByTestId('chatroom-sidebar-item-branch')).toHaveTextContent(
+      'feat/active'
+    );
+    expect(within(recentRow).getByTestId('chatroom-sidebar-item-branch')).toHaveTextContent(
+      'feat/recent'
+    );
+
+    fireEvent.click(screen.getByText(/Completed/));
+    await waitFor(() => expect(screen.getByText('Completed Row')).toBeInTheDocument());
+    const completedRow = screen
+      .getByText('Completed Row')
+      .closest('[role="button"]') as HTMLElement;
+    expect(within(completedRow).getByTestId('chatroom-sidebar-item-branch')).toHaveTextContent(
+      'feat/done'
+    );
   });
 });
 

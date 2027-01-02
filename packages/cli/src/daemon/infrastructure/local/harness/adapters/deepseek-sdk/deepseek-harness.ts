@@ -1,4 +1,4 @@
-// fallow-ignore-file code-duplication complexity
+// fallow-ignore-file code-duplication complexity unused-class-member
 /**
  * DeepseekSdkHarness — BoundHarness for the DeepSeek Harness (`dsh --profile sdk`).
  *
@@ -13,17 +13,15 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 
 import { DeepseekSdkSession } from './deepseek-session.js';
+import type { DeepseekSessionCallbacks } from './deepseek-session.js';
 import { buildAgentSpawnEnv } from '../../../../../../infrastructure/convex/spawn-env.js';
-import { getMachineId } from '../../../../../../infrastructure/machine/storage.js';
 import type {
   BoundHarness,
-  BoundHarnessFactory,
   ModelInfo,
   NewSessionConfig,
   ResumeHarnessSessionOptions,
   StartBoundHarnessConfig,
 } from '../../../../../domain/entities/bound-harness.js';
-import type { DirectHarnessSession } from '../../../../../domain/entities/direct-harness-session.js';
 import type { OpenCodeSessionId } from '../../../../../domain/entities/harness-session.js';
 import type {
   PublishedAgent,
@@ -57,7 +55,10 @@ import {
   ensureDeepseekHome,
   requireDeepseekLaunch,
 } from '../../services/deepseek-sdk/deepseek-sdk-package.js';
-import type { DeepseekLaunchInfo } from '../../services/deepseek-sdk/deepseek-sdk-package.js';
+import type {
+  DeepseekLaunchInfo,
+  DeepseekPermissionMode,
+} from '../../services/deepseek-sdk/deepseek-sdk-package.js';
 
 const RUNTIME_SERVER_NAME = 'deepseek-harness-sdk-runtime';
 
@@ -70,9 +71,12 @@ export interface DeepseekSdkHarnessOptions {
   readonly clientOptions?: Omit<DeepseekRpcClientOptions, 'redact'> | undefined;
   readonly log?: ((line: string) => void) | undefined;
   readonly promptTimeoutMs?: number | undefined;
+  readonly extraPatchPaths?: readonly string[] | undefined;
+  readonly permissionMode?: DeepseekPermissionMode | undefined;
+  readonly onClient?: ((client: DeepseekRpcClient) => void) | undefined;
+  readonly sessionCallbacks?: DeepseekSessionCallbacks | undefined;
 }
 
-// fallow-ignore-next-line unused-export
 export class DeepseekSdkHarness implements BoundHarness {
   readonly type = DEEPSEEK_HARNESS_ID;
   readonly displayName = DEEPSEEK_DISPLAY_NAME;
@@ -99,13 +103,13 @@ export class DeepseekSdkHarness implements BoundHarness {
     return listDeepseekProviders();
   }
 
-  async newSession(config: NewSessionConfig): Promise<DirectHarnessSession> {
+  async newSession(config: NewSessionConfig): Promise<DeepseekSdkSession> {
     if (this.closed) throw new Error('Harness is closed');
     assertGatewayModelSelection(config.model, 'deepseek-sdk');
     const route = resolveDeepseekRoute(config.model);
     // A persisted harness session id also names the runtime session, so resume reuses it.
     const opencodeSessionId = (config.harnessSessionId ?? randomUUID()) as OpenCodeSessionId;
-    const client = await this.spawnRouteProcess(route);
+    const client = await this.spawnRouteProcess(route, opencodeSessionId);
     const session = new DeepseekSdkSession({
       opencodeSessionId,
       sessionTitle: config.title ?? '',
@@ -115,6 +119,7 @@ export class DeepseekSdkHarness implements BoundHarness {
         this.sessions.delete(id);
       },
       promptTimeoutMs: this.options.promptTimeoutMs,
+      callbacks: this.options.sessionCallbacks,
     });
     this.sessions.set(opencodeSessionId, session);
     return session;
@@ -123,7 +128,7 @@ export class DeepseekSdkHarness implements BoundHarness {
   async resumeSession(
     sessionId: OpenCodeSessionId,
     options?: ResumeHarnessSessionOptions
-  ): Promise<DirectHarnessSession> {
+  ): Promise<DeepseekSdkSession> {
     if (this.closed) throw new Error('Harness is closed');
     const existing = this.sessions.get(sessionId);
     if (existing) return existing;
@@ -134,9 +139,14 @@ export class DeepseekSdkHarness implements BoundHarness {
     }
     assertGatewayModelSelection(model, 'deepseek-sdk');
     const route = resolveDeepseekRoute(model);
-    const client = await this.spawnRouteProcess(route);
+    const client = await this.spawnRouteProcess(route, sessionId);
     try {
-      await client.sessionResume({ sessionId });
+      await client.sessionResume({
+        sessionId,
+        ...(this.options.permissionMode !== undefined
+          ? { permissionMode: this.options.permissionMode }
+          : {}),
+      });
     } catch (error) {
       await client.close().catch(() => undefined);
       const message = error instanceof Error ? error.message : String(error);
@@ -151,6 +161,7 @@ export class DeepseekSdkHarness implements BoundHarness {
         this.sessions.delete(id);
       },
       promptTimeoutMs: this.options.promptTimeoutMs,
+      callbacks: this.options.sessionCallbacks,
     });
     this.sessions.set(sessionId, session);
     return session;
@@ -172,7 +183,10 @@ export class DeepseekSdkHarness implements BoundHarness {
     this.sessions.clear();
   }
 
-  private async spawnRouteProcess(route: DeepseekRoute): Promise<DeepseekRpcClient> {
+  private async spawnRouteProcess(
+    route: DeepseekRoute,
+    sessionId: OpenCodeSessionId
+  ): Promise<DeepseekRpcClient> {
     const routing = getActiveAIGatewayRouting();
     const models = getActiveAIGatewayDeepseekModels();
     const patchPath = getActiveAIGatewayDeepseekPatchPath();
@@ -193,10 +207,15 @@ export class DeepseekSdkHarness implements BoundHarness {
       gatewayRouting: gatewayActive ? routing : undefined,
       gatewayPatchPath: gatewayActive ? patchPath : undefined,
       gatewayModelsActive: gatewayActive,
+      gatewaySessionId: gatewayActive ? sessionId : undefined,
+      permissionMode: this.options.permissionMode,
     });
     const args = [
       ...this.options.launch.argsPrefix,
-      ...deepseekLaunchArgs(gatewayActive ? patchPath : undefined),
+      ...deepseekLaunchArgs(
+        gatewayActive ? patchPath : undefined,
+        ...(this.options.extraPatchPaths ?? [])
+      ),
     ];
     const spawnProcess = this.options.spawnProcess ?? nodeSpawn;
     const child = spawnProcess(this.options.launch.command, args, {
@@ -226,9 +245,10 @@ export class DeepseekSdkHarness implements BoundHarness {
       ...(onStderr ? { onStderr } : {}),
       redact: [...(gatewayActive && routing ? [routing.token] : [])],
     });
-    client.start();
 
     try {
+      this.options.onClient?.(client);
+      client.start();
       const params: InitializeParams = {
         cwd: this.cwd,
         approvalRequests: true,
@@ -263,13 +283,12 @@ export interface DeepseekSdkHarnessFactoryDeps {
   readonly promptTimeoutMs?: number | undefined;
 }
 
-// fallow-ignore-next-line unused-export
 export async function startDeepseekSdkHarnessWithDeps(
   config: StartBoundHarnessConfig,
   deps: DeepseekSdkHarnessFactoryDeps = {}
 ): Promise<DeepseekSdkHarness> {
   const launch = await (deps.requireLaunch ?? requireDeepseekLaunch)();
-  const machineId = deps.machineId ?? (await (deps.getMachineId ?? getMachineId)());
+  const machineId = deps.machineId ?? (deps.getMachineId ? await deps.getMachineId() : null);
   if (!machineId) {
     throw new Error(
       'deepseek-sdk unavailable: the machine id is not registered, so DSH_HOME cannot be resolved.'
@@ -289,6 +308,3 @@ export async function startDeepseekSdkHarnessWithDeps(
     promptTimeoutMs: deps.promptTimeoutMs,
   });
 }
-
-export const startDeepseekSdkHarness: BoundHarnessFactory = (config) =>
-  startDeepseekSdkHarnessWithDeps(config, {});

@@ -241,18 +241,6 @@ describe('startAgent use case — request snapshots', () => {
     expect(config?.machineId).toBe(machineB);
   });
 
-  test('does not emit machine.switched when the same machine is used again', async () => {
-    const { sessionId } = await createTestSession('start-agent-switch-2');
-    const chatroomId = await createChatroom(sessionId);
-    const machineId = 'start-switch-same';
-
-    await registerMachine(sessionId, machineId);
-    await startAgent(sessionId, machineId, chatroomId, 'builder');
-    await startAgent(sessionId, machineId, chatroomId, 'builder');
-
-    expect(true).toBe(true);
-  });
-
   test('rejects start on a different machine when allowNewMachine is false', async () => {
     const { sessionId } = await createTestSession('start-agent-switch-3');
     const chatroomId = await createChatroom(sessionId);
@@ -284,8 +272,6 @@ describe('startAgent use case — request snapshots', () => {
     await expect(startAgent(sessionId, machineB, chatroomId, 'builder')).rejects.toThrow(
       /allowNewMachine: true/
     );
-
-    expect(true).toBe(true);
   });
 });
 

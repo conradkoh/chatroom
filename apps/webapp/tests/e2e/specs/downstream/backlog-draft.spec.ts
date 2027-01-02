@@ -1,13 +1,9 @@
 import type { Locator, Page } from '@playwright/test';
-import { api } from '@workspace/backend/convex/_generated/api';
-import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { ConvexHttpClient } from 'convex/browser';
 
-import { expect, test } from '../../fixtures/auth.fixture';
-import { getConvexUrl } from '../../support/env';
+import { expect, test } from '../../fixtures/downstream.fixture';
+import { createChatroom, openChatroom } from '../../support/chatroom-seed';
 import { dismissSetupChecklistIfShown } from '../../support/setup-checklist';
 import { TAG_DOWNSTREAM } from '../../support/tags';
-import { readSessionId } from '../../support/wizard-seed';
 
 /**
  * The Add Backlog Item dialog keeps one automatic draft per chatroom in browser
@@ -23,10 +19,6 @@ const VIEWPORTS = [
 const DRAFT_PREFIX = 'backlog-item-draft:';
 const PLACEHOLDER = 'Write your task description in markdown...';
 const RESTORED_TEXT = 'Fix the onboarding copy for the first-run dialog';
-
-interface SeededRoom {
-  chatroomId: Id<'chatroom_rooms'>;
-}
 
 function paletteModifier(): string {
   return process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -60,21 +52,6 @@ function restoredIndicator(dialog: Locator): Locator {
 
 function submitButton(dialog: Locator): Locator {
   return dialog.getByRole('button', { name: 'Add to Backlog' });
-}
-
-async function seedChatroom(page: Page): Promise<SeededRoom> {
-  const sessionId = await readSessionId(page);
-  const client = new ConvexHttpClient(getConvexUrl());
-  const chatroomId = await client.mutation(api.chatrooms.create, {
-    sessionId,
-    teamStructureId: 'duo@1',
-  });
-  return { chatroomId };
-}
-
-async function openChatroom(page: Page, chatroomId: Id<'chatroom_rooms'>): Promise<void> {
-  await page.goto(`/app/chatroom?id=${chatroomId}`);
-  await dismissSetupChecklistIfShown(page);
 }
 
 /** Below the `md` breakpoint the agent sidebar is an off-canvas overlay. */
@@ -166,15 +143,15 @@ async function expectFooterOnOneRow(dialog: Locator): Promise<void> {
   }
 }
 
-for (const viewport of VIEWPORTS) {
-  test.describe(`backlog drafts (${viewport.name})`, { tag: [TAG_DOWNSTREAM] }, () => {
-    test.use({ viewport: { width: viewport.width, height: viewport.height } });
-    test.describe.configure({ timeout: 120_000 });
+test.describe('backlog drafts', { tag: [TAG_DOWNSTREAM] }, () => {
+  test.describe.configure({ timeout: 120_000 });
 
-    test('restores a draft after each close path and a reload', async ({
+  for (const viewport of VIEWPORTS) {
+    test(`restores a draft after each close path and a reload at ${viewport.name}`, async ({
       authenticatedPage: page,
     }) => {
-      const room = await seedChatroom(page);
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      const room = await createChatroom(page);
       await openChatroom(page, room.chatroomId);
       let dialog = await openFromSidebar(page, viewport.name);
 
@@ -244,11 +221,14 @@ for (const viewport of VIEWPORTS) {
       await expect(editor(dialog)).toHaveText(RESTORED_TEXT);
       await expect(restoredIndicator(dialog)).toHaveText('Draft restored');
     });
+  }
 
-    test('asks for confirmation before discarding and returns focus', async ({
+  for (const viewport of VIEWPORTS) {
+    test(`asks for confirmation before discarding and returns focus at ${viewport.name}`, async ({
       authenticatedPage: page,
     }) => {
-      const room = await seedChatroom(page);
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      const room = await createChatroom(page);
       await openChatroom(page, room.chatroomId);
       let dialog = await openFromSidebar(page, viewport.name);
 
@@ -308,12 +288,15 @@ for (const viewport of VIEWPORTS) {
       await expect(restoredIndicator(dialog)).toHaveCount(0);
       await expect(discardButton(dialog)).toHaveCount(0);
     });
+  }
 
-    test('scopes the draft per chatroom, clears on submit, and restores from both entry points', async ({
+  for (const viewport of VIEWPORTS) {
+    test(`scopes the draft per chatroom, clears on submit, and restores from both entry points at ${viewport.name}`, async ({
       authenticatedPage: page,
     }) => {
-      const room = await seedChatroom(page);
-      const otherRoom = await seedChatroom(page);
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      const room = await createChatroom(page);
+      const otherRoom = await createChatroom(page);
 
       // Save through the sidebar add button, reopen through the command palette.
       await openChatroom(page, room.chatroomId);
@@ -374,5 +357,5 @@ for (const viewport of VIEWPORTS) {
       await expect(restoredIndicator(dialog)).toHaveCount(0);
       await expect(discardButton(dialog)).toHaveCount(0);
     });
-  });
-}
+  }
+});

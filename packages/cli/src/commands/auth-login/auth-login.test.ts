@@ -138,6 +138,8 @@ const DEFAULT_AUTH_REQUEST = {
 };
 
 const APPROVED_STATUS = { status: 'approved', sessionId: 'sess-approved' };
+const OWNER_VALID = { valid: true, userId: 'user-1' };
+const OWNER = { ownerUserId: 'user-1' };
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -148,11 +150,13 @@ describe('authLoginEffect', () => {
     const { layer: envLayer, savedAuthData, openedUrls } = makeTestEnvService();
     const backendLayer = makeTestBackend({
       mutationResponse: DEFAULT_AUTH_REQUEST,
-      queryResponses: [APPROVED_STATUS],
+      queryResponses: [APPROVED_STATUS, OWNER_VALID],
     });
 
     const testLayer = Layer.mergeAll(backendLayer, envLayer);
-    const exit = await Effect.runPromiseExit(authLoginEffect({}).pipe(Effect.provide(testLayer)));
+    const exit = await Effect.runPromiseExit(
+      authLoginEffect({ ...OWNER }).pipe(Effect.provide(testLayer))
+    );
 
     expect(exit._tag).toBe('Success');
     expect(openedUrls).toHaveLength(1);
@@ -169,11 +173,14 @@ describe('authLoginEffect', () => {
         { status: 'pending' },
         { status: 'pending' },
         { status: 'approved', sessionId: 'sess-delayed' },
+        OWNER_VALID,
       ],
     });
 
     const testLayer = Layer.mergeAll(backendLayer, envLayer);
-    const exit = await Effect.runPromiseExit(authLoginEffect({}).pipe(Effect.provide(testLayer)));
+    const exit = await Effect.runPromiseExit(
+      authLoginEffect({ ...OWNER }).pipe(Effect.provide(testLayer))
+    );
 
     expect(exit._tag).toBe('Success');
     expect(savedAuthData).toHaveLength(1);
@@ -193,7 +200,7 @@ describe('authLoginEffect', () => {
 
     const testLayer = Layer.mergeAll(backendLayer, envLayer);
     const exit = await Effect.runPromiseExit(
-      authLoginEffect({ force: false }).pipe(Effect.provide(testLayer))
+      authLoginEffect({ force: false, ...OWNER }).pipe(Effect.provide(testLayer))
     );
 
     expect(exit._tag).toBe('Failure');
@@ -210,12 +217,12 @@ describe('authLoginEffect', () => {
     // With force=true, validateSession is NOT called; only mutation + poll
     const backendLayer = makeTestBackend({
       mutationResponse: DEFAULT_AUTH_REQUEST,
-      queryResponses: [APPROVED_STATUS],
+      queryResponses: [APPROVED_STATUS, OWNER_VALID],
     });
 
     const testLayer = Layer.mergeAll(backendLayer, envLayer);
     const exit = await Effect.runPromiseExit(
-      authLoginEffect({ force: true }).pipe(Effect.provide(testLayer))
+      authLoginEffect({ force: true, ...OWNER }).pipe(Effect.provide(testLayer))
     );
 
     expect(exit._tag).toBe('Success');
@@ -223,7 +230,7 @@ describe('authLoginEffect', () => {
     expect(savedAuthData).toHaveLength(1);
   });
 
-  test('short-circuits with AlreadyAuthenticated when backend unreachable (trusts local file)', async () => {
+  test('fails closed with OwnerCheckUnavailable when backend unreachable on stored-session path', async () => {
     const { layer: envLayer } = makeTestEnvService({
       isAuthenticated: true,
       sessionId: 'existing-session',
@@ -235,12 +242,101 @@ describe('authLoginEffect', () => {
 
     const testLayer = Layer.mergeAll(backendLayer, envLayer);
     const exit = await Effect.runPromiseExit(
-      authLoginEffect({ force: false }).pipe(Effect.provide(testLayer))
+      authLoginEffect({ force: false, ...OWNER }).pipe(Effect.provide(testLayer))
     );
 
     expect(exit._tag).toBe('Failure');
     const err = extractError<AuthLoginError>(exit as any);
-    expect(err?._tag).toBe('AlreadyAuthenticated');
+    expect(err?._tag).toBe('OwnerCheckUnavailable');
+  });
+
+  test('fails with OwnerMismatch when stored session belongs to another user', async () => {
+    const { layer: envLayer, savedAuthData } = makeTestEnvService({
+      isAuthenticated: true,
+      sessionId: 'existing-session',
+    });
+    const backendLayer = makeTestBackend({
+      queryResponses: [{ valid: true, userId: 'user-2', userName: 'Bob' }],
+      mutationResponse: DEFAULT_AUTH_REQUEST,
+    });
+    const testLayer = Layer.mergeAll(backendLayer, envLayer);
+    const exit = await Effect.runPromiseExit(
+      authLoginEffect({ force: false, ...OWNER }).pipe(Effect.provide(testLayer))
+    );
+    expect(exit._tag).toBe('Failure');
+    const err = extractError<AuthLoginError>(exit as any);
+    expect(err?._tag).toBe('OwnerMismatch');
+    if (err?._tag === 'OwnerMismatch') {
+      expect(err.expectedUserId).toBe('user-1');
+      expect(err.actualUserId).toBe('user-2');
+      expect(err.actualUserName).toBe('Bob');
+    }
+    expect(savedAuthData).toHaveLength(0);
+  });
+
+  test('falls through to re-authentication when stored session is invalid, then checks the new session', async () => {
+    const { layer: envLayer, savedAuthData } = makeTestEnvService({
+      isAuthenticated: true,
+      sessionId: 'existing-session',
+    });
+    const backendLayer = makeTestBackend({
+      queryResponses: [{ valid: false, reason: 'Session expired' }, APPROVED_STATUS, OWNER_VALID],
+      mutationResponse: DEFAULT_AUTH_REQUEST,
+    });
+    const testLayer = Layer.mergeAll(backendLayer, envLayer);
+    const exit = await Effect.runPromiseExit(
+      authLoginEffect({ force: false, ...OWNER }).pipe(Effect.provide(testLayer))
+    );
+    expect(exit._tag).toBe('Success');
+    expect(savedAuthData).toHaveLength(1);
+  });
+
+  test('blocks saving when fresh approval belongs to another user', async () => {
+    const { layer: envLayer, savedAuthData } = makeTestEnvService();
+    const backendLayer = makeTestBackend({
+      queryResponses: [APPROVED_STATUS, { valid: true, userId: 'user-2' }],
+      mutationResponse: DEFAULT_AUTH_REQUEST,
+    });
+    const testLayer = Layer.mergeAll(backendLayer, envLayer);
+    const exit = await Effect.runPromiseExit(
+      authLoginEffect({ ...OWNER }).pipe(Effect.provide(testLayer))
+    );
+    expect(exit._tag).toBe('Failure');
+    const err = extractError<AuthLoginError>(exit as any);
+    expect(err?._tag).toBe('OwnerMismatch');
+    expect(savedAuthData).toHaveLength(0);
+  });
+
+  test('blocks saving when the approved session is invalid', async () => {
+    const { layer: envLayer, savedAuthData } = makeTestEnvService();
+    const backendLayer = makeTestBackend({
+      queryResponses: [APPROVED_STATUS, { valid: false, reason: 'Session revoked' }],
+      mutationResponse: DEFAULT_AUTH_REQUEST,
+    });
+    const testLayer = Layer.mergeAll(backendLayer, envLayer);
+    const exit = await Effect.runPromiseExit(
+      authLoginEffect({ ...OWNER }).pipe(Effect.provide(testLayer))
+    );
+    expect(exit._tag).toBe('Failure');
+    const err = extractError<AuthLoginError>(exit as any);
+    expect(err?._tag).toBe('NewSessionInvalid');
+    expect(savedAuthData).toHaveLength(0);
+  });
+
+  test('blocks saving when backend is unreachable after approval', async () => {
+    const { layer: envLayer, savedAuthData } = makeTestEnvService();
+    const backendLayer = makeTestBackend({
+      queryResponses: [APPROVED_STATUS, new Error('ECONNREFUSED')],
+      mutationResponse: DEFAULT_AUTH_REQUEST,
+    });
+    const testLayer = Layer.mergeAll(backendLayer, envLayer);
+    const exit = await Effect.runPromiseExit(
+      authLoginEffect({ ...OWNER }).pipe(Effect.provide(testLayer))
+    );
+    expect(exit._tag).toBe('Failure');
+    const err = extractError<AuthLoginError>(exit as any);
+    expect(err?._tag).toBe('OwnerCheckUnavailable');
+    expect(savedAuthData).toHaveLength(0);
   });
 
   test('fails with DeviceSessionCreateFailed when createAuthRequest mutation throws', async () => {
@@ -250,7 +346,9 @@ describe('authLoginEffect', () => {
     });
 
     const testLayer = Layer.mergeAll(backendLayer, envLayer);
-    const exit = await Effect.runPromiseExit(authLoginEffect({}).pipe(Effect.provide(testLayer)));
+    const exit = await Effect.runPromiseExit(
+      authLoginEffect({ ...OWNER }).pipe(Effect.provide(testLayer))
+    );
 
     expect(exit._tag).toBe('Failure');
     const err = extractError<AuthLoginError>(exit as any);
@@ -271,7 +369,9 @@ describe('authLoginEffect', () => {
     });
 
     const testLayer = Layer.mergeAll(backendLayer, envLayer);
-    const exit = await Effect.runPromiseExit(authLoginEffect({}).pipe(Effect.provide(testLayer)));
+    const exit = await Effect.runPromiseExit(
+      authLoginEffect({ ...OWNER }).pipe(Effect.provide(testLayer))
+    );
 
     expect(exit._tag).toBe('Failure');
     const err = extractError<AuthLoginError>(exit as any);
@@ -286,7 +386,9 @@ describe('authLoginEffect', () => {
     });
 
     const testLayer = Layer.mergeAll(backendLayer, envLayer);
-    const exit = await Effect.runPromiseExit(authLoginEffect({}).pipe(Effect.provide(testLayer)));
+    const exit = await Effect.runPromiseExit(
+      authLoginEffect({ ...OWNER }).pipe(Effect.provide(testLayer))
+    );
 
     expect(exit._tag).toBe('Failure');
     const err = extractError<AuthLoginError>(exit as any);
@@ -301,7 +403,9 @@ describe('authLoginEffect', () => {
     });
 
     const testLayer = Layer.mergeAll(backendLayer, envLayer);
-    const exit = await Effect.runPromiseExit(authLoginEffect({}).pipe(Effect.provide(testLayer)));
+    const exit = await Effect.runPromiseExit(
+      authLoginEffect({ ...OWNER }).pipe(Effect.provide(testLayer))
+    );
 
     expect(exit._tag).toBe('Failure');
     const err = extractError<AuthLoginError>(exit as any);
@@ -314,11 +418,13 @@ describe('authLoginEffect', () => {
     });
     const backendLayer = makeTestBackend({
       mutationResponse: DEFAULT_AUTH_REQUEST,
-      queryResponses: [APPROVED_STATUS],
+      queryResponses: [APPROVED_STATUS, OWNER_VALID],
     });
 
     const testLayer = Layer.mergeAll(backendLayer, envLayer);
-    const exit = await Effect.runPromiseExit(authLoginEffect({}).pipe(Effect.provide(testLayer)));
+    const exit = await Effect.runPromiseExit(
+      authLoginEffect({ ...OWNER }).pipe(Effect.provide(testLayer))
+    );
 
     expect(exit._tag).toBe('Failure');
     const err = extractError<AuthLoginError>(exit as any);
@@ -335,11 +441,14 @@ describe('authLoginEffect', () => {
       queryResponses: [
         new Error('Network timeout'), // poll 1 fails
         APPROVED_STATUS, // poll 2 succeeds
+        OWNER_VALID, // post-approval owner check
       ],
     });
 
     const testLayer = Layer.mergeAll(backendLayer, envLayer);
-    const exit = await Effect.runPromiseExit(authLoginEffect({}).pipe(Effect.provide(testLayer)));
+    const exit = await Effect.runPromiseExit(
+      authLoginEffect({ ...OWNER }).pipe(Effect.provide(testLayer))
+    );
 
     expect(exit._tag).toBe('Success');
     expect(savedAuthData).toHaveLength(1);

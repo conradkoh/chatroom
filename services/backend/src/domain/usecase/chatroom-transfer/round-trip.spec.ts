@@ -435,6 +435,7 @@ async function insertFixtureRows(
         updatedAt: 222,
         startedAt: 220,
         deliveryFailure: { reason: 'delivery_retrying', occurredAt: 221 },
+        userCompletionRequestedAt: 224,
         syncFailure: {
           state: 'failed',
           reason: 'backend_rejected',
@@ -691,6 +692,12 @@ async function insertFixtureRows(
         attachedSnippets: [
           { reference: 'src/index.ts:1', fileSource: 'explorer', selectedContent: 'const x = 1;' },
         ],
+        attachedCodesketches: [
+          {
+            name: 'Auth redesign',
+            files: [{ path: 'src/auth/login.ts', content: 'export function login() {}' }],
+          },
+        ],
       })
     );
     remember(
@@ -741,6 +748,12 @@ async function insertFixtureRows(
         sourcePlatform: 'scheduled',
         attachedSnippets: [
           { reference: 'src/release.ts:1', fileSource: 'explorer', selectedContent: 'ship();' },
+        ],
+        attachedCodesketches: [
+          {
+            name: 'Queued sketch',
+            files: [{ path: 'src/queued.ts', content: 'ship();' }],
+          },
         ],
         plannerEnhancerEnabled: false,
         conversationMode: 'code',
@@ -927,6 +940,7 @@ const EXPECTED_ROUND_TRIP_DIFFS: DiffEntry[] = [
       lastAttemptAt: 223,
     },
   },
+  { path: 'tasks[2].userCompletionRequestedAt', kind: 'removed', before: 224 },
   // w0 and w1 are rebound to the target machine; the duplicate w3 collapses into w0.
   { path: 'workspaces[0].sourceMachineId', kind: 'changed', before: M_SRC, after: M_TGT },
   { path: 'workspaces[1].sourceMachineId', kind: 'changed', before: M_SRC, after: M_TGT },

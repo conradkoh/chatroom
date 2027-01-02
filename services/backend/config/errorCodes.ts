@@ -184,6 +184,7 @@ export type BackendErrorCode =
   // ── Messages & chatrooms ──────────────────────────────────────────
   | 'CHATROOM_ID_REQUIRED'
   | 'CHATROOM_NOT_ACTIVE'
+  | 'CHATROOM_NOT_EPHEMERAL'
   | 'DUPLICATE_SNIPPET_REFERENCE'
   | 'EMPTY_CONTENT'
   | 'INVALID_REORDER_TARGET'
@@ -256,6 +257,11 @@ export type BackendErrorCode =
   | 'FILE_ATTACHMENTS_REQUIRE_USER_TARGET'
   | 'FILE_UPLOADS_UNAVAILABLE'
   | 'WEB_SESSION_REQUIRED'
+  | 'CODESKETCH_NOT_FOUND'
+  | 'CODESKETCH_INVALID'
+  | 'CODESKETCH_TOO_LARGE'
+  | 'CODESKETCH_TOO_MANY_ENTRIES'
+  | 'CODESKETCH_DRAFT_LIMIT_REACHED'
 
   // ── Integrations ──────────────────────────────────────────────────
   | 'INTEGRATION_NOT_FOUND'
@@ -567,6 +573,8 @@ export const BACKEND_ERROR_CODES = {
   CHATROOM_ID_REQUIRED: 'CHATROOM_ID_REQUIRED',
   /** The chatroom is not active, so it cannot take this message */
   CHATROOM_NOT_ACTIVE: 'CHATROOM_NOT_ACTIVE',
+  /** The chatroom is not ephemeral; this action needs an ephemeral chatroom */
+  CHATROOM_NOT_EPHEMERAL: 'CHATROOM_NOT_EPHEMERAL',
   /** The same snippet reference appears more than once in a message */
   DUPLICATE_SNIPPET_REFERENCE: 'DUPLICATE_SNIPPET_REFERENCE',
   /** Message content is empty */
@@ -631,7 +639,7 @@ export const BACKEND_ERROR_CODES = {
   EMPTY_PROMPT: 'EMPTY_PROMPT',
   /** The schedule is invalid, for example an interval below the minimum */
   INVALID_SCHEDULE: 'INVALID_SCHEDULE',
-  /** The item was disabled by a lifecycle event (for example archive) and cannot be changed */
+  /** The item was disabled by a lifecycle event (for example completion) and cannot be changed */
   LIFECYCLE_DISABLED: 'LIFECYCLE_DISABLED',
   /** A field-level update was called without any fields to change */
   NOTHING_TO_UPDATE: 'NOTHING_TO_UPDATE',
@@ -699,6 +707,11 @@ export const BACKEND_ERROR_CODES = {
   FILE_UPLOADS_UNAVAILABLE: 'FILE_UPLOADS_UNAVAILABLE',
   /** The upload request must come from an authenticated web session */
   WEB_SESSION_REQUIRED: 'WEB_SESSION_REQUIRED',
+  CODESKETCH_NOT_FOUND: 'CODESKETCH_NOT_FOUND',
+  CODESKETCH_INVALID: 'CODESKETCH_INVALID',
+  CODESKETCH_TOO_LARGE: 'CODESKETCH_TOO_LARGE',
+  CODESKETCH_TOO_MANY_ENTRIES: 'CODESKETCH_TOO_MANY_ENTRIES',
+  CODESKETCH_DRAFT_LIMIT_REACHED: 'CODESKETCH_DRAFT_LIMIT_REACHED',
 
   // ── Integrations ────────────────────────────────────────────────────
   /** The integration is missing or belongs to another chatroom */
@@ -802,6 +815,8 @@ export type BackendError = {
 export const FATAL_ERROR_CODES: readonly BackendErrorCode[] = [
   BACKEND_ERROR_CODES.PARTICIPANT_NOT_FOUND,
   BACKEND_ERROR_CODES.CHATROOM_NOT_FOUND,
+  // A main chatroom never becomes ephemeral. A retry with the same id cannot succeed.
+  BACKEND_ERROR_CODES.CHATROOM_NOT_EPHEMERAL,
   BACKEND_ERROR_CODES.SESSION_INVALID,
   BACKEND_ERROR_CODES.NOT_AUTHENTICATED,
   BACKEND_ERROR_CODES.UNAUTHORIZED,
@@ -1026,6 +1041,11 @@ export const NON_FATAL_ERROR_CODES: readonly BackendErrorCode[] = [
   BACKEND_ERROR_CODES.FILE_ATTACHMENTS_REQUIRE_USER_TARGET,
   BACKEND_ERROR_CODES.FILE_UPLOADS_UNAVAILABLE,
   BACKEND_ERROR_CODES.WEB_SESSION_REQUIRED,
+  BACKEND_ERROR_CODES.CODESKETCH_NOT_FOUND,
+  BACKEND_ERROR_CODES.CODESKETCH_INVALID,
+  BACKEND_ERROR_CODES.CODESKETCH_TOO_LARGE,
+  BACKEND_ERROR_CODES.CODESKETCH_TOO_MANY_ENTRIES,
+  BACKEND_ERROR_CODES.CODESKETCH_DRAFT_LIMIT_REACHED,
 
   // Chatroom transfer
   BACKEND_ERROR_CODES.EXPORT_PAGE_STALLED,

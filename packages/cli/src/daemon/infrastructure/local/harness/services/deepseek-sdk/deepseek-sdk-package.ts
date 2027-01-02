@@ -5,8 +5,8 @@
  * The daemon never bundles or installs the harness. It detects a user-installed
  * `dsh` launcher on PATH and accepts only the pinned version `0.3.0-rc.4`. The
  * child gets a daemon-managed `DSH_HOME` at mode `0700`, disabled telemetry, and
- * no inherited `DSH_PERMISSION_MODE`. The gateway token reaches the child only
- * through the environment while a gateway route is active.
+ * no inherited `DSH_PERMISSION_MODE`. The gateway token and session id reach
+ * the child only through the environment while a gateway route is active.
  */
 
 import { execFileSync, execSync } from 'node:child_process';
@@ -19,6 +19,7 @@ import type { HarnessGatewayRouting } from '../../gateway-routing/constants.js';
 import {
   DEEPSEEK_GATEWAY_API_KEY_ENV,
   DEEPSEEK_GATEWAY_API_KEY_VALUE,
+  DEEPSEEK_GATEWAY_SESSION_ENV,
   DEEPSEEK_GATEWAY_TOKEN_ENV,
 } from '../../gateway-routing/deepseek-routing.js';
 import { DetectionResult } from '../detection-result.js';
@@ -27,6 +28,12 @@ export const DEEPSEEK_HARNESS_ID = 'deepseek-sdk';
 export const DEEPSEEK_DISPLAY_NAME = 'DeepSeek (SDK)';
 export const DEEPSEEK_COMMAND = 'dsh';
 export const DEEPSEEK_PINNED_VERSION = '0.3.0-rc.4';
+
+/** Permission preset for a `dsh --profile sdk` session (`DSH_PERMISSION_MODE` or `session/resume`). */
+export type DeepseekPermissionMode = 'read-only' | 'workspace-write' | 'danger-full-access';
+
+/** Main-room sessions edit the workspace and request approval to widen access. */
+export const DEEPSEEK_MAIN_ROOM_PERMISSION_MODE: DeepseekPermissionMode = 'workspace-write';
 // fallow-ignore-next-line unused-export
 export const DEEPSEEK_NODE_RANGE = '^24.22.3 || >=26.13.1';
 const DEEPSEEK_HOME_DIR = 'deepseek-home';
@@ -255,9 +262,15 @@ export async function requireDeepseekLaunch(
   throw new Error(`deepseek-sdk unavailable: ${reason}`);
 }
 
-/** Flags for `dsh`: the sdk profile and an optional daemon-managed patch layer. */
-export function deepseekLaunchArgs(patchPath: string | undefined): string[] {
-  return ['--profile', 'sdk', ...(patchPath ? ['--patch', patchPath] : [])];
+/** Flags for `dsh`: the sdk profile and any daemon-managed patch layers. */
+export function deepseekLaunchArgs(...patchPaths: (string | undefined)[]): string[] {
+  return [
+    '--profile',
+    'sdk',
+    ...patchPaths
+      .filter((path): path is string => typeof path === 'string' && path.length > 0)
+      .flatMap((path) => ['--patch', path]),
+  ];
 }
 
 export interface BuildDeepseekChildEnvInput {
@@ -266,12 +279,16 @@ export interface BuildDeepseekChildEnvInput {
   gatewayRouting?: HarnessGatewayRouting | undefined;
   gatewayPatchPath?: string | undefined;
   gatewayModelsActive: boolean;
+  /** Child session id for the patch's x-opencode-session header; required on a gateway route. */
+  gatewaySessionId?: string | undefined;
+  /** Explicit preset for a main-room child. Omitted deletes inherited DSH_PERMISSION_MODE. */
+  permissionMode?: DeepseekPermissionMode | undefined;
 }
 
 /**
  * Build the child environment: daemon-managed DSH_HOME, disabled telemetry,
- * no inherited permission-mode override, and gateway variables only while a
- * gateway route is active.
+ * an explicit permission mode when given else no inherited value, and gateway
+ * variables only while a gateway route is active.
  */
 export function buildDeepseekChildEnv(input: BuildDeepseekChildEnvInput): NodeJS.ProcessEnv {
   if (!input.dshHome || input.dshHome.trim().length === 0) {
@@ -280,6 +297,7 @@ export function buildDeepseekChildEnv(input: BuildDeepseekChildEnvInput): NodeJS
   const env: NodeJS.ProcessEnv = { ...input.baseEnv };
   delete env.DSH_HOME;
   delete env.DSH_PERMISSION_MODE;
+  if (input.permissionMode !== undefined) env.DSH_PERMISSION_MODE = input.permissionMode;
   env.DSH_HOME = input.dshHome;
   env.DSH_TELEMETRY_MODE = 'DISABLED';
 
@@ -288,12 +306,18 @@ export function buildDeepseekChildEnv(input: BuildDeepseekChildEnvInput): NodeJS
     input.gatewayRouting !== undefined &&
     input.gatewayPatchPath !== undefined &&
     input.gatewayPatchPath.length > 0;
+  const gatewaySessionId = input.gatewaySessionId?.trim() ?? '';
+  if (gatewayActive && gatewaySessionId.length === 0) {
+    throw new Error('DeepSeek child env requires a gateway session id');
+  }
   if (gatewayActive && input.gatewayRouting) {
     env[DEEPSEEK_GATEWAY_TOKEN_ENV] = input.gatewayRouting.token;
     env[DEEPSEEK_GATEWAY_API_KEY_ENV] = DEEPSEEK_GATEWAY_API_KEY_VALUE;
+    env[DEEPSEEK_GATEWAY_SESSION_ENV] = gatewaySessionId;
   } else {
     delete env[DEEPSEEK_GATEWAY_TOKEN_ENV];
     delete env[DEEPSEEK_GATEWAY_API_KEY_ENV];
+    delete env[DEEPSEEK_GATEWAY_SESSION_ENV];
   }
   return env;
 }

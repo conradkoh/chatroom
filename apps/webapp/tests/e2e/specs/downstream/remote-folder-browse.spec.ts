@@ -2,10 +2,11 @@ import { api } from '@workspace/backend/convex/_generated/api';
 import { ConvexHttpClient } from 'convex/browser';
 import type { SessionId } from 'convex-helpers/server/sessions';
 
-import { expect, test } from '../../fixtures/auth.fixture';
+import { expect, test } from '../../fixtures/downstream.fixture';
+import { readSessionId } from '../../support/chatroom-seed';
 import { getConvexUrl } from '../../support/env';
 import { TAG_DOWNSTREAM } from '../../support/tags';
-import { openWorkspaceStep, readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
+import { openWorkspaceStep, seedConnectedMachine } from '../../support/wizard-seed';
 
 const HOME = '/home/e2e';
 const PROJECT = '/home/e2e/alpha';

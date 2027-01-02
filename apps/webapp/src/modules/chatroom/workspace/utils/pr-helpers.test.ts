@@ -14,8 +14,6 @@ describe('prStateBadge', () => {
   });
 
   it('uses muted text tokens for a draft', () => {
-    expect(prStateBadge('OPEN', true).cls).toBe(
-      'text-chatroom-text-muted border-chatroom-border'
-    );
+    expect(prStateBadge('OPEN', true).cls).toBe('text-chatroom-text-muted border-chatroom-border');
   });
 });

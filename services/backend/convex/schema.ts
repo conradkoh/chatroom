@@ -18,6 +18,10 @@ import {
   ephemeralDeleteStateValidator,
 } from '../src/domain/entities/chatroom';
 import { workspaceAgentConfigInboxEventValidator } from '../src/domain/entities/chatroom-workspace-agent-config-inbox';
+import {
+  codeSketchEntryValidator,
+  codeSketchSnapshotValidator,
+} from '../src/domain/entities/codesketch';
 import { documentKindValidator } from '../src/domain/entities/document';
 import { ephemeralFirstMessageSkipReasonValidator } from '../src/domain/entities/ephemeral-first-message';
 import { ephemeralRunSkipReasonValidator } from '../src/domain/entities/ephemeral-run';
@@ -108,6 +112,7 @@ const legacyBreakoutMachineCommandValidator = v.union(
     type: v.literal('daemon.breakoutStop'),
     breakoutChatroomId: v.id('chatroom_rooms'),
     generation: v.number(),
+    // Stored machine command values; keep the literals for existing data.
     reason: v.union(v.literal('retire'), v.literal('parent_archived')),
   })
 );
@@ -425,6 +430,12 @@ export default defineSchema({
     // Custom chatroom name (user-defined for easier identification)
     name: v.optional(v.string()),
     /**
+     * Owner-set persistent mark. True masks the branch on listing surfaces for
+     * this room and its ephemeral children. Optional: an absent value reads
+     * false, so existing rows need no backfill. No index: no query filters on it.
+     */
+    sensitive: v.optional(v.boolean()),
+    /**
      * @deprecated Structural team data moved to chatroom_activeTeamStructures; read only as a
      * fallback for old documents. Retained so existing deployments can still validate.
      */
@@ -493,13 +504,13 @@ export default defineSchema({
     /** Set by the host when the workspace copy finishes. */
     copyCompletedAt: v.optional(v.number()),
     /**
-     * The workspace host that copied this setup's workspace. Delete and archive
+     * The workspace host that copied this setup's workspace. Delete and completion
      * queue cleanup for this host. Absent on rows copied before it existed.
      */
     copyHostId: v.optional(v.string()),
     /**
      * Hosts whose earlier copied folder still needs cleanup after a retry
-     * cleared the current copy facts. Delete and archive queue cleanup for
+     * cleared the current copy facts. Delete and completion queue cleanup for
      * every recorded host; a new copy on the same host removes it here.
      */
     staleCopyHostIds: v.optional(v.array(v.string())),
@@ -514,6 +525,7 @@ export default defineSchema({
     runSkipReason: v.optional(ephemeralRunSkipReasonValidator),
     /** The user-authored first message stored with the create call. Cleared on settle. */
     firstMessageContent: v.optional(v.string()),
+    firstMessageCodesketches: v.optional(v.array(codeSketchSnapshotValidator)),
     /**
      * Pending first-message marker. Set with the content on create. Cleared by
      * the one dispatch or the one skip. Independent of `runRequestedAt`.
@@ -543,7 +555,8 @@ export default defineSchema({
     /**
      * What the queued host cleanup must do. `delete` removes the room with its
      * facts; `archive` keeps the completed room and removes only copied-workspace
-     * facts. Absent on rows queued before archive existed, so it reads as `delete`.
+     * facts. `archive` is stored data; keep the literal. Absent on rows queued
+     * before completion existed, so it reads as `delete`.
      */
     cleanupKind: v.optional(ephemeralCleanupKindValidator),
     deleteRequestedAt: v.optional(v.number()),
@@ -817,6 +830,7 @@ export default defineSchema({
 
     // Explorer file snippets attached via Cmd+I (inline content, no separate table)
     attachedSnippets: v.optional(v.array(attachedSnippetValidator)),
+    attachedCodesketches: v.optional(v.array(codeSketchSnapshotValidator)),
 
     /**
      * @deprecated Legacy DAG workflow attachments. Feature removed; not written by current app
@@ -927,6 +941,7 @@ export default defineSchema({
     // Attached chatroom messages for context
     attachedMessageIds: v.optional(v.array(v.id('chatroom_messages'))),
     attachedSnippets: v.optional(v.array(attachedSnippetValidator)),
+    attachedCodesketches: v.optional(v.array(codeSketchSnapshotValidator)),
     /** @deprecated Legacy DAG workflow attachments (see chatroom_messages.attachedWorkflowIds). */
     attachedWorkflowIds: v.optional(v.array(v.id('chatroom_workflows'))),
     // Queue ordering (lower = earlier in queue, older message)
@@ -1016,6 +1031,12 @@ export default defineSchema({
     acknowledgedAt: v.optional(v.number()), // When agent claimed task via get-next-task
     startedAt: v.optional(v.number()), // When task read was called
     completedAt: v.optional(v.number()), // When task-complete was called
+    /**
+     * Set when the owner's force-complete routes through the daemon
+     * (`task_complete`). The daemon's `completed` projection then resolves a
+     * pending handoff only and records no done event.
+     */
+    userCompletionRequestedAt: v.optional(v.number()),
 
     // Queue ordering (lower = earlier in queue)
     queuePosition: v.number(),
@@ -1302,6 +1323,13 @@ export default defineSchema({
     hasUnreadHandoff: v.boolean(),
     /** A handoff-to-user waits for the work queue to empty before notifying. */
     hasPendingHandoff: v.optional(v.boolean()),
+    /**
+     * Server time of the last done event for this owner and chatroom. A done
+     * event is a completed handoff-to-user or agent work that leaves the
+     * chatroom with no current task and no queued message. Strictly increases;
+     * a read action never clears it. Absent when no done event has occurred.
+     */
+    handoffEventAt: v.optional(v.number()),
   })
     .index('by_userId', ['userId'])
     .index('by_userId_chatroomId', ['userId', 'chatroomId']),
@@ -2708,6 +2736,7 @@ export default defineSchema({
     /** once only: absolute UTC epoch ms chosen by the user. Configuration — never indexed; nextRunAt is the trigger projection. */
     runAt: v.optional(v.number()),
     /** undefined = live. 'completed' | 'failed' are terminal states of a once row (never re-armable). */
+    // Stored `disabledReason` values; `archive` marks a completed chatroom. Keep the literals for existing data.
     disabledReason: v.optional(
       v.union(v.literal('user'), v.literal('archive'), v.literal('completed'), v.literal('failed'))
     ),
@@ -3581,4 +3610,14 @@ export default defineSchema({
     .index('by_run_createdAt', ['runId', 'createdAt'])
     .index('by_run_slot_status_createdAt', ['runId', 'slot', 'status', 'createdAt'])
     .index('by_run_chatroom', ['runId', 'chatroomId']),
+
+  chatroom_codesketchDrafts: defineTable({
+    ownerUserId: v.id('users'),
+    name: v.string(),
+    entries: v.array(codeSketchEntryValidator),
+    fileCount: v.number(),
+    contentChars: v.number(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index('by_owner_updatedAt', ['ownerUserId', 'updatedAt']),
 });

@@ -119,7 +119,15 @@ export async function applyAgentModelPreset(
 
   // 3. The preset identity and revision the user reviewed.
   const preset = await ctx.db.get('chatroom_agentModelPresets', args.presetId);
-  if (!presetFitsScope(preset, scope, args.requestedBy)) return { outcome: 'stale_preset' };
+  if (
+    !presetFitsScope(
+      preset,
+      { teamId: scope.teamId, machineId: scope.machine.machineId },
+      args.requestedBy
+    )
+  ) {
+    return { outcome: 'stale_preset' };
+  }
   if (preset.updatedAt !== args.expectedPresetUpdatedAt) return { outcome: 'stale_preset' };
 
   // 4. One team-switch stop read, shared by every entry.

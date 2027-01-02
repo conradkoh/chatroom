@@ -5,7 +5,6 @@
  * id. The read finds children of a deleted parent, so `missingParent` can still
  * reach a surface that offers delete.
  */
-import { isMissingParent } from './delete-ephemeral-chatroom';
 import { readEphemeralChild, type ListedEphemeralChild } from './ephemeral-child';
 import { listOwnedChatrooms } from './list-owned-chatrooms';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
@@ -32,9 +31,11 @@ export async function listOwnedEphemeralChildren(
   children.sort((a, b) => b._creationTime - a._creationTime || (a._id < b._id ? -1 : 1));
 
   const parentIds = [...new Set(children.map((child) => child.parentChatroomId))];
-  const missingParentById = new Map(
+  const parentById = new Map(
     await Promise.all(
-      parentIds.map(async (parentId) => [parentId, await isMissingParent(ctx, parentId)] as const)
+      parentIds.map(
+        async (parentId) => [parentId, await ctx.db.get('chatroom_rooms', parentId)] as const
+      )
     )
   );
 
@@ -43,7 +44,7 @@ export async function listOwnedEphemeralChildren(
       ...(await readEphemeralChild(ctx, {
         userId,
         child,
-        missingParent: missingParentById.get(child.parentChatroomId) ?? true,
+        parent: parentById.get(child.parentChatroomId) ?? null,
       })),
       parentChatroomId: child.parentChatroomId,
     }))

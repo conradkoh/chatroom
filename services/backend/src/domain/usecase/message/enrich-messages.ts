@@ -32,6 +32,7 @@ export type ResolvedAttachments = Pick<
   | 'attachedDocuments'
   | 'attachedFiles'
   | 'attachedSnippets'
+  | 'attachedCodesketches'
 >;
 
 /**
@@ -47,6 +48,7 @@ type AttachmentRefs = {
   attachedFileIds?: Id<'chatroom_fileAttachments'>[] | undefined;
   attachedSnippets?:
     { reference: string; fileSource: string; selectedContent: string }[] | undefined;
+  attachedCodesketches?: { name: string; files: { path: string; content: string }[] }[] | undefined;
   startInNewSession?: boolean | undefined;
 };
 
@@ -207,6 +209,7 @@ export async function enrichMessageAttachments(
     ...(attachedFiles && attachedFiles.length > 0 && { attachedFiles }),
     ...(attachedMessages && attachedMessages.length > 0 && { attachedMessages }),
     ...(msg.attachedSnippets?.length && { attachedSnippets: msg.attachedSnippets }),
+    ...(msg.attachedCodesketches?.length && { attachedCodesketches: msg.attachedCodesketches }),
   };
 }
 

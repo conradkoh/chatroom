@@ -4,7 +4,11 @@ import type * as ConvexSessions from 'convex-helpers/react/sessions';
 import type React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ConversationMessageList } from './ConversationMessageList';
+import {
+  ConversationMessageList,
+  LOAD_MORE_ROW_HEIGHT_PX,
+  LOAD_MORE_THRESHOLD,
+} from './ConversationMessageList';
 import { AttachmentsProvider } from '../../attachments';
 import type * as TimelineEventRowModule from '../../components/timeline/TimelineEventRow';
 import { getTimelineVirtualRowZIndex } from '../../components/timeline/timelineRowStyles';
@@ -124,6 +128,51 @@ function setScrollMetrics(
 function scrollToBottom(el: HTMLElement) {
   setScrollMetrics(el, { clientHeight: 400, scrollHeight: 1200, scrollTop: 1000 });
   fireEvent.scroll(el);
+}
+
+/**
+ * jsdom has no layout, so a test supplies the feed's scroll metrics as a
+ * prototype-level external port before the component mounts.
+ */
+function stubFeedMetrics(initial: {
+  clientHeight: number;
+  scrollHeight: number;
+  scrollTop: number;
+}) {
+  const container = { ...initial };
+  const keys = ['clientHeight', 'scrollHeight', 'scrollTop'] as const;
+  const originals = keys.map((key) => Object.getOwnPropertyDescriptor(HTMLElement.prototype, key));
+  const isList = (el: HTMLElement) => el.dataset.testid === 'conversation-message-list';
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return isList(this) ? container.clientHeight : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return isList(this) ? container.scrollHeight : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'scrollTop', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return isList(this) ? container.scrollTop : 0;
+    },
+    set(this: HTMLElement, value: number) {
+      if (isList(this)) container.scrollTop = value;
+    },
+  });
+  return {
+    container,
+    restore() {
+      keys.forEach((key, index) => {
+        const original = originals[index];
+        if (original) Object.defineProperty(HTMLElement.prototype, key, original);
+      });
+    },
+  };
 }
 
 /** The real row renders attachment chips / footer, which need the provider. */
@@ -277,7 +326,7 @@ describe('scroll pinning and jump chip', () => {
     expect(document.querySelector('[data-testid="conversation-jump-to-new-messages"]')).toBeNull();
   });
 
-  it('dispatches scroll on pageId change to unpin', () => {
+  it('anchors a new page at the bottom and stays pinned', () => {
     const events = [makeEvent('msg-1')];
     const { rerender } = renderList(
       <ConversationMessageList events={events} pageId="a1" chatroomId="room-1" />
@@ -286,32 +335,38 @@ describe('scroll pinning and jump chip', () => {
     const list = document.querySelector(
       '[data-testid="conversation-message-list"]'
     ) as HTMLDivElement;
-    setScrollMetrics(list, { clientHeight: 400, scrollHeight: 1200, scrollTop: 800 });
-
-    rerender(<ConversationMessageList events={events} pageId="a2" chatroomId="room-1" />);
-
-    expect(list.scrollTop).toBe(0);
+    // Scroll up on the old page so the anchor must move the offset and re-pin.
+    setScrollMetrics(list, { clientHeight: 400, scrollHeight: 1200, scrollTop: 100 });
+    fireEvent.scroll(list);
     expect(
       document.querySelector('[data-testid="conversation-jump-to-new-messages"]')
     ).not.toBeNull();
+
+    rerender(<ConversationMessageList events={events} pageId="a2" chatroomId="room-1" />);
+
+    expect(list.scrollTop).toBe(800);
+    expect(document.querySelector('[data-testid="conversation-jump-to-new-messages"]')).toBeNull();
   });
 });
 
 describe('ConversationMessageList', () => {
-  it('scrolls to top when pageId changes', () => {
-    const events = [makeEvent('msg-1')];
-    const { rerender } = renderList(
-      <ConversationMessageList events={events} pageId="page-1" chatroomId="room-1" />
-    );
+  it('anchors the mounted page at the bottom', () => {
+    const stub = stubFeedMetrics({ clientHeight: 400, scrollHeight: 1200, scrollTop: 0 });
+    try {
+      renderList(
+        <ConversationMessageList events={[makeEvent('msg-1')]} pageId="a1" chatroomId="room-1" />
+      );
 
-    const list = document.querySelector(
-      '[data-testid="conversation-message-list"]'
-    ) as HTMLDivElement;
-    list.scrollTop = 500;
-
-    rerender(<ConversationMessageList events={events} pageId="page-2" chatroomId="room-1" />);
-
-    expect(list.scrollTop).toBe(0);
+      const list = document.querySelector(
+        '[data-testid="conversation-message-list"]'
+      ) as HTMLDivElement;
+      expect(list.scrollTop).toBe(800);
+      expect(
+        document.querySelector('[data-testid="conversation-jump-to-new-messages"]')
+      ).toBeNull();
+    } finally {
+      stub.restore();
+    }
   });
 
   it('uses timeline scroll container with scrollbar width variable', () => {
@@ -322,10 +377,14 @@ describe('ConversationMessageList', () => {
       '[data-testid="conversation-message-list"]'
     ) as HTMLDivElement;
     expect(list.className).toContain('min-h-0');
+    expect(list.className).toContain('relative');
+    expect(list.className).toContain('z-0');
+    expect(list.className).toContain('flex-1');
+    expect(list.className).toContain('[overflow-anchor:none]');
     expect(list.style.getPropertyValue('--timeline-scrollbar-width')).toBe('8px');
   });
 
-  it('calls onLoadMore when scrolled near the bottom and canLoadMore is true', () => {
+  it('calls onLoadMore when scrolled near the top and canLoadMore is true', () => {
     const onLoadMore = vi.fn();
     renderList(
       <ConversationMessageList
@@ -342,9 +401,37 @@ describe('ConversationMessageList', () => {
       '[data-testid="conversation-message-list"]'
     ) as HTMLDivElement;
     onLoadMore.mockClear();
-    scrollToBottom(list);
+    setScrollMetrics(list, { clientHeight: 400, scrollHeight: 1200, scrollTop: 100 });
+    fireEvent.scroll(list);
 
     expect(onLoadMore).toHaveBeenCalledTimes(1);
+    expect(LOAD_MORE_THRESHOLD).toBe(120);
+  });
+
+  it('does not call onLoadMore past the top threshold or near the bottom', () => {
+    const onLoadMore = vi.fn();
+    renderList(
+      <ConversationMessageList
+        events={[makeEvent('msg-1'), makeEvent('msg-2')]}
+        pageId="a1"
+        chatroomId="room-1"
+        canLoadMore
+        isLoadingMore={false}
+        onLoadMore={onLoadMore}
+      />
+    );
+
+    const list = document.querySelector(
+      '[data-testid="conversation-message-list"]'
+    ) as HTMLDivElement;
+    onLoadMore.mockClear();
+    setScrollMetrics(list, { clientHeight: 400, scrollHeight: 1200, scrollTop: 121 });
+    fireEvent.scroll(list);
+    expect(onLoadMore).not.toHaveBeenCalled();
+
+    setScrollMetrics(list, { clientHeight: 400, scrollHeight: 1200, scrollTop: 1000 });
+    fireEvent.scroll(list);
+    expect(onLoadMore).not.toHaveBeenCalled();
   });
 
   it('does not call onLoadMore when canLoadMore is false', () => {
@@ -363,7 +450,8 @@ describe('ConversationMessageList', () => {
     const list = document.querySelector(
       '[data-testid="conversation-message-list"]'
     ) as HTMLDivElement;
-    scrollToBottom(list);
+    setScrollMetrics(list, { clientHeight: 400, scrollHeight: 1200, scrollTop: 100 });
+    fireEvent.scroll(list);
 
     expect(onLoadMore).not.toHaveBeenCalled();
   });
@@ -384,7 +472,8 @@ describe('ConversationMessageList', () => {
     const list = document.querySelector(
       '[data-testid="conversation-message-list"]'
     ) as HTMLDivElement;
-    scrollToBottom(list);
+    setScrollMetrics(list, { clientHeight: 400, scrollHeight: 1200, scrollTop: 100 });
+    fireEvent.scroll(list);
 
     expect(onLoadMore).not.toHaveBeenCalled();
   });
@@ -404,10 +493,10 @@ describe('ConversationMessageList', () => {
     });
   });
 
-  it('renders the loading-more indicator when isLoadingMore is true', () => {
+  it('renders the loading-more row first with a 30px height', () => {
     renderList(
       <ConversationMessageList
-        events={[makeEvent('msg-1')]}
+        events={[makeEvent('msg-1'), makeEvent('msg-2')]}
         pageId="a1"
         chatroomId="room-1"
         isLoadingMore
@@ -415,7 +504,15 @@ describe('ConversationMessageList', () => {
       />
     );
 
-    expect(document.querySelector('[data-testid="conversation-loading-more"]')).not.toBeNull();
+    const list = document.querySelector('[data-testid="conversation-message-list"]') as HTMLElement;
+    const loader = list.firstElementChild as HTMLElement;
+    const firstRow = list.querySelector('[data-message-id]') as HTMLElement;
+    expect(loader).toHaveAttribute('data-testid', 'conversation-loading-more');
+    expect(loader).toHaveClass('h-[30px]');
+    expect(
+      loader.compareDocumentPosition(firstRow) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(LOAD_MORE_ROW_HEIGHT_PX).toBe(30);
   });
 
   it('does not render the loading-more indicator when not loading more', () => {
@@ -842,8 +939,8 @@ describe('jump to top button', () => {
     userScrollList(list, 920);
     expect(jumpButton()).not.toBeNull();
 
-    // The list's page effect writes scrollTop = 0; pin it so that write cannot move the
-    // position and the hide can only come from the hook's resetKey effect.
+    // The list's page effect re-anchors the feed; pin the position so that write cannot
+    // move it and the hide can only come from the hook's resetKey effect.
     Object.defineProperty(list, 'scrollTop', {
       get: () => 920,
       set: () => {},
@@ -1053,47 +1150,158 @@ describe('prompt record availability', () => {
   });
 });
 
+describe('bottom anchor and older-batch prepend', () => {
+  function metricList() {
+    return document.querySelector<HTMLElement>('[data-testid="conversation-message-list"]')!;
+  }
+
+  it('holds the top visible row while an older batch prepends', () => {
+    const stub = stubFeedMetrics({ clientHeight: 400, scrollHeight: 3000, scrollTop: 0 });
+    try {
+      const events = Array.from({ length: 50 }, (_, index) => makeEvent(`msg-${index}`));
+      const { rerender } = renderList(
+        <ConversationMessageList events={events} pageId="a1" chatroomId="room-1" canLoadMore />
+      );
+
+      stub.container.scrollTop = 0;
+      stub.container.scrollHeight = 3030;
+      rerender(
+        <ConversationMessageList
+          events={events}
+          pageId="a1"
+          chatroomId="room-1"
+          canLoadMore
+          isLoadingMore
+        />
+      );
+
+      const olderEvents = Array.from({ length: 100 }, (_, index) => makeEvent(`msg-${index}`));
+      stub.container.scrollHeight = 6000;
+      rerender(
+        <ConversationMessageList
+          events={olderEvents}
+          pageId="a1"
+          chatroomId="room-1"
+          canLoadMore
+          isLoadingMore={false}
+        />
+      );
+
+      expect(metricList().scrollTop).toBe(3000);
+
+      stub.container.scrollHeight = 6030;
+      rerender(
+        <ConversationMessageList
+          events={olderEvents}
+          pageId="a1"
+          chatroomId="room-1"
+          canLoadMore
+          isLoadingMore
+        />
+      );
+
+      const oldestEvents = Array.from({ length: 150 }, (_, index) => makeEvent(`msg-${index}`));
+      stub.container.scrollHeight = 9000;
+      rerender(
+        <ConversationMessageList
+          events={oldestEvents}
+          pageId="a1"
+          chatroomId="room-1"
+          canLoadMore
+          isLoadingMore={false}
+        />
+      );
+
+      expect(metricList().scrollTop).toBe(6000);
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('restores the position when an older batch is empty', () => {
+    const stub = stubFeedMetrics({ clientHeight: 400, scrollHeight: 3030, scrollTop: 0 });
+    try {
+      const events = Array.from({ length: 50 }, (_, index) => makeEvent(`msg-${index}`));
+      const { rerender } = renderList(
+        <ConversationMessageList events={events} pageId="a1" chatroomId="room-1" isLoadingMore />
+      );
+
+      stub.container.scrollTop = 0;
+      stub.container.scrollHeight = 3000;
+      rerender(
+        <ConversationMessageList
+          events={events}
+          pageId="a1"
+          chatroomId="room-1"
+          isLoadingMore={false}
+        />
+      );
+
+      expect(metricList().scrollTop).toBe(0);
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('keeps the anchor when a live row appends at the bottom while scrolled up', () => {
+    const stub = stubFeedMetrics({ clientHeight: 400, scrollHeight: 6000, scrollTop: 1000 });
+    try {
+      const events = Array.from({ length: 100 }, (_, index) => makeEvent(`msg-${index}`));
+      const { rerender } = renderList(
+        <ConversationMessageList events={events} pageId="a1" chatroomId="room-1" />
+      );
+
+      stub.container.scrollTop = 1000;
+      fireEvent.scroll(metricList());
+      expect(
+        document.querySelector('[data-testid="conversation-jump-to-new-messages"]')
+      ).not.toBeNull();
+
+      stub.container.scrollHeight = 6100;
+      rerender(
+        <ConversationMessageList
+          events={[...events, makeEvent('msg-live')]}
+          pageId="a1"
+          chatroomId="room-1"
+        />
+      );
+
+      expect(metricList().scrollTop).toBe(1000);
+      expect(
+        document.querySelector('[data-testid="conversation-jump-to-new-messages"]')
+      ).not.toBeNull();
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('does not open a programmatic-scroll window on the page anchor', () => {
+    renderList(
+      <ConversationMessageList events={[makeEvent('msg-1')]} pageId="a1" chatroomId="room-1" />
+    );
+    const list = metricList();
+    setScrollMetrics(list, { clientHeight: 400, scrollHeight: 1200, scrollTop: 100 });
+    fireEvent.scroll(list);
+
+    expect(
+      document.querySelector('[data-testid="conversation-jump-to-new-messages"]')
+    ).not.toBeNull();
+  });
+});
+
 describe('pinned tail follow on append', () => {
   /** Geometry stubs: jsdom has no layout, so the scroll metrics are the external port. */
   let container: { clientHeight: number; scrollHeight: number; scrollTop: number };
-
-  const originalDescriptors = {
-    scrollHeight: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight'),
-    clientHeight: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight'),
-    scrollTop: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTop'),
-  };
+  let restoreMetrics: () => void;
 
   beforeEach(() => {
-    container = { clientHeight: 400, scrollHeight: 800, scrollTop: 400 };
-    const isContainer = (el: HTMLElement) => el.dataset.testid === 'conversation-message-list';
-    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
-      configurable: true,
-      get(this: HTMLElement) {
-        return isContainer(this) ? container.scrollHeight : 0;
-      },
-    });
-    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
-      configurable: true,
-      get(this: HTMLElement) {
-        return isContainer(this) ? container.clientHeight : 0;
-      },
-    });
-    Object.defineProperty(HTMLElement.prototype, 'scrollTop', {
-      configurable: true,
-      get(this: HTMLElement) {
-        return isContainer(this) ? container.scrollTop : 0;
-      },
-      set(this: HTMLElement, value: number) {
-        if (isContainer(this)) container.scrollTop = value;
-      },
-    });
+    const stub = stubFeedMetrics({ clientHeight: 400, scrollHeight: 800, scrollTop: 400 });
+    container = stub.container;
+    restoreMetrics = stub.restore;
   });
 
   afterEach(() => {
-    for (const key of ['scrollHeight', 'clientHeight', 'scrollTop'] as const) {
-      const descriptor = originalDescriptors[key];
-      if (descriptor) Object.defineProperty(HTMLElement.prototype, key, descriptor);
-    }
+    restoreMetrics();
   });
 
   const userEvent = mapMessageToTimelineEvent({
@@ -1119,7 +1327,7 @@ describe('pinned tail follow on append', () => {
     const { rerender } = renderList(
       <ConversationMessageList events={[userEvent]} pageId="a1" chatroomId="room-1" />
     );
-    // Mount parked the feed at the top; scroll to the bottom so the feed is pinned.
+    // The mount anchor pins the feed at the bottom; keep it there.
     container.scrollTop = 400;
     fireEvent.scroll(listEl());
     container.scrollHeight = 1600;

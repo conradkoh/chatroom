@@ -183,6 +183,10 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
         rule: 'drop',
         reason: 'Per-owner prompt answer; an imported room starts unanswered.',
       },
+      sensitive: {
+        rule: 'drop',
+        reason: 'Owner privacy mark; an imported chatroom starts unmarked.',
+      },
     },
   },
   chatroom_activeTeamStructures: {
@@ -307,6 +311,7 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
       enhancerJobId: { rule: 'copy' },
       visibleInAllTabOnly: { rule: 'copy' },
       attachedSnippets: { rule: 'copy' },
+      attachedCodesketches: { rule: 'copy' },
       senderAgent: { rule: 'copy' },
       acknowledgedAt: { rule: 'copy' },
       completedAt: { rule: 'copy' },
@@ -352,6 +357,7 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
       type: { rule: 'copy' },
       sourcePlatform: { rule: 'copy' },
       attachedSnippets: { rule: 'copy' },
+      attachedCodesketches: { rule: 'copy' },
       queuePosition: { rule: 'copy' },
       plannerEnhancerEnabled: { rule: 'copy' },
       conversationMode: { rule: 'copy' },
@@ -402,6 +408,10 @@ export const CHATROOM_SCOPED_TABLES: Readonly<Record<string, TransferEntry>> = {
       syncFailure: {
         rule: 'reset',
         note: 'Cleared; the imported room has no daemon task sync state.',
+      },
+      userCompletionRequestedAt: {
+        rule: 'reset',
+        note: 'Cleared; an imported room has no pending owner completion request.',
       },
       projectionOrder: dropDeprecated(
         'Retired daemon projection order; the per-task updatedAt revision replaces it.'

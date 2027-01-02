@@ -6,8 +6,8 @@
  * table and no backend-to-host push is added.
  *
  * Order is the invariant: the host removes the copied workspace folder first.
- * An acknowledgement removes setup and workspace facts. Archive cleanup keeps
- * the completed room, its messages and its read state.
+ * An acknowledgement removes setup, preset selection and workspace facts.
+ * Completion cleanup keeps the completed room, its messages and its read state.
  */
 
 import { ConvexError } from 'convex/values';
@@ -99,10 +99,10 @@ function assertClaimHolder(
 }
 
 /**
- * Keep the archived room and remove only its setup, primary and workspace
- * facts. The room row, its messages and its read state stay.
+ * Keep the completed room and remove only its setup, preset selection, primary
+ * and workspace facts. The room row, its messages and its read state stay.
  */
-async function finishArchiveCleanup(
+async function finishCompletionCleanup(
   ctx: MutationCtx,
   input: { chatroomId: Id<'chatroom_rooms'> }
 ): Promise<void> {
@@ -114,7 +114,7 @@ async function finishArchiveCleanup(
 }
 
 /**
- * Apply one claimed cleanup: either keep the archived room or delete the room
+ * Apply one claimed cleanup: either keep the completed room or delete the room
  * with its facts.
  */
 async function applyCleanupOutcome(
@@ -122,8 +122,9 @@ async function applyCleanupOutcome(
   input: { userId: Id<'users'>; chatroomId: Id<'chatroom_rooms'> },
   setup: Doc<'chatroom_ephemeralSetups'>
 ): Promise<void> {
+  // Stored `cleanupKind` value for a completed room; rename needs a migration.
   if (setup.cleanupKind === 'archive') {
-    await finishArchiveCleanup(ctx, input);
+    await finishCompletionCleanup(ctx, input);
     return;
   }
   await deleteEphemeralChatroomRows(ctx, input.chatroomId);
@@ -131,7 +132,7 @@ async function applyCleanupOutcome(
 
 /**
  * Acknowledge one cleanup. This is the only place the chatroom, setup and
- * workspace rows are removed. A cleanup queued by archive keeps the completed
+ * workspace rows are removed. A cleanup queued by completion keeps the completed
  * room and removes only facts.
  */
 export async function acknowledgeEphemeralDelete(

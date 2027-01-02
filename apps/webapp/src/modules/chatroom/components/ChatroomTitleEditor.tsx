@@ -3,8 +3,8 @@
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import type { ChatroomActivityStatus } from '@workspace/shared/domain/chatroom-activity-status';
 import {
-  Archive,
   ArrowRightLeft,
+  CheckCircle,
   ChevronDown,
   ListTree,
   Maximize2,
@@ -12,14 +12,15 @@ import {
   Monitor,
   PanelRightOpen,
   Pencil,
+  Plus,
   Settings,
   User,
 } from 'lucide-react';
 import { memo, useRef, useState } from 'react';
 
 import { ChatroomFocusModeToggle } from './ChatroomFocusModeToggle';
-import { CHATROOM_MENU } from './chatroomMenuCopy';
-import { EPHEMERAL_LISTING } from './ephemeral/ephemeralCopy';
+import { CHATROOM_MENU, CHATROOM_MENU_COMPLETE_ICON_CLASS_NAME } from './chatroomMenuCopy';
+import { EPHEMERAL_LISTING, NEW_EPHEMERAL_CHATROOM_LABEL } from './ephemeral/ephemeralCopy';
 import { LifecycleConfirmDialog, type LifecycleDialogVariant } from './LifecycleConfirmDialog';
 import { useChatroomTitleEditor } from './useChatroomTitleEditor';
 import { normalizePastedChatroomName } from '../utils/normalizeChatroomName';
@@ -65,10 +66,19 @@ export interface ChatroomTitleEditorProps {
    * action and the menu offers the sheet. Above 1024px the dashboard omits it.
    */
   onViewEphemeralChatrooms?: () => void;
-  /** False when the chatroom is completed. The menu then omits Archive Chat. */
-  canArchive: boolean;
-  /** Archive confirmation copy. Defaults to the main-room copy. */
-  archiveVariant?: LifecycleDialogVariant;
+  /**
+   * Below 1024px the dashboard supplies this action and the menu offers New
+   * Ephemeral Chatroom. Above 1024px the dashboard omits it.
+   */
+  onNewEphemeralChatroom?: () => void;
+  /** False when the eligibility read fails. The item stays visible and explains itself. */
+  newEphemeralDisabled?: boolean;
+  /** The one muted eligibility reason line under the item. */
+  newEphemeralReason?: string;
+  /** False when the chatroom is completed. The menu then omits Mark as Complete. */
+  canComplete: boolean;
+  /** Completion confirmation copy. Defaults to the main-room copy. */
+  completeVariant?: LifecycleDialogVariant;
 }
 
 // fallow-ignore-next-line complexity
@@ -85,8 +95,11 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
   onDisableFocusMode,
   onShowAgentsSidebar,
   onViewEphemeralChatrooms,
-  canArchive,
-  archiveVariant = 'chatroom',
+  onNewEphemeralChatroom,
+  newEphemeralDisabled = false,
+  newEphemeralReason,
+  canComplete,
+  completeVariant = 'chatroom',
 }: ChatroomTitleEditorProps) {
   const {
     isEditing,
@@ -97,7 +110,7 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
     handleCancel,
     handleSave,
   } = useChatroomTitleEditor(displayName, chatroomId);
-  const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
+  const [completeDialogOpen, setCompleteDialogOpen] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
 
   if (isEditing) {
@@ -128,12 +141,14 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
     isDesktop && (focusModeActive ? !!onDisableFocusMode : !!onEnableFocusMode);
   const showAgentsItem = !isDesktop && !!onShowAgentsSidebar;
   const showEphemeralItem = !!onViewEphemeralChatrooms;
+  const showNewEphemeralItem = !!onNewEphemeralChatroom;
   const showNavSection = !!(
     onSwitchChatrooms ||
     onOpenProfile ||
     showFocusModeItem ||
     showAgentsItem ||
-    showEphemeralItem
+    showEphemeralItem ||
+    showNewEphemeralItem
   );
 
   const showFocusModeToggle = showFocusModeItem;
@@ -193,15 +208,15 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
             </DropdownMenuItem>
           )}
 
-          {canArchive && (
+          {canComplete && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem
-                onClick={() => setArchiveDialogOpen(true)}
-                className="flex items-center gap-2 cursor-pointer text-chatroom-status-error"
+                onClick={() => setCompleteDialogOpen(true)}
+                className="flex items-center gap-2 cursor-pointer"
               >
-                <Archive size={14} />
-                {CHATROOM_MENU.archive}
+                <CheckCircle size={14} className={CHATROOM_MENU_COMPLETE_ICON_CLASS_NAME} />
+                {CHATROOM_MENU.complete}
               </DropdownMenuItem>
             </>
           )}
@@ -215,6 +230,28 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
             >
               <ArrowRightLeft size={14} />
               Switch Chatrooms
+            </DropdownMenuItem>
+          )}
+
+          {showNewEphemeralItem && (
+            <DropdownMenuItem
+              onClick={onNewEphemeralChatroom}
+              disabled={newEphemeralDisabled}
+              data-testid="menu-new-ephemeral-chatroom"
+              className="flex items-start gap-2 cursor-pointer"
+            >
+              <Plus size={14} className="mt-0.5 shrink-0" aria-hidden />
+              <span className="flex min-w-0 flex-col">
+                <span className="whitespace-nowrap">{NEW_EPHEMERAL_CHATROOM_LABEL}</span>
+                {newEphemeralReason && (
+                  <span
+                    data-testid="menu-new-ephemeral-chatroom-reason"
+                    className="max-w-[208px] whitespace-normal text-[10px] leading-3 text-chatroom-text-muted"
+                  >
+                    {newEphemeralReason}
+                  </span>
+                )}
+              </span>
             </DropdownMenuItem>
           )}
 
@@ -280,12 +317,12 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
         />
       )}
       <LifecycleConfirmDialog
-        open={archiveDialogOpen}
-        onOpenChange={setArchiveDialogOpen}
+        open={completeDialogOpen}
+        onOpenChange={setCompleteDialogOpen}
         // The route id is a string; the dialog needs the Convex chatroom row id type.
         chatroomId={chatroomId as Id<'chatroom_rooms'>}
-        action="archive"
-        variant={archiveVariant}
+        action="complete"
+        variant={completeVariant}
         finalFocus={menuTriggerRef}
       />
     </div>

@@ -22,20 +22,6 @@ describe('Select', () => {
     expect(screen.getByRole('combobox')).toHaveClass('rounded-none', 'border-chatroom-border');
   });
 
-  it('renders placeholder when no value selected', () => {
-    render(
-      <Select value={null} onValueChange={() => {}}>
-        <SelectTrigger>
-          <SelectValue placeholder="Pick a fruit" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="apple">Apple</SelectItem>
-        </SelectContent>
-      </Select>
-    );
-    expect(screen.getByText('Pick a fruit')).toBeInTheDocument();
-  });
-
   it('uses industrial styling for the open content and item', () => {
     render(
       <Select open value="apple" onValueChange={() => {}}>

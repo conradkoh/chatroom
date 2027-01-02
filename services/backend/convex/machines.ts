@@ -17,7 +17,7 @@ import {
   launchIntentFields,
   outboxOrderValidator,
 } from './validators/agent_lifecycle_fact';
-import { validateWorkingDir } from './workspacePathSecurity';
+import { validateFilePath, validateWorkingDir } from './workspacePathSecurity';
 import { BACKEND_ERROR_CODES } from '../config/errorCodes';
 import { DAEMON_LIVENESS_WRITE_INTERVAL_MS } from '../config/reliability';
 import { checkAccess, requireAccess } from '../modules/auth/accessCheck';
@@ -255,7 +255,7 @@ export const register = mutation({
           code: BACKEND_ERROR_CODES.MACHINE_OWNED_BY_ANOTHER_USER,
           message:
             `machineId "${args.machineId}" is already registered to another user on this deployment. ` +
-            'Run "chatroom machine reset" to create a new local machine identity, then run "chatroom machine daemon start".',
+            `Run "chatroom machine reset" to create a new local machine identity, then run "chatroom machine daemon start --owner-user-id ${userId}".`,
         });
       }
 
@@ -408,7 +408,9 @@ export const refreshCapabilities = mutation({
       .first();
 
     if (!existing) {
-      throw new Error('Machine not registered. Run `chatroom machine daemon start` first.');
+      throw new Error(
+        `Machine not registered. Run \`chatroom machine daemon start --owner-user-id ${userId}\` first.`
+      );
     }
     if (existing.userId !== userId) {
       throw new Error('Machine is registered to a different user');
@@ -1167,9 +1169,11 @@ export const sendLocalAction = mutation({
       v.literal('git-discard-all'),
       v.literal('git-pull'),
       v.literal('git-push'),
-      v.literal('git-sync')
+      v.literal('git-sync'),
+      v.literal('reveal-in-finder')
     ),
     workingDir: v.string(),
+    filePath: v.optional(v.string()),
     chatroomId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -1181,6 +1185,12 @@ export const sendLocalAction = mutation({
     await getOwnedMachine(ctx, args.machineId, userId);
 
     validateWorkingDir(args.workingDir);
+    if (args.filePath !== undefined) {
+      validateFilePath(args.filePath);
+    }
+    if (args.action === 'reveal-in-finder' && !args.filePath) {
+      throw new Error('filePath is required for reveal-in-finder');
+    }
 
     await enqueueMachineCommand(ctx, {
       machineId: args.machineId,
@@ -1188,6 +1198,7 @@ export const sendLocalAction = mutation({
         type: 'daemon.localAction',
         action: args.action,
         workingDir: args.workingDir,
+        ...(args.filePath !== undefined ? { filePath: args.filePath } : {}),
         ...(args.chatroomId !== undefined ? { chatroomId: args.chatroomId } : {}),
       },
     });

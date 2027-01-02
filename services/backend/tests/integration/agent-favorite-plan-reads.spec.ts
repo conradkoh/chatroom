@@ -73,7 +73,7 @@ describe('getAgentFavoritePlan read trace', () => {
     });
     // Seed the second active workspace directly; the public registration flow
     // enforces the product's one-workspace policy for each chatroom.
-    const workspaceB = await t.run((ctx) =>
+    await t.run((ctx) =>
       ctx.db.insert('chatroom_workspaces', {
         chatroomId,
         machineId: machineB,
@@ -145,7 +145,7 @@ describe('getAgentFavoritePlan read trace', () => {
     });
     const room = await t.run((ctx) => ctx.db.get('chatroom_rooms', chatroomId));
 
-    const tracePlan = async (mode: 'start' | 'apply', workspaceId?: Id<'chatroom_workspaces'>) => {
+    const tracePlan = async (workspaceId: Id<'chatroom_workspaces'>) => {
       const stats = createStats();
       const plan = await t.run(async (ctx) => {
         const db = new Proxy(ctx.db, {
@@ -177,36 +177,14 @@ describe('getAgentFavoritePlan read trace', () => {
         });
         return getAgentFavoritePlan({ ...ctx, db } as never, {
           chatroomId,
-          mode,
-          ...(workspaceId ? { workspaceId } : {}),
+          workspaceId,
           requestedBy: room!.ownerId,
         });
       });
       return { plan, stats };
     };
 
-    const { plan, stats } = await tracePlan('start');
-    expect(stats.queries['chatroom_machineHarnessModels']).toBe(2);
-    expect(stats.bytes['chatroom_machineHarnessModels']).toBeLessThanOrEqual(
-      JSON.stringify([rowA, rowB]).length + 1024
-    );
-    expect(stats.bytes['chatroom_machineHarnessModels']).toBeLessThan(
-      JSON.stringify([piRowA]).length
-    );
-    expect(stats.queries['chatroom_machineAvailableModels'] ?? 0).toBe(0);
-    expect(plan.offers).toHaveLength(6);
-    expect(
-      plan.offers
-        .filter((offer) => offer.workspaceId === workspaceA)
-        .map((offer) => offer.favourite.model)
-    ).toEqual([modelA, modelA, modelA]);
-    expect(
-      plan.offers
-        .filter((offer) => offer.workspaceId === workspaceB)
-        .map((offer) => offer.favourite.model)
-    ).toEqual([modelB, modelB, modelB]);
-
-    const { plan: applyPlan, stats: applyStats } = await tracePlan('apply', workspaceA);
+    const { plan: applyPlan, stats: applyStats } = await tracePlan(workspaceA);
     expect(applyPlan.offers).toHaveLength(3);
     expect(applyPlan.offers.every((offer) => offer.kind === 'candidate')).toBe(true);
     expect(applyStats.queries['chatroom_agentRoleStatusReadModel'] ?? 0).toBe(0);

@@ -1,8 +1,7 @@
 'use client';
 
-import { filterMainRoomHarnesses } from '@workspace/backend/src/domain/entities/agent';
 import { FolderOpen } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { isSameWorkspace } from './lib/switchWorkspaceCopy';
 import { useFocusOnMount } from './useFocusOnMount';
@@ -36,7 +35,6 @@ export function SwitchWorkspaceChooseStep({
   const { activeWorkspace } = useChatroomWorkspace();
   const { machines, connectedMachineIds, isLoading } = useConnectedMachines();
   if (isLoading) return <SetupWorkspaceLoadingPanel />;
-  if (!activeWorkspace) return null;
   return (
     <ChooseForm
       flow={flow}
@@ -50,13 +48,13 @@ export function SwitchWorkspaceChooseStep({
 
 function initialMachineId(
   flow: SwitchWorkspaceFlow,
-  current: Workspace,
+  currentMachineId: string | null,
   machines: UserMachine[],
   connectedMachineIds: ReadonlySet<string>
 ): string | null {
   if (flow.target) return flow.target.machineId;
-  if (current.machineId && machines.some((m) => m.machineId === current.machineId)) {
-    return current.machineId;
+  if (currentMachineId && machines.some((m) => m.machineId === currentMachineId)) {
+    return currentMachineId;
   }
   return pickDefaultMachineId(
     machines.filter((m) => connectedMachineIds.has(m.machineId)),
@@ -76,10 +74,10 @@ function ChooseForm({
   onCancel?(): void;
   machines: UserMachine[];
   connectedMachineIds: ReadonlySet<string>;
-  current: Workspace;
+  current: Workspace | null;
 }) {
   const [chosenMachineId, setChosenMachineId] = useState<string | null>(() =>
-    initialMachineId(flow, current, machines, connectedMachineIds)
+    initialMachineId(flow, current?.machineId ?? null, machines, connectedMachineIds)
   );
   const [path, setPath] = useState(flow.target?.workingDir ?? '');
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -88,10 +86,6 @@ function ChooseForm({
   const selectedMachine = machines.find((m) => m.machineId === chosenMachineId) ?? null;
   const selectedOffline = chosenMachineId !== null && !connectedMachineIds.has(chosenMachineId);
   const { availableHarnesses } = useMachineCapabilities(chosenMachineId);
-  const mainRoomHarnesses = useMemo(
-    () => filterMainRoomHarnesses(availableHarnesses),
-    [availableHarnesses]
-  );
   const { picker, reset: resetFolderPicker } = useSetupWorkspaceFolderPicker({
     selectedMachineId: chosenMachineId,
     selectedMachine,
@@ -99,11 +93,10 @@ function ChooseForm({
   });
 
   const sameAsCurrent =
+    current !== null &&
     chosenMachineId !== null &&
     isSameWorkspace(current, { machineId: chosenMachineId, workingDir: path });
   const canReview = chosenMachineId !== null && path.trim() !== '' && !sameAsCurrent;
-  const currentLabel = getWorkspaceDisplayHostname(current);
-  const folderName = current.workingDir.split('/').filter(Boolean).pop() ?? current.workingDir;
 
   const selectMachine = (machineId: string) => {
     setChosenMachineId(machineId);
@@ -145,7 +138,7 @@ function ChooseForm({
               onClick={review}
               className={setupPrimaryButtonClassName}
             >
-              Review switch
+              {flow.mode === 'connect' ? 'Review connection' : 'Review switch'}
             </button>
           }
         />
@@ -154,28 +147,13 @@ function ChooseForm({
       <h3 ref={headingRef} tabIndex={-1} className="sr-only outline-none">
         Choose a target
       </h3>
-      <section
-        data-testid="switch-current-summary"
-        className="space-y-1 border border-chatroom-border bg-chatroom-bg-surface p-3"
-      >
-        <h3 className="text-xs font-bold uppercase tracking-widest text-chatroom-text-muted">
-          Current workspace
-        </h3>
-        <p className="flex min-w-0 items-center gap-2 text-sm font-bold text-chatroom-text-primary">
-          <FolderOpen size={14} className="shrink-0 text-chatroom-text-muted" />
-          <span className="truncate">{folderName}</span>
-          <span className="truncate text-xs font-normal text-chatroom-text-muted">
-            {currentLabel}
-          </span>
-        </p>
-        <p className="break-all font-mono text-xs text-chatroom-text-muted">{current.workingDir}</p>
-      </section>
+      {current && <CurrentWorkspaceSummary current={current} />}
       <SetupMachineSection
         machines={machines}
         connectedMachineIds={connectedMachineIds}
         selectedMachineId={chosenMachineId}
         onSelectMachine={selectMachine}
-        detectedHarnesses={mainRoomHarnesses}
+        detectedHarnesses={availableHarnesses}
         offlineSelectable
       />
       {selectedOffline && selectedMachine && (
@@ -216,5 +194,28 @@ function ChooseForm({
         }
       />
     </SetupStepLayout>
+  );
+}
+
+/** The current-workspace summary. Rendered only when a current workspace exists. */
+function CurrentWorkspaceSummary({ current }: { current: Workspace }) {
+  const folderName = current.workingDir.split('/').filter(Boolean).pop() ?? current.workingDir;
+  return (
+    <section
+      data-testid="switch-current-summary"
+      className="space-y-1 border border-chatroom-border bg-chatroom-bg-surface p-3"
+    >
+      <h3 className="text-xs font-bold uppercase tracking-widest text-chatroom-text-muted">
+        Current workspace
+      </h3>
+      <p className="flex min-w-0 items-center gap-2 text-sm font-bold text-chatroom-text-primary">
+        <FolderOpen size={14} className="shrink-0 text-chatroom-text-muted" />
+        <span className="truncate">{folderName}</span>
+        <span className="truncate text-xs font-normal text-chatroom-text-muted">
+          {getWorkspaceDisplayHostname(current)}
+        </span>
+      </p>
+      <p className="break-all font-mono text-xs text-chatroom-text-muted">{current.workingDir}</p>
+    </section>
   );
 }

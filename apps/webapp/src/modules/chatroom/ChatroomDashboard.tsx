@@ -7,6 +7,7 @@ import {
   normalizeChatroomType,
   type ChatroomType,
 } from '@workspace/backend/src/domain/entities/chatroom';
+import type { EphemeralEligibility } from '@workspace/backend/src/domain/usecase/chatroom/ephemeral-eligibility';
 import type { ChatroomStatus as PersistedChatroomStatus } from '@workspace/shared/domain/chatroom-status';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
 import {
@@ -55,12 +56,14 @@ import { EphemeralChatroomsSheet } from './components/ephemeral/EphemeralChatroo
 import { showEphemeralListingEntry } from './components/ephemeral/ephemeralListingEntry';
 import { EphemeralSetupHeader } from './components/ephemeral/EphemeralSetupHeader';
 import { NewEphemeralChatroomDialog } from './components/ephemeral/NewEphemeralChatroomDialog';
+import { newEphemeralEntryState } from './components/ephemeral/newEphemeralEntry';
 import { FileSelectorModal, FilePreviewDialog, useFileSelector } from './components/FileSelector';
 import { isBinaryFile } from './components/FileSelector/binaryDetection';
 import type { FileEntry } from './components/FileSelector/useFileSelector';
 import { MessageInput } from './components/MessageInput';
 import { NotificationSoundToggleButton } from './components/NotificationSoundToggleButton';
 import { PanelLoadingSpinner } from './components/PanelLoadingSpinner';
+import { PrivacyModeToggle } from './components/PrivacyModeToggle';
 import { PromptModal } from './components/PromptModal';
 import { SavedCommandModal } from './components/SavedCommandModal';
 import { Z_LAYOUT_CHROME, Z_PANEL } from './components/shared/overlayLayers';
@@ -79,10 +82,10 @@ import {
 } from './context/commandPaletteController';
 import { getActiveContextManagedDialog } from './context/contextManagedDialogsController';
 import { PendingFileHighlightProvider } from './context/PendingFileHighlightContext';
+import { usePrivacyMode } from './context/PrivacyModeContext';
 import { WorkspaceFileLinkProvider } from './context/WorkspaceFileLinkContext';
 import { RightSplitPanel } from './explorer-split-panels/RightSplitPanel';
 import type { ConversationNavigationActions } from './features/conversation/ConversationPanel';
-import { StartWithFavoritesDialog } from './features/machine-config/components/StartWithFavoritesDialog';
 import { useExplorerSidebarVisible } from './hooks/persistence/useExplorerSidebarVisible';
 import { useExplorerSidebarWidth } from './hooks/persistence/useExplorerSidebarWidth';
 import { useExplorerSplitPanelSizes } from './hooks/persistence/useExplorerSplitPanelSizes';
@@ -112,6 +115,7 @@ import {
   getSelectionPrefillNotice,
   isMessagesComposerVisible,
 } from './utils/selectionPrefillNotice';
+import { getSetupDecision } from './utils/setupDecision';
 import { isMainSetupMode } from './utils/setupModeGate';
 import {
   shouldAutoOpenSetupChecklist,
@@ -792,6 +796,7 @@ function ChatroomDashboardContent({
 
   // Setup checklist modal state - opened once after the migration offer settles
   const [setupModalOpen, setSetupModalOpen] = useState(false);
+  const [setupAutoOpenApplied, setSetupAutoOpenApplied] = useState(false);
   const setupAutoOpenAppliedRef = useRef(false);
 
   // Saved Command modal state
@@ -824,8 +829,19 @@ function ChatroomDashboardContent({
   const isSmallScreen = useIsSmallScreen();
   // The listing sidebar breakpoint (lg, 1024px). The title menu entry and the sheet use it.
   const isDesktopViewport = useIsDesktop();
+  // Read the one eligibility rule only below 1024px, where the mobile entry exists.
+  const newEphemeralEligibility: EphemeralEligibility | undefined = useSessionQuery(
+    api.chatrooms.getEphemeralEligibility,
+    !isDesktopViewport ? { parentChatroomId: chatroomId as Id<'chatroom_rooms'> } : 'skip'
+  );
+  const newEphemeralEntry = useMemo(
+    () => newEphemeralEntryState({ isDesktopViewport, eligibility: newEphemeralEligibility }),
+    [isDesktopViewport, newEphemeralEligibility]
+  );
   const [ephemeralSheetOpen, setEphemeralSheetOpen] = useState(false);
   const handleViewEphemeralChatrooms = useCallback(() => setEphemeralSheetOpen(true), []);
+  // `PrivacyModeProvider` in the `/app` layout owns one persisted value for every branch-name surface.
+  const { privacyModeActive, togglePrivacyMode } = usePrivacyMode();
   // The keyboard lift belongs to the layout, not the bar: reserving the inset here keeps the
   // composer and the bottom bar in flow, so the bar can never be painted over the composer.
   const isMobileBottomBar = !useIsDesktop(WORKSPACE_BOTTOM_BAR_MOBILE_BREAKPOINT_PX);
@@ -841,7 +857,6 @@ function ChatroomDashboardContent({
     chatroomId as Id<'chatroom_rooms'>
   );
   const fileExplorerPanelRef = useRef<FileExplorerPanelHandle>(null);
-  const startAllButtonRef = useRef<HTMLButtonElement>(null);
   const [agenticFocusToken, setAgenticFocusToken] = useState(0);
   const requestAgenticFocus = useCallback(() => setAgenticFocusToken((n) => n + 1), []);
 
@@ -1443,6 +1458,20 @@ function ChatroomDashboardContent({
 
   // ─── Workspace context for command palette actions ─────────────────────────
   const sendAction = useSendLocalAction();
+  const canRevealFileOnMachine = Boolean(activeWorkspace?.machineId && activeWorkspace?.workingDir);
+  const handleRevealFile = useCallback(
+    (filePath: string) => {
+      if (!activeWorkspace?.machineId || !activeWorkspace?.workingDir) return;
+      void sendAction(activeWorkspace.machineId, 'reveal-in-finder', activeWorkspace.workingDir, {
+        filePath,
+      });
+    },
+    [activeWorkspace?.machineId, activeWorkspace?.workingDir, sendAction]
+  );
+  const handleRevealFileLocation = useCallback(
+    (location: FileLocation) => handleRevealFile(location.filePath),
+    [handleRevealFile]
+  );
   const gitState = useWorkspaceGit(
     activeWorkspace?.machineId ?? '',
     activeWorkspace?.workingDir ?? ''
@@ -1538,9 +1567,8 @@ function ChatroomDashboardContent({
     [sendAction, handleSwitchToSourceControl, dashboardCopySucceeded, showDashboardCopyError]
   );
 
-  // Start all remote agents. The command palette starts unprompted and reports in the dashboard
-  // strip; the agents-sidebar play control runs the favourites check and reports in the panel slot.
-  // See hooks/useStartAllRemoteAgents.ts.
+  // Start all remote agents. The command palette reports in the dashboard strip; the
+  // agents-sidebar play control reports in the panel slot. See hooks/useStartAllRemoteAgents.ts.
   const startAll = useStartAllRemoteAgents({
     chatroomId,
     onSidebarFeedback: showAgentAction,
@@ -1840,7 +1868,7 @@ function ChatroomDashboardContent({
   // the status reads that feed the gate are pending.
   const isEphemeralChatroom =
     chatroom != null && normalizeChatroomType(chatroom.type) === 'ephemeral';
-  const canArchive = chatroom != null && !isChatroomCompleted(chatroom, chatroomStatus?.state);
+  const canComplete = chatroom != null && !isChatroomCompleted(chatroom, chatroomStatus?.state);
   const isMainChatroom = chatroom != null && normalizeChatroomType(chatroom.type) === 'main';
   const isMainStatusLoading = isMainChatroom && agentPanelData.isStatusLoading;
   const isSetupMode =
@@ -1858,6 +1886,7 @@ function ChatroomDashboardContent({
     if (isMainStatusLoading) return;
     if (trioMigration.offerStatus === 'pending') return;
     setupAutoOpenAppliedRef.current = true;
+    setSetupAutoOpenApplied(true);
     if (
       shouldAutoOpenSetupChecklist({
         offerStatus: trioMigration.offerStatus,
@@ -1867,6 +1896,13 @@ function ChatroomDashboardContent({
       setSetupModalOpen(true);
     }
   }, [trioMigration.offerStatus, isSetupMode, isMainStatusLoading]);
+
+  // Publish the settled setup-gate decision for E2E helpers on the root element.
+  const setupDecision = getSetupDecision({
+    autoOpenApplied: setupAutoOpenApplied,
+    isSetupMode,
+    setupModalOpen,
+  });
 
   // Derive display name
   const displayName = chatroom?.name || teamName || 'Chatroom';
@@ -1907,8 +1943,13 @@ function ChatroomDashboardContent({
             onViewEphemeralChatrooms={
               showEphemeralListing ? handleViewEphemeralChatrooms : undefined
             }
-            canArchive={canArchive}
-            archiveVariant={isEphemeralChatroom ? 'ephemeral-child' : 'chatroom'}
+            onNewEphemeralChatroom={
+              newEphemeralEntry.menuItemVisible ? handleOpenNewEphemeralChatroomDialog : undefined
+            }
+            newEphemeralDisabled={newEphemeralEntry.disabled}
+            newEphemeralReason={newEphemeralEntry.reason}
+            canComplete={canComplete}
+            completeVariant={isEphemeralChatroom ? 'ephemeral-child' : 'chatroom'}
           />
         ),
         right: (
@@ -1927,6 +1968,7 @@ function ChatroomDashboardContent({
                 <Settings2 size={16} />
               </button>
             )}
+            <PrivacyModeToggle privacyModeActive={privacyModeActive} onToggle={togglePrivacyMode} />
             <NotificationSoundToggleButton />
             <ThemeToggleButton />
           </div>
@@ -1962,9 +2004,13 @@ function ChatroomDashboardContent({
     isSmallScreen,
     showEphemeralListing,
     handleViewEphemeralChatrooms,
+    newEphemeralEntry,
+    handleOpenNewEphemeralChatroomDialog,
     activeWorkspace,
-    canArchive,
+    canComplete,
     isEphemeralChatroom,
+    privacyModeActive,
+    togglePrivacyMode,
   ]);
 
   // Wait for all required data and hydration before rendering to prevent flickering.
@@ -1999,16 +2045,21 @@ function ChatroomDashboardContent({
           teamName={teamName ?? 'Team'}
           teamRoles={teamRoles}
           teamEntryPoint={teamEntryPoint}
+          chatroomType={chatroom?.type}
         >
           <PendingFileHighlightProvider
             value={pendingFileHighlight}
             onChange={setPendingFileHighlight}
           >
-            <WorkspaceFileLinkProvider onOpenFile={handleWorkspaceFileLinkClick}>
+            <WorkspaceFileLinkProvider
+              onOpenFile={handleWorkspaceFileLinkClick}
+              onRevealFile={canRevealFileOnMachine ? handleRevealFileLocation : undefined}
+            >
               <>
                 <div
                   className="chatroom-root flex flex-col h-full overflow-hidden bg-chatroom-bg-primary text-chatroom-text-primary font-sans"
                   style={getKeyboardInsetLayoutStyle(keyboardLiftPx)}
+                  data-setup-decision={setupDecision}
                 >
                   <div className="flex flex-1 overflow-hidden relative min-h-0">
                     {/* Activity Bar — VSCode-style icon sidebar (always render, even before workspace loads) */}
@@ -2241,14 +2292,13 @@ function ChatroomDashboardContent({
                         onOpenAgents={handleOpenAgents}
                         hasRunningRemoteAgents={hasRunningRemoteAgents}
                         canStopRemoteAgents={chatroomStatus?.canStop ?? false}
-                        onStartAllRemoteAgents={startAll.requestStartAllFromAgentsSidebar}
+                        onStartAllRemoteAgents={startAll.startAllFromAgentsSidebar}
                         onStopAllRemoteAgents={handleStopAllRemoteAgents}
                         onRestartAllRemoteAgents={handleRestartAllRemoteAgents}
                         isStoppingAgents={isStoppingAgents}
                         isStartingAllAgents={
                           startAll.isBusy || chatroomStatus?.remoteAgentStatus === undefined
                         }
-                        startAllButtonRef={startAllButtonRef}
                       />
                       <WorkQueue
                         chatroomId={chatroomId as Id<'chatroom_rooms'>}
@@ -2264,10 +2314,6 @@ function ChatroomDashboardContent({
                   />
                 </div>
 
-                <StartWithFavoritesDialog
-                  {...startAll.dialogProps}
-                  finalFocusRef={startAllButtonRef}
-                />
                 <TeamSwitchConfirmDialog
                   {...teamSwitch.dialogProps}
                   finalFocusRef={teamTriggerRef}
@@ -2317,6 +2363,7 @@ function ChatroomDashboardContent({
                   onSelectFile={fileSelector.selectFile}
                   onOpenInExplorer={handleOpenInExplorer}
                   onOpenFileOnRemote={handleOpenFileOnRemote}
+                  onRevealFile={canRevealFileOnMachine ? handleRevealFile : undefined}
                   openOnRemoteFeedback={previewOpenOnRemoteFeedback}
                 />
 
@@ -2354,10 +2401,13 @@ function ChatroomDashboardContent({
                     onOpenChange={setEphemeralSheetOpen}
                     parentChatroomId={chatroomId as Id<'chatroom_rooms'>}
                     parentName={displayName}
+                    newChatroomDisabled={newEphemeralEntry.disabled}
+                    newChatroomReason={newEphemeralEntry.reason}
+                    onNewChatroom={handleOpenNewEphemeralChatroomDialog}
                   />
                 )}
 
-                {/* New Ephemeral Chatroom dialog, opened from the palette row. */}
+                {/* New Ephemeral Chatroom dialog, opened from the mobile entries and palette. */}
                 <NewEphemeralChatroomDialog
                   parentChatroomId={chatroomId as Id<'chatroom_rooms'>}
                   onAfterClose={handleRequestComposerFocus}

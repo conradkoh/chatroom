@@ -4,29 +4,29 @@ import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
 // fallow-ignore-next-line code-duplication
-import React, {
-  Fragment,
-  memo,
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
-  type RefObject,
-} from 'react';
+import React, { memo, useCallback, useMemo, useRef, useState, type RefObject } from 'react';
 
 import { ChatroomActionsMenu } from './ChatroomActionsMenu';
 import { ChatroomFavoriteButton } from './ChatroomFavoriteButton';
-import { isChatroomShownInTab, type TabType } from './chatroomSelectorModel';
+import {
+  isChatroomShownInTab,
+  type NewEphemeralChatroomHandler,
+  type TabType,
+} from './chatroomSelectorModel';
 import { ChatroomStatusIndicator } from './ChatroomStatusIndicator';
 import { ListingEphemeralChildren } from './ListingEphemeralChildren';
 import { useChatroomOpening } from './useChatroomOpening';
+import { useMarkAsCurrent } from './useMarkAsCurrent';
 import type { ChatroomWithStatus } from '../../context/ChatroomListingContext';
+import { usePrivacyModeActive } from '../../context/PrivacyModeContext';
 import { getChatroomDisplayName, isChatroomCompleted } from '../../viewModels/chatroomViewModel';
+import { ChatroomBranchLine } from '../ChatroomBranchLine';
+import { getMainChatroomBranch } from '../ephemeral/ephemeralRowState';
 import { LifecycleConfirmDialog } from '../LifecycleConfirmDialog';
 
+import { InlineFeedback } from '@/components/inline-feedback';
 import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
-import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { cn } from '@/lib/utils';
 
 /** Stops clicks inside a row cell from also selecting the row. */
@@ -44,8 +44,6 @@ function StopClickPropagation({
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
       }}
-      role="button"
-      tabIndex={-1}
     >
       {children}
     </div>
@@ -57,7 +55,10 @@ interface ChatroomTableRowProps {
   status: ChatroomStatus | undefined;
   onSelect: (chatroomId: string) => void;
   onToggleFavorite: (e: React.MouseEvent, chatroomId: string) => void;
-  onArchive: (e: React.MouseEvent, chatroomId: string) => void;
+  onComplete: (e: React.MouseEvent, chatroomId: string) => void;
+  onNewEphemeralChatroom: NewEphemeralChatroomHandler;
+  /** Focus target outside the row for a successful mark-as-current. Only the Complete tab passes it. */
+  focusListingFallback?: () => void;
   /** Stable ref object, so a table re-render never detaches the row node. */
   rowRef: RefObject<HTMLDivElement | null>;
 }
@@ -68,61 +69,103 @@ function ChatroomTableRow({
   status,
   onSelect,
   onToggleFavorite,
-  onArchive,
+  onComplete,
+  onNewEphemeralChatroom,
+  focusListingFallback,
   rowRef,
 }: ChatroomTableRowProps) {
-  const canArchive = !isChatroomCompleted(chatroom, status?.state);
+  const completed = isChatroomCompleted(chatroom, status?.state);
+  const privacyModeActive = usePrivacyModeActive();
+  const branch = getMainChatroomBranch(chatroom, privacyModeActive);
   const { opening, handleSelect } = useChatroomOpening(onSelect, chatroom._id);
+  const {
+    pending: markAsCurrentPending,
+    feedback: markAsCurrentFeedback,
+    clearFeedback: clearMarkAsCurrentFeedback,
+    markAsCurrent,
+  } = useMarkAsCurrent(chatroom._id);
 
   return (
-    <div
-      ref={rowRef}
-      role="button"
-      tabIndex={0}
-      aria-busy={opening}
-      data-opening={opening}
-      className={cn(
-        'grid grid-cols-[32px_1fr_auto_40px] gap-4 px-4 py-3 border-b border-chatroom-border last:border-b-0 hover:bg-chatroom-bg-hover transition-all duration-100 text-left w-full cursor-pointer',
-        opening && 'bg-chatroom-bg-hover cursor-progress'
-      )}
-      onClick={handleSelect}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          handleSelect();
-        }
-      }}
-    >
-      {/* Favorite Star */}
-      <StopClickPropagation className="flex items-center justify-center">
-        <ChatroomFavoriteButton
-          isFavorite={chatroom.isFavorite}
-          onClick={(e) => onToggleFavorite(e, chatroom._id)}
-        />
-      </StopClickPropagation>
-      {/* Name */}
-      <div className="flex items-center min-w-0">
-        <span className="text-xs font-bold uppercase tracking-wide text-chatroom-text-primary truncate">
-          {getChatroomDisplayName(chatroom)}
-        </span>
-      </div>
-      {/* Status */}
-      <div className="flex items-center min-w-[120px]">
-        {opening ? (
-          <ChatroomLoader size="sm" />
-        ) : (
-          <ChatroomStatusIndicator activityStatus={status?.activityStatus} />
+    <>
+      <div
+        ref={rowRef}
+        role="button"
+        tabIndex={0}
+        aria-busy={opening}
+        data-opening={opening}
+        data-testid="chatroom-table-row"
+        data-chatroom-id={chatroom._id}
+        className={cn(
+          'grid grid-cols-[32px_1fr_auto_40px] gap-4 px-4 py-3 border-b border-chatroom-border last:border-b-0 hover:bg-chatroom-bg-hover transition-all duration-100 text-left w-full cursor-pointer',
+          opening && 'bg-chatroom-bg-hover cursor-progress'
         )}
+        onClick={handleSelect}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            handleSelect();
+          }
+        }}
+      >
+        {/* Favorite Star */}
+        <StopClickPropagation className="flex items-center justify-center">
+          <ChatroomFavoriteButton
+            isFavorite={chatroom.isFavorite}
+            onClick={(e) => onToggleFavorite(e, chatroom._id)}
+          />
+        </StopClickPropagation>
+        {/* Name */}
+        <div className="flex items-center min-w-0">
+          {branch === null ? (
+            <span className="text-xs font-bold uppercase tracking-wide text-chatroom-text-primary truncate">
+              {getChatroomDisplayName(chatroom)}
+            </span>
+          ) : (
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-xs font-bold uppercase tracking-wide text-chatroom-text-primary truncate">
+                {getChatroomDisplayName(chatroom)}
+              </span>
+              <ChatroomBranchLine branch={branch} testId="chatroom-table-row-branch" />
+            </span>
+          )}
+        </div>
+        {/* Status */}
+        <div className="flex items-center min-w-0 sm:min-w-[120px]">
+          {opening ? (
+            <ChatroomLoader size="sm" />
+          ) : (
+            <ChatroomStatusIndicator activityStatus={status?.activityStatus} />
+          )}
+        </div>
+        {/* Actions */}
+        <StopClickPropagation className="flex items-center justify-center">
+          <ChatroomActionsMenu
+            chatroomId={chatroom._id}
+            canComplete={!completed}
+            canMarkAsCurrent={completed}
+            markAsCurrentPending={markAsCurrentPending}
+            allowNewEphemeral={!completed}
+            triggerHoverClassName="hover:bg-chatroom-bg-tertiary"
+            onComplete={(e) => onComplete(e, chatroom._id)}
+            onMarkAsCurrent={markAsCurrent}
+            onNewEphemeralChatroom={onNewEphemeralChatroom}
+            focusListingFallback={focusListingFallback}
+          />
+        </StopClickPropagation>
       </div>
-      {/* Actions */}
-      <StopClickPropagation className="flex items-center justify-center">
-        <ChatroomActionsMenu
-          canArchive={canArchive}
-          triggerHoverClassName="hover:bg-chatroom-bg-tertiary"
-          onArchive={(e) => onArchive(e, chatroom._id)}
-        />
-      </StopClickPropagation>
-    </div>
+      <InlineFeedback
+        feedback={markAsCurrentFeedback}
+        onDismiss={clearMarkAsCurrentFeedback}
+        data-testid="mark-as-current-error"
+        className="mx-2 my-1"
+      />
+      <ListingEphemeralChildren
+        surface="table"
+        parentChatroomId={chatroom._id}
+        onOpen={onSelect}
+        finalFocus={rowRef}
+      />
+    </>
   );
 }
 
@@ -131,6 +174,13 @@ interface ChatroomTableProps {
   statuses: ReadonlyMap<string, ChatroomStatus>;
   onSelect: (chatroomId: string) => void;
   activeTab: TabType;
+  onNewEphemeralChatroom: NewEphemeralChatroomHandler;
+  /** Empty-state text for the tab and the search query. The caller owns the wording. */
+  emptyMessage: string;
+  /** Focus target outside the table for a successful mark-as-current. Only the Complete tab passes it. */
+  focusListingFallback?: () => void;
+  /** Focus target after a successful favorite toggle that removes the row. */
+  focusAfterFavoriteToggle?: () => void;
 }
 
 function getRowFocusRef(
@@ -153,11 +203,14 @@ export const ChatroomTable = memo(function ChatroomTable({
   statuses,
   onSelect,
   activeTab,
+  onNewEphemeralChatroom,
+  emptyMessage,
+  focusListingFallback,
+  focusAfterFavoriteToggle,
 }: ChatroomTableProps) {
-  const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
-  const [pendingArchiveChatroomId, setPendingArchiveChatroomId] = useState<string | null>(null);
+  const [completeDialogOpen, setCompleteDialogOpen] = useState(false);
+  const [pendingCompleteChatroomId, setPendingCompleteChatroomId] = useState<string | null>(null);
   const toggleFavorite = useSessionMutation(api.chatrooms.toggleFavorite);
-  const showEphemeralChildren = !useIsDesktop();
   const rowRefs = useRef(new Map<string, RefObject<HTMLDivElement | null>>());
 
   const handleToggleFavorite = useCallback(
@@ -167,17 +220,19 @@ export const ChatroomTable = memo(function ChatroomTable({
         await toggleFavorite({
           chatroomId: chatroomId as Id<'chatroom_rooms'>,
         });
+        // A favorited row leaves the table: favorites render only in the Favorites section.
+        focusAfterFavoriteToggle?.();
       } catch (error) {
         console.error('Failed to toggle favorite:', error);
       }
     },
-    [toggleFavorite]
+    [toggleFavorite, focusAfterFavoriteToggle]
   );
 
-  const handleArchive = useCallback((e: React.MouseEvent, chatroomId: string) => {
+  const handleComplete = useCallback((e: React.MouseEvent, chatroomId: string) => {
     e.stopPropagation();
-    setPendingArchiveChatroomId(chatroomId);
-    setArchiveDialogOpen(true);
+    setPendingCompleteChatroomId(chatroomId);
+    setCompleteDialogOpen(true);
   }, []);
 
   // Filter chatrooms based on active tab
@@ -190,11 +245,7 @@ export const ChatroomTable = memo(function ChatroomTable({
   );
 
   if (filteredChatrooms.length === 0) {
-    return (
-      <div className="text-center py-12 text-chatroom-text-muted">
-        No chatrooms found in this tab
-      </div>
-    );
+    return <div className="text-center py-12 text-chatroom-text-muted">{emptyMessage}</div>;
   }
 
   return (
@@ -215,36 +266,29 @@ export const ChatroomTable = memo(function ChatroomTable({
         {filteredChatrooms.map((chatroom) => {
           const rowFocusRef = getRowFocusRef(rowRefs.current, chatroom._id);
           return (
-            <Fragment key={chatroom._id}>
-              <ChatroomTableRow
-                chatroom={chatroom}
-                status={statuses.get(chatroom._id)}
-                onSelect={onSelect}
-                onToggleFavorite={handleToggleFavorite}
-                onArchive={handleArchive}
-                rowRef={rowFocusRef}
-              />
-              {showEphemeralChildren && (
-                <ListingEphemeralChildren
-                  surface="table"
-                  parentChatroomId={chatroom._id}
-                  onOpen={onSelect}
-                  finalFocus={rowFocusRef}
-                />
-              )}
-            </Fragment>
+            <ChatroomTableRow
+              key={chatroom._id}
+              chatroom={chatroom}
+              status={statuses.get(chatroom._id)}
+              onSelect={onSelect}
+              onToggleFavorite={handleToggleFavorite}
+              onComplete={handleComplete}
+              onNewEphemeralChatroom={onNewEphemeralChatroom}
+              focusListingFallback={focusListingFallback}
+              rowRef={rowFocusRef}
+            />
           );
         })}
       </div>
 
       <LifecycleConfirmDialog
-        open={archiveDialogOpen}
+        open={completeDialogOpen}
         onOpenChange={(open) => {
-          setArchiveDialogOpen(open);
-          if (!open) setPendingArchiveChatroomId(null);
+          setCompleteDialogOpen(open);
+          if (!open) setPendingCompleteChatroomId(null);
         }}
-        chatroomId={(pendingArchiveChatroomId ?? chatrooms[0]?._id) as Id<'chatroom_rooms'>}
-        action="archive"
+        chatroomId={(pendingCompleteChatroomId ?? chatrooms[0]?._id) as Id<'chatroom_rooms'>}
+        action="complete"
       />
     </>
   );

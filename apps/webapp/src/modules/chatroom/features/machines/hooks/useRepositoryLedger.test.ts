@@ -116,6 +116,14 @@ function renderLedger(
   return renderHook(() => useRepositoryLedger('machine-1', gate));
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 /** Ask for a snapshot and let the mutation resolve to REQUEST_1. */
 async function ask(
   result: { current: ReturnType<typeof useRepositoryLedger> },
@@ -179,6 +187,36 @@ describe('useRepositoryLedger', () => {
     expect(mocks.request).toHaveBeenCalledWith({ machineId: 'machine-1', rescan: false });
     expect(result.current.view).toEqual({
       kind: 'asking',
+      phase: 'asking',
+      rescan: false,
+      hasPreviousSnapshot: false,
+    });
+  });
+
+  it('shows the starting phase while the request mutation is in flight', async () => {
+    const { result } = renderLedger();
+    const pending = deferred<{ requestId: string; reused: boolean }>();
+    mocks.request.mockReturnValue(pending.promise);
+    mocks.rows.set(REQUEST_1, pendingRow());
+
+    await act(async () => {
+      void result.current.request(false);
+    });
+
+    expect(result.current.view).toEqual({
+      kind: 'asking',
+      phase: 'starting',
+      rescan: false,
+      hasPreviousSnapshot: false,
+    });
+
+    await act(async () => {
+      pending.resolve({ requestId: REQUEST_1, reused: false });
+    });
+
+    expect(result.current.view).toEqual({
+      kind: 'asking',
+      phase: 'asking',
       rescan: false,
       hasPreviousSnapshot: false,
     });
@@ -312,6 +350,7 @@ describe('useRepositoryLedger', () => {
 
     expect(result.current.view).toEqual({
       kind: 'asking',
+      phase: 'asking',
       rescan: true,
       hasPreviousSnapshot: true,
     });

@@ -231,3 +231,25 @@ describe('attachment command surface', () => {
     expect(output).toContain('chatroom backlog mark-for-review');
   });
 });
+
+describe('codesketch attachment', () => {
+  it('prints codesketch attachment with file path and content', () => {
+    const output = renderTaskPrompt({
+      taskId: 'task-1',
+      status: 'pending',
+      content: 'Build auth',
+      chatroomId: 'room-1',
+      role: 'builder',
+      cli: 'chatroom',
+      attachedCodesketches: [
+        {
+          name: 'Auth redesign',
+          files: [{ path: 'src/auth/login.ts', content: 'export function login() {}' }],
+        },
+      ],
+    });
+    expect(output).toContain('<attachment type="codesketch"');
+    expect(output).toContain('src/auth/login.ts');
+    expect(output).toContain('export function login() {}');
+  });
+});

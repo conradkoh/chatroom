@@ -18,9 +18,9 @@
  * - a pending backlog run dispatches once setup is ready;
  * - no Docker call occurs and no ephemeral machine row or credential exists;
  * - a missing source fails with workspace-missing and removes any partial copy;
- * - archive removes the copy and keeps the completed room and its history;
+ * - completion removes the copy and keeps the completed room and its history;
  * - delete removes the copy and all rows;
- * - archive records the copy host as its cleanup target.
+ * - completion records the copy host as its cleanup target.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -590,57 +590,60 @@ async function main(): Promise<void> {
   );
   console.log('✅ a missing workspace fails cleanly and a retry reuses the same child');
 
-  // ── Archive keeps history and queues cleanup for the copy host ───────────
-  must(run(['ephemeral', 'daemon', 'stop']), 'daemon stop before archive');
-  await client.mutation(api.chatrooms.archive, {
+  // ── Completion keeps history and queues cleanup for the copy host ────────
+  must(run(['ephemeral', 'daemon', 'stop']), 'daemon stop before completion');
+  await client.mutation(api.chatrooms.complete, {
     sessionId: sessionId as never,
     chatroomId: first.chatroomId as never,
   });
-  const archivedSetup = convexData('chatroom_ephemeralSetups').find(
+  const completedSetup = convexData('chatroom_ephemeralSetups').find(
     (row) => row['chatroomId'] === first.chatroomId
   );
-  assert(archivedSetup?.['cleanupKind'] === 'archive', 'archive records cleanupKind archive');
   assert(
-    archivedSetup?.['deleteHostId'] === hostId,
-    'archive records the copy host as its cleanup target'
+    completedSetup?.['cleanupKind'] === 'archive',
+    'completion records stored cleanupKind archive'
   );
   assert(
-    archivedSetup?.['copyHostId'] === hostId,
-    'archive keeps the copy host fact until cleanup'
+    completedSetup?.['deleteHostId'] === hostId,
+    'completion records the copy host as its cleanup target'
   );
-  assert(existsSync(copyDir), 'archive does not remove the folder before the host acknowledges');
+  assert(
+    completedSetup?.['copyHostId'] === hostId,
+    'completion keeps the copy host fact until cleanup'
+  );
+  assert(existsSync(copyDir), 'completion does not remove the folder before the host acknowledges');
   assert(
     convexData('chatroom_rooms').some(
       (room) => room['_id'] === first.chatroomId && room['status'] === 'completed'
     ),
-    'archive marks the room completed immediately'
+    'completion marks the room completed immediately'
   );
-  console.log('✅ archive queued cleanup for the copy host and kept the completed room');
+  console.log('✅ completion queued cleanup for the copy host and kept the completed room');
 
   must(run(['ephemeral', 'daemon', 'start']), 'daemon restart for cleanup');
   assertNoDockerCall('daemon restart called no Docker');
-  await waitFor('the archived cleanup to settle', async () => {
+  await waitFor('the completion cleanup to settle', async () => {
     const setup = convexData('chatroom_ephemeralSetups').find(
       (row) => row['chatroomId'] === first.chatroomId
     );
     const room = convexData('chatroom_rooms').find((row) => row['_id'] === first.chatroomId);
     return setup === undefined && room?.['status'] === 'completed' ? true : null;
   });
-  assert(existsSync(copyDir) === false, 'the archived copied folder is removed');
+  assert(existsSync(copyDir) === false, 'the completed copied folder is removed');
   assert(
     convexData('chatroom_messages').some(
       (message) =>
         message['chatroomId'] === first.chatroomId && message['content'] === EPHEMERAL_RUN_MESSAGE
     ),
-    'the archived room keeps its message history'
+    'the completed room keeps its message history'
   );
   assert(
     (await children(client, sessionId, parentChatroomId)).some(
       (child) => child.chatroomId === first.chatroomId && child.missingParent === false
     ),
-    'the archived room row is kept'
+    'the completed room row is kept'
   );
-  console.log('✅ the host cleanup removed the archived copy and kept the room history');
+  console.log('✅ the host cleanup removed the completed copy and kept the room history');
 
   // ── Delete through the user path ─────────────────────────────────────────
   const deleteResult = (await client.mutation(api.chatrooms.deleteEphemeralChatroom, {

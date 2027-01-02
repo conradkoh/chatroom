@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   DEEPSEEK_INSTALL_REMEDY,
+  DEEPSEEK_MAIN_ROOM_PERMISSION_MODE,
   DEEPSEEK_NODE_RANGE,
   buildDeepseekChildEnv,
   deepseekHomePath,
@@ -281,6 +282,24 @@ describe('deepseekLaunchArgs', () => {
       '/tmp/deepseek-gateway.patch.yml',
     ]);
   });
+
+  it('accepts multiple patch paths in order and drops undefined and empty entries', () => {
+    expect(deepseekLaunchArgs('/tmp/gateway.patch.yml', '/tmp/main-room.patch.yml')).toEqual([
+      '--profile',
+      'sdk',
+      '--patch',
+      '/tmp/gateway.patch.yml',
+      '--patch',
+      '/tmp/main-room.patch.yml',
+    ]);
+    expect(deepseekLaunchArgs(undefined, '/tmp/main-room.patch.yml')).toEqual([
+      '--profile',
+      'sdk',
+      '--patch',
+      '/tmp/main-room.patch.yml',
+    ]);
+    expect(deepseekLaunchArgs('', undefined)).toEqual(['--profile', 'sdk']);
+  });
 });
 
 describe('buildDeepseekChildEnv', () => {
@@ -293,11 +312,13 @@ describe('buildDeepseekChildEnv', () => {
         DEEPSEEK_BASE_URL: 'https://api.deepseek.example',
         CHATROOM_LOCAL_AI_GATEWAY_TOKEN: 'stale-token',
         CHATROOM_LOCAL_AI_GATEWAY_API_KEY: 'stale-key',
+        CHATROOM_LOCAL_AI_GATEWAY_SESSION_ID: 'stale-session',
       },
       dshHome: '/daemon/manager/deepseek-home',
       gatewayRouting: { baseUrl: 'http://127.0.0.1:4567', token: 'current-token' },
       gatewayPatchPath: '/daemon/manager/deepseek-gateway.patch.yml',
       gatewayModelsActive: true,
+      gatewaySessionId: 'session-abc',
     });
 
     expect(env.DSH_HOME).toBe('/daemon/manager/deepseek-home');
@@ -305,6 +326,7 @@ describe('buildDeepseekChildEnv', () => {
     expect(env.DSH_PERMISSION_MODE).toBeUndefined();
     expect(env.CHATROOM_LOCAL_AI_GATEWAY_TOKEN).toBe('current-token');
     expect(env.CHATROOM_LOCAL_AI_GATEWAY_API_KEY).toBe('chatroom-local-ai-gateway');
+    expect(env.CHATROOM_LOCAL_AI_GATEWAY_SESSION_ID).toBe('session-abc');
     expect(env.DEEPSEEK_API_KEY).toBe('user-key');
     expect(env.DEEPSEEK_BASE_URL).toBe('https://api.deepseek.example');
   });
@@ -314,15 +336,50 @@ describe('buildDeepseekChildEnv', () => {
       baseEnv: {
         CHATROOM_LOCAL_AI_GATEWAY_TOKEN: 'parent-token',
         CHATROOM_LOCAL_AI_GATEWAY_API_KEY: 'parent-key',
+        CHATROOM_LOCAL_AI_GATEWAY_SESSION_ID: 'parent-session',
       },
       dshHome: '/daemon/manager/deepseek-home',
       gatewayRouting: { baseUrl: 'http://127.0.0.1:4567', token: 'current-token' },
       gatewayPatchPath: '/daemon/manager/deepseek-gateway.patch.yml',
       gatewayModelsActive: false,
+      gatewaySessionId: 'ignored-session',
     });
     expect(env.CHATROOM_LOCAL_AI_GATEWAY_TOKEN).toBeUndefined();
     expect(env.CHATROOM_LOCAL_AI_GATEWAY_API_KEY).toBeUndefined();
+    expect(env.CHATROOM_LOCAL_AI_GATEWAY_SESSION_ID).toBeUndefined();
     expect(env.DSH_HOME).toBe('/daemon/manager/deepseek-home');
+  });
+
+  it.each([undefined, '', '   '])(
+    'throws when a gateway route is active without a non-empty session id (%j)',
+    (gatewaySessionId) => {
+      expect(() =>
+        buildDeepseekChildEnv({
+          baseEnv: {},
+          dshHome: '/daemon/manager/deepseek-home',
+          gatewayRouting: { baseUrl: 'http://127.0.0.1:4567', token: 'current-token' },
+          gatewayPatchPath: '/daemon/manager/deepseek-gateway.patch.yml',
+          gatewayModelsActive: true,
+          gatewaySessionId,
+        })
+      ).toThrow('DeepSeek child env requires a gateway session id');
+    }
+  );
+
+  it('sets the main-room permission mode to workspace-write', () => {
+    expect(DEEPSEEK_MAIN_ROOM_PERMISSION_MODE).toBe('workspace-write');
+  });
+
+  it('sets an explicit permission mode over an inherited value', () => {
+    const env = buildDeepseekChildEnv({
+      baseEnv: { DSH_PERMISSION_MODE: 'danger-full-access' },
+      dshHome: '/daemon/manager/deepseek-home',
+      gatewayModelsActive: false,
+      permissionMode: 'workspace-write',
+    });
+    expect(env.DSH_PERMISSION_MODE).toBe('workspace-write');
+    expect(env.DSH_HOME).toBe('/daemon/manager/deepseek-home');
+    expect(env.DSH_TELEMETRY_MODE).toBe('DISABLED');
   });
 
   it('rejects an empty DSH_HOME', () => {

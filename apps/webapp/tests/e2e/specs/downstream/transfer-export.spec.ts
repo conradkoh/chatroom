@@ -1,10 +1,12 @@
 import type { Page } from '@playwright/test';
 import { ConvexHttpClient } from 'convex/browser';
 
-import { expect, test } from '../../fixtures/auth.fixture';
+import { expect, test } from '../../fixtures/downstream.fixture';
+import { readSessionId } from '../../support/chatroom-seed';
 import { getConvexUrl } from '../../support/env';
+import { dismissSetupChecklistIfShown } from '../../support/setup-checklist';
 import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
-import { openWorkspaceStep, readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
+import { openWorkspaceStep, seedConnectedMachine } from '../../support/wizard-seed';
 
 /**
  * Export runs entirely in the browser: the page reads Convex and saves the file with an anchor
@@ -37,22 +39,15 @@ async function createChatroom(page: Page): Promise<SeededChatroom> {
   await expect(page.getByText(folder).first()).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Open chatroom' }).click();
   await page.waitForURL('**/app/chatroom**', { timeout: 15_000 });
-  await dismissSetupChecklist(page);
+  await dismissSetupChecklistIfShown(page);
 
   return { chatroomName: folder.slice(folder.lastIndexOf('/') + 1), machineId };
-}
-
-/** The first visit auto-opens the setup checklist; close it so the sidebar is interactive. */
-async function dismissSetupChecklist(page: Page): Promise<void> {
-  const close = page.getByRole('dialog').getByLabel('Close').first();
-  await close.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => undefined);
-  if (await close.isVisible()) await close.click();
 }
 
 test.describe('Chatroom export', { tag: [TAG_DOWNSTREAM] }, () => {
   test.use({ viewport: { width: 1440, height: 1000 } });
 
-  test('the sidebar context menu has no export item and keeps Archive', async ({
+  test('the sidebar context menu has no export item and keeps Mark as Complete', async ({
     authenticatedPage: page,
   }) => {
     const { chatroomName } = await createChatroom(page);
@@ -64,8 +59,8 @@ test.describe('Chatroom export', { tag: [TAG_DOWNSTREAM] }, () => {
     await expect(row).toBeVisible({ timeout: 15_000 });
     await row.click({ button: 'right' });
 
-    // Archive proves the menu is open, so the export count below is not a false pass.
-    await expect(page.getByText('Archive Chat')).toBeVisible();
+    // Mark as Complete proves the menu is open, so the export count below is not a false pass.
+    await expect(page.getByText('Mark as Complete')).toBeVisible();
     await expect(page.getByTestId('chatroom-action-export')).toHaveCount(0);
   });
 

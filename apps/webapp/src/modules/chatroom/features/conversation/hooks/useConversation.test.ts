@@ -33,6 +33,7 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       listSessions: 'listSessions',
       listSessionMessages: 'listSessionMessages',
       listPreSessionMessages: 'listPreSessionMessages',
+      getLatestTimelineCreationTime: 'getLatestTimelineCreationTime',
       subscribePageTail: 'subscribePageTail',
     },
   },
@@ -42,6 +43,9 @@ const baseResults = [
   { _id: 'msg-1', type: 'message', senderRole: 'user', content: 'hello', _creationTime: 100 },
   { _id: 'msg-2', type: 'message', senderRole: 'builder', content: 'reply', _creationTime: 101 },
 ];
+
+/** The default `getLatestTimelineCreationTime` answer: the newest row of `baseResults`. */
+const LATEST_CREATION_TIME = 101;
 
 const sessionWindowResult = {
   sessions: [
@@ -54,11 +58,18 @@ const sessionWindowResult = {
   preSession: null,
 };
 
-function mockSessionQueryForWindow(sessionWindow: unknown) {
+function mockSessionQueryForWindow(
+  sessionWindow: unknown,
+  latestCreationTime: number | null = LATEST_CREATION_TIME
+) {
   mockUseSessionQuery.mockImplementation((queryRef: string, args: unknown) => {
     if (queryRef === 'subscribePageTail') {
       if (args === 'skip') return undefined;
       return null;
+    }
+    if (queryRef === 'getLatestTimelineCreationTime') {
+      if (args === 'skip') return undefined;
+      return latestCreationTime;
     }
     return sessionWindow;
   });
@@ -101,9 +112,12 @@ describe('useConversation', () => {
         sessionId: 'session-1',
         sessionMarkerId: 'marker-1',
         endExclusive: null,
+        newestFirst: true,
+        newestCreationTime: LATEST_CREATION_TIME,
       },
       { initialNumItems: 50 }
     );
+    expect(lastQueryArgs('getLatestTimelineCreationTime')).toEqual({ chatroomId: 'room-1' });
     expect(result.current.pageKind).toBe('session');
     expect(result.current.pageId).toBe('marker-1');
     expect(result.current.events).toHaveLength(2);
@@ -138,6 +152,7 @@ describe('useConversation', () => {
     expect(result.current.isOnLatestPage).toBe(true);
     expect(lastPaginatedCall('listSessionMessages')?.[1]).toBe('skip');
     expect(lastPaginatedCall('listPreSessionMessages')?.[1]).toBe('skip');
+    expect(lastQueryArgs('getLatestTimelineCreationTime')).toEqual({ chatroomId: 'room-1' });
   });
 
   it('selects the pre-session page as the only page when rows exist and no marker does', () => {
@@ -161,6 +176,8 @@ describe('useConversation', () => {
       chatroomId: 'room-1',
       sessionId: 'session-1',
       endExclusive: null,
+      newestFirst: true,
+      newestCreationTime: LATEST_CREATION_TIME,
     });
     expect(lastPaginatedCall('listSessionMessages')?.[1]).toBe('skip');
   });
@@ -181,6 +198,8 @@ describe('useConversation', () => {
     expect(result.current.isOnLatestPage).toBe(true);
     expect(result.current.hasPrevPage).toBe(false);
     expect(result.current.hasNextPage).toBe(false);
+    // The newest-time read starts with `listSessions`, not after it resolves.
+    expect(lastQueryArgs('getLatestTimelineCreationTime')).toEqual({ chatroomId: 'room-1' });
   });
 
   it('skips queries when session is missing', () => {
@@ -194,6 +213,7 @@ describe('useConversation', () => {
     const { result } = renderHook(() => useConversation('room-1'));
 
     expect(mockUseSessionQuery).toHaveBeenCalledWith('listSessions', 'skip');
+    expect(mockUseSessionQuery).toHaveBeenCalledWith('getLatestTimelineCreationTime', 'skip');
     expect(result.current.events).toHaveLength(0);
     expect(result.current.pageNav).toBeUndefined();
     expect(result.current.pageKind).toBe('none');
@@ -228,6 +248,10 @@ describe('useConversation', () => {
         if (args === 'skip') return undefined;
         return null;
       }
+      if (queryRef === 'getLatestTimelineCreationTime') {
+        if (args === 'skip') return undefined;
+        return 250;
+      }
       if (args === 'skip') return undefined;
       const selection =
         (args as { selectedSessionMarkerId?: string }).selectedSessionMarkerId ?? 'latest';
@@ -259,6 +283,7 @@ describe('useConversation', () => {
       sessionId: 'session-1',
       sessionMarkerId: 'marker-old',
       endExclusive: 150,
+      newestFirst: true,
     });
   });
 
@@ -322,12 +347,10 @@ describe('useConversation', () => {
       chatroomId: 'room-1',
       sessionId: 'session-1',
       endExclusive: 200,
+      newestFirst: true,
     });
-    expect(lastQueryArgs('subscribePageTail')).toEqual({
-      chatroomId: 'room-1',
-      afterCreationTime: 101,
-      endExclusive: 200,
-    });
+    // A closed page never receives new rows: the tail stays off.
+    expect(lastQueryArgs('subscribePageTail')).toBe('skip');
 
     act(() => {
       result.current.goToNextPage();
@@ -336,6 +359,11 @@ describe('useConversation', () => {
     expect(result.current.pageKind).toBe('session');
     expect(result.current.pageId).toBe('marker-1');
     expect(result.current.isOnLatestPage).toBe(true);
+    expect(lastQueryArgs('subscribePageTail')).toEqual({
+      chatroomId: 'room-1',
+      afterCreationTime: 101,
+      endExclusive: null,
+    });
   });
 
   it('goToLatestPage selects the latest page and restores pageKind to session', () => {
@@ -403,6 +431,10 @@ describe('useConversation', () => {
       if (queryRef === 'subscribePageTail') {
         if (args === 'skip') return undefined;
         return null;
+      }
+      if (queryRef === 'getLatestTimelineCreationTime') {
+        if (args === 'skip') return undefined;
+        return 350;
       }
       if (args === 'skip') return undefined;
       const selection =
@@ -520,6 +552,7 @@ describe('useConversation', () => {
       sessionId: 'session-1',
       sessionMarkerId: 'marker-mid',
       endExclusive: 200,
+      newestFirst: true,
     });
 
     // The previous window no longer answers the new selection.
@@ -533,6 +566,7 @@ describe('useConversation', () => {
       fallbackToLatest: true,
       selectedSessionMarkerId: 'marker-old',
     });
+    expect(lastQueryArgs('getLatestTimelineCreationTime')).toEqual({ chatroomId: 'room-1' });
     expect(lastPaginatedCall('listSessionMessages')?.[1]).toBe('skip');
     expect(lastPaginatedCall('listPreSessionMessages')?.[1]).toBe('skip');
     expect(result.current.pageId).toBe('marker-old');
@@ -555,6 +589,7 @@ describe('useConversation', () => {
       sessionId: 'session-1',
       sessionMarkerId: 'marker-old',
       endExclusive: 150,
+      newestFirst: true,
     });
     expect(result.current.pageId).toBe('marker-old');
     expect(result.current.isLoading).toBe(false);
@@ -742,7 +777,7 @@ describe('useConversation', () => {
     expect(nextLoadMore).toHaveBeenCalledWith(50);
   });
 
-  it('skips the tail subscription until pagination is exhausted', () => {
+  it('subscribes the live tail on the latest page while older rows remain unloaded', () => {
     mockUsePaginatedQuery.mockReturnValue({
       results: baseResults,
       status: 'CanLoadMore',
@@ -751,12 +786,34 @@ describe('useConversation', () => {
 
     const { result } = renderHook(() => useConversation('room-1'));
 
-    expect(mockUseSessionQuery).toHaveBeenCalledWith('subscribePageTail', 'skip');
+    expect(lastQueryArgs('subscribePageTail')).toEqual({
+      chatroomId: 'room-1',
+      afterCreationTime: 101,
+      endExclusive: null,
+    });
     expect(result.current.messages).toHaveLength(2);
     expect(result.current.messages.map((m) => m._id)).toEqual(['msg-1', 'msg-2']);
   });
 
-  it('subscribes to the tail when pagination is exhausted', () => {
+  it('keeps the tail off on a closed page', () => {
+    mockSessionQueryForWindow({
+      sessions: [
+        { sessionId: 'marker-1', startedAt: 100, endExclusive: 200, contentPreview: 'hello' },
+      ],
+      selectedSessionId: 'marker-1',
+      prevSessionId: null,
+      nextSessionId: 'marker-2',
+      hasTimelineMessages: true,
+      preSession: null,
+    });
+
+    const { result } = renderHook(() => useConversation('room-1'));
+
+    expect(lastQueryArgs('subscribePageTail')).toBe('skip');
+    expect(result.current.isOnLatestPage).toBe(false);
+  });
+
+  it('keeps the live tail when pagination is exhausted', () => {
     const { result } = renderHook(() => useConversation('room-1'));
 
     expect(lastQueryArgs('subscribePageTail')).toEqual({
@@ -765,6 +822,255 @@ describe('useConversation', () => {
       endExclusive: null,
     });
     expect(result.current.messages).toHaveLength(2);
+  });
+
+  it('skips the live tail until the latest page has a loaded row', () => {
+    mockUsePaginatedQuery.mockReturnValue({
+      results: [],
+      status: 'LoadingFirstPage',
+      loadMore: vi.fn(),
+    });
+
+    renderHook(() => useConversation('room-1'));
+
+    expect(lastQueryArgs('subscribePageTail')).toBe('skip');
+  });
+
+  it('starts the newest-time read with the session window and still gates messages on the bound', () => {
+    const state: {
+      sessionWindow: unknown;
+      latestCreationTime: number | null | undefined;
+    } = { sessionWindow: undefined, latestCreationTime: undefined };
+    mockUseSessionQuery.mockImplementation((queryRef: string, args: unknown) => {
+      if (queryRef === 'getLatestTimelineCreationTime') {
+        return args === 'skip' ? undefined : state.latestCreationTime;
+      }
+      if (queryRef === 'subscribePageTail') return args === 'skip' ? undefined : null;
+      return args === 'skip' ? undefined : state.sessionWindow;
+    });
+    mockUsePaginatedQuery.mockImplementation((_queryRef: string, args: unknown) =>
+      args === 'skip'
+        ? { results: [], status: 'LoadingFirstPage', loadMore: vi.fn() }
+        : { results: baseResults, status: 'Exhausted', loadMore: vi.fn() }
+    );
+
+    const { rerender } = renderHook(() => useConversation('room-1'));
+
+    // 1. While listSessions is unresolved, the newest-time read is already sent.
+    expect(lastQueryArgs('getLatestTimelineCreationTime')).toEqual({ chatroomId: 'room-1' });
+    expect(lastPaginatedCall('listSessionMessages')?.[1]).toBe('skip');
+
+    // 2. listSessions resolves before the newest time: messages still wait for the bound.
+    state.sessionWindow = sessionWindowResult;
+    rerender();
+    expect(lastQueryArgs('getLatestTimelineCreationTime')).toEqual({ chatroomId: 'room-1' });
+    expect(lastPaginatedCall('listSessionMessages')?.[1]).toBe('skip');
+
+    // 3. The newest time arrives: the open page requests with the frozen bound.
+    state.latestCreationTime = LATEST_CREATION_TIME;
+    rerender();
+    expect(lastPaginatedCall('listSessionMessages')?.[1]).toEqual({
+      chatroomId: 'room-1',
+      sessionId: 'session-1',
+      sessionMarkerId: 'marker-1',
+      endExclusive: null,
+      newestFirst: true,
+      newestCreationTime: LATEST_CREATION_TIME,
+    });
+  });
+
+  it('waits for the snapshot bound before fetching the open page', () => {
+    mockUseSessionQuery.mockImplementation((queryRef: string, args: unknown) => {
+      // The newest-row query has not answered yet.
+      if (queryRef === 'getLatestTimelineCreationTime') return undefined;
+      if (queryRef === 'subscribePageTail') return args === 'skip' ? undefined : null;
+      return sessionWindowResult;
+    });
+    mockUsePaginatedQuery.mockImplementation((_queryRef: string, args: unknown) =>
+      args === 'skip'
+        ? { results: [], status: 'LoadingFirstPage', loadMore: vi.fn() }
+        : { results: baseResults, status: 'Exhausted', loadMore: vi.fn() }
+    );
+
+    const { result, rerender } = renderHook(() => useConversation('room-1'));
+
+    expect(lastQueryArgs('getLatestTimelineCreationTime')).toEqual({ chatroomId: 'room-1' });
+    expect(lastPaginatedCall('listSessionMessages')?.[1]).toBe('skip');
+    expect(result.current.isLoading).toBe(true);
+
+    mockSessionQueryForWindow(sessionWindowResult, 500);
+    rerender();
+
+    expect(lastPaginatedCall('listSessionMessages')?.[1]).toEqual({
+      chatroomId: 'room-1',
+      sessionId: 'session-1',
+      sessionMarkerId: 'marker-1',
+      endExclusive: null,
+      newestFirst: true,
+      newestCreationTime: 500,
+    });
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it('re-captures the snapshot bound when the latest page is selected again', () => {
+    const windows: Record<string, unknown> = {
+      latest: {
+        sessions: [
+          { sessionId: 'marker-2', startedAt: 300, endExclusive: null, contentPreview: 'two' },
+        ],
+        selectedSessionId: 'marker-2',
+        prevSessionId: 'marker-1',
+        nextSessionId: null,
+        hasTimelineMessages: true,
+        preSession: null,
+      },
+      'marker-1': {
+        sessions: [
+          { sessionId: 'marker-1', startedAt: 100, endExclusive: 300, contentPreview: 'one' },
+        ],
+        selectedSessionId: 'marker-1',
+        prevSessionId: null,
+        nextSessionId: 'marker-2',
+        hasTimelineMessages: true,
+        preSession: null,
+      },
+    };
+    let head = 500;
+    mockUseSessionQuery.mockImplementation((queryRef: string, args: unknown) => {
+      if (queryRef === 'getLatestTimelineCreationTime') {
+        return args === 'skip' ? undefined : head;
+      }
+      if (queryRef === 'subscribePageTail') return args === 'skip' ? undefined : null;
+      if (args === 'skip') return undefined;
+      const selection =
+        (args as { selectedSessionMarkerId?: string }).selectedSessionMarkerId ?? 'latest';
+      return windows[selection] ?? windows.latest;
+    });
+
+    const { result } = renderHook(() => useConversation('room-1'));
+    expect(lastPaginatedCall('listSessionMessages')?.[1]).toMatchObject({
+      sessionMarkerId: 'marker-2',
+      newestCreationTime: 500,
+    });
+
+    act(() => {
+      result.current.goToPrevPage();
+    });
+    expect(lastQueryArgs('getLatestTimelineCreationTime')).toEqual({ chatroomId: 'room-1' });
+
+    head = 900;
+    act(() => {
+      result.current.goToLatestPage();
+    });
+
+    expect(lastPaginatedCall('listSessionMessages')?.[1]).toMatchObject({
+      sessionMarkerId: 'marker-2',
+      newestCreationTime: 900,
+    });
+  });
+
+  it('passes newestFirst and a frozen newestCreationTime to the open page', () => {
+    mockSessionQueryForWindow(sessionWindowResult, 500);
+    const { rerender } = renderHook(() => useConversation('room-1'));
+
+    expect(lastQueryArgs('getLatestTimelineCreationTime')).toEqual({ chatroomId: 'room-1' });
+    expect(lastPaginatedCall('listSessionMessages')?.[1]).toEqual({
+      chatroomId: 'room-1',
+      sessionId: 'session-1',
+      sessionMarkerId: 'marker-1',
+      endExclusive: null,
+      newestFirst: true,
+      newestCreationTime: 500,
+    });
+
+    // A newer head value arrives on the same selection: the bound stays frozen.
+    mockSessionQueryForWindow(sessionWindowResult, 900);
+    rerender();
+
+    expect(lastPaginatedCall('listSessionMessages')?.[1]).toEqual({
+      chatroomId: 'room-1',
+      sessionId: 'session-1',
+      sessionMarkerId: 'marker-1',
+      endExclusive: null,
+      newestFirst: true,
+      newestCreationTime: 500,
+    });
+  });
+
+  it('passes endExclusive and no newestCreationTime to a closed page', () => {
+    mockSessionQueryForWindow({
+      sessions: [
+        { sessionId: 'marker-1', startedAt: 100, endExclusive: 200, contentPreview: 'hello' },
+      ],
+      selectedSessionId: 'marker-1',
+      prevSessionId: null,
+      nextSessionId: 'marker-2',
+      hasTimelineMessages: true,
+      preSession: null,
+    });
+
+    renderHook(() => useConversation('room-1'));
+
+    expect(lastQueryArgs('getLatestTimelineCreationTime')).toEqual({ chatroomId: 'room-1' });
+    expect(lastPaginatedCall('listSessionMessages')?.[1]).toEqual({
+      chatroomId: 'room-1',
+      sessionId: 'session-1',
+      sessionMarkerId: 'marker-1',
+      endExclusive: 200,
+      newestFirst: true,
+    });
+  });
+
+  it('sorts newest-first batches into ascending events before display', () => {
+    mockSessionQueryForWindow(sessionWindowResult, 300);
+    mockUsePaginatedQuery.mockReturnValue({
+      results: [
+        {
+          _id: 'msg-200',
+          type: 'message',
+          senderRole: 'user',
+          content: 'newer',
+          _creationTime: 200,
+        },
+        {
+          _id: 'msg-300',
+          type: 'message',
+          senderRole: 'user',
+          content: 'newest',
+          _creationTime: 300,
+        },
+        {
+          _id: 'msg-100',
+          type: 'message',
+          senderRole: 'user',
+          content: 'oldest',
+          _creationTime: 100,
+        },
+        {
+          _id: 'msg-150',
+          type: 'message',
+          senderRole: 'user',
+          content: 'older',
+          _creationTime: 150,
+        },
+      ],
+      status: 'CanLoadMore',
+      loadMore: vi.fn(),
+    });
+
+    const { result } = renderHook(() => useConversation('room-1'));
+
+    expect(result.current.events.map((event) => event.id)).toEqual([
+      'msg-100',
+      'msg-150',
+      'msg-200',
+      'msg-300',
+    ]);
+    expect(lastQueryArgs('subscribePageTail')).toEqual({
+      chatroomId: 'room-1',
+      afterCreationTime: 300,
+      endExclusive: null,
+    });
   });
 
   it('merges tail messages without duplicates when pagination is exhausted', () => {
@@ -784,6 +1090,10 @@ describe('useConversation', () => {
       if (queryRef === 'subscribePageTail') {
         if (args === 'skip') return 'skip';
         return tailMessages;
+      }
+      if (queryRef === 'getLatestTimelineCreationTime') {
+        if (args === 'skip') return undefined;
+        return LATEST_CREATION_TIME;
       }
       return sessionWindowResult;
     });

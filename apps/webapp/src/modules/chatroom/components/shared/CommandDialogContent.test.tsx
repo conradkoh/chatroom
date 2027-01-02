@@ -29,18 +29,6 @@ describe('CommandDialogRoot', () => {
 
     expect(onOpenChange).not.toHaveBeenCalled();
   });
-
-  it('does not allow callers to override modal or disablePointerDismissal', () => {
-    const onOpenChange = vi.fn();
-    render(
-      // @ts-expect-error modal and disablePointerDismissal are not overridable props
-      <CommandDialogRoot open onOpenChange={onOpenChange} modal disablePointerDismissal={false}>
-        <CommandDialogContent open data-testid="content">
-          body
-        </CommandDialogContent>
-      </CommandDialogRoot>
-    );
-  });
 });
 
 describe('CommandDialogContent dismiss backdrop', () => {

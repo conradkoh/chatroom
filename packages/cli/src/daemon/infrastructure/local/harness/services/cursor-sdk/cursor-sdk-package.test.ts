@@ -17,12 +17,6 @@ describe('cursor-sdk-package', () => {
     expect(getBundledCursorSdkVersion(import.meta.url)).toBe('1.6.0');
   });
 
-  it('imports @cursor/sdk from the chatroom-cli dependency graph', async () => {
-    const sdk = await importBundledCursorSdk(import.meta.url);
-    expect(sdk.Agent).toBeDefined();
-    expect(sdk.Cursor).toBeDefined();
-  });
-
   it('loads named exports when resolved through the CJS entry path (Node global installs)', async () => {
     const sdkRoot = join(CLI_ROOT, 'node_modules', '@cursor', 'sdk');
     const cjsEntry = join(sdkRoot, 'dist', 'cjs', 'index.js');

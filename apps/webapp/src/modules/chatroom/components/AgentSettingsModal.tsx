@@ -21,18 +21,19 @@ import {
 import Link from 'next/link';
 import React, { useState, useCallback, memo, useEffect, useMemo, useRef } from 'react';
 
+import { SkillsTab } from './SkillsTab';
 import { useDaemonConnected } from '../../../hooks/useDaemonConnected';
 import { ApplyTopFavoriteModelsButton } from '../features/machine-config/components/ApplyTopFavoriteModelsButton';
 import { MachineAliasField } from '../features/machines/components/MachineAliasField';
 import { useAgentPanelData } from '../hooks/useAgentPanelData';
 import { WorkspaceInlineAgentListPanel } from './AgentPanel/WorkspaceInlineAgentListPanel';
+import { CHATROOM_MENU } from './chatroomMenuCopy';
 import { useWorkspaceAgentDirectory } from '../hooks/useWorkspaceAgentQueries';
 import type { SettingsTab } from './CommandPalette/types';
 import { CopyButton } from './CopyButton';
 import { IntegrationsTab } from './IntegrationsTab';
 import { LifecycleConfirmDialog } from './LifecycleConfirmDialog';
 import { ResponsivePickerShell, PickerScrollBody, PickerOptionRow } from './picker';
-import { SkillsTab } from './SkillsTab';
 import { useChatroomWorkspace } from '../context/ChatroomWorkspaceContext';
 import { useTeamConfigs } from '../hooks/use-team-configs';
 import { useChatroomTeamSwitch } from '../hooks/useChatroomTeamSwitch';
@@ -61,6 +62,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { getDaemonStartCommand } from '@/lib/environment';
 import { normalizeWorkspaceWorkingDir } from '@/lib/workspaceIdentifier';
+import { useCurrentUser } from '@/modules/auth/AuthProvider';
 import { FileStoragePanel } from '@/modules/chatroom/features/file-attachments/components/FileStoragePanel';
 
 // ─── Types ──────────────────────────────────────────────────────────────
@@ -106,13 +108,13 @@ const TAB_CONFIG: { id: SettingsTab; label: string; icon: React.ReactNode }[] = 
  */
 const SetupContent = memo(function SetupContent({
   chatroomId,
-  onArchiveComplete,
+  onCompleted,
 }: {
   chatroomId: string;
-  onArchiveComplete?: () => void;
+  onCompleted?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
+  const [completeDialogOpen, setCompleteDialogOpen] = useState(false);
 
   const handleCopy = useCallback(() => {
     navigator.clipboard.writeText(chatroomId);
@@ -120,8 +122,8 @@ const SetupContent = memo(function SetupContent({
     setTimeout(() => setCopied(false), 2000);
   }, [chatroomId]);
 
-  const handleArchive = useCallback(() => {
-    setArchiveDialogOpen(true);
+  const handleComplete = useCallback(() => {
+    setCompleteDialogOpen(true);
   }, []);
 
   return (
@@ -169,24 +171,24 @@ const SetupContent = memo(function SetupContent({
           Chat Actions
         </label>
         <p className="text-[10px] text-chatroom-text-muted">
-          Archive this chat to mark it as complete. Archived chats appear in the Complete tab.
+          Mark this chat as complete. Completed chats appear in the Complete tab.
         </p>
         <Button
           variant="destructive"
           size="sm"
           className="px-4 py-2 text-[10px] font-bold uppercase tracking-wider"
-          onClick={handleArchive}
+          onClick={handleComplete}
         >
-          Archive Chat
+          {CHATROOM_MENU.complete}
         </Button>
       </div>
 
       <LifecycleConfirmDialog
-        open={archiveDialogOpen}
-        onOpenChange={setArchiveDialogOpen}
+        open={completeDialogOpen}
+        onOpenChange={setCompleteDialogOpen}
         chatroomId={chatroomId as Id<'chatroom_rooms'>}
-        action="archive"
-        onConfirmed={onArchiveComplete}
+        action="complete"
+        onConfirmed={onCompleted}
       />
     </div>
   );
@@ -392,7 +394,8 @@ const MachineContent = memo(function MachineContent(_props: { chatroomId: string
   const machines = machinesResult?.machines;
 
   // Daemon start command
-  const daemonStartCommand = getDaemonStartCommand();
+  const ownerUserId = useCurrentUser()?._id;
+  const daemonStartCommand = ownerUserId === undefined ? '' : getDaemonStartCommand(ownerUserId);
 
   return (
     <div className="space-y-6">
@@ -971,9 +974,7 @@ export const AgentSettingsModal = memo(function AgentSettingsModal({
         </div>
 
         <FixedModalBody className="p-4 sm:p-6">
-          {activeTab === 'setup' && (
-            <SetupContent chatroomId={chatroomId} onArchiveComplete={onClose} />
-          )}
+          {activeTab === 'setup' && <SetupContent chatroomId={chatroomId} onCompleted={onClose} />}
           {activeTab === 'team' && (
             <TeamConfigContent chatroomId={chatroomId} currentTeam={currentTeam} />
           )}

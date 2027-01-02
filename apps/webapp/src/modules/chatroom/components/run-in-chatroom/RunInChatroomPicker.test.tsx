@@ -42,13 +42,17 @@ function child(
   phase: EphemeralChild['phase'],
   overrides: Partial<EphemeralChild> = {}
 ): EphemeralChild {
+  const completed = overrides.completed ?? false;
   return {
     chatroomId: id as Id<'chatroom_rooms'>,
     type: 'ephemeral',
     name: `Alpha · ephemeral ${id}`,
     phase,
-    archived: false,
+    completed,
+    archived: completed,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     missingParent: false,
     createdAt: 1,
     ...overrides,
@@ -370,13 +374,13 @@ describe('RunInChatroomPicker target scope', () => {
     expect(screen.getByRole('radio', { name: /Preparing child.*Preparing/ })).toBeInTheDocument();
   });
 
-  it('hides failed, deleting, delete-failed and archived children and states the rule', async () => {
+  it('hides failed, deleting, delete-failed and completed children and states the rule', async () => {
     children = [
       child('child-ready', 'ready', { name: 'Ready child' }),
       child('child-failed', 'failed', { name: 'Failed child' }),
       child('child-deleting', 'deleting', { name: 'Deleting child' }),
       child('child-delete-failed', 'delete-failed', { name: 'Delete failed child' }),
-      child('child-archived', 'ready', { name: 'Archived child', archived: true }),
+      child('child-completed', 'ready', { name: 'Completed child', completed: true }),
     ];
     renderPicker();
 
@@ -385,12 +389,12 @@ describe('RunInChatroomPicker target scope', () => {
       'Failed child',
       'Deleting child',
       'Delete failed child',
-      'Archived child',
+      'Completed child',
     ]) {
       expect(screen.queryByRole('radio', { name: new RegExp(name) })).not.toBeInTheDocument();
     }
     expect(screen.getByTestId('run-picker-hidden')).toHaveTextContent(
-      'Failed, deleting, and archived ephemeral chatrooms are not listed.'
+      'Failed, deleting, and completed ephemeral chatrooms are not listed.'
     );
   });
 

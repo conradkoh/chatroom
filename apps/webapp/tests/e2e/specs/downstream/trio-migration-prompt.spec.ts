@@ -1,11 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
-import { api } from '@workspace/backend/convex/_generated/api';
-import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { ConvexHttpClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
 
-import { expect, test } from '../../fixtures/auth.fixture';
-import { getConvexUrl } from '../../support/env';
+import { expect, test } from '../../fixtures/downstream.fixture';
+import { createChatroom } from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM, mainFlowTag } from '../../support/tags';
 
 const TITLE = 'Move this chatroom to Trio v2?';
@@ -25,23 +21,6 @@ const MOVED_NOTICE =
 const MOBILE_DIALOG_WIDTH = 328;
 const MOBILE_BUTTON_WIDTH = 276;
 const MOBILE_BUTTON_HEIGHT = 36;
-
-interface Seeded {
-  sessionId: SessionId;
-  chatroomId: Id<'chatroom_rooms'>;
-}
-
-async function seedTrioRoom(page: Page): Promise<Seeded> {
-  const rawSessionId = await page.evaluate(() => localStorage.getItem('sessionId'));
-  expect(rawSessionId, 'anonymous login should persist a session').toBeTruthy();
-  const sessionId = rawSessionId as SessionId;
-  const client = new ConvexHttpClient(getConvexUrl());
-  const chatroomId = await client.mutation(api.chatrooms.create, {
-    sessionId,
-    teamStructureId: 'trio@1',
-  });
-  return { sessionId, chatroomId };
-}
 
 function prompt(page: Page): Locator {
   return page.getByTestId('trio-migration-prompt');
@@ -85,7 +64,7 @@ test.describe('Trio migration prompt', { tag: [TAG_DOWNSTREAM] }, () => {
       'offers the move on first open, moves in one click, and stays dismissed on reload',
       { tag: mainFlowTag(true) },
       async ({ authenticatedPage: page }) => {
-        const { chatroomId } = await seedTrioRoom(page);
+        const { chatroomId } = await createChatroom(page, 'trio@1');
         await page.goto(`/app/chatroom?id=${chatroomId}`);
 
         const dialog = prompt(page);
@@ -144,7 +123,7 @@ test.describe('Trio migration prompt', { tag: [TAG_DOWNSTREAM] }, () => {
     test('closing without dismissing shows the header setup button and returns on reload', async ({
       authenticatedPage: page,
     }) => {
-      const { chatroomId } = await seedTrioRoom(page);
+      const { chatroomId } = await createChatroom(page, 'trio@1');
       await page.goto(`/app/chatroom?id=${chatroomId}`);
 
       const dialog = prompt(page);
@@ -163,7 +142,7 @@ test.describe('Trio migration prompt', { tag: [TAG_DOWNSTREAM] }, () => {
     test("Don't ask again persists on the server across tabs and reloads", async ({
       authenticatedPage: page,
     }) => {
-      const { chatroomId } = await seedTrioRoom(page);
+      const { chatroomId } = await createChatroom(page, 'trio@1');
       await page.goto(`/app/chatroom?id=${chatroomId}`);
 
       const dialog = prompt(page);
@@ -187,6 +166,15 @@ test.describe('Trio migration prompt', { tag: [TAG_DOWNSTREAM] }, () => {
       });
       await expect(prompt(page)).toHaveCount(0);
 
+      // "Don't ask again" answers only the migration prompt. The room is still in setup mode,
+      // so the reload opens the setup checklist, whose modal hides the app root from role queries.
+      const setupWorkspaceDialog = page
+        .getByRole('dialog')
+        .filter({ has: page.getByRole('heading', { name: 'Setup Workspace' }) });
+      await expect(setupWorkspaceDialog).toBeVisible({ timeout: 15_000 });
+      await setupWorkspaceDialog.getByRole('button', { name: 'Close' }).click();
+      await expect(setupWorkspaceDialog).toHaveCount(0);
+
       // The room stayed on Trio.
       await expect(
         page.getByTestId('agent-sidebar').getByRole('button', { name: 'Trio' })
@@ -196,7 +184,7 @@ test.describe('Trio migration prompt', { tag: [TAG_DOWNSTREAM] }, () => {
     test('hides Trio from both web pickers while showing it as the current team', async ({
       authenticatedPage: page,
     }) => {
-      const { chatroomId } = await seedTrioRoom(page);
+      const { chatroomId } = await createChatroom(page, 'trio@1');
       await page.goto(`/app/chatroom?id=${chatroomId}`);
 
       const dialog = prompt(page);
@@ -248,7 +236,7 @@ test.describe('Trio migration prompt', { tag: [TAG_DOWNSTREAM] }, () => {
     test('fits the mobile dialog width with a stacked footer and still moves in one click', async ({
       authenticatedPage: page,
     }) => {
-      const { chatroomId } = await seedTrioRoom(page);
+      const { chatroomId } = await createChatroom(page, 'trio@1');
       await page.goto(`/app/chatroom?id=${chatroomId}`);
 
       const dialog = prompt(page);

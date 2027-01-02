@@ -70,8 +70,6 @@ interface AgentPanelProps {
   onRestartAllRemoteAgents: (() => void) | undefined;
   isStoppingAgents: boolean;
   isStartingAllAgents: boolean;
-  /** Start-all button element, so the favourites dialog can return focus to it. */
-  startAllButtonRef?: RefObject<HTMLButtonElement | null>;
 }
 
 // ─── AgentSidebarRow ─────────────────────────────────────────────────────────
@@ -212,7 +210,6 @@ export const AgentPanel = memo(function AgentPanel({
   onRestartAllRemoteAgents,
   isStoppingAgents,
   isStartingAllAgents,
-  startAllButtonRef,
 }: AgentPanelProps) {
   const displayRoles = useMemo(() => {
     const base = teamStructure?.roles.map(({ role }) => role) ?? [];
@@ -325,7 +322,6 @@ export const AgentPanel = memo(function AgentPanel({
                   onRestart={onRestartAllRemoteAgents}
                   disabled={isStartingAllAgents}
                   isStarting={isStartingAllAgents}
-                  startButtonRef={startAllButtonRef}
                 />
                 <ApplyTopFavoriteModelsButton variant="icon" onFeedbackChange={setApplyFeedback} />
               </div>

@@ -163,6 +163,7 @@ const TASK_DELIVERY_FIELDS = [
   'deliveryFailure',
   'syncFailure',
   'sessionPolicyConsumedAt',
+  'userCompletionRequestedAt',
 ] as const;
 
 const RETAINED_SCHEDULED_PROMPT_REASONS = new Set(['completed', 'failed']);

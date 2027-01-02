@@ -4,13 +4,13 @@ import { cliCommand, getCliInvocation } from '../cli/command-surface';
  * Entry-point coordination gates shared by team presets.
  *
  * The single source of truth for the rules a preset team's entry point renders.
- * Those rules are the answer-first rule, the routing rules, the decision-routing
- * rule, and the product-manager activation gate. They also include the
- * architecture gate, the reviewer-pass gate, and the gates only a
- * delegating entry point needs. A team's entry-point module passes its own role
- * names as parameters: `entryPointRole`, and the `implementationRole` it delegates
- * to. It omits `implementationRole` for a team that implements its own work. The
- * module renders no gate prose of its own.
+ * Those rules are the answer-first rule, the routing rules, the branch gate, the
+ * decision-routing rule, and the product-manager activation gate. They also include
+ * the architecture gate, the reviewer-pass gate, and the gates only a delegating
+ * entry point needs. A team's entry-point module passes its own role names as
+ * parameters: `entryPointRole`, and the `implementationRole` it delegates to. It
+ * omits `implementationRole` for a team that implements its own work. The module
+ * renders no gate prose of its own.
  */
 
 /** A self-implementing entry point attaches the product-manager gate to its own planning. */
@@ -26,6 +26,13 @@ export const ARCHITECTURE_GATE =
 /** Reviewer-pass rule every entry point reads before it delivers to `user`. */
 const REVIEWER_PASS_GATE =
   '- **Reviewer pass on demand:** when task delivery includes a `<reviewer-gate>` block, follow it before handing off to `user`. The `reviewer` handoff template defines the review and verification requests.';
+
+/**
+ * Branch gate: a request that changes file state or system state starts on a new
+ * branch. Rendered for every team's entry point, including a self-implementing one.
+ */
+const BRANCH_GATE =
+  '- **Branch before a state change:** a request that changes a file in this repository or system state needs a new branch. Create and check out the new branch before any delegation or edit. A branch operation changes no repository file. System state is a deployment, a database, or a remote service. Chatroom records such as a backlog item or a document are not file or system state. A request that changes no file and no system state starts no new branch.';
 
 /** Wording that varies between an entry point that delegates implementation and one that implements itself. */
 interface RoutingWording {
@@ -82,12 +89,12 @@ function getRoutingRules(options: {
 
   return `- **Routing rules (\`${entryPointRole}\`), apply the first that matches:** These rules, the decision routing rule, and the specialist gates govern delegated development work: a request to change code, behavior, or docs in this repository. Conversation is yours: answer questions, explanations, opinions, brainstorming, status, the wording of your own reply, and non-development topics yourself, without routing them to a specialist. When the user's own intent is genuinely unclear, ask one focused question in chat, not a list. \`product-manager\` answers *what* and *whether* (scope, user stories, in and out of scope, consistency with existing behavior) and never designs layout. \`uiux-engineer\` answers *how it looks and behaves* (user flows, screens, layout, component ownership, loading, empty, error and success states, keyboard and responsive behavior). It never decides scope.
   1. **Bug report:** goes to \`triage\` first. Neither \`product-manager\` nor \`uiux-engineer\` is involved unless the fix itself needs a scope or design decision.
-  2. **New feature to build, with undecided or ambiguous scope:** goes to \`product-manager\` first; its specification decides the next step. A question or brainstorm about a possible feature is not this rule: answer it yourself.
-  3. **New feature with a UI surface and agreed scope:** a UI surface is a new screen, panel, flow, interaction, or visible state. It goes to \`uiux-engineer\` for a design before any ${uiWorkBy}. Do not start UI implementation of a new UI feature without that design${citeDesign}.
+  2. **Feature or existing-UI change with undecided or ambiguous scope:** goes to \`product-manager\` first; its specification decides the next step. A question or brainstorm about a possible feature is not this rule: answer it yourself.
+  3. **Work that involves a UI design decision, with agreed scope:** Treat work as UI design work when you must choose how an interface looks or behaves. Examples include a new or reworked screen, panel, flow, interaction, or visible state. Examples also include layout, component structure, responsive behaviour, or keyboard behaviour. Send the work to \`uiux-engineer\` for a design before any ${uiWorkBy}. Do not start UI implementation without that design${citeDesign}. Exclude a request that only creates or changes asset files. Exclude work that follows an existing design or pattern and needs no new choice.
   4. **Non-game icons, illustrations, and asset files:** ${assetRoute}.
   5. **Backend contract, API, or schema change:** goes to \`architect\` first.
   6. **Agent-facing prompt text that needs a design decision:** this rule covers a new role's prompt text. It also covers a rewording that changes what an agent does or hands off. It covers an edit to prompt text that several roles or teams render. The render surfaces are role identity, role guidance, team context, handoff templates, and routing and delegation prose. Each of these goes to \`prompt-engineer\` for a prompt-change brief ${promptBriefStep}. A mechanical edit of already-decided text (a typo, a renamed identifier, or a snapshot update for agreed text) goes straight to ${goesTo}. The architect routing rule applies first when the change also alters a handoff contract, API, or schema.
-  7. **Existing UI with no new surface and no design decision:** goes straight to ${goesTo}, with no \`uiux-engineer\`.`;
+  7. **Existing UI work with no UI design decision:** Send the work straight to ${goesTo}, with no \`uiux-engineer\`. Apply this rule only when the work follows an existing design or pattern exactly. Examples include user-supplied wording, a specified value or token change, and wiring to an existing component. Examples also include a refactor or test change with no visible change.`;
 }
 
 /**
@@ -112,7 +119,7 @@ function getProductManagerGate(options: { entryPointRole: string; beforeStep: st
   const { entryPointRole, beforeStep } = options;
   const exampleCli = getCliInvocation(undefined);
 
-  return `- **Product manager before scoping a new ambiguous feature:** this gate applies when the user asks for a new feature to be built in this repository. When the feature's scope is ambiguous or undecided, hand off to \`product-manager\` for a product specification before ${beforeStep}. Do this also when the user has not set its in-scope boundary. Do this when its completeness depends on existing behavior you cannot settle from the code you have read. A question, an opinion, or brainstorming about a possible feature is conversation: answer it yourself, without a specialist handoff. Only the entry point (\`${entryPointRole}\`) activates it. Skip it for small bug fixes, for unambiguous requests with an agreed scope, and for pure asset requests that have their own gate. A bug fix activates it only when the fix itself needs a scope decision, and the handoff must say so. When the PRD returns, read the document it cites (\`${cliCommand(exampleCli, 'document', 'read --document-id <id> --expect-version <n>')}\`) and follow its \`## UI and UX review\` section (the new-UI-feature routing rule). Check its \`## In scope\`, \`## Out of scope\`, and \`## Consistency with existing functionality\` sections before you delegate. Settle any open question it raises under the decision-routing rule before you delegate; only an item that meets its escalation criteria goes to \`user\`. Use the accepted PRD as the scope of the work you delegate next. The \`product-manager\` handoff template defines the request.`;
+  return `- **Product manager before scoping a new ambiguous feature:** this gate applies when the user asks for a new feature to be built in this repository. When the feature's scope is ambiguous or undecided, hand off to \`product-manager\` for a product specification before ${beforeStep}. Do this also when the user has not set its in-scope boundary. Do this when its completeness depends on existing behavior you cannot settle from the code you have read. A question, an opinion, or brainstorming about a possible feature is conversation: answer it yourself, without a specialist handoff. Only the entry point (\`${entryPointRole}\`) activates it. Skip it for small bug fixes, for unambiguous requests with an agreed scope, and for pure asset requests that have their own gate. A bug fix activates it only when the fix itself needs a scope decision, and the handoff must say so. When the PRD returns, read the document it cites (\`${cliCommand(exampleCli, 'document', 'read --document-id <id> --expect-version <n>')}\`) and follow its \`## UI and UX review\` section (the UI design routing rule). Check its \`## In scope\`, \`## Out of scope\`, and \`## Consistency with existing functionality\` sections before you delegate. Settle any open question it raises under the decision-routing rule before you delegate; only an item that meets its escalation criteria goes to \`user\`. Use the accepted PRD as the scope of the work you delegate next. The \`product-manager\` handoff template defines the request.`;
 }
 
 /**
@@ -156,6 +163,7 @@ export function getEntryPointCoordinationGates(options: {
   return [
     getAnswerFirstRule(),
     getRoutingRules({ entryPointRole, implementationRole }),
+    BRANCH_GATE,
     getDecisionRoutingRule({ entryPointRole }),
     getProductManagerGate({
       entryPointRole,

@@ -24,7 +24,8 @@
         "CONVEX_SELF_HOSTED_URL",
         "CONVEX_SELF_HOSTED_ADMIN_KEY",
         "CONVEX_URL",
-        "VITE_CONVEX_URL"
+        "VITE_CONVEX_URL",
+        "CONVEX_CODEGEN_IN_CONTAINER"
       ],
       "cache": true
     },

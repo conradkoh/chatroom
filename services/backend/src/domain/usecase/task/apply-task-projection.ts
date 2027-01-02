@@ -12,7 +12,6 @@
  * fact returns `stale` without a write.
  */
 import { syncActiveTaskHeader } from './active-task-header';
-import { getChatroomQueueState } from './chatroom-queue-state';
 import { adjustTaskCountsForTransition } from './task-counts';
 import { writeMachineTaskChange } from './write-machine-task-change';
 import { writeTaskStatusSignals } from './write-task-status-signals';
@@ -26,7 +25,7 @@ import type {
   TaskProjectionStatus,
 } from '../../entities/task-projection';
 import { resolveRolePlacement } from '../agent/get-role-placement';
-import { flagUnreadHandoffIfPending } from '../chatroom/unread-status';
+import { recordDoneEventOnQueueEmpty } from '../chatroom/unread-status';
 import { syncMessageReadModel } from '../message/message-read-model';
 
 /** Task fields one projection fact writes; a cleared field is an explicit undefined. */
@@ -176,21 +175,6 @@ async function clearSyncFailureOnAccepted(
 }
 
 /**
- * Turns a pending handoff-to-user notification into an unread handoff flag when
- * the completion leaves no active task and no queued message.
- */
-async function flagHandoffIfQueueEmpty(
-  ctx: MutationCtx,
-  chatroomId: Id<'chatroom_rooms'>
-): Promise<void> {
-  const room = await ctx.db.get('chatroom_rooms', chatroomId);
-  if (room === null) return;
-  const { isWorkQueueEmpty } = await getChatroomQueueState(ctx, chatroomId);
-  if (!isWorkQueueEmpty) return;
-  await flagUnreadHandoffIfPending(ctx, chatroomId, room.ownerId);
-}
-
-/**
  * Applies one projection fact for the authorized machine. Idempotent and
  * monotonic per task; a fact that names another machine or an invalid revision
  * is rejected without a write.
@@ -233,7 +217,11 @@ export async function applyTaskProjection(
 
   await writeProjectionEffects(ctx, task, nextTask, fact);
   if (fact.status === 'completed') {
-    await flagHandoffIfQueueEmpty(ctx, nextTask.chatroomId);
+    // The projection guard proved the task was active before this write, so the
+    // chatroom was not done. A routed owner force-complete resolves a pending
+    // handoff only and records no done event.
+    const cause = nextTask.userCompletionRequestedAt === undefined ? 'agent' : 'user';
+    await recordDoneEventOnQueueEmpty(ctx, nextTask.chatroomId, cause);
   }
   return 'applied';
 }

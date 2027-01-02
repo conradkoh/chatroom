@@ -2,9 +2,14 @@ import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 import { fuzzyFilter } from '@/lib/fuzzyMatch';
 import { EPHEMERAL_CHILD_FALLBACK_NAME } from '@/modules/chatroom/components/ephemeral/ephemeralCopy';
 import {
-  getEphemeralChildRowModel,
+  getEphemeralChildBranch,
+  getMainChatroomBranch,
+  hasEphemeralChildBranchLine,
+  isEphemeralChildNavigable,
   orderEphemeralChildren,
   splitEphemeralListing,
+  type EphemeralBranchLineChild,
+  type MainChatroomBranchFields,
 } from '@/modules/chatroom/components/ephemeral/ephemeralRowState';
 import type {
   ChatroomWithStatus,
@@ -15,8 +20,29 @@ import {
   isChatroomActiveForListing,
 } from '@/modules/chatroom/viewModels/chatroomViewModel';
 
+// fallow-ignore-next-line unused-export
 export const CHATROOM_SWITCHER_ITEM_ROW_HEIGHT = 32;
 export const CHATROOM_SWITCHER_HEADING_ROW_HEIGHT = 28;
+/** A row with a branch line is two lines tall; without one it keeps the 32 px item height. */
+// fallow-ignore-next-line unused-export
+export const CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT = 46;
+
+export function getChatroomSwitcherChildRowHeight(child: EphemeralBranchLineChild): number {
+  return hasEphemeralChildBranchLine(child)
+    ? CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT
+    : CHATROOM_SWITCHER_ITEM_ROW_HEIGHT;
+}
+
+/**
+ * A main item row with a branch line is two lines tall; without one it keeps
+ * the 32 px item height. Masking never removes the line, so privacy mode cannot
+ * change the height.
+ */
+export function getChatroomSwitcherItemRowHeight(chatroom: MainChatroomBranchFields): number {
+  return getMainChatroomBranch(chatroom, false) === null
+    ? CHATROOM_SWITCHER_ITEM_ROW_HEIGHT
+    : CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT;
+}
 
 const EMPTY_CHATROOM_IDS: ReadonlySet<string> = new Set();
 
@@ -31,18 +57,30 @@ export type ChatroomSwitcherRow =
       parentName: string;
     };
 
+/**
+ * A main room matches on its display name, its team name, and the branch label
+ * its row shows. A masked branch adds only the mask, so it never matches by the
+ * real branch text.
+ */
 export function getChatroomSwitcherKeywords(
-  chatroom: Pick<ChatroomWithStatus, 'name' | 'teamName'>
+  chatroom: Pick<ChatroomWithStatus, 'name' | 'teamName' | 'branch' | 'sensitive'>,
+  privacyModeActive: boolean
 ): string[] {
   const displayName = getChatroomDisplayName(chatroom);
-  if (chatroom.teamName && chatroom.teamName !== displayName) {
-    return [displayName, chatroom.teamName];
-  }
-  return [displayName];
+  const keywords =
+    chatroom.teamName && chatroom.teamName !== displayName
+      ? [displayName, chatroom.teamName]
+      : [displayName];
+  const branch = getMainChatroomBranch(chatroom, privacyModeActive);
+  return branch === null ? keywords : [...keywords, branch];
 }
 
-function scoreChatroomForSearch(chatroom: ChatroomWithStatus, search: string): number {
-  const keywords = getChatroomSwitcherKeywords(chatroom);
+function scoreChatroomForSearch(
+  chatroom: ChatroomWithStatus,
+  search: string,
+  privacyModeActive: boolean
+): number {
+  const keywords = getChatroomSwitcherKeywords(chatroom, privacyModeActive);
   const displayName = getChatroomDisplayName(chatroom);
   return Math.max(
     fuzzyFilter(chatroom._id, search, keywords),
@@ -88,9 +126,19 @@ export function sortChatroomSwitcherChatrooms(
   return current ? [current, ...online, ...offline] : [...online, ...offline];
 }
 
-function scoreEphemeralChildForSearch(child: ListedEphemeralChild, search: string): number {
+/**
+ * A child matches on its chatroom id, its display name, or the branch label
+ * its row shows. The displayed label is the one source: a masked branch
+ * matches only the mask, and a row without a branch line adds no branch term.
+ */
+function scoreEphemeralChildForSearch(
+  child: ListedEphemeralChild,
+  search: string,
+  privacyModeActive: boolean
+): number {
   const name = getEphemeralChildSwitcherName(child);
-  return Math.max(fuzzyFilter(child.chatroomId, search, [name]), fuzzyFilter(name, search));
+  const branch = getEphemeralChildBranch(child, privacyModeActive);
+  return fuzzyFilter(child.chatroomId, search, branch === null ? [name] : [name, branch]);
 }
 
 /** Apply the shared child ordering rule, then keep the listed rows by chatroom id. */
@@ -106,24 +154,32 @@ function orderListedEphemeralChildren(
 
 interface ChildGroup {
   parent: ChatroomWithStatus;
+  /**
+   * Render the parent row before its children. False only in search mode
+   * when the parent alone does not match and only children match.
+   */
+  showParentRow: boolean;
   score: number;
   children: { child: ListedEphemeralChild; score: number }[];
 }
 
 /**
- * One flat row list for the switcher. A parent row always precedes its openable
- * children, so a child is an anchor plus its own row and never a top-level row.
+ * One flat row list for the switcher. In browse mode a parent row always
+ * precedes its openable children. In search mode the parent row renders only
+ * when the parent itself matches; a child-only match renders only the
+ * matching child rows.
  */
 export function buildChatroomSwitcherRows(
   chatrooms: ChatroomWithStatus[],
   search: string,
   childrenByParentId: ReadonlyMap<string, readonly ListedEphemeralChild[]> = new Map(),
-  onlineChatroomIds: ReadonlySet<string> = EMPTY_CHATROOM_IDS
+  onlineChatroomIds: ReadonlySet<string> = EMPTY_CHATROOM_IDS,
+  privacyModeActive = false
 ): ChatroomSwitcherRow[] {
   const query = search.trim();
   const isSearching = query.length > 0;
   const groups = chatrooms.map((parent) =>
-    childGroup(parent, query, isSearching, childrenByParentId)
+    childGroup(parent, query, isSearching, childrenByParentId, privacyModeActive)
   );
   const visible = selectVisibleGroups(groups, isSearching, onlineChatroomIds);
   const heading: ChatroomSwitcherRow[] =
@@ -165,25 +221,36 @@ function groupRows(group: ChildGroup, isSearching: boolean): ChatroomSwitcherRow
       child: entry.child,
       parentName,
     }));
-  return [{ type: 'item', id: group.parent._id, chatroom: group.parent }, ...children];
+  const parentRow: ChatroomSwitcherRow[] = group.showParentRow
+    ? [{ type: 'item', id: group.parent._id, chatroom: group.parent }]
+    : [];
+  return [...parentRow, ...children];
 }
 
 function childGroup(
   parent: ChatroomWithStatus,
   query: string,
   isSearching: boolean,
-  childrenByParentId: ReadonlyMap<string, readonly ListedEphemeralChild[]>
+  childrenByParentId: ReadonlyMap<string, readonly ListedEphemeralChild[]>,
+  privacyModeActive: boolean
 ): ChildGroup {
   // `splitEphemeralListing` is the one listing visibility rule and
   // `orderEphemeralChildren` is the one ordering rule.
   const listed = splitEphemeralListing(childrenByParentId.get(parent._id) ?? []).rows.filter(
-    (child) => getEphemeralChildRowModel(child, undefined).navigable
+    isEphemeralChildNavigable
   );
   const children = orderListedEphemeralChildren(listed).map((child) => ({
     child,
-    score: isSearching ? scoreEphemeralChildForSearch(child, query) : 0,
+    score: isSearching ? scoreEphemeralChildForSearch(child, query, privacyModeActive) : 0,
   }));
-  const parentScore = isSearching ? scoreChatroomForSearch(parent, query) : 0;
+  const parentScore = isSearching ? scoreChatroomForSearch(parent, query, privacyModeActive) : 0;
   const childScore = children.reduce((best, entry) => Math.max(best, entry.score), 0);
-  return { parent, children, score: Math.max(parentScore, childScore) };
+  return {
+    parent,
+    // Browse mode always shows the parent. Search mode shows the parent
+    // only when the parent alone matches (score above zero).
+    showParentRow: !isSearching || parentScore > 0,
+    children,
+    score: Math.max(parentScore, childScore),
+  };
 }

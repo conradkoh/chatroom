@@ -26,15 +26,31 @@ describe('setupStartBlockMessage', () => {
     );
   });
 
-  it('names a machine that reports only deepseek-sdk as direct-harness only', () => {
-    expect(setupStartBlockMessage({ ...base, reportedHarnesses: ['deepseek-sdk'] })).toEqual({
-      kind: 'direct-harness-only',
-      message:
-        "DeepSeek (SDK) is installed on dev-mac and is available for direct-harness sessions only. Install a main-room harness, then refresh the machine's capabilities.",
+  it('returns roles for a machine that reports only deepseek-sdk with models', () => {
+    expect(
+      setupStartBlockMessage({
+        ...base,
+        missingRoles: ['planner', 'builder'],
+        reportedHarnesses: ['deepseek-sdk'],
+        modelsByHarness: { 'deepseek-sdk': ['deepseek-official/deepseek-flash'] },
+      })
+    ).toEqual({ kind: 'roles', message: 'Select harness and model for: planner, builder' });
+  });
+
+  it('returns no-models for a machine that reports only deepseek-sdk with an empty catalog', () => {
+    expect(
+      setupStartBlockMessage({
+        ...base,
+        reportedHarnesses: ['deepseek-sdk'],
+        modelsByHarness: { 'deepseek-sdk': [] },
+      })
+    ).toEqual({
+      kind: 'no-models',
+      message: "No models are available on dev-mac. Refresh the machine's capabilities.",
     });
   });
 
-  it('keeps the role list when a main-room harness is reported with deepseek-sdk', () => {
+  it('keeps the role list when deepseek-sdk is reported beside another harness', () => {
     expect(
       setupStartBlockMessage({ ...base, reportedHarnesses: ['deepseek-sdk', 'cursor-sdk'] })
     ).toEqual({ kind: 'roles', message: 'Select harness and model for: coordinator' });
@@ -64,7 +80,7 @@ describe('setupStartBlockMessage', () => {
     ).toEqual({ kind: 'roles', message: 'Select harness and model for: coordinator' });
   });
 
-  it('keeps the role list while a direct-harness-only report is loading', () => {
+  it('keeps the role list while a deepseek-sdk report is loading', () => {
     expect(
       setupStartBlockMessage({
         ...base,

@@ -9,7 +9,8 @@ type ScheduledPromptDisabledReason = NonNullable<
 >;
 
 /** Derived display status for a scheduled prompt row. */
-export type ScheduledPromptStatus = 'active' | 'disabled' | 'archived' | 'completed' | 'failed';
+export type ScheduledPromptStatus =
+  'active' | 'disabled' | 'disabled_by_completion' | 'completed' | 'failed';
 
 function formatIntervalSchedule(intervalMinutes: number): string {
   if (intervalMinutes === 1) return 'Every minute';
@@ -74,7 +75,7 @@ function backendErrorCode(error: unknown): unknown {
 
 const ACTION_ERROR_MESSAGE: Record<string, string> = {
   SCHEDULE_FINISHED: 'This prompt has already run.',
-  LIFECYCLE_DISABLED: "This prompt is archived and can't be changed.",
+  LIFECYCLE_DISABLED: "This prompt can't be changed because its chat is complete.",
   NOT_FOUND: 'This prompt was deleted.',
 };
 
@@ -91,7 +92,8 @@ const STATUS_BY_DISABLED_REASON: Record<
 > = {
   none: 'active',
   user: 'disabled',
-  archive: 'archived',
+  // Stored `disabledReason` value for a completed chatroom; keep the literal.
+  archive: 'disabled_by_completion',
   completed: 'completed',
   failed: 'failed',
 };
@@ -106,7 +108,7 @@ export function getScheduledPromptStatus(p: {
 const STATUS_LABEL: Record<ScheduledPromptStatus, string> = {
   active: 'Active',
   disabled: 'Disabled',
-  archived: 'Disabled by archive',
+  disabled_by_completion: 'Disabled by completion',
   completed: 'Completed',
   failed: 'Failed',
 };

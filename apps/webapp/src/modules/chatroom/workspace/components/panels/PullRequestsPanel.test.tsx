@@ -128,19 +128,6 @@ describe('PullRequestsPanel', () => {
     vi.clearAllMocks();
   });
 
-  it('requests all PRs on mount', () => {
-    mockRequestAllPRs.mockImplementation(() => undefined);
-    vi.mock('../../hooks/useWorkspaceGit', () => ({
-      useAllPullRequests: () => ({
-        state: mockAllPRsState,
-        request: mockRequestAllPRs,
-      }),
-    }));
-    render(<PullRequestsPanel machineId="m1" workingDir="/repo" />);
-    // Mount triggers requestAllPRs via useEffect
-    // (already mocked; just verify no crash)
-  });
-
   it('renders PR list with current-branch PR selected by default', () => {
     render(<PullRequestsPanel machineId="m1" workingDir="/repo" />);
 

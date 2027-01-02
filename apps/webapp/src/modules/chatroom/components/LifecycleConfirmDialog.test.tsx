@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   getLifecycleImpacts: vi.fn(),
-  archive: vi.fn(),
+  complete: vi.fn(),
   useSessionQuery: vi.fn((_query: unknown, args: unknown) => {
     if (args === 'skip') return undefined;
     return mocks.getLifecycleImpacts();
@@ -16,7 +16,7 @@ vi.mock('convex-helpers/react/sessions', () => ({
   useSessionQuery: (query: unknown, args: unknown) => mocks.useSessionQuery(query, args),
   useSessionMutation: (mutation: unknown) => {
     const name = String(mutation).split('.').pop();
-    if (name === 'archive') return mocks.archive;
+    if (name === 'complete') return mocks.complete;
     return vi.fn();
   },
 }));
@@ -25,7 +25,7 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
     chatrooms: {
       getLifecycleImpacts: 'chatrooms.getLifecycleImpacts',
-      archive: 'chatrooms.archive',
+      complete: 'chatrooms.complete',
     },
   },
 }));
@@ -35,18 +35,18 @@ describe('LifecycleConfirmDialog', () => {
     open: true,
     onOpenChange: vi.fn(),
     chatroomId: 'room-1' as Id<'chatroom_rooms'>,
-    action: 'archive' as const,
+    action: 'complete' as const,
   };
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.getLifecycleImpacts.mockReturnValue({ action: 'archive', impacts: [] });
-    mocks.archive.mockResolvedValue({ success: true, disabledPromptCount: 0 });
+    mocks.getLifecycleImpacts.mockReturnValue({ action: 'complete', impacts: [] });
+    mocks.complete.mockResolvedValue({ success: true, disabledPromptCount: 0 });
   });
 
   it('renders impact lines when impacts returned', async () => {
     mocks.getLifecycleImpacts.mockReturnValue({
-      action: 'archive',
+      action: 'complete',
       impacts: [{ kind: 'scheduled_prompt', count: 2 }],
     });
 
@@ -55,13 +55,13 @@ describe('LifecycleConfirmDialog', () => {
 
     await waitFor(() => {
       expect(screen.getByText('2 scheduled prompts will be disabled')).toBeDefined();
-      expect(screen.getByText('Archive this chat?')).toBeDefined();
+      expect(screen.getByText('Mark this chat as complete?')).toBeDefined();
     });
   });
 
   it('renders generic copy when impacts empty', async () => {
     mocks.getLifecycleImpacts.mockReturnValue({
-      action: 'archive',
+      action: 'complete',
       impacts: [],
     });
 
@@ -77,30 +77,30 @@ describe('LifecycleConfirmDialog', () => {
     });
   });
 
-  it('confirm calls archive mutation', async () => {
+  it('confirm calls the complete mutation', async () => {
     mocks.getLifecycleImpacts.mockReturnValue({
-      action: 'archive',
+      action: 'complete',
       impacts: [],
     });
-    mocks.archive.mockResolvedValue({ success: true, disabledPromptCount: 0 });
+    mocks.complete.mockResolvedValue({ success: true, disabledPromptCount: 0 });
 
     const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
     render(<LifecycleConfirmDialog {...baseProps} />);
 
     await waitFor(() => {
-      expect(screen.getByText('Archive')).toBeDefined();
+      expect(screen.getByText('Mark as Complete')).toBeDefined();
     });
 
-    fireEvent.click(screen.getByText('Archive'));
+    fireEvent.click(screen.getByText('Mark as Complete'));
 
     await waitFor(() => {
-      expect(mocks.archive).toHaveBeenCalledWith({ chatroomId: 'room-1' });
+      expect(mocks.complete).toHaveBeenCalledWith({ chatroomId: 'room-1' });
     });
   });
 
-  it('cancel does not call archive', async () => {
+  it('cancel does not call complete', async () => {
     mocks.getLifecycleImpacts.mockReturnValue({
-      action: 'archive',
+      action: 'complete',
       impacts: [],
     });
 
@@ -112,14 +112,14 @@ describe('LifecycleConfirmDialog', () => {
     });
 
     fireEvent.click(screen.getByText('Cancel'));
-    expect(mocks.archive).not.toHaveBeenCalled();
+    expect(mocks.complete).not.toHaveBeenCalled();
   });
 
   it('renders the four child facts and never the Completed-tab copy', async () => {
     const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
     render(<LifecycleConfirmDialog {...baseProps} variant="ephemeral-child" />);
 
-    expect(screen.getByText('Archive this ephemeral chatroom?')).toBeDefined();
+    expect(screen.getByText('Mark this ephemeral chatroom as complete?')).toBeDefined();
     expect(screen.getByText('The following applies to this chatroom:')).toBeDefined();
     for (const fact of [
       'Running agents and command runs stop. In-flight work is lost.',
@@ -141,21 +141,21 @@ describe('LifecycleConfirmDialog', () => {
     expect(mocks.getLifecycleImpacts).not.toHaveBeenCalled();
   });
 
-  it('keeps the child dialog open with an inline error when archive rejects', async () => {
-    mocks.archive.mockRejectedValueOnce(new Error('host refused'));
+  it('keeps the child dialog open with an inline error when complete rejects', async () => {
+    mocks.complete.mockRejectedValueOnce(new Error('host refused'));
 
     const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
     render(<LifecycleConfirmDialog {...baseProps} variant="ephemeral-child" />);
 
-    fireEvent.click(screen.getByText('Archive'));
+    fireEvent.click(screen.getByText('Mark as Complete'));
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(
-        'Could not archive this chatroom. Try again.'
+        'Could not mark this chatroom as complete. Try again.'
       );
     });
-    expect(screen.getByText('Archive this ephemeral chatroom?')).toBeDefined();
-    expect(screen.getByText('Archive')).not.toBeDisabled();
+    expect(screen.getByText('Mark this ephemeral chatroom as complete?')).toBeDefined();
+    expect(screen.getByText('Mark as Complete')).not.toBeDisabled();
     expect(baseProps.onOpenChange).not.toHaveBeenCalled();
   });
 
@@ -169,11 +169,11 @@ describe('LifecycleConfirmDialog', () => {
         expect.objectContaining({ reason: 'escape-key' })
       )
     );
-    expect(mocks.archive).not.toHaveBeenCalled();
+    expect(mocks.complete).not.toHaveBeenCalled();
   });
 
-  it('returns focus to the supplied target after a confirmed child archive', async () => {
-    mocks.archive.mockResolvedValueOnce({ success: true, disabledPromptCount: 0 });
+  it('returns focus to the supplied target after a confirmed child completion', async () => {
+    mocks.complete.mockResolvedValueOnce({ success: true, disabledPromptCount: 0 });
     const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
     function Harness() {
       const [open, setOpen] = useState(true);
@@ -192,48 +192,48 @@ describe('LifecycleConfirmDialog', () => {
       );
     }
     render(<Harness />);
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as Complete' }));
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Return to the parent' })).toHaveFocus()
     );
-    expect(mocks.archive).toHaveBeenCalledTimes(1);
+    expect(mocks.complete).toHaveBeenCalledTimes(1);
   });
 
-  it('disables the child Archive button and reads Archiving... while the mutation runs', async () => {
-    mocks.archive.mockReturnValueOnce(new Promise(() => {}));
+  it('disables the child Mark as Complete button and reads Marking as complete... while the mutation runs', async () => {
+    mocks.complete.mockReturnValueOnce(new Promise(() => {}));
 
     const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
     render(<LifecycleConfirmDialog {...baseProps} variant="ephemeral-child" />);
 
-    fireEvent.click(screen.getByText('Archive'));
+    fireEvent.click(screen.getByText('Mark as Complete'));
 
     await waitFor(() => {
-      expect(screen.getByText('Archiving...')).toBeDisabled();
+      expect(screen.getByText('Marking as complete...')).toBeDisabled();
     });
     expect(screen.getByText('Cancel')).toBeDisabled();
   });
 
-  it('main room: shows Loading... and disables Archive while impacts load', async () => {
+  it('main room: shows Loading... and disables Mark as Complete while impacts load', async () => {
     mocks.getLifecycleImpacts.mockReturnValue(undefined);
 
     const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
     render(<LifecycleConfirmDialog {...baseProps} />);
 
     expect(screen.getByText('Loading...')).toBeDefined();
-    expect(screen.getByRole('button', { name: 'Archive' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Mark as Complete' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).not.toBeDisabled();
   });
 
-  it('main room: reads Archiving... with a stable minimum width and disables both buttons', async () => {
-    mocks.archive.mockReturnValueOnce(new Promise(() => {}));
+  it('main room: reads Marking as complete... with a stable minimum width and disables both buttons', async () => {
+    mocks.complete.mockReturnValueOnce(new Promise(() => {}));
 
     const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
     render(<LifecycleConfirmDialog {...baseProps} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as Complete' }));
 
     await waitFor(() => {
-      const busy = screen.getByRole('button', { name: 'Archiving...' });
+      const busy = screen.getByRole('button', { name: 'Marking as complete...' });
       expect(busy).toBeDisabled();
       expect(busy).toHaveClass('min-w-[7.5rem]');
     });
@@ -241,34 +241,34 @@ describe('LifecycleConfirmDialog', () => {
   });
 
   it('main room: shows the inline alert, keeps the dialog open, and retries', async () => {
-    mocks.archive.mockRejectedValueOnce(new Error('offline'));
-    mocks.archive.mockResolvedValueOnce({ success: true, disabledPromptCount: 0 });
+    mocks.complete.mockRejectedValueOnce(new Error('offline'));
+    mocks.complete.mockResolvedValueOnce({ success: true, disabledPromptCount: 0 });
 
     const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
     render(<LifecycleConfirmDialog {...baseProps} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as Complete' }));
 
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent(
-        'Could not archive this chatroom. Try again.'
+        'Could not mark this chatroom as complete. Try again.'
       )
     );
-    expect(screen.getByTestId('archive-error')).toHaveTextContent(
-      'Could not archive this chatroom. Try again.'
+    expect(screen.getByTestId('complete-error')).toHaveTextContent(
+      'Could not mark this chatroom as complete. Try again.'
     );
     expect(baseProps.onOpenChange).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Archive' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Mark as Complete' })).not.toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).not.toBeDisabled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as Complete' }));
 
     await waitFor(() => expect(baseProps.onOpenChange).toHaveBeenCalledWith(false));
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('main room: clears the alert on close so it does not appear on reopen', async () => {
-    mocks.archive.mockRejectedValueOnce(new Error('offline'));
+    mocks.complete.mockRejectedValueOnce(new Error('offline'));
 
     const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
     function Harness() {
@@ -284,7 +284,7 @@ describe('LifecycleConfirmDialog', () => {
     }
     render(<Harness />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as Complete' }));
     await waitFor(() => expect(screen.getByRole('alert')).toBeDefined());
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -295,7 +295,7 @@ describe('LifecycleConfirmDialog', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('main room: Cancel closes without archiving and returns focus', async () => {
+  it('main room: Cancel closes without completing and returns focus', async () => {
     const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
     function Harness() {
       const [open, setOpen] = useState(true);
@@ -321,10 +321,10 @@ describe('LifecycleConfirmDialog', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Header trigger' })).toHaveFocus()
     );
-    expect(mocks.archive).not.toHaveBeenCalled();
+    expect(mocks.complete).not.toHaveBeenCalled();
   });
 
-  it('main room: Escape closes without archiving and returns focus', async () => {
+  it('main room: Escape closes without completing and returns focus', async () => {
     const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
     function Harness() {
       const [open, setOpen] = useState(true);
@@ -351,10 +351,10 @@ describe('LifecycleConfirmDialog', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Header trigger' })).toHaveFocus()
     );
-    expect(mocks.archive).not.toHaveBeenCalled();
+    expect(mocks.complete).not.toHaveBeenCalled();
   });
 
-  it('main room: closes and returns focus after a resolved archive', async () => {
+  it('main room: closes and returns focus after a resolved completion', async () => {
     const { LifecycleConfirmDialog } = await import('./LifecycleConfirmDialog');
     function Harness() {
       const [open, setOpen] = useState(true);
@@ -375,12 +375,12 @@ describe('LifecycleConfirmDialog', () => {
     }
     render(<Harness />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as Complete' }));
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Header trigger' })).toHaveFocus()
     );
-    expect(mocks.archive).toHaveBeenCalledWith({ chatroomId: 'room-1' });
+    expect(mocks.complete).toHaveBeenCalledWith({ chatroomId: 'room-1' });
   });
 });

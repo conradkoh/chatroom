@@ -6,12 +6,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { setActiveAIGatewayRouting } from './active-routing.js';
 import {
+  buildPiGatewayModelDefinitions,
   buildPiGatewayProvider,
   getActivePiModelRuntimeOptions,
   loadPiGatewayModelDefinitions,
   writePiGatewayModels,
   type PiGatewayModelDefinition,
 } from './pi-routing.js';
+import type { OpencodeProviderModel } from '../services/opencode-sdk/opencode-model-catalog.js';
 import { importBundledPiSdk } from '../services/pi-sdk/pi-sdk-package.js';
 
 const ROUTING = { baseUrl: 'http://127.0.0.1:4567', token: 'gateway-token-pi' };
@@ -237,6 +239,264 @@ describe('loadPiGatewayModelDefinitions', () => {
       expect(definition).not.toHaveProperty('baseUrl');
       expect(definition).not.toHaveProperty('type');
     }
+  });
+});
+
+const LIVE_MUSE: OpencodeProviderModel = {
+  id: 'muse-ember-1.1',
+  modelID: 'muse-ember-1.1',
+  providerID: 'opencode-go',
+  name: 'Muse Ember 1.1',
+  type: 'chat',
+  enabled: true,
+  limit: { context: 1048576, output: 270000 },
+  variants: [
+    { id: 'minimal' },
+    { id: 'low' },
+    { id: 'medium' },
+    { id: 'high' },
+    { id: 'xhigh' },
+    { id: 'max' },
+  ],
+};
+
+const BUNDLED_DEEPSEEK: PiGatewayModelDefinition = {
+  id: 'deepseek-v4.1-flash',
+  name: 'DeepSeek V4.1 Flash',
+  api: 'openai-completions',
+  reasoning: true,
+  thinkingLevelMap: {
+    off: null,
+    minimal: null,
+    low: 'low',
+    medium: null,
+    high: 'high',
+    xhigh: null,
+    max: 'max',
+  },
+  cost: { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 },
+  contextWindow: 1000000,
+  maxTokens: 384000,
+  compat: {
+    supportsStore: false,
+    supportsStrictMode: true,
+    maxTokensField: 'max_tokens',
+    thinkingFormat: 'deepseek',
+  },
+  input: ['text', 'image'],
+};
+
+const BUNDLED_OTHER: PiGatewayModelDefinition = {
+  id: 'bundled-only',
+  name: 'Bundled Only',
+  api: 'openai-completions',
+};
+
+describe('buildPiGatewayModelDefinitions', () => {
+  it('synthesizes a live-only model with the exact mapped field set', () => {
+    const result = buildPiGatewayModelDefinitions({
+      liveModels: [LIVE_MUSE],
+      bundled: [BUNDLED_DEEPSEEK],
+    });
+
+    expect(result).toEqual([
+      {
+        id: 'muse-ember-1.1',
+        name: 'Muse Ember 1.1',
+        api: 'openai-completions',
+        reasoning: true,
+        thinkingLevelMap: {
+          off: null,
+          minimal: 'minimal',
+          low: 'low',
+          medium: 'medium',
+          high: 'high',
+          xhigh: 'xhigh',
+          max: 'max',
+        },
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 1048576,
+        maxTokens: 270000,
+        compat: { supportsStore: false, supportsStrictMode: true, maxTokensField: 'max_tokens' },
+      },
+    ]);
+  });
+
+  it('reuses the bundled definition unchanged on an id match', () => {
+    const bundle = [BUNDLED_DEEPSEEK];
+    const result = buildPiGatewayModelDefinitions({
+      liveModels: [
+        {
+          id: 'deepseek-v4.1-flash',
+          modelID: 'deepseek-v4.1-flash',
+          providerID: 'opencode-go',
+          name: 'Live Name Ignored',
+          limit: { context: 1, output: 1 },
+        },
+      ],
+      bundled: bundle,
+    });
+
+    expect(result).toEqual(bundle);
+    expect(result[0]).toEqual(BUNDLED_DEEPSEEK);
+  });
+
+  it('drops bundled-only ids while the live catalog has usable models', () => {
+    const result = buildPiGatewayModelDefinitions({
+      liveModels: [LIVE_MUSE],
+      bundled: [BUNDLED_DEEPSEEK, BUNDLED_OTHER],
+    });
+
+    expect(result.map((entry) => entry.id)).toEqual(['muse-ember-1.1']);
+  });
+
+  it('returns bundled definitions in bundled order when the live catalog is empty', () => {
+    const bundled = [BUNDLED_OTHER, BUNDLED_DEEPSEEK];
+    const result = buildPiGatewayModelDefinitions({ liveModels: [], bundled });
+
+    expect(result).toEqual(bundled);
+  });
+
+  it('keeps one definition per live base model in live order', () => {
+    const result = buildPiGatewayModelDefinitions({
+      liveModels: [
+        { ...LIVE_MUSE, id: 'first-model', modelID: 'first-model', name: 'First' },
+        {
+          ...LIVE_MUSE,
+          id: 'second-raw',
+          modelID: 'second-model',
+          name: 'Second',
+          variants: [{ id: 'low' }],
+        },
+        {
+          ...LIVE_MUSE,
+          id: 'second-raw-2',
+          modelID: 'second-model',
+          name: '',
+          variants: [{ id: 'high' }],
+        },
+      ],
+      bundled: [],
+    });
+
+    expect(result.map((entry) => entry.id)).toEqual(['first-model', 'second-model']);
+    expect(result[1]?.name).toBe('Second');
+    expect(result[1]?.thinkingLevelMap).toMatchObject({ low: 'low', high: 'high' });
+  });
+
+  it('falls back to the base id when no live name is usable and omits invalid limits', () => {
+    const result = buildPiGatewayModelDefinitions({
+      liveModels: [
+        {
+          id: 'muse-ember-1.1',
+          modelID: 'muse-ember-1.1',
+          providerID: 'opencode-go',
+          name: '   ',
+          limit: { context: 0, output: -5 },
+        },
+        {
+          id: 'muse-ember-1.2',
+          modelID: 'muse-ember-1.2',
+          providerID: 'opencode-go',
+          name: 'Named Later',
+          limit: { context: '1024', output: null },
+        },
+        {
+          id: 'muse-ember-1.3',
+          modelID: 'muse-ember-1.3',
+          providerID: 'opencode-go',
+          name: '',
+          limit: { context: 128000 },
+        },
+      ],
+      bundled: [],
+    });
+
+    expect(result[0]).toEqual({
+      id: 'muse-ember-1.1',
+      name: 'muse-ember-1.1',
+      api: 'openai-completions',
+      reasoning: false,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      compat: { supportsStore: false, supportsStrictMode: true, maxTokensField: 'max_tokens' },
+    });
+    expect(result[1]).toEqual({
+      id: 'muse-ember-1.2',
+      name: 'Named Later',
+      api: 'openai-completions',
+      reasoning: false,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      compat: { supportsStore: false, supportsStrictMode: true, maxTokensField: 'max_tokens' },
+    });
+    expect(result[2]?.name).toBe('muse-ember-1.3');
+    expect(result[2]?.contextWindow).toBe(128000);
+    expect(result[2]).not.toHaveProperty('maxTokens');
+  });
+
+  it('maps only PI thinking levels and ignores default and none variants', () => {
+    const withPlainVariants = buildPiGatewayModelDefinitions({
+      liveModels: [
+        {
+          ...LIVE_MUSE,
+          variants: [{ id: 'default' }, { id: 'none' }, { id: 'low' }],
+        },
+      ],
+      bundled: [],
+    });
+    expect(withPlainVariants[0]?.reasoning).toBe(true);
+    expect(withPlainVariants[0]?.thinkingLevelMap).toEqual({
+      off: null,
+      minimal: null,
+      low: 'low',
+      medium: null,
+      high: null,
+      xhigh: null,
+      max: null,
+    });
+
+    const withoutThinking = buildPiGatewayModelDefinitions({
+      liveModels: [{ ...LIVE_MUSE, variants: [{ id: 'default' }, { id: 'none' }] }],
+      bundled: [],
+    });
+    expect(withoutThinking[0]?.reasoning).toBe(false);
+    expect(withoutThinking[0]).not.toHaveProperty('thinkingLevelMap');
+
+    const emptyVariants = buildPiGatewayModelDefinitions({
+      liveModels: [{ ...LIVE_MUSE, variants: [] }],
+      bundled: [],
+    });
+    expect(emptyVariants[0]?.reasoning).toBe(false);
+    expect(emptyVariants[0]).not.toHaveProperty('thinkingLevelMap');
+  });
+
+  it('filters non-chat, disabled, non-opencode-go, and empty-id live entries', () => {
+    const result = buildPiGatewayModelDefinitions({
+      liveModels: [
+        { ...LIVE_MUSE, id: 'other-provider', modelID: 'other-provider', providerID: 'openai' },
+        { ...LIVE_MUSE, id: 'disabled-model', modelID: 'disabled-model', enabled: false },
+        { ...LIVE_MUSE, id: 'embedding-model', modelID: 'embedding-model', type: 'embedding' },
+        { ...LIVE_MUSE, id: '   ', modelID: '   ', name: 'Blank Id' },
+      ],
+      bundled: [BUNDLED_DEEPSEEK, BUNDLED_OTHER],
+    });
+
+    expect(result).toEqual([BUNDLED_DEEPSEEK, BUNDLED_OTHER]);
+  });
+
+  it('uses modelID as the base id when it differs from id and accepts a missing type', () => {
+    const result = buildPiGatewayModelDefinitions({
+      liveModels: [
+        {
+          id: 'raw-id',
+          modelID: '  muse-ember-1.1  ',
+          providerID: 'opencode-go',
+          name: 'Muse Ember 1.1',
+        },
+      ],
+      bundled: [],
+    });
+
+    expect(result.map((entry) => entry.id)).toEqual(['muse-ember-1.1']);
   });
 });
 

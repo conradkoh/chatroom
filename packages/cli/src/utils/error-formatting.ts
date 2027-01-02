@@ -2,6 +2,7 @@
  * Error formatting utilities for consistent CLI error messages
  */
 
+import { AUTH_LOGIN_HINT } from './cli-command-formatting.js';
 import { sanitizeForTerminal } from './terminal-safety.js';
 
 /**
@@ -39,8 +40,12 @@ export function formatFileError(operation: string, filePath: string, reason?: st
 /**
  * Format an authentication error
  */
-export function formatAuthError(currentUrl?: string, otherUrls?: string[]): void {
-  console.error(`❌ Not authenticated${currentUrl ? ` for: ${currentUrl}` : ''}`);
+function printNotAuthenticatedBlock(
+  heading: string,
+  otherUrls: string[] | undefined,
+  commandSuffix: string
+): void {
+  console.error(heading);
 
   if (otherUrls && otherUrls.length > 0) {
     console.error(`\n💡 You have sessions for other environments:`);
@@ -48,11 +53,38 @@ export function formatAuthError(currentUrl?: string, otherUrls?: string[]): void
       console.error(`   • ${url}`);
     }
     console.error(`\n   To use a different environment, set CHATROOM_CONVEX_URL:`);
-    console.error(`   CHATROOM_CONVEX_URL=${otherUrls[0]} chatroom <command>`);
+    console.error(`   CHATROOM_CONVEX_URL=${otherUrls[0]} chatroom ${commandSuffix}`);
     console.error(`\n   Or to authenticate for the current environment:`);
   }
 
-  console.error(`   chatroom auth login`);
+  console.error(`   ${AUTH_LOGIN_HINT}`);
+}
+
+export function formatAuthError(currentUrl?: string, otherUrls?: string[]): void {
+  printNotAuthenticatedBlock(
+    `❌ Not authenticated${currentUrl ? ` for: ${currentUrl}` : ''}`,
+    otherUrls,
+    '<command>'
+  );
+}
+
+/**
+ * Print the not-authenticated block for one command, with the other session
+ * URLs and the login hint. The command name fills the env-var example line.
+ */
+export function formatNotAuthenticatedForError(
+  convexUrl: string,
+  otherUrls: string[],
+  command: string
+): void {
+  printNotAuthenticatedBlock(`❌ Not authenticated for: ${convexUrl}`, otherUrls, `${command} ...`);
+}
+
+/** Print the invalid chatroom ID line shared by command error handlers. */
+export function formatInvalidChatroomIdError(id: string | undefined): void {
+  console.error(
+    `❌ Invalid chatroom ID format: ID must be 20-40 characters (got ${id?.length || 0})`
+  );
 }
 
 /**

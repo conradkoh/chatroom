@@ -9,17 +9,10 @@
 import { describe, expect, test } from 'vitest';
 
 import {
-  AGENT_STOP_REASONS,
   AGENT_HARNESSES,
   AgentHarnessEnum,
   agentHarnessValidator,
   isAgentHarness,
-  MAIN_ROOM_EXCLUDED_HARNESSES,
-  DIRECT_HARNESS_ONLY_REFUSAL,
-  directHarnessOnlyInstalledNotice,
-  filterDirectHarnessOnlyHarnesses,
-  filterMainRoomHarnesses,
-  isMainRoomHarness,
   AGENT_TYPES,
   AgentTypeEnum,
   agentTypeValidator,
@@ -56,6 +49,7 @@ const autonomousDaemonWakeCases = [
   [AgentStartReasonCode.PLATFORM_TASK_START_IN_NEW_SESSION, false],
   [AgentStartReasonCode.PLATFORM_TEAM_SWITCH, false],
   [DaemonStartReasonCode.RESPAWN, false],
+  [DaemonStartReasonCode.OFFLINE_RESTART, false],
 ] as const satisfies readonly (readonly [AgentProcessStartReason, boolean])[];
 
 describe('agent reason predicates', () => {
@@ -71,6 +65,13 @@ describe('agent reason predicates', () => {
     expect(DaemonStartReasonCode.RESPAWN).toBe('daemon.respawn');
     expect(isAgentStartReason(DaemonStartReasonCode.RESPAWN)).toBe(false);
     expect(isExplicitDaemonStart(DaemonStartReasonCode.RESPAWN)).toBe(true);
+  });
+
+  test('the offline restart reason is daemon-owned, automatic, and non-explicit', () => {
+    expect(DaemonStartReasonCode.OFFLINE_RESTART).toBe('daemon.offline_restart');
+    expect(isAgentStartReason(DaemonStartReasonCode.OFFLINE_RESTART)).toBe(false);
+    expect(isExplicitDaemonStart(DaemonStartReasonCode.OFFLINE_RESTART)).toBe(false);
+    expect(AGENT_START_REASONS).not.toContain(DaemonStartReasonCode.OFFLINE_RESTART);
   });
 
   test('isUserExplicitStart accepts user.start and user.restart only', () => {
@@ -99,72 +100,6 @@ describe('agent reason predicates', () => {
   test('autonomous wake reason requires a known start code', () => {
     // @ts-expect-error unknown.reason is not an AgentProcessStartReason
     expect(isAutonomousDaemonWake('unknown.reason')).toBe(false);
-  });
-});
-
-describe('agent stop reasons', () => {
-  test('includes platform.ephemeral_task_complete', () => {
-    expect(AGENT_STOP_REASONS).toContain('platform.ephemeral_task_complete');
-  });
-});
-
-describe('main-room harness exclusion', () => {
-  test('lists only deepseek-sdk as excluded', () => {
-    expect([...MAIN_ROOM_EXCLUDED_HARNESSES]).toEqual(['deepseek-sdk']);
-  });
-
-  test('isMainRoomHarness is false for deepseek-sdk and true for the six existing harnesses', () => {
-    expect(isMainRoomHarness('deepseek-sdk')).toBe(false);
-    for (const harness of AGENT_HARNESSES.filter((h) => h !== 'deepseek-sdk')) {
-      expect(isMainRoomHarness(harness)).toBe(true);
-    }
-  });
-
-  test('filterMainRoomHarnesses removes deepseek-sdk and keeps input order', () => {
-    expect(filterMainRoomHarnesses(['claude-sdk', 'deepseek-sdk', 'pi-sdk'])).toEqual([
-      'claude-sdk',
-      'pi-sdk',
-    ]);
-    expect(filterMainRoomHarnesses(['deepseek-sdk'])).toEqual([]);
-  });
-
-  test('keeps the exact direct-harness-only refusal text', () => {
-    expect(DIRECT_HARNESS_ONLY_REFUSAL).toBe(
-      'DeepSeek (SDK) is available for direct-harness sessions only. Main-room agents are not supported.'
-    );
-  });
-
-  test('filterDirectHarnessOnlyHarnesses keeps only the excluded harnesses in input order', () => {
-    expect(filterDirectHarnessOnlyHarnesses(['cursor-sdk', 'deepseek-sdk', 'pi-sdk'])).toEqual([
-      'deepseek-sdk',
-    ]);
-  });
-
-  test('filterDirectHarnessOnlyHarnesses returns an empty list when no excluded harness is reported', () => {
-    expect(filterDirectHarnessOnlyHarnesses(['cursor-sdk'])).toEqual([]);
-    expect(filterDirectHarnessOnlyHarnesses([])).toEqual([]);
-  });
-
-  test('directHarnessOnlyInstalledNotice names one harness on this machine', () => {
-    expect(directHarnessOnlyInstalledNotice(['DeepSeek (SDK)'])).toBe(
-      'DeepSeek (SDK) is installed on this machine and is available for direct-harness sessions only.'
-    );
-  });
-
-  test('directHarnessOnlyInstalledNotice names one harness on a named machine', () => {
-    expect(directHarnessOnlyInstalledNotice(['DeepSeek (SDK)'], 'dev-mac')).toBe(
-      'DeepSeek (SDK) is installed on dev-mac and is available for direct-harness sessions only.'
-    );
-  });
-
-  test('directHarnessOnlyInstalledNotice uses are for more than one harness', () => {
-    expect(directHarnessOnlyInstalledNotice(['A (SDK)', 'B (SDK)'])).toBe(
-      'A (SDK), B (SDK) are installed on this machine and are available for direct-harness sessions only.'
-    );
-  });
-
-  test('directHarnessOnlyInstalledNotice returns null when no harness is named', () => {
-    expect(directHarnessOnlyInstalledNotice([])).toBeNull();
   });
 });
 

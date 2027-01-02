@@ -4,7 +4,7 @@ import {
   RETIRED_TEAM_PRESET_IDS,
   SELECTABLE_TEAM_PRESET_IDS,
   TEAM_PRESET_IDS,
-  type SelectableTeamPresetId,
+  isSelectableTeamPresetId,
 } from './team-kind';
 
 describe('team preset retired and selectable contract', () => {
@@ -23,9 +23,14 @@ describe('team preset retired and selectable contract', () => {
     );
   });
 
-  test('keeps Trio out of the selectable preset type', () => {
-    // @ts-expect-error - Trio is retired and is not a SelectableTeamPresetId.
-    const trioAsSelectable: SelectableTeamPresetId = 'trio';
-    expect(trioAsSelectable).toBe('trio');
+  test('accepts exactly the selectable preset ids', () => {
+    expect(SELECTABLE_TEAM_PRESET_IDS.filter(isSelectableTeamPresetId)).toEqual([
+      'duo',
+      'solo',
+      'trio-v2',
+    ]);
+    for (const id of ['trio', 'trio@1', 'duo@1', 'solo@1', 'trio-v2@1', '', 'custom-team']) {
+      expect(isSelectableTeamPresetId(id)).toBe(false);
+    }
   });
 });

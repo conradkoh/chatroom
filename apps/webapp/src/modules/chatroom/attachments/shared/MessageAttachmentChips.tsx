@@ -3,6 +3,7 @@ import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { countMessageAttachments } from './messageAttachmentUtils';
 import type { Message } from '../../types/message';
 import { AttachedBacklogItemChip } from '../backlog/AttachedBacklogItemChip';
+import { AttachedCodeSketchChip } from '../codesketch/AttachedCodeSketchChip';
 import { AttachedMessageChip } from '../message/AttachedMessageChip';
 import { AttachedSnippetChip } from '../snippet/AttachedSnippetChip';
 import { AttachedTaskChip } from '../task/AttachedTaskChip';
@@ -51,6 +52,9 @@ export function MessageAttachmentChips({ message }: MessageAttachmentChipsProps)
           content={msg.content}
           senderRole={msg.senderRole}
         />
+      ))}
+      {message.attachedCodesketches?.map((s, i) => (
+        <AttachedCodeSketchChip key={`${s.name}-${i}`} mode="view" name={s.name} files={s.files} />
       ))}
       {message.attachedSnippets?.map((s) => (
         <AttachedSnippetChip

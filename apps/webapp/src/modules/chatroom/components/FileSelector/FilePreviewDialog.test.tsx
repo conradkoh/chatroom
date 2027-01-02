@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FilePreviewDialog } from './FilePreviewDialog';
 import { exportFileAsDocx } from '../../lib/messageExport';
+import type * as FileRenderersModule from '../../workspace/file-renderers';
 
 const mockUseSessionQuery = vi.hoisted(() => vi.fn());
 const mockRequestContent = vi.hoisted(() => vi.fn());
@@ -31,6 +32,33 @@ vi.mock('convex-helpers/react/sessions', () => ({
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: { workspaceFiles: { requestFileContent: {}, getFileContentV2: {} } },
 }));
+
+vi.mock('../../workspace/file-renderers', async (importOriginal) => {
+  const actual = await importOriginal<typeof FileRenderersModule>();
+  return {
+    ...actual,
+    SyntaxHighlighter: ({
+      code,
+      wrapLines,
+      lineNumbers,
+      className,
+    }: {
+      code: string;
+      wrapLines?: boolean;
+      lineNumbers?: boolean;
+      className?: string;
+    }) => (
+      <pre
+        data-testid="syntax-highlighter"
+        data-wrap-lines={String(Boolean(wrapLines))}
+        data-line-numbers={String(Boolean(lineNumbers))}
+        data-class-name={className ?? ''}
+      >
+        {code}
+      </pre>
+    ),
+  };
+});
 
 const writeText = vi.fn();
 
@@ -98,6 +126,26 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe('FilePreviewDialog raw source wrapping', () => {
+  it('renders raw source with wrapping and line numbers and no horizontal scroll classes', async () => {
+    renderDialog();
+
+    const highlighter = await screen.findByTestId('syntax-highlighter');
+    expect(highlighter).toHaveTextContent('file body');
+    expect(highlighter).toHaveAttribute('data-wrap-lines', 'true');
+    expect(highlighter).toHaveAttribute('data-line-numbers', 'true');
+    const className = highlighter.getAttribute('data-class-name') ?? '';
+    // Padding sits on the wrapper itself, not only on the inner shiki
+    // `pre`, so the plain fallback render (where the wrapper is the
+    // `pre`) keeps the same inset as the highlighted render.
+    expect(className.split(/\s+/)).toContain('p-4');
+    expect(className).not.toContain('[&>pre]:p-4');
+    expect(className).not.toContain('[&>pre]:whitespace-pre ');
+    expect(className).not.toContain('[&>pre]:whitespace-pre]');
+    expect(className).not.toContain('[&>pre]:overflow-x-auto');
+  });
 });
 
 describe('FilePreviewDialog copy feedback', () => {
@@ -352,6 +400,31 @@ describe('FilePreviewDialog open-on-remote feedback', () => {
     );
 
     expect(screen.queryByTestId('file-preview-open-on-remote-feedback')).toBeNull();
+  });
+
+  it('calls onRevealFile with the previewed path from the menu', async () => {
+    const onRevealFile = vi.fn();
+    render(<FilePreviewDialog {...defaultProps} onRevealFile={onRevealFile} />);
+
+    await findCopyContentButton();
+    fireEvent.click(screen.getByRole('button', { name: 'More copy options' }));
+
+    expect(await screen.findByText('On Machine')).toBeInTheDocument();
+    const item = await screen.findByRole('menuitem', { name: /reveal in finder/i });
+    fireEvent.click(item);
+
+    expect(onRevealFile).toHaveBeenCalledWith('src/foo.ts');
+  });
+
+  it('omits Reveal in Finder when onRevealFile is not provided', async () => {
+    render(<FilePreviewDialog {...defaultProps} />);
+
+    await findCopyContentButton();
+    fireEvent.click(screen.getByRole('button', { name: 'More copy options' }));
+
+    expect(await screen.findByText('Copy File Name')).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /reveal in finder/i })).toBeNull();
+    expect(screen.queryByText('On Machine')).not.toBeInTheDocument();
   });
 
   it('calls onOpenFileOnRemote with the previewed path from the menu', async () => {

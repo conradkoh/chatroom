@@ -1,6 +1,5 @@
 'use client';
 
-import { filterMainRoomHarnesses } from '@workspace/backend/src/domain/entities/agent';
 import { memo, useCallback, useMemo, useState } from 'react';
 
 import { pickDefaultMachineId } from './pickDefaultMachineId';
@@ -16,6 +15,7 @@ import { getMachineDisplayName } from '../../types/machine';
 import { useMachineCapabilities } from '@/hooks/useMachineCapabilities';
 import { getErrorMessage } from '@/lib/convexError';
 import { getAuthLoginCommandForCurrentOrigin, getDaemonStartCommand } from '@/lib/environment';
+import { useCurrentUser } from '@/modules/auth/AuthProvider';
 
 interface SetupWorkspaceStepProps {
   connectedMachines: UserMachine[];
@@ -23,6 +23,18 @@ interface SetupWorkspaceStepProps {
   onConfirm: (machineId: string, workingDir: string) => Promise<void>;
 }
 
+function commandsForOwner(ownerUserId: string | undefined): {
+  daemonStartCommand?: string;
+  authLoginCommand?: string;
+} {
+  if (ownerUserId === undefined) return {};
+  return {
+    daemonStartCommand: getDaemonStartCommand(ownerUserId),
+    authLoginCommand: getAuthLoginCommandForCurrentOrigin(ownerUserId),
+  };
+}
+
+// fallow-ignore-next-line complexity
 export const SetupWorkspaceStep = memo(function SetupWorkspaceStep({
   connectedMachines,
   isLoadingMachines,
@@ -33,8 +45,7 @@ export const SetupWorkspaceStep = memo(function SetupWorkspaceStep({
   const [isConfirming, setIsConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
 
-  const daemonStartCommand = getDaemonStartCommand();
-  const authLoginCommand = getAuthLoginCommandForCurrentOrigin();
+  const { daemonStartCommand, authLoginCommand } = commandsForOwner(useCurrentUser()?._id);
 
   // A single connected machine is selected by default. Once a machine is chosen, by the user or by
   // this default, it stays chosen, so a second machine connecting later does not clear it. The
@@ -54,12 +65,8 @@ export const SetupWorkspaceStep = memo(function SetupWorkspaceStep({
     [connectedMachines, selectedMachineId]
   );
   const { availableHarnesses } = useMachineCapabilities(selectedMachine?.machineId ?? null);
-  const detectedHarnesses = useMemo(
-    () => filterMainRoomHarnesses(availableHarnesses),
-    [availableHarnesses]
-  );
 
-  const harnessDone = detectedHarnesses.length > 0;
+  const harnessDone = availableHarnesses.length > 0;
   const daemonDone = connectedMachines.length > 0;
 
   const { picker, reset: resetFolderPicker } = useSetupWorkspaceFolderPicker({
@@ -106,8 +113,8 @@ export const SetupWorkspaceStep = memo(function SetupWorkspaceStep({
           daemonDone={false}
           harnessDone={false}
           detectedHarnesses={[]}
-          authLoginCommand={authLoginCommand}
-          daemonStartCommand={daemonStartCommand}
+          {...(authLoginCommand === undefined ? {} : { authLoginCommand })}
+          {...(daemonStartCommand === undefined ? {} : { daemonStartCommand })}
         />
       </SetupStepLayout>
     );
@@ -140,7 +147,7 @@ export const SetupWorkspaceStep = memo(function SetupWorkspaceStep({
       <SetupWorkspacePrerequisitesPanel
         daemonDone={daemonDone}
         harnessDone={harnessDone}
-        detectedHarnesses={detectedHarnesses}
+        detectedHarnesses={availableHarnesses}
       />
 
       <SetupMachineSection
@@ -148,7 +155,7 @@ export const SetupWorkspaceStep = memo(function SetupWorkspaceStep({
         connectedMachineIds={connectedMachineIds}
         selectedMachineId={selectedMachineId}
         onSelectMachine={handleSelectMachine}
-        detectedHarnesses={detectedHarnesses}
+        detectedHarnesses={availableHarnesses}
       />
 
       <SetupFolderPickerField

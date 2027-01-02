@@ -31,6 +31,7 @@ import { getCliInvocation } from '../prompts/cli/command-surface';
 import { getEnforcedHandoffTargets } from '../prompts/cli/handoff-templates';
 import { getConfig } from '../prompts/config/index';
 import type { AgentHarness } from '../src/domain/entities/agent';
+import { normalizeChatroomType } from '../src/domain/entities/chatroom';
 import { isNativeHarness } from '../src/domain/entities/harness/types';
 import type { Message } from '../src/domain/entities/message';
 import { isActiveParticipant } from '../src/domain/entities/participant';
@@ -63,6 +64,7 @@ import {
   markChatroomUnread,
   markPendingHandoffNotification,
 } from '../src/domain/usecase/chatroom/unread-status';
+import { resolveAttachedCodeSketches } from '../src/domain/usecase/codesketch/attach-codesketch';
 import {
   bindHandoffAttachments,
   deleteFileAttachments,
@@ -170,6 +172,7 @@ async function _sendMessageHandler(
     attachedMessageIds?: Id<'chatroom_messages'>[] | undefined;
     attachedSnippets?:
       { reference: string; fileSource: string; selectedContent: string }[] | undefined;
+    attachedCodeSketchDraftIds?: Id<'chatroom_codesketchDrafts'>[] | undefined;
     startInNewSession?: boolean | undefined;
     conversationMode?: ConversationMode | undefined;
     taskEnvelope?: TaskEnvelopeV1 | undefined;
@@ -225,6 +228,19 @@ async function _sendMessageHandler(
   // session drives every role's agent. A role outside the team is rejected
   // here; 'user' is always allowed.
   const normalizedSenderRole = args.senderRole.toLowerCase();
+  if (args.attachedCodeSketchDraftIds?.length) {
+    if (normalizedSenderRole !== 'user' || args.type !== 'message') {
+      throw new ConvexError({
+        code: 'VALIDATION_ERROR',
+        message: 'codesketches can only be attached to user messages.',
+        fields: ['attachedCodeSketchDraftIds'],
+      });
+    }
+  }
+  const attachedCodesketches = await resolveAttachedCodeSketches(ctx, {
+    draftIds: args.attachedCodeSketchDraftIds,
+    userId: session.userId,
+  });
   if (normalizedSenderRole !== 'user') {
     // Check if senderRole is in teamRoles
     const { teamRoles, normalizedTeamRoles } = getTeamRolesFromChatroom(chatroom);
@@ -265,6 +281,7 @@ async function _sendMessageHandler(
         : {}),
       ...(args.attachedMessageIds?.length ? { attachedMessageIds: args.attachedMessageIds } : {}),
       ...(args.attachedSnippets?.length ? { attachedSnippets: args.attachedSnippets } : {}),
+      ...(attachedCodesketches?.length ? { attachedCodesketches } : {}),
       startInNewSession: args.startInNewSession,
       userId: session.userId,
       ...(args.conversationMode !== undefined ? { conversationMode: args.conversationMode } : {}),
@@ -375,6 +392,7 @@ const sendMessageMutationArgs = {
   attachedBacklogItemIds: v.optional(v.array(v.id('chatroom_backlog'))),
   attachedMessageIds: v.optional(v.array(v.id('chatroom_messages'))),
   attachedSnippets: v.optional(v.array(attachedSnippetArgsValidator)),
+  attachedCodeSketchDraftIds: v.optional(v.array(v.id('chatroom_codesketchDrafts'))),
   startInNewSession: v.optional(v.boolean()),
   conversationMode: v.optional(conversationModeValidator),
   taskEnvelope: v.optional(taskEnvelopeV1Validator),
@@ -1520,6 +1538,7 @@ export const getInitPrompt = query({
       convexUrl: config.getConvexURLWithFallback(args.convexUrl),
       agentType: (existingAgentRequest?.agentType ?? 'unset') as 'remote' | 'custom' | 'unset',
       agentHarness: existingAgentRequest?.agentHarness,
+      chatroomType: normalizeChatroomType(authorizedChatroom.type),
       activatedSkills,
     };
 

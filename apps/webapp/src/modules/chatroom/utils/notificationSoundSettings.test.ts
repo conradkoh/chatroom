@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_NOTIFICATION_SOUND_SETTINGS,
+  NOTIFICATION_SOUND_PROFILE_OPTIONS,
   getNotificationSoundSettings,
   setNotificationSoundSettings,
 } from './notificationSoundSettings';
@@ -57,5 +58,36 @@ describe('notificationSoundSettings', () => {
   it('handles invalid profile gracefully', () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ profile: 'invalid' }));
     expect(getNotificationSoundSettings().profile).toBe('standard');
+  });
+
+  it('rejects stored values of the wrong type', () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ muted: 'yes', profile: 42, volume: 'loud' })
+    );
+    expect(getNotificationSoundSettings()).toEqual(DEFAULT_NOTIFICATION_SOUND_SETTINGS);
+  });
+
+  it('rejects a stored value that is not an object', () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(['urgent']));
+    expect(getNotificationSoundSettings()).toEqual(DEFAULT_NOTIFICATION_SOUND_SETTINGS);
+  });
+
+  it('describes the redesigned profile gestures', () => {
+    expect(NOTIFICATION_SOUND_PROFILE_OPTIONS).toEqual([
+      { id: 'subtle', label: 'Subtle', description: 'Soft bell note — minimal interruption' },
+      {
+        id: 'standard',
+        label: 'Standard',
+        description: 'Rising fifth — balanced everyday attention',
+      },
+      { id: 'urgent', label: 'Urgent', description: 'Double rising fifth — high attention' },
+      { id: 'bright', label: 'Bright', description: 'Triple ascending chime — clear and lively' },
+      {
+        id: 'alarm',
+        label: 'Alarm',
+        description: 'Repeating three-beat motif — maximum attention',
+      },
+    ]);
   });
 });

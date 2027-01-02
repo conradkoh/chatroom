@@ -1,14 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { ConversationMessageList } from './ConversationMessageList';
 import { useConversation } from './hooks/useConversation';
 import { PageNavigator } from './PageNavigator';
 import { QueuedMessagesIndicator } from '../../components/QueuedMessagesIndicator';
 import { ComposerPreflightBar } from '../../components/timeline/ComposerPreflightBar';
-import { useChatroomListing } from '../../context/ChatroomListingContext';
-import { useHandoffNotification } from '../../hooks/useHandoffNotification';
 
 import { ChatroomLoader } from '@/components/ui/chatroom-loader';
 
@@ -29,7 +27,6 @@ export function ConversationPanel({
 }) {
   const {
     events,
-    messages,
     isLoading,
     isLoadingMore,
     canLoadMore,
@@ -39,7 +36,6 @@ export function ConversationPanel({
     goToPrevPage,
     goToNextPage,
     pageId,
-    pageKind,
     goToLatestPage,
     isOnLatestPage,
   } = useConversation(chatroomId);
@@ -57,21 +53,12 @@ export function ConversationPanel({
     onRegisterConversationNavigation?.({ goToLatestPage, goToLatestPageAfterSend });
   }, [onRegisterConversationNavigation, goToLatestPage, goToLatestPageAfterSend]);
 
-  const { handoffNotificationTargets } = useChatroomListing();
-  const notifyChatroom = useMemo(
-    () => handoffNotificationTargets?.find((target) => target._id === chatroomId),
-    [handoffNotificationTargets, chatroomId]
-  );
-
-  useHandoffNotification(messages, chatroomId, notifyChatroom);
-
   return (
     <div className="flex-1 flex flex-col min-h-0 h-full overflow-hidden">
       <PageNavigator
         hasPrevPage={hasPrevPage}
         hasNextPage={hasNextPage}
         isOnLatestPage={isOnLatestPage}
-        pageKind={pageKind}
         isLoading={isLoading}
         onPrev={goToPrevPage}
         onNext={goToNextPage}

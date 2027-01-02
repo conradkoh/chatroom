@@ -1,13 +1,15 @@
 /**
  * The one pure rule module for the ephemeral child row: dot, word, note,
  * actions, menu and ordering. The sidebar group and the mobile sheet both read
- * it, so the two surfaces cannot diverge.
+ * it, so the two surfaces cannot diverge. It also owns the branch label and
+ * mask rule that every branch-name surface reads, for child rows and main
+ * chatroom rows.
  */
 
 import type { ChatroomActivityStatus } from '@workspace/shared/domain/chatroom-activity-status';
 
 import {
-  EPHEMERAL_ARCHIVED_LABEL,
+  EPHEMERAL_COMPLETED_LABEL,
   EPHEMERAL_BRANCH_LABELS,
   EPHEMERAL_CLEANUP_COPY,
   EPHEMERAL_CREDENTIAL_WARNING_LABELS,
@@ -40,9 +42,13 @@ export type EphemeralChildNote =
     };
 
 export interface EphemeralChildRowModel {
-  archived: boolean;
+  completed: boolean;
   navigable: boolean;
-  /** The branch of this child's primary workspace, or null when the row shows none. */
+  /**
+   * The branch label of this child's primary workspace: the live branch, the
+   * mask when the child is effectively sensitive and privacy mode is on, or
+   * null when the row shows none.
+   */
   branch: string | null;
   /** Full indicator classes, including the 6x6 base. */
   indicatorClassName: string;
@@ -55,8 +61,12 @@ export interface EphemeralChildRowModel {
   showRetryDelete: boolean;
   menu: {
     canToggleRead: boolean;
-    canArchive: boolean;
+    canComplete: boolean;
     canRetryCleanup: boolean;
+    /** False only for a non-completed child in deleting or delete-failed. */
+    canMarkSensitive: boolean;
+    /** Same eligibility as the sensitive item. Completed children stay renameable. */
+    canRename: boolean;
   };
   /** True when at least one item exists. A row with no items attaches no menu and no `aria-haspopup`. */
   hasMenu: boolean;
@@ -68,19 +78,94 @@ function phaseWord(child: EphemeralChild): string | null {
 }
 
 /**
- * The one branch display rule. Empty or missing input is unknown. A raw 'HEAD'
- * is a detached head. Never return the literal 'HEAD' alone.
+ * The one masked-branch text. Six U+2022 bullets: no branch length, no branch
+ * content. Every masked surface renders this constant.
  */
-export function formatBranchLabel(branch: string | undefined): string | null {
+// fallow-ignore-next-line unused-export
+export const MASKED_BRANCH = '••••••';
+
+/**
+ * The one branch display rule. Empty or missing input is unknown. A raw 'HEAD'
+ * is a detached head. Never return the literal 'HEAD' alone. Masked input shows
+ * the mask and no part of the branch.
+ */
+export function formatBranchLabel(branch: string | undefined, masked = false): string | null {
   const trimmed = branch?.trim();
   if (!trimmed) return null;
+  if (masked) return MASKED_BRANCH;
   return trimmed === 'HEAD' ? EPHEMERAL_BRANCH_LABELS.detachedHead : trimmed;
 }
 
-/** Archived rows and the two pre-copy phases show no branch line. */
-function branchLabel(child: EphemeralChild): string | null {
-  if (child.archived || child.phase === 'preparing' || child.phase === 'starting') return null;
-  return formatBranchLabel(child.branch);
+/**
+ * The one branch-mask rule for the listing surfaces and the handoff
+ * notification title: mask a branch only when the chatroom is sensitive and
+ * privacy mode is on. A non-sensitive chatroom never masks, and privacy mode
+ * off unmasks every branch. The open chatroom bottom bar never masks.
+ */
+export function shouldMaskBranch(sensitive: boolean, privacyModeActive: boolean): boolean {
+  return sensitive && privacyModeActive;
+}
+
+/** The main chatroom fields the row branch rule reads: live branch and the room's own sensitive mark. */
+export interface MainChatroomBranchFields {
+  branch?: string;
+  sensitive: boolean;
+}
+
+/**
+ * The main chatroom row branch label and the branch text its search matches.
+ * It masks a sensitive room only while privacy mode is on, so the row label
+ * and the search term stay one rule. Returns null when the branch is unknown.
+ */
+export function getMainChatroomBranch(
+  chatroom: MainChatroomBranchFields,
+  privacyModeActive: boolean
+): string | null {
+  return formatBranchLabel(
+    chatroom.branch,
+    shouldMaskBranch(chatroom.sensitive, privacyModeActive)
+  );
+}
+
+/**
+ * The one nested branch-line style pair. The sidebar nested row and the Cmd K
+ * child row read these strings, so the two surfaces cannot drift.
+ */
+export const EPHEMERAL_BRANCH_LINE_CLASSES =
+  'flex min-w-0 items-center gap-1 leading-3 text-[9px] font-mono uppercase tracking-wider text-chatroom-text-secondary';
+export const EPHEMERAL_BRANCH_TEXT_CLASSES = 'min-w-0 flex-1 truncate';
+export const EPHEMERAL_BRANCH_ICON_SIZE = 10;
+
+/** The child fields the branch-line rule reads: row guards, live branch, and the sensitive mark. */
+export type EphemeralBranchLineChild = Pick<
+  EphemeralChild,
+  'completed' | 'phase' | 'branch' | 'effectiveSensitive'
+>;
+
+/** Completed rows and the two pre-copy phases show no branch line. */
+function showsBranchLine(child: EphemeralBranchLineChild): boolean {
+  return !child.completed && child.phase !== 'preparing' && child.phase !== 'starting';
+}
+
+/** True when the child row renders a branch line: a visible phase and a known branch. */
+export function hasEphemeralChildBranchLine(child: EphemeralBranchLineChild): boolean {
+  return showsBranchLine(child) && formatBranchLabel(child.branch) !== null;
+}
+
+/**
+ * The one child-row branch label rule: a sensitive child masks only while
+ * privacy mode is on, and privacy mode off shows the real branch. A row without
+ * a branch line returns null.
+ */
+export function getEphemeralChildBranch(
+  child: EphemeralBranchLineChild,
+  privacyModeActive: boolean
+): string | null {
+  if (!showsBranchLine(child)) return null;
+  return formatBranchLabel(
+    child.branch,
+    shouldMaskBranch(child.effectiveSensitive, privacyModeActive)
+  );
 }
 
 function phaseIndicator(
@@ -167,11 +252,18 @@ function cleanupNote(child: EphemeralChild): EphemeralChildNote | null {
 }
 
 /** Openable phases: preparing, starting, failed and ready. */
-function isOpenablePhase(child: EphemeralChild): boolean {
+function isOpenablePhase(child: Pick<EphemeralChild, 'phase'>): boolean {
   return child.phase !== 'deleting' && child.phase !== 'delete-failed';
 }
 
-function wordClassName(child: EphemeralChild, archived: boolean): string {
+/** A child is navigable when it is completed or in an openable phase. */
+export function isEphemeralChildNavigable(
+  child: Pick<EphemeralChild, 'completed' | 'phase'>
+): boolean {
+  return child.completed || isOpenablePhase(child);
+}
+
+function wordClassName(child: EphemeralChild, completed: boolean): string {
   const classes = {
     preparing: 'text-chatroom-text-muted',
     starting: 'text-chatroom-text-muted',
@@ -180,71 +272,84 @@ function wordClassName(child: EphemeralChild, archived: boolean): string {
     deleting: 'text-chatroom-status-warning',
     'delete-failed': 'text-chatroom-status-error',
   };
-  return archived ? 'text-chatroom-text-muted' : classes[child.phase];
+  return completed ? 'text-chatroom-text-muted' : classes[child.phase];
 }
 
 /**
- * The one row rule. `archived` is read first: an archived child with a queued
+ * The one row rule. `completed` is read first: a completed child with a queued
  * cleanup still reports a delete phase, so a phase-first row would show
  * `Delete failed` and offer a delete retry.
  */
 // fallow-ignore-next-line complexity
 export function getEphemeralChildRowModel(
   child: EphemeralChild,
-  activityStatus: ChatroomActivityStatus | undefined
+  activityStatus: ChatroomActivityStatus | undefined,
+  privacyModeActive: boolean
 ): EphemeralChildRowModel {
-  const archived = child.archived;
-  const word = archived ? EPHEMERAL_ARCHIVED_LABEL : phaseWord(child);
-  const note = archived ? cleanupNote(child) : phaseNote(child);
-  const normalItems = !archived && child.phase !== 'deleting' && child.phase !== 'delete-failed';
-  const canRetryCleanup = archived && child.cleanupState === 'failed';
+  const completed = child.completed;
+  const word = completed ? EPHEMERAL_COMPLETED_LABEL : phaseWord(child);
+  const note = completed ? cleanupNote(child) : phaseNote(child);
+  const normalItems = !completed && child.phase !== 'deleting' && child.phase !== 'delete-failed';
+  const canRetryCleanup = completed && child.cleanupState === 'failed';
+  // Completed rows keep the sensitive and rename items. Non-completed deleting rows keep no menu at all.
+  const canMarkSensitive = completed || normalItems;
+  const canRename = canMarkSensitive;
+  const menu = {
+    canToggleRead: normalItems,
+    canComplete: normalItems,
+    canRetryCleanup,
+    canMarkSensitive,
+    canRename,
+  };
 
   return {
-    archived,
-    branch: branchLabel(child),
-    // An archived child keeps its history readable, so it stays openable.
-    navigable: archived || isOpenablePhase(child),
-    indicatorClassName: archived ? MUTED : phaseIndicator(child, activityStatus),
+    completed,
+    branch: getEphemeralChildBranch(child, privacyModeActive),
+    // An completed child keeps its history readable, so it stays openable.
+    navigable: isEphemeralChildNavigable(child),
+    indicatorClassName: completed ? MUTED : phaseIndicator(child, activityStatus),
     word,
-    wordClassName: wordClassName(child, archived),
+    wordClassName: wordClassName(child, completed),
     note,
-    showAgentControls: !archived && child.phase === 'ready',
-    showRetrySetup: !archived && child.phase === 'failed',
-    showRetryDelete: !archived && child.phase === 'delete-failed',
-    menu: {
-      canToggleRead: normalItems,
-      canArchive: normalItems,
-      canRetryCleanup,
-    },
-    hasMenu: normalItems || canRetryCleanup,
+    showAgentControls: !completed && child.phase === 'ready',
+    showRetrySetup: !completed && child.phase === 'failed',
+    showRetryDelete: !completed && child.phase === 'delete-failed',
+    menu,
+    // One rule: a row has a menu when at least one item exists.
+    hasMenu:
+      menu.canToggleRead ||
+      menu.canComplete ||
+      menu.canRetryCleanup ||
+      menu.canMarkSensitive ||
+      menu.canRename,
   };
 }
 
 /** Active children come first; both groups keep their order from the query. */
 export function orderEphemeralChildren(children: readonly EphemeralChild[]): EphemeralChild[] {
   return [
-    ...children.filter((child) => !child.archived),
-    ...children.filter((child) => child.archived),
+    ...children.filter((child) => !child.completed),
+    ...children.filter((child) => child.completed),
   ];
 }
 
 export interface EphemeralListingSplit<T extends EphemeralChild = EphemeralChild> {
   /** Active children that may render as listing rows, in query order. */
   rows: T[];
-  /** Archived children whose workspace cleanup failed, in query order. */
+  /** Completed children whose workspace cleanup failed, in query order. */
   cleanupRecovery: T[];
 }
 
 /**
- * The one listing visibility rule. An archived child never renders as a row.
- * An archived child with a failed cleanup stays actionable in the recovery list.
+ * The one listing visibility rule. An completed child never renders as a row.
+ * An completed child with a failed cleanup stays actionable in the recovery list.
  * Both groups keep the order the query returned and the input element type.
  */
 export function splitEphemeralListing<T extends EphemeralChild>(
   children: readonly T[]
 ): EphemeralListingSplit<T> {
   return {
-    rows: children.filter((child) => !child.archived),
-    cleanupRecovery: children.filter((child) => child.archived && child.cleanupState === 'failed'),
+    rows: children.filter((child) => !child.completed),
+    cleanupRecovery: children.filter((child) => child.completed && child.cleanupState === 'failed'),
   };
 }

@@ -10,6 +10,7 @@ import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
 import { WorkspaceTaskInboxEventType } from '../../entities/chatroom-workspace-task-inbox';
 import { ACTIVE_TASK_STATUSES } from '../../entities/task';
+import { recordDoneEventOnQueueEmpty } from '../chatroom/unread-status';
 import { writeWorkspaceTaskInboxEvent } from '../machine/write-workspace-task-inbox-event';
 import { deleteMessageReadModel } from '../message/message-read-model';
 
@@ -24,41 +25,44 @@ export async function deleteUserMessageOrTask(
   ctx: MutationCtx,
   args: DeleteUserMessageOrTaskArgs
 ): Promise<{ success: true }> {
-  if (args.type === 'task') {
-    return deleteByTaskId(ctx, args.taskId);
+  const chatroomId =
+    args.type === 'task'
+      ? await deleteByTaskId(ctx, args.taskId)
+      : await deleteByMessageId(ctx, args.messageId);
+  if (chatroomId !== null) {
+    await recordDoneEventOnQueueEmpty(ctx, chatroomId, 'user');
   }
-  return deleteByMessageId(ctx, args.messageId);
+  return { success: true };
 }
 
 async function deleteByTaskId(
   ctx: MutationCtx,
   taskId: Id<'chatroom_tasks'>
-): Promise<{ success: true }> {
+): Promise<Id<'chatroom_rooms'> | null> {
   const task = await ctx.db.get('chatroom_tasks', taskId);
   if (!task) {
-    return { success: true };
+    return null;
   }
 
   await deleteTaskAndLinkedMessages(ctx, task);
-  return { success: true };
+  return task.chatroomId;
 }
 
 async function deleteByMessageId(
   ctx: MutationCtx,
   messageId: Id<'chatroom_messages'> | Id<'chatroom_messageQueue'>
-): Promise<{ success: true }> {
+): Promise<Id<'chatroom_rooms'> | null> {
   const resolved = await resolveUserMessageRef(ctx, messageId);
   if (!resolved) {
-    return { success: true };
+    return null;
   }
 
   if (resolved.kind === 'queued') {
     await deleteQueuedUserMessage(ctx, resolved);
-    return { success: true };
+  } else {
+    await deleteMaterializedUserMessage(ctx, resolved);
   }
-
-  await deleteMaterializedUserMessage(ctx, resolved);
-  return { success: true };
+  return resolved.record.chatroomId;
 }
 
 async function deleteQueuedUserMessage(

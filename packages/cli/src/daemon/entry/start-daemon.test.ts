@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { daemonSessionToLayers } from './daemon-layers.js';
 import { createDaemonRuntime } from './daemon-runtime.js';
 import type * as InboundRegistryModule from './inbound-registry.js';
 import { startDaemon } from './start-daemon.js';
@@ -25,6 +26,7 @@ const {
   setActiveAIGatewayRouting,
   aiGatewayStart,
   aiGatewayStop,
+  aiGatewayRefreshModelCatalog,
   aiGatewayGetRouting,
   aiGatewayGetPiModelsPath,
   aiGatewayGetOpencodeModels,
@@ -52,6 +54,7 @@ const {
     setActiveAIGatewayRouting: vi.fn(),
     aiGatewayStart: vi.fn(),
     aiGatewayStop: vi.fn(),
+    aiGatewayRefreshModelCatalog: vi.fn(),
     aiGatewayGetRouting: vi.fn(),
     aiGatewayGetPiModelsPath: vi.fn(),
     aiGatewayGetOpencodeModels: vi.fn(),
@@ -203,6 +206,7 @@ describe('startDaemon', () => {
 
     aiGatewayStart.mockResolvedValue(undefined);
     aiGatewayStop.mockResolvedValue(undefined);
+    aiGatewayRefreshModelCatalog.mockResolvedValue(undefined);
     aiGatewayGetRouting.mockReturnValue({
       baseUrl: 'http://127.0.0.1:49999',
       token: 'gateway-token',
@@ -220,6 +224,7 @@ describe('startDaemon', () => {
       ...aiGatewayRuntime,
       start: aiGatewayStart,
       stop: aiGatewayStop,
+      refreshModelCatalog: aiGatewayRefreshModelCatalog,
       getRouting: aiGatewayGetRouting,
       getPiModelsPath: aiGatewayGetPiModelsPath,
       getOpencodeModels: aiGatewayGetOpencodeModels,
@@ -254,8 +259,9 @@ describe('startDaemon', () => {
 
   it('starts subscribers with ws client, session, and machine ids', async () => {
     const slot = createInboundHandlerSlot<CommandInboundEvent>();
-    await startDaemon({ commandHandlerSlot: slot });
+    await startDaemon({ ownerUserId: 'user-1', commandHandlerSlot: slot });
 
+    expect(initDaemon).toHaveBeenCalledWith(expect.objectContaining({ ownerUserId: 'user-1' }));
     expect(getConvexWsClient).toHaveBeenCalledOnce();
     expect(startAllInboundSources).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -287,7 +293,7 @@ describe('startDaemon', () => {
   });
 
   it('cleans up subscribers, local web, and persistence on exit', async () => {
-    await startDaemon();
+    await startDaemon({ ownerUserId: 'user-1' });
 
     expect(stopAll).toHaveBeenCalledOnce();
     expect(localWebStop).toHaveBeenCalledOnce();
@@ -295,7 +301,7 @@ describe('startDaemon', () => {
   });
 
   it('starts the scoped fleet without blocking the runtime and stops it in the finally', async () => {
-    await startDaemon();
+    await startDaemon({ ownerUserId: 'user-1' });
 
     expect(createFleetOwnership).toHaveBeenCalledWith(
       expect.objectContaining({ convexUrl: 'https://chatroom-cloud.duskfare.com' })
@@ -321,7 +327,7 @@ describe('startDaemon', () => {
       }),
     });
 
-    await startDaemon({ commandHandlerSlot: slot });
+    await startDaemon({ ownerUserId: 'user-1', commandHandlerSlot: slot });
 
     expect(order).toEqual(['fleet-start', 'run', 'shutdown', 'fleet-stop']);
     expect(slot.readiness.isReady()).toBe(true);
@@ -331,7 +337,7 @@ describe('startDaemon', () => {
   });
 
   it('cleans legacy ephemeral credentials before initializing the daemon', async () => {
-    await startDaemon();
+    await startDaemon({ ownerUserId: 'user-1' });
 
     expect(cleanupLegacyCredentials).toHaveBeenCalledWith({
       warn: expect.any(Function),
@@ -346,7 +352,10 @@ describe('startDaemon', () => {
   });
 
   it('uses the fleet home directory for legacy credential cleanup', async () => {
-    await startDaemon({ fleetOwnership: { homeDir: '/tmp/daemon-test-home' } });
+    await startDaemon({
+      ownerUserId: 'user-1',
+      fleetOwnership: { homeDir: '/tmp/daemon-test-home' },
+    });
 
     expect(cleanupLegacyCredentials).toHaveBeenCalledWith({
       homeDir: '/tmp/daemon-test-home',
@@ -358,7 +367,7 @@ describe('startDaemon', () => {
     cleanupLegacyCredentials.mockRejectedValueOnce(new Error('disk error'));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      await expect(startDaemon()).resolves.toBeUndefined();
+      await expect(startDaemon({ ownerUserId: 'user-1' })).resolves.toBeUndefined();
       expect(warn).toHaveBeenCalledWith('[daemon] Legacy credential cleanup failed: disk error');
       expect(initDaemon).toHaveBeenCalledOnce();
       expect(startLocalWebServer).toHaveBeenCalledOnce();
@@ -374,7 +383,7 @@ describe('startDaemon', () => {
     });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      await startDaemon();
+      await startDaemon({ ownerUserId: 'user-1' });
 
       // The fleet is auxiliary: a supervisor defect must not block the runtime or
       // skip the shutdown that stops it.
@@ -388,7 +397,7 @@ describe('startDaemon', () => {
   });
 
   it('tells the supervisor how to detect a successor main daemon', async () => {
-    await startDaemon();
+    await startDaemon({ ownerUserId: 'user-1' });
 
     const options = createFleetOwnership.mock.calls[0]?.[0] as
       { hasNewOwner?: () => boolean } | undefined;
@@ -396,7 +405,7 @@ describe('startDaemon', () => {
   });
 
   it('resolves persistence path from machine id', async () => {
-    await startDaemon();
+    await startDaemon({ ownerUserId: 'user-1' });
 
     expect(createPersistenceStore).toHaveBeenCalledWith(
       expect.stringContaining('machine-1/events.sqlite')
@@ -404,7 +413,7 @@ describe('startDaemon', () => {
   });
 
   it('uses the production local-web port by default', async () => {
-    await startDaemon();
+    await startDaemon({ ownerUserId: 'user-1' });
 
     expect(startLocalWebServer).toHaveBeenCalledWith(
       { host: '127.0.0.1', port: 18765 },
@@ -415,7 +424,7 @@ describe('startDaemon', () => {
   it('uses the non-production local-web port for a non-production Convex URL', async () => {
     getConvexUrl.mockReturnValue('http://127.0.0.1:3210');
 
-    await startDaemon();
+    await startDaemon({ ownerUserId: 'user-1' });
 
     expect(startLocalWebServer).toHaveBeenCalledWith(
       { host: '127.0.0.1', port: 28765 },
@@ -427,7 +436,7 @@ describe('startDaemon', () => {
     getConvexUrl.mockReturnValue('http://127.0.0.1:3210');
     process.env.CHATROOM_LOCAL_WEB_PORT = '12345';
 
-    await startDaemon();
+    await startDaemon({ ownerUserId: 'user-1' });
 
     expect(startLocalWebServer).toHaveBeenCalledWith(
       { host: '127.0.0.1', port: 12345 },
@@ -438,7 +447,7 @@ describe('startDaemon', () => {
   it('starts local web without a token and prints the fragmentless URL', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     try {
-      await startDaemon();
+      await startDaemon({ ownerUserId: 'user-1' });
 
       expect(startLocalWebServer.mock.calls[0]?.[1]).not.toHaveProperty('token');
       expect(log).toHaveBeenCalledWith('[daemon] Local web UI: http://127.0.0.1:18765/');
@@ -455,7 +464,7 @@ describe('startDaemon', () => {
   });
 
   it('starts the AI gateway, leaves activation to the runtime, passes it to local web, and stops it before local web', async () => {
-    await startDaemon();
+    await startDaemon({ ownerUserId: 'user-1' });
 
     expect(createAIGateway).toHaveBeenCalledWith({ machineId: 'machine-1' });
     expect(aiGatewayStart).toHaveBeenCalledOnce();
@@ -484,11 +493,21 @@ describe('startDaemon', () => {
     );
   });
 
+  it('passes the gateway refresh port to the daemon layers', async () => {
+    await startDaemon({ ownerUserId: 'user-1' });
+
+    const options = vi.mocked(daemonSessionToLayers).mock.calls[0]?.[1];
+    expect(options?.gateway?.refreshModelCatalog).toBeTypeOf('function');
+
+    await options?.gateway?.refreshModelCatalog?.();
+    expect(aiGatewayRefreshModelCatalog).toHaveBeenCalledOnce();
+  });
+
   it('keeps the daemon running when the AI gateway fails to start', async () => {
     aiGatewayStart.mockRejectedValueOnce(new Error('bind failed'));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      await expect(startDaemon()).resolves.toBeUndefined();
+      await expect(startDaemon({ ownerUserId: 'user-1' })).resolves.toBeUndefined();
       expect(startLocalWebServer).toHaveBeenCalledOnce();
       expect(startAllInboundSources).toHaveBeenCalledOnce();
       expect(setActiveAIGatewayRouting).toHaveBeenCalledWith(undefined);
@@ -515,7 +534,7 @@ describe('startDaemon', () => {
   it('clears routing and stops the AI gateway when a later startup step fails', async () => {
     startLocalWebServer.mockRejectedValueOnce(new Error('bind failed'));
 
-    await expect(startDaemon()).rejects.toThrow('bind failed');
+    await expect(startDaemon({ ownerUserId: 'user-1' })).rejects.toThrow('bind failed');
 
     expect(aiGatewayStop).toHaveBeenCalledOnce();
     expect(setActiveAIGatewayRouting).toHaveBeenLastCalledWith(undefined);
@@ -601,7 +620,7 @@ describe('startDaemon', () => {
   it('keeps the local handoff wake off by default', async () => {
     const { notifyHandoffCommitted } = mockHandoffInit();
 
-    await startDaemon();
+    await startDaemon({ ownerUserId: 'user-1' });
     await runGatewayHandoff();
 
     expect(notifyHandoffCommitted).not.toHaveBeenCalled();
@@ -611,7 +630,7 @@ describe('startDaemon', () => {
     process.env.CHATROOM_LOCAL_HANDOFF_WAKE = '1';
     const { notifyHandoffCommitted } = mockHandoffInit();
 
-    await startDaemon();
+    await startDaemon({ ownerUserId: 'user-1' });
     await runGatewayHandoff();
 
     expect(notifyHandoffCommitted).toHaveBeenCalledWith({

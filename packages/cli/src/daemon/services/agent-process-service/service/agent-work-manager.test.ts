@@ -55,10 +55,31 @@ function createService(
       | {
           state: 'running' | 'idle' | 'spawning' | 'stopping';
           pid?: number;
+          harness?: string;
+          model?: string;
+          workingDir?: string;
           harnessSessionId?: string;
           nativeTurnPhase?: string;
+          stopRequested?: boolean;
+          expectedStopReason?: string;
         }
       | undefined;
+    readonly listAllSlots?: () => readonly {
+      chatroomId: string;
+      role: string;
+      slot: {
+        state: 'running' | 'idle' | 'spawning' | 'stopping';
+        pid?: number;
+        harness?: string;
+        model?: string;
+        workingDir?: string;
+        harnessSessionId?: string;
+        nativeTurnPhase?: string;
+        stopRequested?: boolean;
+        expectedStopReason?: string;
+      };
+    }[];
+    readonly onPresenceChanged?: (handler: () => void) => void;
     readonly resumeTurnForSlot?: (args: unknown) => Promise<unknown>;
     readonly decideUncoveredTurnEnd?: ReturnType<typeof vi.fn>;
     readonly confirmNudgeSent?: ReturnType<typeof vi.fn>;
@@ -108,6 +129,11 @@ function createService(
         options.onTurnProgress?.(handler);
         return () => undefined;
       },
+      subscribeAgentPresenceChanged: (handler: () => void) => {
+        options.onPresenceChanged?.(handler);
+        return () => undefined;
+      },
+      listAllSlots: options.listAllSlots ?? (() => []),
       getSlot: options.getSlot ?? (() => undefined),
       isStopRequested: options.isStopRequested ?? (() => false),
       resumeTurnForSlot: (args: unknown) =>
@@ -2050,6 +2076,52 @@ describe('AgentWorkManager', () => {
         chatroomId: 'room-1',
         role: 'builder',
         reason: DaemonStartReasonCode.RESPAWN,
+      } as never);
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(clearRoleDeliveryState).toHaveBeenCalledWith({
+        chatroomId: 'room-1',
+        role: 'builder',
+        mode: 'automatic',
+      });
+      expect(releaseTaskAfterTurnFailure).toHaveBeenCalledWith({
+        chatroomId: 'room-1',
+        role: 'builder',
+        taskId: 'task-1',
+      });
+      service.dispose();
+    });
+  });
+
+  test('the offline-agent watcher restart keeps the redelivery ladder and pending release', async () => {
+    await withFakeTimersAndNeutralJitter(async () => {
+      let startedHandler: ((event: never) => Promise<void>) | undefined;
+      const clearRoleDeliveryState = vi.fn();
+      const releaseTaskAfterTurnFailure = vi.fn(async () => ({
+        released: true,
+        status: 'pending' as const,
+        updatedAt: 1_700_000_000_000,
+      }));
+      const service = createService({
+        onAgentStarted: (handler) => {
+          startedHandler = handler as never;
+        },
+        clearRoleDeliveryState,
+        releaseTaskAfterTurnFailure,
+        taskInboxState: (() => {
+          const inbox = new TaskInboxState();
+          inbox.upsert([inProgressTask('task-1')]);
+          return inbox;
+        })(),
+      });
+      vi.spyOn(service, 'requestReconcile').mockResolvedValue([]);
+      service.recordTaskDelivered({ chatroomId: 'room-1', role: 'builder', taskId: 'task-1' });
+      await service.handleAgentTurnEnded(failedTurnEvent() as never);
+
+      await startedHandler?.({
+        chatroomId: 'room-1',
+        role: 'builder',
+        reason: DaemonStartReasonCode.OFFLINE_RESTART,
       } as never);
       await vi.advanceTimersByTimeAsync(5_000);
 

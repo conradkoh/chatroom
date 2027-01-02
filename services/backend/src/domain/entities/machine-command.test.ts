@@ -33,6 +33,7 @@ describe('machineCommandPayloadValidator daemon.localAction', () => {
       'git-pull',
       'git-push',
       'git-sync',
+      'reveal-in-finder',
     ]);
   });
 
@@ -48,5 +49,6 @@ describe('machineCommandPayloadValidator daemon.localAction', () => {
 
     expect(fields.workingDir.isOptional).toBe('required');
     expect(fields.chatroomId.isOptional).toBe('optional');
+    expect(fields.filePath.isOptional).toBe('optional');
   });
 });

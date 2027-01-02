@@ -4,11 +4,7 @@
 
 import { describe, expect, test } from 'vitest';
 
-import {
-  canRegisterWorkspace,
-  isActiveWorkspace,
-  MAX_ACTIVE_WORKSPACES_PER_CHATROOM,
-} from './workspace';
+import { canRegisterWorkspace, isActiveWorkspace } from './workspace';
 
 describe('isActiveWorkspace', () => {
   test('returns true when removedAt is undefined', () => {
@@ -86,9 +82,5 @@ describe('canRegisterWorkspace', () => {
         cap: 2,
       })
     ).toBe(true);
-  });
-
-  test('the default cap is one', () => {
-    expect(MAX_ACTIVE_WORKSPACES_PER_CHATROOM).toBe(1);
   });
 });

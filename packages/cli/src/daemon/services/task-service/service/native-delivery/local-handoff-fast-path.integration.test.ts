@@ -184,6 +184,8 @@ function createHarness(options: {
       subscribeAgentStarted: () => () => undefined,
       subscribeAgentSessionLost: () => () => undefined,
       subscribeAgentTurnProgress: () => () => undefined,
+      subscribeAgentPresenceChanged: () => () => undefined,
+      listAllSlots: () => [],
     } as never,
     runSerializedForAgent: vi.fn() as never,
     acquireNativeDeliverySlot: vi.fn(async () => ({

@@ -1,21 +1,11 @@
 'use client';
 
-import { useCallback, useMemo } from 'react';
 import type { ReactNode } from 'react';
 
-import {
-  ModelSelect,
-  groupProviderOptions,
-  harnessModelKey,
-  getHarnessModelLabel,
-  getUnresolvedHarnessModelLabel,
-  findModelLabel,
-} from '@/modules/chatroom/components/model-selection';
-import type { ModelGroup } from '@/modules/chatroom/components/model-selection/types';
+import { ModelSelect, useHarnessModelSelect } from '@/modules/chatroom/components/model-selection';
 import { HarnessHarnessSelect } from '@/modules/chatroom/direct-harness/components/harness-selectors/HarnessHarnessSelect';
 import type { ProviderOption } from '@/modules/chatroom/direct-harness/components/harness-selectors/types';
 import type { HarnessOption } from '@/modules/chatroom/direct-harness/hooks/useHarnessConfig';
-import { isLocalGatewayModel } from '@/modules/chatroom/utils/modelProviders';
 
 export interface AgenticQueryHarnessControlsProps {
   harnesses: HarnessOption[];
@@ -42,24 +32,9 @@ export function AgenticQueryHarnessControls({
   filterButton,
   refreshButton,
 }: AgenticQueryHarnessControlsProps) {
-  const groups = useMemo(
-    () => groupProviderOptions(providers, { modelKey: harnessModelKey }),
-    [providers]
-  );
-
-  const selectedUnavailable =
-    isLocalGatewayModel(selectedModel) && getHarnessModelLabel(providers, selectedModel) === null;
-
-  const getTriggerLabel = useCallback(
-    (_groups: ModelGroup[], val: string) => {
-      if (!val) return undefined;
-      return (
-        getHarnessModelLabel(providers, val) ??
-        findModelLabel(_groups, val) ??
-        getUnresolvedHarnessModelLabel(val)
-      );
-    },
-    [providers]
+  const { groups, selectedUnavailable, getTriggerLabel } = useHarnessModelSelect(
+    providers,
+    selectedModel
   );
 
   return (

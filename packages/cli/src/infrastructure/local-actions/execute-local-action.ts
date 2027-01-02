@@ -7,6 +7,7 @@
 
 import { spawn } from 'node:child_process';
 import { access } from 'node:fs/promises';
+import { dirname, isAbsolute, join } from 'node:path';
 
 import type { LocalActionType } from '@workspace/backend/config/localActions.js';
 
@@ -23,7 +24,19 @@ import {
 
 /** Re-export from the canonical backend config definition. */
 export type { LocalActionType };
-export type LocalActionOptions = { chatroomId?: string | undefined };
+/**
+ * One local action to run, keyed by `action`.
+ *
+ * Only `reveal-in-finder` carries a `filePath`, and only `open-daemon-logs`
+ * may carry a `chatroomId`. Invalid combinations fail to compile.
+ */
+export type LocalActionRequest =
+  | { action: 'reveal-in-finder'; workingDir: string; filePath: string }
+  | { action: 'open-daemon-logs'; workingDir: string; chatroomId?: string | undefined }
+  | {
+      action: Exclude<LocalActionType, 'reveal-in-finder' | 'open-daemon-logs'>;
+      workingDir: string;
+    };
 
 /** Result of executing a local action. */
 export type LocalActionResult =
@@ -87,6 +100,64 @@ function execFireAndForget(command: string, logTag: string): void {
 /**
  * Resolve the platform-specific command used to open a folder in the file explorer.
  */
+function execFileFireAndForget(command: string, args: string[], logTag: string): void {
+  const child = spawn(command, args, { stdio: 'ignore', detached: true });
+  child.on('error', (err) => {
+    console.warn(`[${logTag}] spawn failed: ${err.message}`);
+  });
+  child.unref();
+}
+
+/**
+ * Platform command that reveals one absolute file path in the file manager.
+ * Linux has no standard reveal command; it opens the containing folder.
+ */
+function resolveRevealCommand(
+  platform: string,
+  absoluteFilePath: string
+): { command: string; args: string[] } {
+  switch (platform) {
+    case 'darwin':
+      return { command: 'open', args: ['-R', absoluteFilePath] };
+    case 'win32':
+      return { command: 'explorer', args: ['/select,', absoluteFilePath] };
+    default:
+      return { command: 'xdg-open', args: [dirname(absoluteFilePath)] };
+  }
+}
+
+/**
+ * A reveal target must stay inside the working directory. The backend rejects
+ * unsafe paths first; this guard keeps a payload that bypasses it from
+ * revealing a file outside the workspace.
+ */
+function isSafeRevealFilePath(filePath: string): boolean {
+  return !isAbsolute(filePath) && !filePath.split(/[\\/]/).includes('..');
+}
+
+// fallow-ignore-next-line complexity
+async function revealInFinder(request: LocalActionRequest): Promise<LocalActionResult> {
+  if (request.action !== 'reveal-in-finder') {
+    return { success: false, error: 'File path is required for reveal-in-finder' };
+  }
+  const { workingDir, filePath } = request;
+  if (!filePath) {
+    return { success: false, error: 'File path is required for reveal-in-finder' };
+  }
+  if (!isSafeRevealFilePath(filePath)) {
+    return { success: false, error: `Invalid file path: ${filePath}` };
+  }
+  const absoluteFilePath = join(workingDir, filePath);
+  try {
+    await access(absoluteFilePath);
+  } catch {
+    return { success: false, error: `File not found: ${absoluteFilePath}` };
+  }
+  const { command, args } = resolveRevealCommand(process.platform, absoluteFilePath);
+  execFileFireAndForget(command, args, 'reveal-in-finder');
+  return { success: true };
+}
+
 function resolveOpenCommand(platform: string): string {
   switch (platform) {
     case 'darwin':
@@ -153,11 +224,9 @@ function openLocalWebUrl(url: string, logTag: string): LocalActionResult {
   return { success: true };
 }
 
-async function openDaemonLogs(
-  _workingDir: string,
-  options?: LocalActionOptions
-): Promise<LocalActionResult> {
-  const url = `http://127.0.0.1:${resolveLocalWebPort()}/${daemonLogsQuery(options?.chatroomId)}`;
+async function openDaemonLogs(request: LocalActionRequest): Promise<LocalActionResult> {
+  const chatroomId = request.action === 'open-daemon-logs' ? request.chatroomId : undefined;
+  const url = `http://127.0.0.1:${resolveLocalWebPort()}/${daemonLogsQuery(chatroomId)}`;
   return openLocalWebUrl(url, 'open-daemon-logs');
 }
 
@@ -221,40 +290,37 @@ async function gitSyncAction(workingDir: string): Promise<LocalActionResult> {
  * Validates the directory exists, checks CLI availability where needed,
  * and fires the appropriate shell command.
  */
-const earlyActionHandlers: Partial<
-  Record<LocalActionType, (dir: string, options?: LocalActionOptions) => Promise<LocalActionResult>>
-> = {
+type LocalActionHandler = (request: LocalActionRequest) => Promise<LocalActionResult>;
+
+const earlyActionHandlers: Partial<Record<LocalActionType, LocalActionHandler>> = {
   'open-daemon-logs': openDaemonLogs,
   'open-ai-gateway': openAIGateway,
 };
 
-const actionHandlers: Record<string, (dir: string) => Promise<LocalActionResult>> = {
-  'open-vscode': openVscode,
-  'open-finder': openFinder,
-  'open-cursor': openCursor,
-  'open-github-desktop': openGithubDesktop,
-  'git-discard-file': gitDiscardFileAction,
-  'git-discard-all': gitDiscardAllAction,
-  'git-pull': gitPullAction,
-  'git-push': gitPushAction,
-  'git-sync': gitSyncAction,
+const actionHandlers: Partial<Record<LocalActionType, LocalActionHandler>> = {
+  'open-vscode': (request) => openVscode(request.workingDir),
+  'open-finder': (request) => openFinder(request.workingDir),
+  'open-cursor': (request) => openCursor(request.workingDir),
+  'open-github-desktop': (request) => openGithubDesktop(request.workingDir),
+  'git-discard-file': (request) => gitDiscardFileAction(request.workingDir),
+  'git-discard-all': (request) => gitDiscardAllAction(request.workingDir),
+  'git-pull': (request) => gitPullAction(request.workingDir),
+  'git-push': (request) => gitPushAction(request.workingDir),
+  'git-sync': (request) => gitSyncAction(request.workingDir),
+  'reveal-in-finder': revealInFinder,
 };
 
-export async function executeLocalAction(
-  action: LocalActionType,
-  workingDir: string,
-  options?: LocalActionOptions
-): Promise<LocalActionResult> {
-  const earlyHandler = earlyActionHandlers[action];
-  if (earlyHandler) return earlyHandler(workingDir, options);
+export async function executeLocalAction(request: LocalActionRequest): Promise<LocalActionResult> {
+  const earlyHandler = earlyActionHandlers[request.action];
+  if (earlyHandler) return earlyHandler(request);
   try {
-    await access(workingDir);
+    await access(request.workingDir);
   } catch {
-    return { success: false, error: `Directory not found: ${workingDir}` };
+    return { success: false, error: `Directory not found: ${request.workingDir}` };
   }
 
-  const handler = actionHandlers[action];
-  if (handler) return handler(workingDir);
+  const handler = actionHandlers[request.action];
+  if (handler) return handler(request);
 
-  return { success: false, error: `Unknown action: ${action}` };
+  return { success: false, error: `Unknown action: ${request.action}` };
 }

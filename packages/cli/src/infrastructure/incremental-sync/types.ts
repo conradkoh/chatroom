@@ -25,9 +25,9 @@ export interface IncrementalFeedDef<TItem, _TArgs = unknown> {
   /** Stable identity for dedupe + FIFO ordering. */
   readonly itemKey: (item: TItem) => StreamKey;
   /** Optional: extract cursor from item when highKey not provided by backend. */
-  readonly itemToKey?:( (item: TItem) => StreamKey) | undefined;
+  readonly itemToKey?: ((item: TItem) => StreamKey) | undefined;
   /** Optional: validate and parse raw wire items before enqueue. */
-  readonly parseItem?:( (raw: unknown) => TItem) | undefined;
+  readonly parseItem?: ((raw: unknown) => TItem) | undefined;
 }
 
 export interface SubscribeQueryTarget<TItem, TArgs> {
@@ -74,7 +74,7 @@ export interface RunSubscribeFeedOptions<TItem, TArgs> {
   readonly subscribe: SubscribeLoopConfig;
   readonly initialAfterKey?: StreamKey | null | undefined;
   readonly onItem: FeedItemHandler<TItem>;
-  readonly onError?:( (err: unknown) => void) | undefined;
+  readonly onError?: ((err: unknown) => void) | undefined;
 }
 
 export interface FeedHandle<TItem> {

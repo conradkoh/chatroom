@@ -1,12 +1,16 @@
-import { render } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MASKED_BRANCH } from './ephemeral/ephemeralRowState';
 import { GlobalNotificationListener } from './GlobalNotificationListener';
 import {
   ChatroomListingProvider,
   type ListedEphemeralChild,
 } from '../context/ChatroomListingContext';
+import { PrivacyModeProvider } from '../context/PrivacyModeContext';
+
+import { PrivacyModeToggleProbe } from '@/test/privacyModeHarness';
 
 const { mockState, pathnameState, mockReplace } = vi.hoisted(() => ({
   mockState: { throwOwnedChildren: false },
@@ -43,6 +47,9 @@ vi.mock('convex-helpers/react/sessions', () => ({
 const sessionQueryMocks: Record<string, unknown> = {};
 const MAIN_ID = 'main-1';
 const CHILD_ID = 'child-1';
+const BASE_PAGE_STARTED_AT = new Date('2026-01-01T00:00:00.000Z').getTime();
+let PAGE_STARTED_AT = BASE_PAGE_STARTED_AT;
+let testClockOffset = 0;
 
 function mainRoom(_id: string, name: string) {
   return {
@@ -55,20 +62,29 @@ function mainRoom(_id: string, name: string) {
     teamRoles: ['planner', 'builder'],
     teamEntryPoint: 'planner',
     lastActivityAt: 0,
+    sensitive: false,
   };
 }
 
-function listedChild(chatroomId: string, name: string): ListedEphemeralChild {
+function listedChild(
+  chatroomId: string,
+  name: string,
+  overrides: Partial<ListedEphemeralChild> = {}
+): ListedEphemeralChild {
   return {
     chatroomId: chatroomId as ListedEphemeralChild['chatroomId'],
     parentChatroomId: MAIN_ID as ListedEphemeralChild['parentChatroomId'],
     type: 'ephemeral',
     phase: 'ready',
+    completed: false,
     archived: false,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     missingParent: false,
     createdAt: 0,
     name,
+    ...overrides,
   };
 }
 
@@ -93,8 +109,10 @@ const oscillatorStop = vi.fn();
 const audioClose = vi.fn();
 
 class MockAudioContext {
+  state: AudioContextState = 'running';
   currentTime = 0;
   destination = {};
+  resume = vi.fn(async () => {});
 
   createOscillator() {
     return {
@@ -110,8 +128,11 @@ class MockAudioContext {
   createGain() {
     return {
       gain: {
+        value: 1,
         setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
         exponentialRampToValueAtTime: vi.fn(),
+        setTargetAtTime: vi.fn(),
       },
       connect: vi.fn(),
     };
@@ -135,7 +156,48 @@ function renderListener() {
   return { ...result, ui };
 }
 
+function rerenderListener(rerender: (ui: React.ReactElement) => void) {
+  rerender(
+    <ChatroomListingProvider>
+      <GlobalNotificationListener />
+    </ChatroomListingProvider>
+  );
+}
+
+function listenerTreeWithPrivacy(includeToggle = false) {
+  return (
+    <PrivacyModeProvider>
+      <ChatroomListingProvider>
+        {includeToggle && <PrivacyModeToggleProbe />}
+        <GlobalNotificationListener />
+      </ChatroomListingProvider>
+    </PrivacyModeProvider>
+  );
+}
+
+function renderListenerWithPrivacy(includeToggle = false) {
+  return render(listenerTreeWithPrivacy(includeToggle));
+}
+
+const SENSITIVE_CHILD = {
+  branch: 'feat/invoices',
+  sensitive: false,
+  effectiveSensitive: true,
+};
+
+function setChildUnread(hasUnreadHandoff: boolean, handoffEventAt?: number) {
+  sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+    { chatroomId: MAIN_ID, hasUnread: false, hasUnreadHandoff: false },
+    { chatroomId: CHILD_ID, hasUnread: hasUnreadHandoff, hasUnreadHandoff, handoffEventAt },
+  ];
+}
+
 beforeEach(() => {
+  // The shared audio module keeps the last played time across tests in this file.
+  testClockOffset += 24 * 60 * 60 * 1000;
+  PAGE_STARTED_AT = BASE_PAGE_STARTED_AT + testClockOffset;
+  vi.useFakeTimers();
+  vi.setSystemTime(PAGE_STARTED_AT);
   mockState.throwOwnedChildren = false;
   pathnameState.current = '/app';
   swPostMessage.mockClear();
@@ -158,9 +220,10 @@ beforeEach(() => {
     configurable: true,
     value: MockNotification,
   });
+  // The single-note profile keeps one oscillator start per played sound.
   localStorage.setItem(
     'chatroom:notification-sound-settings',
-    JSON.stringify({ muted: false, profile: 'standard', volume: 0.75 })
+    JSON.stringify({ muted: false, profile: 'subtle', volume: 0.75 })
   );
 
   sessionQueryMocks['chatrooms:listByUser'] = [mainRoom(MAIN_ID, 'Main task')];
@@ -173,12 +236,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   localStorage.clear();
 });
 
 describe('GlobalNotificationListener', () => {
-  it('notifies and plays sound when an owned child handoff transitions false to true', () => {
+  it('notifies and plays sound when an owned child handoff completes after page start', () => {
     const { rerender } = renderListener();
 
     expect(swPostMessage).not.toHaveBeenCalled();
@@ -186,13 +250,14 @@ describe('GlobalNotificationListener', () => {
 
     sessionQueryMocks['chatrooms:listUnreadStatus'] = [
       { chatroomId: MAIN_ID, hasUnread: false, hasUnreadHandoff: false },
-      { chatroomId: CHILD_ID, hasUnread: true, hasUnreadHandoff: true },
+      {
+        chatroomId: CHILD_ID,
+        hasUnread: true,
+        hasUnreadHandoff: true,
+        handoffEventAt: PAGE_STARTED_AT + 1000,
+      },
     ];
-    rerender(
-      <ChatroomListingProvider>
-        <GlobalNotificationListener />
-      </ChatroomListingProvider>
-    );
+    rerenderListener(rerender);
 
     expect(swPostMessage).toHaveBeenCalledWith({
       type: 'SHOW_NOTIFICATION',
@@ -210,7 +275,12 @@ describe('GlobalNotificationListener', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = undefined;
     sessionQueryMocks['chatrooms:listUnreadStatus'] = [
       { chatroomId: MAIN_ID, hasUnread: false, hasUnreadHandoff: false },
-      { chatroomId: CHILD_ID, hasUnread: true, hasUnreadHandoff: true },
+      {
+        chatroomId: CHILD_ID,
+        hasUnread: true,
+        hasUnreadHandoff: true,
+        handoffEventAt: PAGE_STARTED_AT - 1000,
+      },
     ];
 
     const { rerender } = renderListener();
@@ -221,11 +291,7 @@ describe('GlobalNotificationListener', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
       listedChild(CHILD_ID, 'Child task'),
     ];
-    rerender(
-      <ChatroomListingProvider>
-        <GlobalNotificationListener />
-      </ChatroomListingProvider>
-    );
+    rerenderListener(rerender);
 
     expect(swPostMessage).not.toHaveBeenCalled();
     expect(oscillatorStart).not.toHaveBeenCalled();
@@ -246,13 +312,14 @@ describe('GlobalNotificationListener', () => {
     ];
     sessionQueryMocks['chatrooms:listUnreadStatus'] = [
       { chatroomId: MAIN_ID, hasUnread: false, hasUnreadHandoff: false },
-      { chatroomId: CHILD_ID, hasUnread: true, hasUnreadHandoff: true },
+      {
+        chatroomId: CHILD_ID,
+        hasUnread: true,
+        hasUnreadHandoff: true,
+        handoffEventAt: PAGE_STARTED_AT + 1000,
+      },
     ];
-    rerender(
-      <ChatroomListingProvider>
-        <GlobalNotificationListener />
-      </ChatroomListingProvider>
-    );
+    rerenderListener(rerender);
 
     expect(swPostMessage).toHaveBeenCalledWith({
       type: 'SHOW_NOTIFICATION',
@@ -266,7 +333,7 @@ describe('GlobalNotificationListener', () => {
     expect(oscillatorStart).toHaveBeenCalled();
   });
 
-  it('notifies and plays sound when a main room handoff transitions false to true', () => {
+  it('notifies and plays sound when a main room handoff completes after page start', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [];
     sessionQueryMocks['chatrooms:listUnreadStatus'] = [
       { chatroomId: MAIN_ID, hasUnread: false, hasUnreadHandoff: false },
@@ -277,13 +344,14 @@ describe('GlobalNotificationListener', () => {
     expect(swPostMessage).not.toHaveBeenCalled();
 
     sessionQueryMocks['chatrooms:listUnreadStatus'] = [
-      { chatroomId: MAIN_ID, hasUnread: true, hasUnreadHandoff: true },
+      {
+        chatroomId: MAIN_ID,
+        hasUnread: true,
+        hasUnreadHandoff: true,
+        handoffEventAt: PAGE_STARTED_AT + 1000,
+      },
     ];
-    rerender(
-      <ChatroomListingProvider>
-        <GlobalNotificationListener />
-      </ChatroomListingProvider>
-    );
+    rerenderListener(rerender);
 
     expect(swPostMessage).toHaveBeenCalledWith({
       type: 'SHOW_NOTIFICATION',
@@ -295,6 +363,75 @@ describe('GlobalNotificationListener', () => {
       },
     });
     expect(oscillatorStart).toHaveBeenCalled();
+    expect(MockNotification.requestPermission).not.toHaveBeenCalled();
+  });
+
+  it('notifies with the masked branch of a sensitive child while privacy mode is on', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      listedChild(CHILD_ID, 'Child task', SENSITIVE_CHILD),
+    ];
+    const { rerender } = renderListenerWithPrivacy();
+
+    setChildUnread(true, PAGE_STARTED_AT + 1000);
+    rerender(listenerTreeWithPrivacy());
+
+    expect(swPostMessage).toHaveBeenCalledWith({
+      type: 'SHOW_NOTIFICATION',
+      payload: {
+        title: `Main task · ${MASKED_BRANCH}`,
+        body: 'Tasks complete',
+        tag: 'chatroom-handoff-child-1',
+        chatroomId: 'child-1',
+      },
+    });
+  });
+
+  it('notifies with the real branch of a sensitive child when privacy mode is off', () => {
+    localStorage.setItem('chatroom:privacy-mode', 'false');
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      listedChild(CHILD_ID, 'Child task', SENSITIVE_CHILD),
+    ];
+    const { rerender } = renderListenerWithPrivacy();
+
+    setChildUnread(true, PAGE_STARTED_AT + 1000);
+    rerender(listenerTreeWithPrivacy());
+
+    expect(swPostMessage).toHaveBeenCalledWith({
+      type: 'SHOW_NOTIFICATION',
+      payload: {
+        title: 'Main task · feat/invoices',
+        body: 'Tasks complete',
+        tag: 'chatroom-handoff-child-1',
+        chatroomId: 'child-1',
+      },
+    });
+  });
+
+  it('does not notify when privacy mode changes alone and uses the new state for the next handoff', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      listedChild(CHILD_ID, 'Child task', SENSITIVE_CHILD),
+    ];
+    const { rerender } = renderListenerWithPrivacy(true);
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    expect(swPostMessage).not.toHaveBeenCalled();
+
+    setChildUnread(true, PAGE_STARTED_AT + 1000);
+    rerender(listenerTreeWithPrivacy(true));
+
+    expect(swPostMessage).toHaveBeenCalledTimes(1);
+    expect(swPostMessage).toHaveBeenCalledWith({
+      type: 'SHOW_NOTIFICATION',
+      payload: {
+        title: 'Main task · feat/invoices',
+        body: 'Tasks complete',
+        tag: 'chatroom-handoff-child-1',
+        chatroomId: 'child-1',
+      },
+    });
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    expect(swPostMessage).toHaveBeenCalledTimes(1);
   });
 
   it('still notifies for main rooms when the owned-child read fails', () => {
@@ -310,13 +447,14 @@ describe('GlobalNotificationListener', () => {
       expect(swPostMessage).not.toHaveBeenCalled();
 
       sessionQueryMocks['chatrooms:listUnreadStatus'] = [
-        { chatroomId: MAIN_ID, hasUnread: true, hasUnreadHandoff: true },
+        {
+          chatroomId: MAIN_ID,
+          hasUnread: true,
+          hasUnreadHandoff: true,
+          handoffEventAt: PAGE_STARTED_AT + 1000,
+        },
       ];
-      rerender(
-        <ChatroomListingProvider>
-          <GlobalNotificationListener />
-        </ChatroomListingProvider>
-      );
+      rerenderListener(rerender);
 
       expect(swPostMessage).toHaveBeenCalledWith({
         type: 'SHOW_NOTIFICATION',
@@ -331,5 +469,174 @@ describe('GlobalNotificationListener', () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+
+  it('notifies once for a handoff that resolves after page start and before the first target list', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [];
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = undefined;
+
+    const { rerender } = renderListener();
+
+    expect(swPostMessage).not.toHaveBeenCalled();
+
+    vi.setSystemTime(PAGE_STARTED_AT + 1000);
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+      {
+        chatroomId: MAIN_ID,
+        hasUnread: true,
+        hasUnreadHandoff: true,
+        handoffEventAt: PAGE_STARTED_AT + 1000,
+      },
+    ];
+    rerenderListener(rerender);
+
+    expect(swPostMessage).toHaveBeenCalledTimes(1);
+    expect(swPostMessage).toHaveBeenCalledWith({
+      type: 'SHOW_NOTIFICATION',
+      payload: {
+        title: 'Main task',
+        body: 'Tasks complete',
+        tag: 'chatroom-handoff-main-1',
+        chatroomId: 'main-1',
+      },
+    });
+    expect(oscillatorStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not notify for an already-unread main room from before page start', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [];
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+      {
+        chatroomId: MAIN_ID,
+        hasUnread: true,
+        hasUnreadHandoff: true,
+        handoffEventAt: PAGE_STARTED_AT - 1000,
+      },
+    ];
+
+    renderListener();
+
+    expect(swPostMessage).not.toHaveBeenCalled();
+    expect(oscillatorStart).not.toHaveBeenCalled();
+  });
+
+  it('does not notify for a handoff marker equal to page start', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [];
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+      { chatroomId: MAIN_ID, hasUnread: false, hasUnreadHandoff: false },
+    ];
+
+    const { rerender } = renderListener();
+
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+      {
+        chatroomId: MAIN_ID,
+        hasUnread: true,
+        hasUnreadHandoff: true,
+        handoffEventAt: PAGE_STARTED_AT,
+      },
+    ];
+    rerenderListener(rerender);
+
+    expect(swPostMessage).not.toHaveBeenCalled();
+    expect(oscillatorStart).not.toHaveBeenCalled();
+  });
+
+  it('notifies and plays the sound on a visible tab, including the open room', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [];
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+      { chatroomId: MAIN_ID, hasUnread: false, hasUnreadHandoff: false },
+    ];
+
+    const { rerender } = renderListener();
+    expect(document.hidden).toBe(false);
+
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+      {
+        chatroomId: MAIN_ID,
+        hasUnread: true,
+        hasUnreadHandoff: true,
+        handoffEventAt: PAGE_STARTED_AT + 1000,
+      },
+    ];
+    rerenderListener(rerender);
+
+    expect(swPostMessage).toHaveBeenCalledTimes(1);
+    expect(oscillatorStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('delays a second completion inside the 3000 ms window and notifies after the window elapses', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [];
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+      { chatroomId: MAIN_ID, hasUnread: false, hasUnreadHandoff: false },
+    ];
+
+    const { rerender } = renderListener();
+
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+      {
+        chatroomId: MAIN_ID,
+        hasUnread: true,
+        hasUnreadHandoff: true,
+        handoffEventAt: PAGE_STARTED_AT + 1000,
+      },
+    ];
+    rerenderListener(rerender);
+    expect(swPostMessage).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(PAGE_STARTED_AT + 2000);
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+      {
+        chatroomId: MAIN_ID,
+        hasUnread: true,
+        hasUnreadHandoff: true,
+        handoffEventAt: PAGE_STARTED_AT + 2000,
+      },
+    ];
+    rerenderListener(rerender);
+    expect(swPostMessage).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+
+    expect(swPostMessage).toHaveBeenCalledTimes(2);
+    expect(oscillatorStart).toHaveBeenCalledTimes(2);
+  });
+
+  it('notifies again when a second handoff completes while the room is still unread', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [];
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+      { chatroomId: MAIN_ID, hasUnread: false, hasUnreadHandoff: false },
+    ];
+
+    const { rerender } = renderListener();
+
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+      {
+        chatroomId: MAIN_ID,
+        hasUnread: true,
+        hasUnreadHandoff: true,
+        handoffEventAt: PAGE_STARTED_AT + 1000,
+      },
+    ];
+    rerenderListener(rerender);
+    expect(swPostMessage).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    sessionQueryMocks['chatrooms:listUnreadStatus'] = [
+      {
+        chatroomId: MAIN_ID,
+        hasUnread: true,
+        hasUnreadHandoff: true,
+        handoffEventAt: PAGE_STARTED_AT + 5000,
+      },
+    ];
+    rerenderListener(rerender);
+
+    expect(swPostMessage).toHaveBeenCalledTimes(2);
+    expect(oscillatorStart).toHaveBeenCalledTimes(2);
   });
 });

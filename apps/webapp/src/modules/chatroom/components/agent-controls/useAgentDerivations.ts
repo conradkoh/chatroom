@@ -1,9 +1,5 @@
 'use client';
 
-import {
-  filterDirectHarnessOnlyHarnesses,
-  filterMainRoomHarnesses,
-} from '@workspace/backend/src/domain/entities/agent';
 import { useMemo } from 'react';
 
 import { deriveRunningAgentConfig } from './derivations';
@@ -21,16 +17,7 @@ function deriveHarnessesOf(
 ): AgentHarness[] {
   if (!selectedMachineId) return [];
   const machine = connectedMachines.find((m) => m.machineId === selectedMachineId);
-  return filterMainRoomHarnesses(machine?.availableHarnesses ?? []);
-}
-
-function deriveDirectHarnessOnlyOf(
-  connectedMachines: MachineInfo[],
-  selectedMachineId: string | null
-): AgentHarness[] {
-  if (!selectedMachineId) return [];
-  const machine = connectedMachines.find((m) => m.machineId === selectedMachineId);
-  return filterDirectHarnessOnlyHarnesses(machine?.availableHarnesses ?? []);
+  return machine?.availableHarnesses ?? [];
 }
 
 function deriveHarnessVersionsOf(
@@ -83,10 +70,6 @@ export function useAgentDerivations({
     () => deriveHarnessesOf(connectedMachines, selectedMachineId),
     [selectedMachineId, connectedMachines]
   );
-  const directHarnessOnlyForMachine = useMemo(
-    () => deriveDirectHarnessOnlyOf(connectedMachines, selectedMachineId),
-    [selectedMachineId, connectedMachines]
-  );
   const harnessVersionsForMachine = useMemo(
     () => deriveHarnessVersionsOf(connectedMachines, selectedMachineId),
     [selectedMachineId, connectedMachines]
@@ -99,7 +82,6 @@ export function useAgentDerivations({
     runningAgentConfig,
     displayAgentConfig: runningAgentConfig,
     availableHarnessesForMachine,
-    directHarnessOnlyForMachine,
     harnessVersionsForMachine,
   };
 }

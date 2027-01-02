@@ -1,6 +1,5 @@
 'use client';
 
-import { filterMainRoomHarnesses } from '@workspace/backend/src/domain/entities/agent';
 import { Loader2 } from 'lucide-react';
 import { useRef } from 'react';
 
@@ -15,6 +14,7 @@ import { cn } from '@/lib/utils';
 import {
   SetupStepFooter,
   SetupStepLayout,
+  setupPrimaryButtonClassName,
   setupSecondaryButtonClassName,
 } from '@/modules/chatroom/components/setup/SetupStepLayout';
 import { useChatroomWorkspace } from '@/modules/chatroom/context/ChatroomWorkspaceContext';
@@ -29,6 +29,12 @@ const CONSEQUENCES = [
   'No files are changed on either machine.',
 ] as const;
 
+const CONNECT_CONSEQUENCES = [
+  'This chatroom will use the selected machine and folder.',
+  'Agents do not start automatically. Start them from the agent panel afterwards.',
+  'No files are changed on either machine.',
+] as const;
+
 const switchDestructiveButtonClassName =
   'inline-flex h-10 w-full items-center justify-center gap-2 px-4 bg-chatroom-status-error text-chatroom-bg-primary text-xs font-bold uppercase tracking-wider hover:opacity-90 disabled:opacity-50 sm:h-9 sm:w-auto sm:min-w-28';
 
@@ -38,7 +44,7 @@ export function SwitchWorkspaceReviewStep({ flow }: { flow: SwitchWorkspaceFlow 
   const { chatroomId } = useChatroomWorkspace();
   const { configs } = useAgentConfigs(chatroomId, { enabled: true });
   const target = flow.target;
-  const from = flow.from;
+  const frozenFrom = flow.frozenFrom;
   const {
     availableHarnesses,
     reported,
@@ -46,16 +52,20 @@ export function SwitchWorkspaceReviewStep({ flow }: { flow: SwitchWorkspaceFlow 
   } = useMachineCapabilities(target?.machineId ?? null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useFocusOnMount(headingRef);
-  if (!target || !from) return null;
+  if (!target || !frozenFrom) return null;
+  const connect = frozenFrom.kind === 'connect';
+  const from = frozenFrom.kind === 'switch' ? frozenFrom.from : null;
 
   // Unknown target data (still loading, or never reported) is null: the preview judges nothing.
-  const targetHarnesses =
-    !capsLoading && reported ? filterMainRoomHarnesses(availableHarnesses) : null;
-  const preview = buildCarryOverPreview(
-    configs,
-    { machineId: from.machineId, workingDir: from.workingDir },
-    targetHarnesses
-  );
+  // Connect mode has no previous workspace, so there is nothing to carry over.
+  const targetHarnesses = !capsLoading && reported ? availableHarnesses : null;
+  const preview = from
+    ? buildCarryOverPreview(
+        configs,
+        { machineId: from.machineId, workingDir: from.workingDir },
+        targetHarnesses
+      )
+    : null;
   const busy = flow.busy;
 
   return (
@@ -79,13 +89,15 @@ export function SwitchWorkspaceReviewStep({ flow }: { flow: SwitchWorkspaceFlow 
               data-testid="switch-confirm"
               disabled={!flow.acknowledged || busy}
               onClick={() => void flow.submit()}
-              className={switchDestructiveButtonClassName}
+              className={connect ? setupPrimaryButtonClassName : switchDestructiveButtonClassName}
             >
               {busy ? (
                 <>
                   <Loader2 size={14} className="animate-spin" />
-                  Switching…
+                  {connect ? 'Connecting…' : 'Switching…'}
                 </>
+              ) : connect ? (
+                'Connect workspace'
               ) : (
                 'Switch workspace'
               )}
@@ -100,18 +112,20 @@ export function SwitchWorkspaceReviewStep({ flow }: { flow: SwitchWorkspaceFlow 
           tabIndex={-1}
           className="text-xs font-bold uppercase tracking-widest text-chatroom-text-primary outline-none"
         >
-          Switch workspace?
+          {connect ? 'Connect workspace?' : 'Switch workspace?'}
         </h3>
         <dl className="space-y-1 border border-chatroom-border bg-chatroom-bg-surface p-3 text-xs">
-          <div className="flex flex-wrap gap-x-3">
-            <dt className="w-10 shrink-0 font-bold uppercase tracking-widest text-chatroom-text-muted">
-              From
-            </dt>
-            <dd className="min-w-0 break-all">
-              <span className="font-bold">{from.machineLabel}</span>{' '}
-              <span className="font-mono text-chatroom-text-muted">{from.workingDir}</span>
-            </dd>
-          </div>
+          {from && (
+            <div className="flex flex-wrap gap-x-3">
+              <dt className="w-10 shrink-0 font-bold uppercase tracking-widest text-chatroom-text-muted">
+                From
+              </dt>
+              <dd className="min-w-0 break-all">
+                <span className="font-bold">{from.machineLabel}</span>{' '}
+                <span className="font-mono text-chatroom-text-muted">{from.workingDir}</span>
+              </dd>
+            </div>
+          )}
           <div className="flex flex-wrap gap-x-3">
             <dt className="w-10 shrink-0 font-bold uppercase tracking-widest text-chatroom-text-muted">
               To
@@ -141,7 +155,7 @@ export function SwitchWorkspaceReviewStep({ flow }: { flow: SwitchWorkspaceFlow 
             What will happen
           </h4>
           <ul className="space-y-1.5 text-xs text-chatroom-text-secondary">
-            {CONSEQUENCES.map((line) => (
+            {(connect ? CONNECT_CONSEQUENCES : CONSEQUENCES).map((line) => (
               <li key={line} className="flex gap-2">
                 <span aria-hidden className="mt-1.5 size-1.5 shrink-0 bg-chatroom-status-warning" />
                 {line}
@@ -185,7 +199,9 @@ export function SwitchWorkspaceReviewStep({ flow }: { flow: SwitchWorkspaceFlow 
             onCheckedChange={(value) => flow.setAcknowledged(value === true)}
             className={cn(IMPORT_CHECKBOX_CLASS, 'mt-0.5')}
           />
-          I understand running agents will be stopped.
+          {connect
+            ? 'I understand this connects this chatroom to the selected workspace.'
+            : 'I understand running agents will be stopped.'}
         </label>
         {flow.error && flow.error.kind !== 'conflict' && flow.error.kind !== 'invalid-path' && (
           <InlineFeedback

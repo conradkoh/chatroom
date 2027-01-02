@@ -8,6 +8,7 @@ import {
 } from '@workspace/shared/domain/team-presets';
 import { describe, expect, test } from 'vitest';
 
+import { renderHandoffTemplate } from '../cli/handoff-templates';
 import { getPlannerGuidance } from './duo/prompts/planner';
 import { getSoloGuidance } from './solo/prompts/solo';
 import { getCoordinatorGuidance } from './trio/prompts/coordinator';
@@ -30,6 +31,10 @@ const ARCHITECTURE_GATE_PREFIX = '- **Architect before backend design changes:**
 /** The approved reviewer-pass gate, pinned so its one rendering site cannot drift. */
 const REVIEWER_PASS_GATE =
   '- **Reviewer pass on demand:** when task delivery includes a `<reviewer-gate>` block, follow it before handing off to `user`. The `reviewer` handoff template defines the review and verification requests.';
+
+/** The approved branch gate, pinned so its one rendering site cannot drift. */
+const BRANCH_GATE =
+  '- **Branch before a state change:** a request that changes a file in this repository or system state needs a new branch. Create and check out the new branch before any delegation or edit. A branch operation changes no repository file. System state is a deployment, a database, or a remote service. Chatroom records such as a backlog item or a document are not file or system state. A request that changes no file and no system state starts no new branch.';
 
 /** Rendered guidance for a preset team's declared entry point. */
 function renderPresetEntryPoint(teamId: TeamPresetId): string {
@@ -106,12 +111,12 @@ describe.each(ENTRY_POINT_FIXTURES)(
     test('states the seven rules in order', () => {
       const markers = [
         '1. **Bug report:** goes to `triage` first.',
-        '2. **New feature to build, with undecided or ambiguous scope:** goes to `product-manager` first',
-        '3. **New feature with a UI surface and agreed scope:**',
+        '2. **Feature or existing-UI change with undecided or ambiguous scope:** goes to `product-manager` first',
+        '3. **Work that involves a UI design decision, with agreed scope:**',
         '4. **Non-game icons, illustrations, and asset files:**',
         '5. **Backend contract, API, or schema change:** goes to `architect` first.',
         '6. **Agent-facing prompt text that needs a design decision:** ',
-        '7. **Existing UI with no new surface and no design decision:** goes straight to',
+        '7. **Existing UI work with no UI design decision:** Send the work straight to',
       ];
       let previous = -1;
       for (const marker of markers) {
@@ -127,16 +132,79 @@ describe.each(ENTRY_POINT_FIXTURES)(
       );
     });
 
-    test('new UI features need a uiux-engineer design before UI work', () => {
-      expect(guidance).toContain('a new screen, panel, flow, interaction, or visible state');
-      expect(guidance).toContain('goes to `uiux-engineer` for a design before any');
+    test('work involving a UI design decision needs a uiux-engineer design before UI work', () => {
       expect(guidance).toContain(
-        'Do not start UI implementation of a new UI feature without that design'
+        'Treat work as UI design work when you must choose how an interface looks or behaves.'
+      );
+      expect(guidance).toContain(
+        'a new or reworked screen, panel, flow, interaction, or visible state'
+      );
+      expect(guidance).toContain(
+        'layout, component structure, responsive behaviour, or keyboard behaviour'
+      );
+      expect(guidance).toContain(
+        implementer === 'you'
+          ? 'Send the work to `uiux-engineer` for a design before any UI work by you.'
+          : `Send the work to \`uiux-engineer\` for a design before any ${implementer} UI work.`
+      );
+      expect(guidance).toContain('Do not start UI implementation without that design');
+      expect(guidance).toContain('Exclude a request that only creates or changes asset files.');
+      expect(guidance).toContain(
+        'Exclude work that follows an existing design or pattern and needs no new choice.'
       );
     });
 
-    test('existing UI without a new surface skips uiux-engineer', () => {
-      expect(guidance).toContain(`goes straight to ${implementer}, with no \`uiux-engineer\`.`);
+    test('puts bug triage, product-manager scope, and uiux design ahead of implementation', () => {
+      const entryPointIndex = guidance.indexOf(
+        `**Routing rules (\`${entryPoint}\`), apply the first that matches:**`
+      );
+      const triageIndex = guidance.indexOf('1. **Bug report:** goes to `triage` first.');
+      const productManagerIndex = guidance.indexOf(
+        '2. **Feature or existing-UI change with undecided or ambiguous scope:** goes to `product-manager` first'
+      );
+      const uiuxIndex = guidance.indexOf(
+        'Send the work to `uiux-engineer` for a design before any'
+      );
+      const implementationIndex = guidance.indexOf(
+        'Do not start UI implementation without that design'
+      );
+      const residualIndex = guidance.indexOf('7. **Existing UI work with no UI design decision:**');
+      for (const index of [
+        entryPointIndex,
+        triageIndex,
+        productManagerIndex,
+        uiuxIndex,
+        implementationIndex,
+        residualIndex,
+      ]) {
+        expect(index).toBeGreaterThan(-1);
+      }
+      expect(entryPointIndex).toBeLessThan(triageIndex);
+      expect(triageIndex).toBeLessThan(productManagerIndex);
+      expect(productManagerIndex).toBeLessThan(uiuxIndex);
+      expect(uiuxIndex).toBeLessThan(implementationIndex);
+      expect(implementationIndex).toBeLessThan(residualIndex);
+    });
+
+    test('existing UI work with no UI design decision skips uiux-engineer', () => {
+      expect(guidance).toContain(
+        `Send the work straight to ${implementer}, with no \`uiux-engineer\`.`
+      );
+      expect(guidance).toContain(
+        'Apply this rule only when the work follows an existing design or pattern exactly.'
+      );
+      expect(guidance).toContain(
+        'Examples include user-supplied wording, a specified value or token change, and wiring to an existing component.'
+      );
+      expect(guidance).toContain(
+        'Examples also include a refactor or test change with no visible change.'
+      );
+    });
+
+    test('does not contain the superseded UI routing titles or gate label', () => {
+      expect(guidance).not.toContain('New feature with a UI surface and agreed scope');
+      expect(guidance).not.toContain('Existing UI with no new surface and no design decision');
+      expect(guidance).not.toContain('(the new-UI-feature routing rule)');
     });
 
     test('asset files are never routed to product-manager or uiux-engineer', () => {
@@ -147,7 +215,7 @@ describe.each(ENTRY_POINT_FIXTURES)(
 
     test('applies the product-manager UI and UX review section', () => {
       expect(guidance).toContain(
-        'follow its `## UI and UX review` section (the new-UI-feature routing rule)'
+        'follow its `## UI and UX review` section (the UI design routing rule)'
       );
     });
 
@@ -368,29 +436,42 @@ test('keeps the answer-first rule in its shared authoring module', () => {
   expect(content).toContain(`**${label}:**`);
 });
 
-describe('the answer-first rule is authored once', () => {
-  const PROMPTS_ROOT = path.resolve(__dirname, '..');
-  const AUTHORING_FILE = 'teams/entry-point-coordination-gates.ts';
+const PROMPTS_ROOT = path.resolve(__dirname, '..');
+const SHARED_ENTRY_POINT_MODULE = 'teams/entry-point-coordination-gates.ts';
 
-  /** Production .ts sources under services/backend/prompts. */
-  function productionSources(dir: string, out: string[] = []): string[] {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
-      const absolute = path.join(dir, entry.name);
-      if (entry.isDirectory()) productionSources(absolute, out);
-      else if (entry.name.endsWith('.ts') && !/\.(?:test|spec|typecheck)\.ts$/.test(entry.name)) {
-        out.push(absolute);
-      }
+/** Production .ts sources under services/backend/prompts. */
+function productionSources(dir: string, out: string[] = []): string[] {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+    const absolute = path.join(dir, entry.name);
+    if (entry.isDirectory()) productionSources(absolute, out);
+    else if (entry.name.endsWith('.ts') && !/\.(?:test|spec|typecheck)\.ts$/.test(entry.name)) {
+      out.push(absolute);
     }
-    return out;
   }
+  return out;
+}
 
+/** Production prompt sources that contain the text, relative to services/backend/prompts. */
+function promptSourcesContaining(text: string): string[] {
+  return productionSources(PROMPTS_ROOT)
+    .filter((file) => fs.readFileSync(file, 'utf8').includes(text))
+    .map((file) => path.relative(PROMPTS_ROOT, file).split(path.sep).join('/'));
+}
+
+describe('the answer-first rule is authored once', () => {
   test('only the shared entry-point module states the rule', () => {
-    const holders = productionSources(PROMPTS_ROOT)
-      .filter((file) => fs.readFileSync(file, 'utf8').includes('**Answer first, then work:**'))
-      .map((file) => path.relative(PROMPTS_ROOT, file).split(path.sep).join('/'));
+    expect(promptSourcesContaining('**Answer first, then work:**')).toEqual([
+      SHARED_ENTRY_POINT_MODULE,
+    ]);
+  });
+});
 
-    expect(holders).toEqual([AUTHORING_FILE]);
+describe('the branch gate is authored once', () => {
+  test('only the shared entry-point module states the rule', () => {
+    expect(promptSourcesContaining('**Branch before a state change:**')).toEqual([
+      SHARED_ENTRY_POINT_MODULE,
+    ]);
   });
 });
 
@@ -537,6 +618,26 @@ describe('product manager UI and UX review reminder', () => {
   });
 });
 
+describe('trio v2 coordinator routes UI design work to uiux-engineer before prime', () => {
+  const guidance = renderPresetEntryPoint('trio-v2');
+
+  test('sends design-decision work to uiux-engineer before any prime UI work', () => {
+    expect(guidance).toContain(
+      'Send the work to `uiux-engineer` for a design before any `prime` UI work.'
+    );
+    expect(guidance).toContain(
+      "Do not start UI implementation without that design, and cite the design's message id when you delegate."
+    );
+    expect(guidance).toContain('Exclude a request that only creates or changes asset files.');
+  });
+
+  test('sends existing UI work with no design decision straight to prime', () => {
+    expect(guidance).toContain('Send the work straight to `prime`, with no `uiux-engineer`.');
+    expect(guidance).not.toContain('New feature with a UI surface and agreed scope');
+    expect(guidance).not.toContain('Existing UI with no new surface and no design decision');
+  });
+});
+
 describe('trio v2 entry point names prime in the asset gate', () => {
   const guidance = renderPresetEntryPoint('trio-v2');
 
@@ -578,5 +679,173 @@ describe('specifier UI rule', () => {
     expect(guidance).not.toContain('hand off to `uiux-engineer`');
     expect(guidance).not.toContain('hand off to `product-manager`');
     expect(guidance).toContain('do not try to contact a specialist');
+  });
+});
+
+/** The team identity a role prompt renders for, as the characterisation helper receives it. */
+function teamFixture(teamId: TeamPresetId): CharacterisationTeam {
+  return {
+    teamId,
+    teamName: TEAM_PRESETS[teamId].name,
+    teamRoles: [...TEAM_PRESETS[teamId].roles],
+  };
+}
+
+describe('every preset entry point renders the branch gate once', () => {
+  test.each([...TEAM_PRESET_IDS])('%s', (teamId) => {
+    const guidance = renderPresetEntryPoint(teamId);
+
+    expect(guidance.split(BRANCH_GATE)).toHaveLength(2);
+    expect(guidance.split('**Branch before a state change:**')).toHaveLength(2);
+    expect(guidance.split('Create and check out the new branch')).toHaveLength(2);
+    expect(guidance.indexOf(BRANCH_GATE)).toBeLessThan(guidance.indexOf(ARCHITECTURE_GATE_PREFIX));
+    expect(guidance.indexOf(BRANCH_GATE)).toBeLessThan(guidance.indexOf(REVIEWER_PASS_GATE));
+  });
+
+  test('states the branch trigger, the exclusion, and the class-rule compatibility', () => {
+    const guidance = renderPresetEntryPoint('trio');
+
+    expect(guidance).toContain(
+      'Create and check out the new branch before any delegation or edit.'
+    );
+    expect(guidance).toContain('A branch operation changes no repository file.');
+    expect(guidance).toContain(
+      'A request that changes no file and no system state starts no new branch.'
+    );
+  });
+});
+
+describe('the branch gate precedes the delegating gates', () => {
+  test.each(['duo', 'trio', 'trio-v2'] as const)('%s', (teamId) => {
+    const guidance = renderPresetEntryPoint(teamId);
+
+    for (const gate of [
+      '- **Ground new work first:**',
+      ARCHITECTURE_GATE_PREFIX,
+      '- **All asset generation goes to the implementation role:**',
+      '- **Bug reports go to triage first:**',
+      '- **Show the user an existing file:**',
+    ]) {
+      expect(guidance, gate).toContain(gate);
+      expect(guidance.indexOf(BRANCH_GATE), `${teamId} branch gate before ${gate}`).toBeLessThan(
+        guidance.indexOf(gate)
+      );
+    }
+  });
+});
+
+/** Entry point and the role that pushes the branch it creates, per preset team. */
+const BRANCH_OWNERSHIP_ROWS: readonly {
+  teamId: TeamPresetId;
+  entryPoint: string;
+  implementationRole: string;
+  pushRule: string;
+}[] = [
+  {
+    teamId: 'duo',
+    entryPoint: 'planner',
+    implementationRole: 'builder',
+    pushRule: 'commit, push the branch, leave the working tree clean',
+  },
+  {
+    teamId: 'solo',
+    entryPoint: 'solo',
+    implementationRole: 'solo',
+    pushRule: 'Commit work with descriptive, atomic commit messages',
+  },
+  {
+    teamId: 'trio',
+    entryPoint: 'coordinator',
+    implementationRole: 'builder',
+    pushRule: 'commit, push the branch, leave the working tree clean',
+  },
+  {
+    teamId: 'trio-v2',
+    entryPoint: 'coordinator',
+    implementationRole: 'prime',
+    pushRule: 'Commit and push the branch. Leave the working tree clean.',
+  },
+];
+
+describe('entry point creates the branch before the implementation role pushes it', () => {
+  test.each(BRANCH_OWNERSHIP_ROWS)(
+    '$teamId: $entryPoint → $implementationRole',
+    ({ teamId, entryPoint, implementationRole, pushRule }) => {
+      const pair = `${teamId}: ${entryPoint} → ${implementationRole}`;
+      const team = teamFixture(teamId);
+      const entryPointPrompt = renderRolePrompt(team, entryPoint);
+      const implementationPrompt = renderRolePrompt(team, implementationRole);
+
+      expect(entryPointPrompt.split(BRANCH_GATE), pair).toHaveLength(2);
+      expect(implementationPrompt, `${pair} pushes the branch it receives`).toContain(pushRule);
+      if (entryPoint !== implementationRole) {
+        expect(implementationPrompt, `${pair} creates no branch of its own`).not.toContain(
+          'Create and check out the new branch'
+        );
+      }
+    }
+  );
+});
+
+describe('trio-v2 small edits keep the branch gate', () => {
+  test('names the branch gate as still applying and keeps it in the prompt', () => {
+    const prompt = renderRolePrompt(teamFixture('trio-v2'), 'coordinator');
+
+    expect(prompt).toContain('The branch gate still applies.');
+    expect(prompt.split(BRANCH_GATE)).toHaveLength(2);
+  });
+});
+
+describe('non-preset rosters resolve the branch gate by role signature', () => {
+  const CUSTOM_CONTEXT = {
+    convexUrl: 'http://127.0.0.1:3210',
+    chatroomId: 'test-chatroom-id',
+    nativeIntegration: false,
+  };
+
+  test('a roster whose roles resolve to a preset renders the gate once', () => {
+    const guidance = getRoleGuidanceFromContext(
+      buildSelectorContext({
+        ...CUSTOM_CONTEXT,
+        role: 'coordinator',
+        teamId: 'custom-team',
+        teamName: 'Custom Team',
+        teamRoles: ['coordinator', 'prime', 'refine'],
+      })
+    );
+
+    expect(guidance.split(BRANCH_GATE)).toHaveLength(2);
+  });
+
+  test('the frozen custom roster renders no branch gate on its entry-point roles', () => {
+    const team = {
+      teamId: 'custom-team',
+      teamName: 'Custom Team',
+      teamRoles: ['tester', 'architect', 'builder', 'specifier'],
+    };
+
+    for (const role of ['planner', 'coordinator']) {
+      const guidance = getRoleGuidanceFromContext(
+        buildSelectorContext({ ...CUSTOM_CONTEXT, ...team, role })
+      );
+      expect(guidance, role).not.toContain(BRANCH_GATE);
+    }
+  });
+});
+
+describe('delegation templates name the branch the entry point created', () => {
+  const DELIVERY_EXPECTATIONS_FIELD =
+    '## Delivery expectations\n<the new branch you created; commit, push, and PR expectations from the user; or `None stated.`>';
+
+  test.each([
+    ['trio', 'coordinator', 'specifier'],
+    ['trio-v2', 'coordinator', 'prime'],
+  ] as const)('%s %s → %s', (teamId, fromRole, toRole) => {
+    const template = renderHandoffTemplate(
+      { teamId, fromRole, toRole },
+      { chatroomId: 'test-chatroom-id' }
+    );
+
+    expect(template).toContain(DELIVERY_EXPECTATIONS_FIELD);
   });
 });

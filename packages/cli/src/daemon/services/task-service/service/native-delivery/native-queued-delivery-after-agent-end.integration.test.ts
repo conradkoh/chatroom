@@ -267,6 +267,8 @@ describe('native queued delivery after agent_end', () => {
           subscribeAgentTurnEnded: () => () => undefined,
           subscribeAgentSessionLost: () => () => undefined,
           subscribeAgentTurnProgress: () => () => undefined,
+          subscribeAgentPresenceChanged: () => () => undefined,
+          listAllSlots: () => [],
         } as never,
         runSerializedForAgent: managerService.runSerializedForAgent.bind(managerService),
         acquireNativeDeliverySlot: async (input) => {
@@ -513,6 +515,8 @@ describe('native queued delivery after agent_end', () => {
         agentMgr: {
           ...execution,
           resumeTurnForSlot: () => Effect.promise(resumeTurnForSlot),
+          subscribeAgentPresenceChanged: () => () => undefined,
+          listAllSlots: () => [],
         } as never,
         runSerializedForAgent: managerService.runSerializedForAgent.bind(managerService),
         acquireNativeDeliverySlot,
@@ -720,6 +724,8 @@ describe('native queued delivery after agent_end', () => {
         subscribeAgentTurnEnded: () => () => undefined,
         subscribeAgentSessionLost: () => () => undefined,
         subscribeAgentTurnProgress: () => () => undefined,
+        subscribeAgentPresenceChanged: () => () => undefined,
+        listAllSlots: () => [],
       } as never,
       runSerializedForAgent: managerService.runSerializedForAgent.bind(managerService),
       acquireNativeDeliverySlot: async (input) => {
@@ -975,6 +981,8 @@ describe('native queued delivery after agent_end', () => {
         subscribeAgentTurnEnded: () => () => undefined,
         subscribeAgentSessionLost: () => () => undefined,
         subscribeAgentTurnProgress: () => () => undefined,
+        subscribeAgentPresenceChanged: () => () => undefined,
+        listAllSlots: () => [],
       } as never,
       runSerializedForAgent: managerService.runSerializedForAgent.bind(managerService),
       acquireNativeDeliverySlot: async (input) => managerService.acquireNativeDeliverySlot(input),

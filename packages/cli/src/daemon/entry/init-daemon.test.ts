@@ -233,7 +233,7 @@ describe('initDaemon', () => {
   it('exits when lock cannot be acquired', async () => {
     vi.mocked(acquireLockWithRetry).mockResolvedValue(false);
 
-    await initDaemon();
+    await initDaemon({ ownerUserId: 'user-1' });
 
     expect(exitSpy).toHaveBeenCalledWith(1);
   }, 10_000);
@@ -244,7 +244,7 @@ describe('initDaemon', () => {
       .mockResolvedValueOnce(null)
       .mockResolvedValue('session-123' as never);
 
-    const ctx = await initDaemon();
+    const ctx = await initDaemon({ ownerUserId: 'user-1' });
 
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Not authenticated'));
     expect(ctx).toBeDefined();
@@ -258,7 +258,7 @@ describe('initDaemon', () => {
       .mockResolvedValue('session-123' as never);
     vi.mocked(getOtherSessionUrls).mockResolvedValue(['http://other:3210']);
 
-    const ctx = await initDaemon();
+    const ctx = await initDaemon({ ownerUserId: 'user-1' });
 
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('other environments'));
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('http://other:3210'));
@@ -277,12 +277,14 @@ describe('initDaemon', () => {
       .mockResolvedValueOnce('session-123' as never)
       .mockResolvedValue('session-456' as never);
 
-    const ctx = await initDaemon();
+    const ctx = await initDaemon({ ownerUserId: 'user-1' });
 
     expect(errorSpy).toHaveBeenCalledWith(
       expect.stringContaining('Session invalid: Session expired')
     );
-    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('chatroom auth login'));
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('chatroom auth login --owner-user-id user-1')
+    );
     expect(ctx).toBeDefined();
     expect(ctx.sessionId).toBe('session-456');
     expect(exitSpy).not.toHaveBeenCalled();
@@ -298,11 +300,11 @@ describe('initDaemon', () => {
       .mockResolvedValueOnce(null)
       .mockResolvedValue('session-123' as never);
 
-    await initDaemon();
+    await initDaemon({ ownerUserId: 'user-1' });
 
     expect(errorSpy).toHaveBeenCalledWith(
       expect.stringContaining(
-        `CHATROOM_WEB_URL=${webUrl} CHATROOM_CONVEX_URL=${convexUrl} chatroom auth login`
+        `CHATROOM_WEB_URL=${webUrl} CHATROOM_CONVEX_URL=${convexUrl} chatroom auth login --owner-user-id user-1`
       )
     );
   }, 15_000);
@@ -315,12 +317,99 @@ describe('initDaemon', () => {
       userName: 'Test User',
     });
 
-    const ctx = await initDaemon();
+    const ctx = await initDaemon({ ownerUserId: 'user-1' });
 
     expect(ctx).toBeDefined();
     expect(ctx.sessionId).toBe('session-123');
     expect(exitSpy).not.toHaveBeenCalled();
   });
+
+  it('starts without an owner and prints the backend credential owner prominently', async () => {
+    const mockClient = await getMockClient();
+    mockClient.query.mockResolvedValueOnce({
+      valid: true,
+      userId: 'user-9',
+      userName: 'Stored Owner',
+    });
+
+    const ctx = await initDaemon({});
+
+    expect(ctx).toBeDefined();
+    expect(ctx.sessionId).toBe('session-123');
+    expect(logSpy).toHaveBeenCalledWith(
+      expect.stringContaining('No --owner-user-id supplied to daemon start')
+    );
+    expect(logSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Backend credential owner: user-9 (Stored Owner)')
+    );
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  it('waits on owner mismatch and continues when a matching session appears', async () => {
+    const mockClient = await getMockClient();
+    mockClient.query
+      .mockResolvedValueOnce({ valid: true, userId: 'user-2', userName: 'Other User' })
+      .mockResolvedValueOnce({ valid: true, userId: 'user-1', userName: 'Test User' });
+    vi.mocked(getSessionId)
+      .mockResolvedValueOnce('session-123' as never)
+      .mockResolvedValue('session-456' as never);
+
+    const ctx = await initDaemon({ ownerUserId: 'user-1' });
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Backend credential owner: user-2 (Other User)')
+    );
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Expected owner: user-1'));
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('chatroom auth logout'));
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('chatroom auth login --owner-user-id user-1')
+    );
+    expect(ctx.sessionId).toBe('session-456');
+    expect(exitSpy).not.toHaveBeenCalled();
+  }, 15_000);
+
+  it('exits without registering when the new session also mismatches', async () => {
+    const mockClient = await getMockClient();
+    mockClient.query
+      .mockResolvedValueOnce({ valid: true, userId: 'user-2' })
+      .mockResolvedValueOnce({ valid: true, userId: 'user-3' });
+    vi.mocked(getSessionId)
+      .mockResolvedValueOnce('session-123' as never)
+      .mockResolvedValue('session-456' as never);
+
+    await expect(initDaemon({ ownerUserId: 'user-1' })).rejects.toBeDefined();
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(releaseLock).toHaveBeenCalled();
+    expect(
+      mockClient.mutation.mock.calls.some(([endpoint]) =>
+        endpointIs(endpoint, api.machines.register)
+      )
+    ).toBe(false);
+    expect(
+      mockClient.mutation.mock.calls.some(([endpoint]) =>
+        endpointIs(endpoint, api.machines.markDaemonOnline)
+      )
+    ).toBe(false);
+  }, 15_000);
+
+  it('stays in the retry loop on a validateSession network failure', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const mockClient = await getMockClient();
+    const networkError = new Error('fetch failed');
+    mockClient.query
+      .mockRejectedValueOnce(networkError)
+      .mockResolvedValue({ valid: true, userId: 'user-1', userName: 'Test User' });
+    vi.mocked(isNetworkError).mockReturnValue(true);
+
+    const initPromise = initDaemon({ ownerUserId: 'user-1' });
+    await advanceConnectionRetries(1);
+    const ctx = await initPromise;
+
+    expect(formatConnectivityError).toHaveBeenCalledWith(networkError, 'http://localhost:3210');
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(ctx).toBeDefined();
+  }, 20_000);
 
   it('exits when markDaemonOnline mutation fails (non-network)', async () => {
     const mockClient = await getMockClient();
@@ -330,7 +419,7 @@ describe('initDaemon', () => {
       .mockRejectedValueOnce(new Error('Server error'));
     vi.mocked(isNetworkError).mockReturnValue(false);
 
-    await initDaemon();
+    await initDaemon({ ownerUserId: 'user-1' });
 
     expect(errorSpy).toHaveBeenCalledWith(
       expect.stringContaining('Failed to update daemon status')
@@ -356,7 +445,7 @@ describe('initDaemon', () => {
       .mockResolvedValueOnce({ reapedCount: 0 });
     vi.mocked(isNetworkError).mockReturnValue(true);
 
-    const initPromise = initDaemon();
+    const initPromise = initDaemon({ ownerUserId: 'user-1' });
 
     await advanceConnectionRetries(1);
 
@@ -387,7 +476,7 @@ describe('initDaemon', () => {
       }),
     });
 
-    await expect(initDaemon()).rejects.toBeDefined();
+    await expect(initDaemon({ ownerUserId: 'user-1' })).rejects.toBeDefined();
 
     expect(errorSpy).toHaveBeenCalledWith(
       expect.stringContaining('Machine registration failed: registration exploded')
@@ -422,7 +511,7 @@ describe('initDaemon', () => {
       }),
     });
 
-    const ctx = await initDaemon();
+    const ctx = await initDaemon({ ownerUserId: 'user-1' });
 
     expect(rotateMachineIdentity).toHaveBeenCalledTimes(1);
 
@@ -466,7 +555,7 @@ describe('initDaemon', () => {
       (error) => error instanceof Error && error.message === 'fetch failed'
     );
 
-    const initPromise = initDaemon();
+    const initPromise = initDaemon({ ownerUserId: 'user-1' });
     await advanceConnectionRetries(1);
     const ctx = await initPromise;
 
@@ -487,7 +576,7 @@ describe('initDaemon', () => {
       new ConvexError({ code: 'NOT_AUTHORIZED_MACHINE', message: 'Not authorized' })
     );
 
-    await expect(initDaemon()).rejects.toBeDefined();
+    await expect(initDaemon({ ownerUserId: 'user-1' })).rejects.toBeDefined();
 
     expect(rotateMachineIdentity).not.toHaveBeenCalled();
     expect(errorSpy).toHaveBeenCalledWith(
@@ -517,7 +606,7 @@ describe('initDaemon', () => {
       }),
     });
 
-    await expect(initDaemon()).rejects.toBeDefined();
+    await expect(initDaemon({ ownerUserId: 'user-1' })).rejects.toBeDefined();
 
     expect(rotateMachineIdentity).toHaveBeenCalledTimes(1);
     expect(exitSpy).toHaveBeenCalledWith(1);
@@ -538,7 +627,7 @@ describe('initDaemon', () => {
     );
     vi.mocked(rotateMachineIdentity).mockRejectedValue(new Error('disk full'));
 
-    await expect(initDaemon()).rejects.toBeDefined();
+    await expect(initDaemon({ ownerUserId: 'user-1' })).rejects.toBeDefined();
 
     expect(errorSpy).toHaveBeenCalledWith(
       expect.stringContaining('Machine identity reset failed: disk full')
@@ -559,13 +648,13 @@ describe('initDaemon', () => {
       .mockResolvedValueOnce({ valid: true, userId: 'user-1', userName: 'Test User' })
       .mockResolvedValueOnce({ availableModels: { 'opencode-sdk': ['opencode/model-a'] } });
 
-    const ctx = await initDaemon();
+    const ctx = await initDaemon({ ownerUserId: 'user-1' });
 
     expect(ctx.lastPushedModels).toEqual({ 'opencode-sdk': ['opencode/model-a'] });
   });
 
   it('returns a valid DaemonSessionInit on successful initialization', async () => {
-    const ctx = await initDaemon();
+    const ctx = await initDaemon({ ownerUserId: 'user-1' });
 
     expect(ctx.sessionId).toBe('session-123');
     expect(ctx.machineId).toBe('machine-abc');
@@ -576,17 +665,8 @@ describe('initDaemon', () => {
     expect(ctx.machine).toBeDefined();
   });
 
-  it('binds the Convex client mutation/query to init.backend', async () => {
-    const ctx = await initDaemon();
-
-    // The backend.mutation should be wired to the client
-    // Calling it should delegate to the client
-    expect(ctx.backend.mutation).toBeDefined();
-    expect(ctx.backend.query).toBeDefined();
-  });
-
   it('logs startup info including version, machine ID, hostname', async () => {
-    await initDaemon();
+    await initDaemon({ ownerUserId: 'user-1' });
 
     const allLogs = logSpy.mock.calls.map((c: string[]) => c.join(' ')).join('\n');
     expect(allLogs).toContain('Daemon started');
@@ -598,7 +678,7 @@ describe('initDaemon', () => {
   it('always calls machines.register after ensureMachineRegistered', async () => {
     const mockClient = await getMockClient();
 
-    await initDaemon();
+    await initDaemon({ ownerUserId: 'user-1' });
 
     expect(ensureMachineRegistered).toHaveBeenCalledWith({ allowCreate: true });
     expect(mockClient.mutation).toHaveBeenCalledTimes(3);
@@ -629,7 +709,7 @@ describe('initDaemon — backend-availability retry backoff', () => {
       .mockResolvedValueOnce({ clearedCount: 0 }) // clearAllSpawnedPids
       .mockResolvedValueOnce({ reapedCount: 0 }); // reapOrphansForDaemonRestart
 
-    const initPromise = initDaemon();
+    const initPromise = initDaemon({ ownerUserId: 'user-1' });
 
     await advanceConnectionRetries(1);
 
@@ -659,7 +739,7 @@ describe('initDaemon — backend-availability retry backoff', () => {
       .mockResolvedValueOnce({ clearedCount: 0 })
       .mockResolvedValueOnce({ reapedCount: 0 });
 
-    const initPromise = initDaemon();
+    const initPromise = initDaemon({ ownerUserId: 'user-1' });
     await advanceConnectionRetries(1);
     await initPromise;
 
@@ -684,7 +764,7 @@ describe('initDaemon — backend-availability retry backoff', () => {
       .mockResolvedValueOnce({ clearedCount: 0 }) // clearAllSpawnedPids
       .mockResolvedValueOnce({ reapedCount: 0 }); // reapOrphansForDaemonRestart
 
-    const initPromise = initDaemon();
+    const initPromise = initDaemon({ ownerUserId: 'user-1' });
     await advanceConnectionRetries(1);
     await initPromise;
 

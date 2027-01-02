@@ -1,3 +1,4 @@
+// fallow-ignore-file duplicate-export
 /**
  * Pure agent start-reason vocabulary.
  *
@@ -22,6 +23,7 @@ export type AgentStartReason = (typeof AgentStartReasonCode)[keyof typeof AgentS
 /** Reasons owned by the local daemon rather than the backend agent-start events. */
 export const DaemonStartReasonCode = {
   RESPAWN: 'daemon.respawn',
+  OFFLINE_RESTART: 'daemon.offline_restart',
 } as const;
 
 export type DaemonStartReason = (typeof DaemonStartReasonCode)[keyof typeof DaemonStartReasonCode];

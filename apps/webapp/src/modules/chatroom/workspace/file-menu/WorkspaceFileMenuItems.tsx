@@ -7,6 +7,7 @@ import {
   FilePlus,
   FolderOpen,
   FolderPlus,
+  FolderSearch,
   ListX,
   Pencil,
   Trash2,
@@ -148,6 +149,23 @@ export const WorkspaceFileMenuItems = memo(function WorkspaceFileMenuItems({
     sections.push({ label: 'Path', items: pathItems });
   }
 
+  // On Machine section
+  const machineItems: ReactNode[] = [];
+  if (visibility.revealInFinder && handlers.onRevealInFinder) {
+    machineItems.push(
+      <WorkspaceDropdownMenuItem
+        key="reveal-in-finder"
+        icon={FolderSearch}
+        onSelect={handlers.onRevealInFinder}
+      >
+        Reveal in Finder
+      </WorkspaceDropdownMenuItem>
+    );
+  }
+  if (machineItems.length > 0) {
+    sections.push({ label: 'On Machine', items: machineItems });
+  }
+
   // Content section
   const contentItems: ReactNode[] = [];
   if (visibility.copyFileContent) {
@@ -189,7 +207,7 @@ export const WorkspaceFileMenuItems = memo(function WorkspaceFileMenuItems({
     onError: handlers.onDownloadError,
     onRequestClose: handlers.onRequestClose,
   });
-  if (availability.kind !== 'hidden') {
+  if (visibility.download !== false && availability.kind !== 'hidden') {
     const reasonRef = availability.kind === 'disabled' ? downloadReasonId : undefined;
     sections.push({
       label: 'Download',

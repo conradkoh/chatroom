@@ -25,6 +25,7 @@ import {
   requireSessionIdEffect,
   validateChatroomIdEffect,
 } from '../../infrastructure/services/index.js';
+import { AUTH_LOGIN_HINT } from '../../utils/cli-command-formatting.js';
 import { sanitizeForTerminal, sanitizeUnknownForTerminal } from '../../utils/terminal-safety.js';
 
 // ─── Re-exports for testing ────────────────────────────────────────────────
@@ -312,7 +313,7 @@ function handleContextError(err: ContextError): Effect.Effect<void> {
   // fallow-ignore-next-line complexity
   return Effect.sync(() => {
     if (err._tag === 'NotAuthenticated') {
-      console.error(`❌ Not authenticated. Please run: chatroom auth login`);
+      console.error(`❌ Not authenticated. Please run: ${AUTH_LOGIN_HINT}`);
       process.exit(1);
     } else if (err._tag === 'InvalidChatroomId') {
       console.error(

@@ -7,7 +7,7 @@ import {
   replaceMermaidFencesWithSvg,
 } from './replaceMermaidFencesWithSvg';
 import { chatroomRemarkPlugins } from '../../components/chatroomRemarkPlugins';
-import { messageFeedProseClassNames } from '../../components/markdown-utils';
+import { markdownSurfaceFeedProseClassNames } from '../../components/markdown-surface';
 
 /** 816 CSS px = 8.5in at 96dpi: the export page width shared by the Word and PDF exporters. */
 export const MESSAGE_EXPORT_WIDTH_PX = 816;
@@ -47,7 +47,7 @@ const LIGHT_EXPORT_CSS_VARS: Record<string, string> = {
  * Long words wrap inside table cells instead of being clipped on the page.
  */
 const messageExportProseClassNames = [
-  messageFeedProseClassNames
+  markdownSurfaceFeedProseClassNames
     .replace(/\bdark:prose-invert\b/, '')
     .replace(/\boverflow-x-hidden\b/, '')
     .replace(/\bprose-table:overflow-x-auto\b/, '')

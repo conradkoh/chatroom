@@ -1,13 +1,10 @@
 import type { Page } from '@playwright/test';
 import { api } from '@workspace/backend/convex/_generated/api';
-import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { ConvexHttpClient } from 'convex/browser';
-import type { SessionId } from 'convex-helpers/server/sessions';
 
-import { expect, test } from '../../fixtures/auth.fixture';
-import { getConvexUrl } from '../../support/env';
+import { expect, test } from '../../fixtures/downstream.fixture';
+import { createChatroom, openChatroom } from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM } from '../../support/tags';
-import { readSessionId, seedConnectedMachine } from '../../support/wizard-seed';
+import { seedConnectedMachine } from '../../support/wizard-seed';
 
 const WORKING_DIR = '/e2e/model-presets';
 const HOSTNAME = 'e2e-model-presets';
@@ -17,12 +14,7 @@ const SECOND_MODEL = 'claude-sonnet-4-6';
 
 /** A room plus its connected machine, workspace and two configured agents. */
 async function seedRoom(page: Page) {
-  const sessionId: SessionId = await readSessionId(page);
-  const client = new ConvexHttpClient(getConvexUrl());
-  const chatroomId = await client.mutation(api.chatrooms.create, {
-    sessionId,
-    teamStructureId: 'duo@1',
-  });
+  const { client, sessionId, chatroomId } = await createChatroom(page);
   const machineId = await seedConnectedMachine(client, sessionId, {
     hostname: HOSTNAME,
     idPrefix: 'e2e-presets',
@@ -52,17 +44,6 @@ async function seedRoom(page: Page) {
   return { client, sessionId, chatroomId, machineId, workspace };
 }
 
-/** Opens the room and closes the setup checklist so the sidebar is interactive. */
-async function openRoom(page: Page, chatroomId: Id<'chatroom_rooms'>) {
-  await page.goto(`/app/chatroom?id=${chatroomId}`);
-  const dialog = page.getByRole('dialog').first();
-  await expect(dialog).toBeVisible({ timeout: 30_000 });
-  const close = page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true });
-  if ((await close.count()) > 0) await close.first().click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByTestId('preset-trigger')).toBeVisible({ timeout: 15_000 });
-}
-
 const presetTrigger = (page: Page) => page.getByTestId('preset-trigger');
 
 test.describe('Model presets', { tag: [TAG_DOWNSTREAM] }, () => {
@@ -73,24 +54,28 @@ test.describe('Model presets', { tag: [TAG_DOWNSTREAM] }, () => {
   }) => {
     test.setTimeout(120_000);
     const { client, sessionId, chatroomId, machineId, workspace } = await seedRoom(page);
-    await openRoom(page, chatroomId);
+    await openChatroom(page, chatroomId);
+    await expect(page.getByTestId('preset-trigger')).toBeVisible({ timeout: 15_000 });
 
-    // Save the current configuration under a name.
+    // Save the current configuration under a name through the preset editor.
     await expect(presetTrigger(page)).toHaveText(/No preset/);
     await presetTrigger(page).click();
     await page.getByTestId('preset-save-new').click();
+    await expect(page.getByTestId('preset-editor-dialog')).toBeVisible();
+    await expect(page.getByTestId('preset-editor-row-planner')).toBeVisible();
     await page.getByTestId('preset-name-input').fill(PRESET_NAME);
+    await expect(page.getByTestId('preset-save-submit')).toBeEnabled();
     await page.getByTestId('preset-save-submit').click();
 
     await expect(presetTrigger(page)).toHaveText(PRESET_NAME);
     await expect(presetTrigger(page)).toHaveAttribute('data-modified', 'false');
-    await expect(page.getByTestId('preset-save-changes')).toHaveCount(0);
+    await expect(page.getByTestId('preset-apply-active')).toHaveCount(0);
 
     // The active preset survives a reload.
-    await openRoom(page, chatroomId);
+    await openChatroom(page, chatroomId);
     await expect(presetTrigger(page)).toHaveText(PRESET_NAME);
 
-    // Change one agent by hand: the marker and the save shortcut appear.
+    // Change one agent by hand: the marker and the Apply preset action appear.
     await client.mutation(api.agents.saveConfig, {
       sessionId,
       chatroomId,
@@ -103,15 +88,35 @@ test.describe('Model presets', { tag: [TAG_DOWNSTREAM] }, () => {
     });
 
     await expect(presetTrigger(page)).toHaveAttribute('data-modified', 'true');
-    await expect(page.getByTestId('preset-save-changes')).toBeVisible();
+    await expect(page.getByTestId('preset-apply-active')).toBeVisible();
 
-    // Save changes updates the active preset and clears the marker.
-    await page.getByTestId('preset-save-changes').click();
+    // The deviation action opens the apply preview for the stored preset.
+    await page.getByTestId('preset-apply-active').click();
+    await expect(page.getByTestId('preset-apply-dialog')).toBeVisible();
+    await page.getByTestId('preset-apply-cancel').click();
+    await expect(page.getByTestId('preset-apply-dialog')).toBeHidden();
+
+    // Update from current opens the editor in edit mode and clears the marker on save.
+    // The single preset in this room is active, so it carries the blue save icon.
+    await presetTrigger(page).click();
+    await expect(
+      page.getByTestId(`preset-update-from-current-${PRESET_NAME}`).locator('svg.lucide-save')
+    ).toBeVisible();
+    await page.getByTestId(`preset-update-from-current-${PRESET_NAME}`).click();
     await expect(page.getByRole('dialog')).toBeVisible();
-    await expect(page.getByTestId('preset-save-submit')).toHaveText('Update preset');
+    await expect(page.getByRole('heading', { name: 'Edit preset' })).toBeVisible();
+    await expect(page.getByTestId('preset-save-submit')).toHaveText('Save preset');
     await page.getByTestId('preset-save-submit').click();
-    await expect(page.getByTestId('preset-save-changes')).toHaveCount(0);
+    await expect(page.getByTestId('preset-apply-active')).toHaveCount(0);
     await expect(presetTrigger(page)).toHaveAttribute('data-modified', 'false');
+
+    // The pencil action opens the same editor for the stored preset.
+    await presetTrigger(page).click();
+    await page.getByTestId(`preset-edit-${PRESET_NAME}`).click();
+    await expect(page.getByRole('heading', { name: 'Edit preset' })).toBeVisible();
+    await expect(page.getByTestId('preset-name-input')).toHaveValue(PRESET_NAME);
+    await page.getByTestId('preset-save-cancel').click();
+    await expect(page.getByTestId('preset-editor-dialog')).toHaveCount(0);
 
     // Delete keeps every agent's current harness and model.
     const builderRow = page.getByTestId('agent-sidebar-row-builder');

@@ -388,7 +388,15 @@ export class AgentProcessSpawn {
         yield* Effect.sync(() => setNativeTurnPhase(slot, defaultNativeTurnPhase()));
         return yield* Effect.fail(resumed.failure);
       }
-      yield* Effect.sync(() => setNativeTurnPhase(slot, 'turn_in_flight'));
+      // The turn can settle before `resumeTurn` resolves (a synchronous harness
+      // can answer the prompt and emit turn-end/settlement in one read). Only
+      // mark the turn in flight while this dispatch is still the active phase,
+      // so a completed turn's idle reset is never overwritten.
+      yield* Effect.sync(() => {
+        if (slot.nativeTurnPhase === 'injecting') {
+          setNativeTurnPhase(slot, 'turn_in_flight');
+        }
+      });
     });
   }
 
@@ -781,6 +789,7 @@ export class AgentProcessSpawn {
             },
             resolvedConvexUrl: manager.deps.convexUrl,
             deferInitialTurn,
+            wantResume: start.wantResume,
             ...(initPrompt.promptSnapshotsEnabled
               ? { onSystemPromptObserved: capture.onSystemPromptObserved }
               : {}),

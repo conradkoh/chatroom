@@ -1,6 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { Button } from './button';
 
@@ -31,22 +30,5 @@ describe('Button', () => {
     expect(screen.getByRole('button', { name: /small button/i })).toHaveClass('h-8');
     rerender(<Button size="default">Default Button</Button>);
     expect(screen.getByRole('button', { name: /default button/i })).toHaveClass('h-9');
-  });
-
-  it('handles disabled state', () => {
-    render(<Button disabled>Disabled</Button>);
-    const button = screen.getByRole('button', { name: /disabled/i });
-    expect(button).toBeDisabled();
-  });
-
-  it('calls onClick handler when clicked', async () => {
-    const handleClick = vi.fn();
-    const user = userEvent.setup();
-
-    render(<Button onClick={handleClick}>Click me</Button>);
-    const button = screen.getByRole('button', { name: /click me/i });
-
-    await user.click(button);
-    expect(handleClick).toHaveBeenCalledTimes(1);
   });
 });

@@ -14,3 +14,7 @@ coverage
 # Convex codegen (glob + explicit backend path)
 **/convex/_generated/**
 services/backend/convex/_generated/**
+# pnpm writes the lockfile in its own canonical format
+pnpm-lock.yaml
+# Exact-byte HTML snapshots from renderToStaticMarkup; formatting them breaks Surfaces.snapshot.test.tsx
+packages/cli/src/daemon/local-web/client/modules/ai-gateway/components/__snapshots__/

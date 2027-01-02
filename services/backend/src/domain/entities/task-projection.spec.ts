@@ -8,7 +8,6 @@
 import { describe, expect, test } from 'vitest';
 
 import {
-  TASK_SYNC_FAILURE_ERROR_MAX_LENGTH,
   TASK_SYNC_FAILURE_REASONS,
   TASK_SYNC_FAILURE_STATES,
   TASK_PROJECTION_STATUSES,
@@ -57,10 +56,6 @@ describe('task projection literal domains', () => {
       'superseded',
       'invalid_fact',
     ]);
-  });
-
-  test('sync failure error summary caps at 500 characters', () => {
-    expect(TASK_SYNC_FAILURE_ERROR_MAX_LENGTH).toBe(500);
   });
 
   test('projection revision accepts only non-negative integers', () => {

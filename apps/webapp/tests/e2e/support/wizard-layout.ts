@@ -1,6 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
-
-import { expect } from '../fixtures/auth.fixture';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * Viewports where the footer used to fall below the fold: a phone, and a short desktop window

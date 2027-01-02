@@ -4,7 +4,6 @@ import { AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS } from '@workspace/backend/config/
 import {
   AgentStartReasonCode,
   AgentStopReasonEnum,
-  DaemonStartReasonCode,
 } from '@workspace/backend/src/domain/entities/agent.js';
 import { Cause, Data, Effect } from 'effect';
 
@@ -24,6 +23,7 @@ import type {
   AgentTurnProgressHandler,
 } from '../../../domain/entities/agent-process.js';
 import { AGENT_SLOT_STATE } from '../../../domain/entities/agent-slot.js';
+import { DaemonStartReasonCode } from '../../../domain/entities/agent-start-reason.js';
 import type { AgentStopReason } from '../../../domain/entities/agent-stop.js';
 import {
   isDeliverableTaskStatus,
@@ -44,8 +44,15 @@ import {
   explainNativeDeliveryBlock,
   isNativeHarness,
 } from '../../../domain/usecase/native-task-injector-logic.js';
+import {
+  decideOfflineRestartAttempt,
+  offlineRestartStopBlockReason,
+  selectOfflineRestartTask,
+  type OfflineRestartAttemptDecision,
+} from '../../../domain/usecase/offline-agent-restart.js';
 import { isTaskWorkEvidenceFresh } from '../../../domain/usecase/task-work-evidence.js';
 import {
+  offlineRestartRetryDelay,
   recoveryRetryDelay,
   respawnRetryDelay,
   turnFailureReleaseDelay,
@@ -89,6 +96,7 @@ import type { TaskDeliveryService } from '../../task-service/service/native-deli
 import { NativeTaskDeliveryQueue } from '../../task-service/service/native-task-delivery-queue.js';
 import { runNativeInjectionEffect } from '../../task-service/service/native-task-injector.js';
 import type { TaskDeliverySnapshotStore } from '../../task-service/service/ports/task-delivery-snapshot.js';
+import { isChatroomStopScopeActive } from '../infrastructure/execute-stop-targets-adapter.js';
 
 /** Nudge sends allowed for one uncovered turn end: the first try plus two retries, then escalate. */
 const MAX_UNCOVERED_NUDGE_SEND_ATTEMPTS = 3;
@@ -114,10 +122,57 @@ interface PendingRespawnStart {
   timer?: ReturnType<typeof setTimeout> | undefined;
 }
 
-type RespawnStartOutcome =
+/** Result of one agent start call shared by the respawn and offline-restart ladders. */
+type AgentStartOutcome =
   | { readonly kind: 'started' }
   | { readonly kind: 'start-failed'; readonly error: string }
   | { readonly kind: 'skipped'; readonly reason: string };
+
+/** One role's armed ladder that restarts an offline agent with an active task. */
+interface OfflineRestartLadder {
+  readonly chatroomId: string;
+  readonly role: string;
+  taskId: string | undefined;
+  /** Start attempts begun for this ladder; reset when a new offline change arms one. */
+  attempts: number;
+  /** Scheduled delay before the next attempt, or null while an attempt is in flight. */
+  nextDelayMs: number | null;
+  timer?: ReturnType<typeof setTimeout> | undefined;
+}
+
+interface OfflinePresenceRoleState {
+  readonly chatroomId: string;
+  readonly role: string;
+  live: boolean;
+  changing: boolean;
+  stopRequested: boolean;
+  expectedStopReason: string | undefined;
+}
+
+interface OfflineRestartLogFields {
+  readonly chatroomId: string;
+  readonly role: string;
+  readonly taskId: string | undefined;
+  readonly attempt: number;
+  readonly delayMs?: number | undefined;
+  readonly reason?: string | undefined;
+  readonly error?: string | undefined;
+}
+
+/** Stable prefix and fields for every offline-agent watcher decision. */
+function formatOfflineRestartLog(fields: OfflineRestartLogFields): string {
+  const parts = [
+    '[NativeDelivery:offline-restart]',
+    `chatroom=${fields.chatroomId}`,
+    `role=${fields.role}`,
+    `task=${fields.taskId ?? 'none'}`,
+    `attempt=${fields.attempt}`,
+  ];
+  if (fields.delayMs !== undefined) parts.push(`delayMs=${fields.delayMs}`);
+  if (fields.reason !== undefined) parts.push(`reason=${fields.reason}`);
+  if (fields.error !== undefined) parts.push(`error=${fields.error}`);
+  return parts.join(' ');
+}
 
 export type AgentWorkPass =
   | 'feed-changed'
@@ -168,6 +223,10 @@ export interface WorkManagerAgentProcessPort {
   /** Synchronous slot lookup — returns undefined when the slot has no entry. */
   getSlot(chatroomId: string, role: string, workingDir?: string): AgentProcessSlotView | undefined;
   isStopRequested(chatroomId: string, role: string): boolean;
+  /** All local slots across roles, read on each presence change. */
+  listAllSlots(): { chatroomId: string; role: string; slot: AgentProcessSlotView }[];
+  /** Fired after any slot transition that may change presence. */
+  subscribeAgentPresenceChanged(handler: () => void): () => void;
   /** Waits until any in-progress agent turn ends and the manager becomes idle. */
   resumeTurnForSlot(args: {
     chatroomId: string;
@@ -206,14 +265,24 @@ export interface AgentWorkManagerRoleStateCounts {
   readonly recoveryGates: number;
   readonly respawnStartRetries: number;
   readonly turnFailureReleaseTimers: number;
+  readonly offlineRestartLadders: number;
+  readonly offlineLiveRoles: number;
   readonly deliveryQueueTails: number;
   readonly deliveryQueueEpochs: number;
   readonly deliveryInFlight: boolean;
   readonly hasAgentTaskState: boolean;
 }
 
+/** Diagnostic view of one role's offline-agent watcher state. */
+export interface AgentWorkManagerOfflineRestartState {
+  readonly armed: boolean;
+  readonly attempts: number;
+  readonly nextDelayMs: number | null;
+}
+
 export interface AgentWorkManagerDebugState {
   readonly roleScopedCounts: Readonly<Record<string, AgentWorkManagerRoleStateCounts>>;
+  readonly offlineRestarts: Readonly<Record<string, AgentWorkManagerOfflineRestartState>>;
 }
 
 type RoleRecoveryGate = {
@@ -227,6 +296,11 @@ type RoleRecoveryGate = {
 
 const recoveryKey = (chatroomId: string, role: string): string =>
   `${chatroomId}:${role.toLowerCase()}`;
+
+function parseRecoveryKey(key: string): { chatroomId: string; role: string } {
+  const separator = key.indexOf(':');
+  return { chatroomId: key.slice(0, separator), role: key.slice(separator + 1) };
+}
 
 /** Extracts the authoritative task revision when the notification carries it. */
 function toExpectedRevision(
@@ -377,8 +451,8 @@ class UncoveredRestartRequestError extends Data.TaggedError('UncoveredRestartReq
   readonly cause: unknown;
 }> {}
 
-/** One respawn start call rejected. */
-class RespawnStartAttemptError extends Data.TaggedError('RespawnStartAttemptError')<{
+/** One agent start call rejected. */
+class AgentStartAttemptError extends Data.TaggedError('AgentStartAttemptError')<{
   readonly cause: unknown;
 }> {}
 
@@ -430,6 +504,11 @@ export class AgentWorkManager {
   private readonly unsubscribeAgentStarted: () => void;
   private readonly unsubscribeAgentSessionLost: () => void;
   private readonly unsubscribeAgentTurnProgress: () => void;
+  private readonly unsubscribeAgentPresenceChanged: () => void;
+  /** Roles that had a live agent process in this daemon session. */
+  private readonly offlineLiveRoles = new Set<string>();
+  /** Armed offline-agent restart ladders, keyed by chatroom and role. */
+  private readonly offlineRestartLadders = new Map<string, OfflineRestartLadder>();
   private readonly reconcileStates = new Map<
     string,
     {
@@ -532,6 +611,9 @@ export class AgentWorkManager {
     this.unsubscribeAgentSessionLost = deps.agentMgr.subscribeAgentSessionLost((event) =>
       this.handleAgentSessionLost(event)
     );
+    this.unsubscribeAgentPresenceChanged = deps.agentMgr.subscribeAgentPresenceChanged(() =>
+      this.handleAgentPresenceChanged()
+    );
     this.unsubscribeAgentTurnProgress = deps.agentMgr.subscribeAgentTurnProgress((event) => {
       const activeTask = this.deps.agentTaskState.get(event);
       if (!activeTask) return;
@@ -562,19 +644,24 @@ export class AgentWorkManager {
   }
 
   async handleAgentStarted(event: AgentStartedEvent): Promise<void> {
+    const key = recoveryKey(event.chatroomId, event.role);
     // A start for this role means the agent is running again, so any pending respawn retry is moot.
-    this.cancelRespawnStart(
-      recoveryKey(event.chatroomId, event.role),
-      `agent_started:${event.reason ?? 'unknown'}`
-    );
+    this.cancelRespawnStart(key, `agent_started:${event.reason ?? 'unknown'}`);
+    // Any start ends the offline-agent ladder: another path owns the role now.
+    this.cancelOfflineRestart(key, `agent_started:${event.reason ?? 'unknown'}`);
+    this.offlineLiveRoles.add(key);
     await this.waitForRoleRecovery(event.chatroomId, event.role);
     // A new agent process/session cannot still be executing the task recorded
     // by the previous process. Clear the local dedup marker before the first
     // post-start reconciliation so a stop/start cycle can recover delivery.
     this.deps.agentTaskState.clear({ chatroomId: event.chatroomId, role: event.role });
-    // The daemon's own uncovered-turn respawn is part of an automatic
-    // recovery: keep the redelivery ladder so the restarted session can park.
-    const mode = event.reason === DaemonStartReasonCode.RESPAWN ? 'automatic' : 'explicit';
+    // The daemon's own automatic recoveries (uncovered-turn respawn and the
+    // offline-agent watcher) keep the redelivery ladder so it can still park.
+    const mode =
+      event.reason === DaemonStartReasonCode.RESPAWN ||
+      event.reason === DaemonStartReasonCode.OFFLINE_RESTART
+        ? 'automatic'
+        : 'explicit';
     if (mode === 'explicit') {
       // A start supersedes any provider-failure release still waiting out its
       // backoff; the counter and the timer reset together.
@@ -664,7 +751,14 @@ export class AgentWorkManager {
       role: args.role,
       mode: args.mode,
     });
-    this.resetRole({ chatroomId: args.chatroomId, role: args.role, mode: args.mode });
+    // Keep the recovery gate open across the process-scope reset so no watcher
+    // start can slip between the reset and the recovery that follows it.
+    this.resetRole({
+      chatroomId: args.chatroomId,
+      role: args.role,
+      mode: args.mode,
+      keepRecoveryGate: true,
+    });
     await this.deps.resetProcessScope({ chatroomId: args.chatroomId, role: args.role });
     if (args.mode === 'explicit') {
       await this.deps.taskService.clearRoleHandoff({
@@ -672,7 +766,9 @@ export class AgentWorkManager {
         role: args.role,
       });
     }
-    // resetRole closed the prior gate: open the fresh gate this recovery owns.
+    // The kept gate is not prepared again, so drain the role's deliveries here.
+    await this.nativeTaskDeliveryQueue.invalidateRole(args.chatroomId, args.role);
+    // Open a fresh gate only when the kept one is gone.
     await this.prepareRoleRecovery(args);
     return this.recoverStoppedRole({
       chatroomId: args.chatroomId,
@@ -686,12 +782,23 @@ export class AgentWorkManager {
    * Resets every role-scoped in-memory holder to the clean baseline. Process
    * scope reset is separate through `resetProcessScope`.
    */
-  resetRole(args: { chatroomId: string; role: string; mode: 'explicit' | 'automatic' }): void {
+  resetRole(args: {
+    chatroomId: string;
+    role: string;
+    mode: 'explicit' | 'automatic';
+    /** Stop leaves its recovery gate open until the same stop's recovery closes it. */
+    keepRecoveryGate?: boolean | undefined;
+  }): void {
     const { chatroomId, role, mode } = args;
+    const key = recoveryKey(chatroomId, role);
     this.cancelReconcileState(chatroomId, role);
-    this.closeRecoveryGate(chatroomId, role);
-    this.cancelRespawnStart(recoveryKey(chatroomId, role), 'role_reset');
-    if (mode === 'explicit') this.cancelTurnFailureReleasesForRole(chatroomId, role);
+    if (args.keepRecoveryGate !== true) this.closeRecoveryGate(chatroomId, role);
+    this.cancelRespawnStart(key, 'role_reset');
+    if (mode === 'explicit') {
+      this.cancelTurnFailureReleasesForRole(chatroomId, role);
+      this.cancelOfflineRestart(key, 'role_reset');
+      this.offlineLiveRoles.delete(key);
+    }
     this.deps.agentTaskState.clear({ chatroomId, role });
     void this.nativeTaskDeliveryQueue.invalidateRole(chatroomId, role);
     getRoleDeliveryState().resetDeliveryState(chatroomId, role);
@@ -718,11 +825,13 @@ export class AgentWorkManager {
 
   /** Role-scoped diagnostic counts for `chatroom debug`. */
   debugState(chatroomId: string): AgentWorkManagerDebugState {
+    const watcherKeys = [...this.offlineRestartLadders.keys(), ...this.offlineLiveRoles];
     const roles = rolesInRoleKeys(chatroomId, [
       ...this.reconcileStates.keys(),
       ...this.recoveryGates.keys(),
       ...this.respawnStartRetries.keys(),
       ...this.turnFailureReleaseTimers.keys(),
+      ...watcherKeys,
     ]);
     for (const task of this.deps.taskInboxState.listAll()) {
       if (task.chatroomId === chatroomId) roles.add(task.agentConfig.role.toLowerCase());
@@ -737,13 +846,24 @@ export class AgentWorkManager {
         recoveryGates: countKeys(this.recoveryGates.keys()),
         respawnStartRetries: countKeys(this.respawnStartRetries.keys()),
         turnFailureReleaseTimers: countKeys(this.turnFailureReleaseTimers.keys()),
+        offlineRestartLadders: countKeys(this.offlineRestartLadders.keys()),
+        offlineLiveRoles: countKeys(this.offlineLiveRoles),
         deliveryQueueTails: countKeys(queueState.tails),
         deliveryQueueEpochs: countKeys(queueState.epochs),
         deliveryInFlight: getRoleDeliveryState().isDeliveryInFlight(chatroomId, role),
         hasAgentTaskState: this.deps.agentTaskState.get({ chatroomId, role }) !== undefined,
       };
     }
-    return { roleScopedCounts };
+    const offlineRestarts: Record<string, AgentWorkManagerOfflineRestartState> = {};
+    for (const role of [...rolesInRoleKeys(chatroomId, watcherKeys)].sort()) {
+      const ladder = this.offlineRestartLadders.get(recoveryKey(chatroomId, role));
+      offlineRestarts[role] = {
+        armed: ladder !== undefined,
+        attempts: ladder?.attempts ?? 0,
+        nextDelayMs: ladder?.nextDelayMs ?? null,
+      };
+    }
+    return { roleScopedCounts, offlineRestarts };
   }
 
   private canReconcileRole(chatroomId: string, role: string): boolean {
@@ -962,6 +1082,330 @@ export class AgentWorkManager {
       if (!gate) return;
       await gate.completion;
     }
+  }
+
+  /** Fold the current slot mirror into one presence state per chatroom and role. */
+  private collectOfflinePresenceStates(): Map<string, OfflinePresenceRoleState> {
+    const slotsByKey = new Map<string, OfflinePresenceRoleState>();
+    for (const { chatroomId, role, slot } of this.deps.agentMgr.listAllSlots()) {
+      const key = recoveryKey(chatroomId, role);
+      const state = slotsByKey.get(key) ?? {
+        chatroomId,
+        role: role.toLowerCase(),
+        live: false,
+        changing: false,
+        stopRequested: false,
+        expectedStopReason: undefined,
+      };
+      state.live =
+        state.live || (slot.state === AGENT_SLOT_STATE.RUNNING && slot.pid !== undefined);
+      if (
+        slot.state === AGENT_SLOT_STATE.SPAWNING ||
+        slot.state === AGENT_SLOT_STATE.STOPPING ||
+        (slot.state === AGENT_SLOT_STATE.RUNNING && slot.pid === undefined)
+      ) {
+        state.changing = true;
+      }
+      if (slot.stopRequested === true) state.stopRequested = true;
+      if (state.expectedStopReason === undefined && slot.expectedStopReason !== undefined) {
+        state.expectedStopReason = slot.expectedStopReason;
+      }
+      slotsByKey.set(key, state);
+    }
+    return slotsByKey;
+  }
+
+  /** Detect live-to-offline transitions from the presence signal and the slot mirror. */
+  private handleAgentPresenceChanged(): void {
+    if (this.disposed) return;
+    const slotsByKey = this.collectOfflinePresenceStates();
+    for (const [key, state] of slotsByKey) {
+      if (state.live) {
+        this.offlineLiveRoles.add(key);
+        this.cancelOfflineRestart(key, 'agent_running');
+        continue;
+      }
+      if (state.changing) {
+        // Spawning or stopping is not an offline change; a fresh live cycle must start first.
+        this.offlineLiveRoles.delete(key);
+        continue;
+      }
+      if (this.offlineLiveRoles.delete(key)) this.handleRoleBecameOffline(state);
+    }
+    for (const key of [...this.offlineLiveRoles]) {
+      if (slotsByKey.has(key)) continue;
+      this.offlineLiveRoles.delete(key);
+      const { chatroomId, role } = parseRecoveryKey(key);
+      this.handleRoleBecameOffline({
+        chatroomId,
+        role,
+        stopRequested: false,
+        expectedStopReason: undefined,
+      });
+    }
+  }
+
+  /** Decide whether a live-to-offline change arms an offline-agent restart ladder. */
+  private handleRoleBecameOffline(args: {
+    chatroomId: string;
+    role: string;
+    stopRequested: boolean;
+    expectedStopReason: string | undefined;
+  }): void {
+    if (this.disposed) return;
+    const key = recoveryKey(args.chatroomId, args.role);
+    const role = args.role.toLowerCase();
+    const stopBlock = offlineRestartStopBlockReason({
+      stopRequested: args.stopRequested,
+      expectedStopReason: args.expectedStopReason,
+      chatroomStopScopeActive: isChatroomStopScopeActive(args.chatroomId),
+    });
+    if (stopBlock !== undefined) {
+      this.cancelOfflineRestart(key, stopBlock);
+      console.log(
+        formatOfflineRestartLog({
+          chatroomId: args.chatroomId,
+          role,
+          taskId: undefined,
+          attempt: 0,
+          reason: stopBlock,
+        })
+      );
+      return;
+    }
+    const task = this.selectOfflineRestartTask(args.chatroomId, role);
+    if (!task) {
+      this.cancelOfflineRestart(key, 'no_qualifying_task');
+      console.log(
+        formatOfflineRestartLog({
+          chatroomId: args.chatroomId,
+          role,
+          taskId: undefined,
+          attempt: 0,
+          reason: 'no_qualifying_task',
+        })
+      );
+      return;
+    }
+    this.startOfflineRestartLadder({ chatroomId: args.chatroomId, role, taskId: task.taskId });
+  }
+
+  private selectOfflineRestartTask(chatroomId: string, role: string): AssignedTask | undefined {
+    return selectOfflineRestartTask({
+      tasks: this.deps.taskInboxState.listForRole(chatroomId, role),
+      machineId: this.deps.machineId,
+      isParked: (taskId) =>
+        this.deps.taskService.isRedeliveryExhausted({ chatroomId, role, taskId }),
+    });
+  }
+
+  private startOfflineRestartLadder(args: {
+    chatroomId: string;
+    role: string;
+    taskId: string;
+  }): void {
+    const key = recoveryKey(args.chatroomId, args.role);
+    this.cancelOfflineRestart(key, 'superseded_by_new_offline_change');
+    const ladder: OfflineRestartLadder = {
+      chatroomId: args.chatroomId,
+      role: args.role,
+      taskId: args.taskId,
+      attempts: 0,
+      nextDelayMs: 0,
+    };
+    this.offlineRestartLadders.set(key, ladder);
+    console.log(
+      formatOfflineRestartLog({
+        chatroomId: ladder.chatroomId,
+        role: ladder.role,
+        taskId: ladder.taskId,
+        attempt: 0,
+        delayMs: 0,
+        reason: 'armed',
+      })
+    );
+    void this.runOfflineRestartAttempt(key, ladder);
+  }
+
+  private isCurrentOfflineLadder(key: string, ladder: OfflineRestartLadder): boolean {
+    return !this.disposed && this.offlineRestartLadders.get(key) === ladder;
+  }
+
+  private async runOfflineRestartAttempt(key: string, ladder: OfflineRestartLadder): Promise<void> {
+    // Wait for the role's existing session-loss recovery before any start attempt.
+    while (this.isCurrentOfflineLadder(key, ladder)) {
+      const gate = this.recoveryGates.get(key);
+      if (!gate) break;
+      await gate.completion;
+    }
+    if (!this.isCurrentOfflineLadder(key, ladder)) return;
+    ladder.attempts += 1;
+    ladder.nextDelayMs = null;
+    const decision = this.decideOfflineRestartAttempt(ladder);
+    if (decision.kind === 'end') return void this.cancelOfflineRestart(key, decision.reason);
+    if (decision.kind === 'wait') {
+      return this.scheduleOfflineRestartRetry(key, ladder, decision.reason);
+    }
+    ladder.taskId = decision.taskId;
+    const startInput: EnsureAgentProcessInput = {
+      chatroomId: ladder.chatroomId,
+      role: ladder.role,
+      // The applied configuration is a wire string; start admission rejects an unknown harness.
+      agentHarness: decision.agentHarness as AgentHarness,
+      model: decision.model,
+      workingDir: decision.workingDir,
+      reason: DaemonStartReasonCode.OFFLINE_RESTART,
+      wantResume: false,
+    };
+    const outcome = await this.runOfflineRestartStart(key, ladder, startInput);
+    if (this.isCurrentOfflineLadder(key, ladder)) {
+      this.finishOfflineRestartAttempt(key, ladder, outcome);
+    }
+  }
+
+  private finishOfflineRestartAttempt(
+    key: string,
+    ladder: OfflineRestartLadder,
+    outcome: AgentStartOutcome
+  ): void {
+    if (outcome.kind === 'started') return void this.cancelOfflineRestart(key, 'started');
+    if (outcome.kind === 'start-failed') {
+      console.error(
+        formatOfflineRestartLog({
+          chatroomId: ladder.chatroomId,
+          role: ladder.role,
+          taskId: ladder.taskId,
+          attempt: ladder.attempts,
+          reason: 'start_failed',
+          error: outcome.error,
+        })
+      );
+      if (outcome.error === 'stop_requested' || outcome.error === 'stop_in_progress') {
+        return void this.cancelOfflineRestart(key, outcome.error);
+      }
+    }
+    const rechecked = this.decideOfflineRestartAttempt(ladder);
+    if (rechecked.kind === 'end') return void this.cancelOfflineRestart(key, rechecked.reason);
+    this.scheduleOfflineRestartRetry(
+      key,
+      ladder,
+      outcome.kind === 'start-failed' ? 'start_failed' : outcome.reason
+    );
+  }
+
+  private decideOfflineRestartAttempt(ladder: OfflineRestartLadder): OfflineRestartAttemptDecision {
+    const slot = this.deps.agentMgr.getSlot(ladder.chatroomId, ladder.role);
+    return decideOfflineRestartAttempt({
+      slot,
+      chatroomStopScopeActive: isChatroomStopScopeActive(ladder.chatroomId),
+      recoveryInProgress: this.recoveryGates.has(recoveryKey(ladder.chatroomId, ladder.role)),
+      otherRestartPending: this.respawnStartRetries.has(
+        recoveryKey(ladder.chatroomId, ladder.role)
+      ),
+      tasks: this.deps.taskInboxState.listForRole(ladder.chatroomId, ladder.role),
+      machineId: this.deps.machineId,
+      isParked: (taskId) =>
+        this.deps.taskService.isRedeliveryExhausted({
+          chatroomId: ladder.chatroomId,
+          role: ladder.role,
+          taskId,
+        }),
+      config: this.deps.configurationService.get(ladder.chatroomId, ladder.role, slot?.workingDir),
+      configState: this.deps.configurationService.state?.(
+        ladder.chatroomId,
+        ladder.role,
+        slot?.workingDir
+      ),
+    });
+  }
+
+  private async runOfflineRestartStart(
+    key: string,
+    ladder: OfflineRestartLadder,
+    startInput: EnsureAgentProcessInput
+  ): Promise<AgentStartOutcome> {
+    const { chatroomId, role, workingDir } = startInput;
+    try {
+      return await this.deps.runSerializedForAgent(
+        { chatroomId, role, workingDir },
+        { timeoutMs: AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS },
+        async (ops, context): Promise<AgentStartOutcome> => {
+          if (!this.isCurrentOfflineLadder(key, ladder)) {
+            return { kind: 'skipped', reason: 'superseded' };
+          }
+          const decision = this.decideOfflineRestartAttempt(ladder);
+          if (decision.kind !== 'start') return { kind: 'skipped', reason: decision.reason };
+          return this.attemptAgentStart(ops, startInput, context.signal);
+        }
+      );
+    } catch (cause) {
+      return { kind: 'start-failed', error: errorMessage(cause) };
+    }
+  }
+
+  /** One start call inside a serialized section. Reports the result instead of throwing, so a failed start stays retryable. */
+  private async attemptAgentStart(
+    ops: SerializedAgentOperations,
+    startInput: EnsureAgentProcessInput,
+    signal: AbortSignal
+  ): Promise<AgentStartOutcome> {
+    const started = await Effect.runPromise(
+      Effect.tryPromise({
+        try: () => ops.startAgent(startInput, signal),
+        catch: (cause) => new AgentStartAttemptError({ cause }),
+      }).pipe(Effect.result)
+    );
+    if (started._tag === 'Failure') {
+      return { kind: 'start-failed', error: errorMessage(started.failure.cause) };
+    }
+    const result = started.success;
+    if (!result.success) return { kind: 'start-failed', error: result.error ?? 'start_rejected' };
+    return { kind: 'started' };
+  }
+
+  private scheduleOfflineRestartRetry(
+    key: string,
+    ladder: OfflineRestartLadder,
+    reason: string
+  ): void {
+    if (!this.isCurrentOfflineLadder(key, ladder)) return;
+    const delay = offlineRestartRetryDelay(ladder.attempts);
+    ladder.nextDelayMs = delay;
+    if (ladder.timer) clearTimeout(ladder.timer);
+    const manager = this;
+    ladder.timer = setTimeout(() => {
+      ladder.timer = undefined;
+      if (!manager.isCurrentOfflineLadder(key, ladder)) return;
+      void manager.runOfflineRestartAttempt(key, ladder);
+    }, delay);
+    console.log(
+      formatOfflineRestartLog({
+        chatroomId: ladder.chatroomId,
+        role: ladder.role,
+        taskId: ladder.taskId,
+        attempt: ladder.attempts,
+        delayMs: delay,
+        reason,
+      })
+    );
+  }
+
+  private cancelOfflineRestart(key: string, reason: string): void {
+    const ladder = this.offlineRestartLadders.get(key);
+    if (!ladder) return;
+    if (ladder.timer) clearTimeout(ladder.timer);
+    ladder.timer = undefined;
+    ladder.nextDelayMs = null;
+    this.offlineRestartLadders.delete(key);
+    console.log(
+      formatOfflineRestartLog({
+        chatroomId: ladder.chatroomId,
+        role: ladder.role,
+        taskId: ladder.taskId,
+        attempt: ladder.attempts,
+        reason,
+      })
+    );
   }
 
   private scheduleRecoveryRetry(chatroomId: string, role: string): void {
@@ -1557,7 +2001,7 @@ export class AgentWorkManager {
           this.deps.runSerializedForAgent(
             { chatroomId, role, workingDir },
             { timeoutMs: AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS },
-            async (ops, context): Promise<RespawnStartOutcome> => {
+            async (ops, context): Promise<AgentStartOutcome> => {
               const current = this.deps.agentMgr.getSlot(chatroomId, role);
               if (
                 this.deps.agentMgr.isStopRequested(chatroomId, role) ||
@@ -1585,7 +2029,7 @@ export class AgentWorkManager {
                 context.signal
               );
               await this.recoverStoppedRole({ chatroomId, role, mode: 'automatic' });
-              return this.attemptRespawnStart(ops, startInput, context.signal);
+              return this.attemptAgentStart(ops, startInput, context.signal);
             }
           ),
         catch: (cause) => new UncoveredRestartRequestError({ cause }),
@@ -1612,31 +2056,12 @@ export class AgentWorkManager {
     }
   }
 
-  /** One start call inside a serialized section. Reports the result instead of throwing, so a failed start stays retryable. */
-  private async attemptRespawnStart(
-    ops: SerializedAgentOperations,
-    startInput: EnsureAgentProcessInput,
-    signal: AbortSignal
-  ): Promise<RespawnStartOutcome> {
-    const started = await Effect.runPromise(
-      Effect.tryPromise({
-        try: () => ops.startAgent(startInput, signal),
-        catch: (cause) => new RespawnStartAttemptError({ cause }),
-      }).pipe(Effect.result)
-    );
-    if (started._tag === 'Failure') {
-      return { kind: 'start-failed', error: errorMessage(started.failure.cause) };
-    }
-    return started.success.success
-      ? { kind: 'started' }
-      : { kind: 'start-failed', error: started.success.error ?? 'start_rejected' };
-  }
-
   /** Records a failed respawn start and arms the first retry. The ladder is not re-run. */
   private beginRespawnStartRetries(request: RespawnStartRequest): void {
     if (this.disposed) return;
     const key = recoveryKey(request.chatroomId, request.role);
     this.cancelRespawnStart(key, 'superseded_by_new_restart');
+    this.cancelOfflineRestart(key, 'respawn_retry_pending');
     this.respawnRestartSeq += 1;
     const pending: PendingRespawnStart = {
       restartId: this.respawnRestartSeq,
@@ -1736,7 +2161,7 @@ export class AgentWorkManager {
     const outcome = await this.deps.runSerializedForAgent(
       { chatroomId, role, workingDir },
       { timeoutMs: AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS },
-      async (ops, context): Promise<RespawnStartOutcome> => {
+      async (ops, context): Promise<AgentStartOutcome> => {
         // Re-check under the serialized section: the intent may have changed while queued.
         if (this.respawnStartRetries.get(key)?.restartId !== restartId) {
           return { kind: 'skipped', reason: 'superseded' };
@@ -1748,7 +2173,7 @@ export class AgentWorkManager {
         if (current && isSlotRunning(current.state)) {
           return { kind: 'skipped', reason: 'agent_already_running' };
         }
-        return this.attemptRespawnStart(ops, startInput, context.signal);
+        return this.attemptAgentStart(ops, startInput, context.signal);
       }
     );
 
@@ -1839,6 +2264,13 @@ export class AgentWorkManager {
       pending.timer = undefined;
     }
     this.respawnStartRetries.clear();
+    for (const ladder of this.offlineRestartLadders.values()) {
+      if (ladder.timer) clearTimeout(ladder.timer);
+      ladder.timer = undefined;
+      ladder.nextDelayMs = null;
+    }
+    this.offlineRestartLadders.clear();
+    this.offlineLiveRoles.clear();
     for (const gate of this.recoveryGates.values()) {
       if (gate.retryTimer) clearTimeout(gate.retryTimer);
       gate.retryTimer = undefined;
@@ -1852,6 +2284,7 @@ export class AgentWorkManager {
     this.unsubscribeAgentStarted();
     this.unsubscribeAgentSessionLost();
     this.unsubscribeAgentTurnProgress();
+    this.unsubscribeAgentPresenceChanged();
     this.unsubscribeTaskService?.();
     this.unsubscribeTaskService = undefined;
     this.nativeTaskDeliveryQueue.stop();

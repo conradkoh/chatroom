@@ -34,9 +34,8 @@ import { useFeedback } from '@/hooks/useFeedback';
 
 const SECTION_CLASS =
   'shrink-0 max-h-[50%] overflow-y-auto overscroll-contain border-b-2 border-chatroom-border bg-chatroom-bg-surface @container';
-const INNER_CLASS =
-  'flex flex-col gap-1 px-3 py-2 @lg:flex-row @lg:items-start @lg:gap-4 @lg:px-4 @lg:py-3';
-const HEADING_BLOCK_CLASS = 'flex min-w-0 items-center gap-1.5 @lg:w-56 @lg:shrink-0';
+const INNER_CLASS = 'flex flex-col gap-1 px-3 py-2 @lg:px-4 @lg:py-3';
+const HEADING_BLOCK_CLASS = 'flex min-w-0 items-center gap-1.5';
 const HEADING_CLASS =
   'text-[11px] leading-4 font-bold uppercase tracking-wide text-chatroom-text-primary @lg:text-xs @lg:leading-4';
 const SUBLINE_CLASS =
@@ -182,7 +181,7 @@ function FailedHeaderBody({
           errorMessage={read.errorMessage}
         />
       )}
-      <div className="flex flex-col gap-1 @lg:flex-row @lg:items-center @lg:justify-between @lg:gap-2">
+      <div className="flex flex-col gap-1">
         <div className="flex min-w-0 flex-col gap-1">
           {read.failedStep && (
             <EphemeralSetupFailedStep failedStep={read.failedStep} variant="header" />

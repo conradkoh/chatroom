@@ -17,9 +17,9 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       deleteEphemeralChatroom: { name: 'deleteEphemeralChatroom' },
       markAsRead: { name: 'markAsRead' },
       markAsUnread: { name: 'markAsUnread' },
-      archive: { name: 'archive' },
+      complete: { name: 'complete' },
       getLifecycleImpacts: { name: 'getLifecycleImpacts' },
-      retryEphemeralArchiveCleanup: { name: 'retryEphemeralArchiveCleanup' },
+      retryEphemeralCompletionCleanup: { name: 'retryEphemeralCompletionCleanup' },
     },
     commands: { stopAllCommandRunsForChatroom: { name: 'stopAllCommandRunsForChatroom' } },
     agents: {
@@ -60,8 +60,11 @@ function child(id: string, name: string, createdAt: number): EphemeralChild {
     type: 'ephemeral',
     phase: 'ready',
     missingParent: false,
+    completed: false,
     archived: false,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     createdAt,
   };
 }
@@ -117,17 +120,19 @@ describe('EphemeralChildren', () => {
     expect(screen.getByText('Older copy')).toBeInTheDocument();
   });
 
-  it('hides archived children and renders a recovery item for failed cleanup', () => {
+  it('hides completed children and renders a recovery item for failed cleanup', () => {
     mockQueryState.value = [
       child('active-id', 'Active copy', 3),
       {
-        ...child('archived-failed', 'Archived copy', 2),
+        ...child('completed-failed', 'Completed copy', 2),
+        completed: true,
         archived: true,
         cleanupState: 'failed',
         deleteError: 'host-offline',
       },
       {
-        ...child('archived-pending', 'Pending copy', 1),
+        ...child('completed-pending', 'Pending copy', 1),
+        completed: true,
         archived: true,
         cleanupState: 'pending',
       },
@@ -140,23 +145,24 @@ describe('EphemeralChildren', () => {
     expect(rows.map((row) => row.getAttribute('data-chatroom-id'))).toEqual(['active-id']);
     expect(screen.getByText('Active copy')).toBeInTheDocument();
     expect(screen.queryByText('Pending copy')).toBeNull();
-    expect(screen.getByTestId('ephemeral-cleanup-name')).toHaveTextContent('Archived copy');
-    expect(rows[0]).not.toHaveTextContent('Archived copy');
+    expect(screen.getByTestId('ephemeral-cleanup-name')).toHaveTextContent('Completed copy');
+    expect(rows[0]).not.toHaveTextContent('Completed copy');
     const recovery = screen.getByRole('group', { name: 'Failed workspace cleanup' });
     expect(recovery).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Retry workspace cleanup for Archived copy' })
+      screen.getByRole('button', { name: 'Retry workspace cleanup for Completed copy' })
     ).toBeInTheDocument();
   });
 
-  it('renders no group for a parent with only archived pending or finished children', () => {
+  it('renders no group for a parent with only completed pending or finished children', () => {
     mockQueryState.value = [
       {
-        ...child('archived-pending', 'Pending copy', 1),
+        ...child('completed-pending', 'Pending copy', 1),
+        completed: true,
         archived: true,
         cleanupState: 'pending',
       },
-      { ...child('archived-finished', 'Finished copy', 2), archived: true },
+      { ...child('completed-finished', 'Finished copy', 2), completed: true, archived: true },
     ];
 
     render(<EphemeralChildren parentChatroomId={PARENT_ID} />);
@@ -191,6 +197,17 @@ describe('EphemeralChildren', () => {
     }
   });
 
+  it('hands the open click to the parent surface when it supplies onSelect', () => {
+    mockQueryState.value = [child('child-1', 'Child copy', 1)];
+    const onSelect = vi.fn();
+
+    render(<EphemeralChildren parentChatroomId={PARENT_ID} onSelect={onSelect} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Child copy' }));
+
+    expect(onSelect).toHaveBeenCalledWith('child-1');
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
   it.each(['deleting', 'delete-failed'] as const)('keeps a %s child non-openable', (phase) => {
     mockQueryState.value = [
       {
@@ -210,10 +227,11 @@ describe('EphemeralChildren', () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it('renders only the recovery block when every archived child failed cleanup', () => {
+  it('renders only the recovery block when every completed child failed cleanup', () => {
     mockQueryState.value = [
       {
-        ...child('archived-failed', 'Archived copy', 2),
+        ...child('completed-failed', 'Completed copy', 2),
+        completed: true,
         archived: true,
         cleanupState: 'failed',
         deleteError: 'host-offline',
@@ -225,6 +243,6 @@ describe('EphemeralChildren', () => {
     expect(screen.queryAllByTestId('ephemeral-child-row')).toEqual([]);
     expect(screen.getByRole('group', { name: 'Ephemeral chatrooms' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Failed workspace cleanup' })).toBeInTheDocument();
-    expect(screen.getByTestId('ephemeral-cleanup-name')).toHaveTextContent('Archived copy');
+    expect(screen.getByTestId('ephemeral-cleanup-name')).toHaveTextContent('Completed copy');
   });
 });

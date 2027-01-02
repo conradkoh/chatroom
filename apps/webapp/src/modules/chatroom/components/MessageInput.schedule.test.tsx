@@ -50,23 +50,14 @@ vi.mock('../hooks/useChatInputFileDrop', () => ({
   }),
 }));
 
-vi.mock('convex/react', () => ({
-  useConvex: () => ({ query: async () => ({ activeTeam: null, workspaceCount: 0, offers: [] }) }),
-}));
-
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionMutation: () => mockSendMessage,
-  useSessionId: () => ['test-session'],
 }));
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
     messages: {
       sendMessage: 'messages:sendMessage',
-    },
-    agents: {
-      getAgentFavoritePlan: 'agents:getAgentFavoritePlan',
-      applyTopAgentFavorites: 'agents:applyTopAgentFavorites',
     },
   },
 }));
@@ -321,6 +312,8 @@ describe('MessageInput schedule gestures', () => {
   it('restores focus to the send button when nothing was focused before a right-click', async () => {
     renderComposer();
     typeMessage('no focus');
+    // The composer auto-focuses on mount; blur to set up the nothing-focused case.
+    textarea().blur();
     expect(document.activeElement).toBe(document.body);
 
     fireEvent.contextMenu(sendButton());

@@ -48,7 +48,7 @@ describe('getScheduledPromptStatus', () => {
     expect(getScheduledPromptStatus({})).toBe('active');
     expect(getScheduledPromptStatus({ disabledReason: undefined })).toBe('active');
     expect(getScheduledPromptStatus({ disabledReason: 'user' })).toBe('disabled');
-    expect(getScheduledPromptStatus({ disabledReason: 'archive' })).toBe('archived');
+    expect(getScheduledPromptStatus({ disabledReason: 'archive' })).toBe('disabled_by_completion');
     expect(getScheduledPromptStatus({ disabledReason: 'completed' })).toBe('completed');
     expect(getScheduledPromptStatus({ disabledReason: 'failed' })).toBe('failed');
   });
@@ -58,7 +58,7 @@ describe('formatScheduledPromptStatus', () => {
   it('maps every status to its display label', () => {
     expect(formatScheduledPromptStatus('active')).toBe('Active');
     expect(formatScheduledPromptStatus('disabled')).toBe('Disabled');
-    expect(formatScheduledPromptStatus('archived')).toBe('Disabled by archive');
+    expect(formatScheduledPromptStatus('disabled_by_completion')).toBe('Disabled by completion');
     expect(formatScheduledPromptStatus('completed')).toBe('Completed');
     expect(formatScheduledPromptStatus('failed')).toBe('Failed');
   });
@@ -69,7 +69,7 @@ describe('isFinishedScheduledPromptStatus', () => {
     const statuses: ScheduledPromptStatus[] = [
       'active',
       'disabled',
-      'archived',
+      'disabled_by_completion',
       'completed',
       'failed',
     ];
@@ -109,7 +109,7 @@ describe('scheduledPromptActionErrorMessage', () => {
 
   it('maps LIFECYCLE_DISABLED', () => {
     expect(scheduledPromptActionErrorMessage(convexError('LIFECYCLE_DISABLED'), fallback)).toBe(
-      "This prompt is archived and can't be changed."
+      "This prompt can't be changed because its chat is complete."
     );
   });
 

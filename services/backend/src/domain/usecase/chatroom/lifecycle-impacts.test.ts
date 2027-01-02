@@ -66,7 +66,7 @@ describe('lifecycle impacts', () => {
     const result = await t.query(api.chatrooms.getLifecycleImpacts, {
       sessionId,
       chatroomId,
-      action: 'archive',
+      action: 'complete',
     });
     expect(result.impacts).toEqual([{ kind: 'scheduled_prompt', count: 2 }]);
   });
@@ -93,13 +93,13 @@ describe('lifecycle impacts', () => {
     const result = await t.query(api.chatrooms.getLifecycleImpacts, {
       sessionId,
       chatroomId,
-      action: 'archive',
+      action: 'complete',
     });
     expect(result.impacts).toEqual([]);
   });
 
-  test('disableScheduledPromptsForArchive sets archive on active only', async () => {
-    const { sessionId, userId } = await createTestSession('li-disable-archive');
+  test('disableScheduledPromptsForCompletion sets the stored archive value on active only', async () => {
+    const { sessionId, userId } = await createTestSession('li-disable-complete');
     const chatroomId = await createChatroom(sessionId);
 
     const now = Date.now();
@@ -129,8 +129,8 @@ describe('lifecycle impacts', () => {
       });
     });
 
-    // Use the archive mutation to test disableScheduledPromptsForArchive
-    await t.mutation(api.chatrooms.archive, {
+    // Use the complete mutation to test disableScheduledPromptsForCompletion
+    await t.mutation(api.chatrooms.complete, {
       sessionId,
       chatroomId,
     });
@@ -200,12 +200,12 @@ describe('lifecycle impacts', () => {
     const impacts = await t.query(api.chatrooms.getLifecycleImpacts, {
       sessionId,
       chatroomId,
-      action: 'archive',
+      action: 'complete',
     });
     expect(impacts.impacts).toEqual([{ kind: 'scheduled_prompt', count: 1 }]);
 
-    // Archive through the public mutation so the lifecycle wiring is covered.
-    await t.mutation(api.chatrooms.archive, {
+    // Complete through the public mutation so the lifecycle wiring is covered.
+    await t.mutation(api.chatrooms.complete, {
       sessionId,
       chatroomId,
     });

@@ -4,11 +4,12 @@ import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
 import { createTaskEnvelope } from '@workspace/shared/domain/task-envelope';
 import { useSessionMutation } from 'convex-helpers/react/sessions';
-import { AlertTriangle, ArrowUp, Loader2, Paperclip, X } from 'lucide-react';
+import { AlertTriangle, ArrowUp, Paperclip, X } from 'lucide-react';
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 
 import {
   AttachedBacklogItemChip,
+  AttachedCodeSketchChip,
   AttachedMessageChip,
   AttachedSnippetChip,
   AttachedTaskChip,
@@ -20,9 +21,11 @@ import {
   useBacklogAttachments,
   useMessageAttachments,
   useSnippetAttachments,
+  useCodeSketchAttachments,
   useTaskAttachments,
 } from '../attachments';
 import { AttachmentSourcePicker } from './composer/AttachmentSourcePicker';
+import { CodeSketchDialog } from './composer/codesketch/CodeSketchDialog';
 import { SketchDialog } from './composer/SketchDialog';
 import { FileReferenceAutocomplete } from './FileReferenceAutocomplete';
 import type { FileEntry } from './FileSelector/useFileSelector';
@@ -35,12 +38,6 @@ import {
 import { SendScheduleMenu } from './SendScheduleMenu';
 import { ComposerAccessoryButton } from './shared/ComposerAccessoryButton';
 import { composerAccessoryRowClassName } from './shared/composerAccessoryButtonStyles';
-import { StartWithFavoritesDialog } from '../features/machine-config/components/StartWithFavoritesDialog';
-import { composerCheckFailureLine } from '../features/machine-config/favouritesCheckCopy';
-import {
-  useStartAgentsWithFavorites,
-  type StartFavoritesCheckFailure,
-} from '../features/machine-config/hooks/useStartAgentsWithFavorites';
 import { requestScheduledPrompt } from '../features/scheduled-prompts/stores/scheduledPromptComposerStore';
 import { useChatInputFileDrop } from '../hooks/useChatInputFileDrop';
 import { useFileReferenceAutocomplete } from '../hooks/useFileReferenceAutocomplete';
@@ -48,8 +45,6 @@ import { useStartInNewSessionPreference } from '../hooks/useStartInNewSessionPre
 import { takePendingComposerFocus } from '../utils/pendingComposerFocus';
 import { WorkspaceUploadProgressList } from '../workspace/components/WorkspaceUploadProgressList';
 import { setFileTreeAutocompleteVisible } from '../workspace/files/workspaceFileTreeAutocompleteVisible';
-
-import { InlineFeedback } from '@/components/inline-feedback';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -203,6 +198,7 @@ interface SendFlowArgs {
   startInNewSession: boolean;
   setStartInNewSession: (value: boolean) => void;
   snippetAttachments: { id: string; fileSource: string; selectedContent: string }[];
+  codeSketchAttachments?: { id: string }[] | undefined;
   attachedTasks: { id: string }[];
   attachedBacklogItems: { id: string }[];
   attachedMessages: { id: string }[];
@@ -216,77 +212,101 @@ interface SendFlowArgs {
   onMessageSent?: () => void;
 }
 
-async function runSendFlow({
-  text,
-  sending,
-  chatroomId,
-  startInNewSession,
-  setStartInNewSession,
-  snippetAttachments,
-  attachedTasks,
-  attachedBacklogItems,
-  attachedMessages,
-  sendMessage,
-  setSending,
-  setMessage,
-  setSendError,
-  draftKey,
-  clearAll,
-  textareaRef,
-  onMessageSent,
-}: SendFlowArgs): Promise<void> {
-  if (!text.trim() || sending) return;
-  setSending(true);
+function canSendMessage(args: Pick<SendFlowArgs, 'text' | 'sending'>): boolean {
+  return args.text.trim().length > 0 && !args.sending;
+}
+
+function snippetPayloads(args: Pick<SendFlowArgs, 'snippetAttachments'>) {
+  return args.snippetAttachments.map((s) => ({
+    reference: s.id,
+    fileSource: s.fileSource,
+    selectedContent: s.selectedContent,
+  }));
+}
+
+function attachedSnippetField(
+  args: Pick<SendFlowArgs, 'snippetAttachments'>
+): Record<string, unknown> {
+  const snippets = snippetPayloads(args);
+  return snippets.length > 0 ? { attachedSnippets: snippets } : {};
+}
+
+type AttachedIdsFieldName =
+  | 'attachedCodeSketchDraftIds'
+  | 'attachedTaskIds'
+  | 'attachedBacklogItemIds'
+  | 'attachedMessageIds';
+
+function attachedIdsField(
+  items: readonly { id: string }[],
+  field: AttachedIdsFieldName
+): Record<string, unknown> {
+  return items.length > 0 ? { [field]: items.map((item) => item.id) } : {};
+}
+
+function taskEnvelopeFor(startInNewSession: boolean) {
+  return createTaskEnvelope({ sessionPolicy: startInNewSession ? 'new' : 'continue' });
+}
+
+function buildSendMessageArgs(args: SendFlowArgs): Record<string, unknown> {
+  return {
+    chatroomId: args.chatroomId as Id<'chatroom_rooms'>,
+    senderRole: 'user',
+    content: args.text.trim(),
+    taskEnvelope: taskEnvelopeFor(args.startInNewSession),
+    type: 'message',
+    ...attachedSnippetField(args),
+    ...attachedIdsField(args.codeSketchAttachments ?? [], 'attachedCodeSketchDraftIds'),
+    ...attachedIdsField(args.attachedTasks, 'attachedTaskIds'),
+    ...attachedIdsField(args.attachedBacklogItems, 'attachedBacklogItemIds'),
+    ...attachedIdsField(args.attachedMessages, 'attachedMessageIds'),
+  };
+}
+
+function hasAttachedItems(args: SendFlowArgs): boolean {
+  const codeSketchCount = args.codeSketchAttachments?.length ?? 0;
+  return (
+    args.attachedTasks.length +
+      args.attachedBacklogItems.length +
+      args.attachedMessages.length +
+      args.snippetAttachments.length +
+      codeSketchCount >
+    0
+  );
+}
+
+function completeSuccessfulSend(args: SendFlowArgs): void {
+  // One-time use: the new-session toggle applies only to the message just sent.
+  // Reset it only after the send succeeded, so a failed send keeps it on for the retry.
+  if (args.startInNewSession) args.setStartInNewSession(false);
+  args.setMessage('');
+  args.setSendError(null);
+  localStorage.removeItem(args.draftKey);
+  if (hasAttachedItems(args)) args.clearAll();
+  if (args.textareaRef.current) args.textareaRef.current.style.height = 'auto';
+  setTimeout(() => args.textareaRef.current?.focus(), 0);
+  // Notify once, after the composer state settles, so the parent scrolls to the
+  // latest page and pins the feed to its bottom for the message just sent.
+  args.onMessageSent?.();
+}
+
+function sendErrorMessage(error: unknown): string {
+  return error instanceof Error && error.message
+    ? `Failed to send: ${error.message}`
+    : 'Failed to send message. Please try again.';
+}
+
+async function runSendFlow(args: SendFlowArgs): Promise<void> {
+  if (!canSendMessage(args)) return;
+  args.setSending(true);
   try {
-    const snippets = snippetAttachments.map((s) => ({
-      reference: s.id,
-      fileSource: s.fileSource,
-      selectedContent: s.selectedContent,
-    }));
-    const taskEnvelope = createTaskEnvelope({
-      sessionPolicy: startInNewSession ? 'new' : 'continue',
-    });
-    await (sendMessage as (args: Record<string, unknown>) => Promise<unknown>)({
-      chatroomId: chatroomId as Id<'chatroom_rooms'>,
-      senderRole: 'user',
-      content: text.trim(),
-      taskEnvelope,
-      type: 'message',
-      ...(snippets.length > 0 && { attachedSnippets: snippets }),
-      ...(attachedTasks.length > 0 && { attachedTaskIds: attachedTasks.map((task) => task.id) }),
-      ...(attachedBacklogItems.length > 0 && {
-        attachedBacklogItemIds: attachedBacklogItems.map((item) => item.id),
-      }),
-      ...(attachedMessages.length > 0 && {
-        attachedMessageIds: attachedMessages.map((msg) => msg.id),
-      }),
-    });
-    // One-time use: the new-session toggle applies only to the message just sent.
-    // Reset it only after the send succeeded, so a failed send keeps it on for the retry.
-    if (startInNewSession) setStartInNewSession(false);
-    setMessage('');
-    setSendError(null);
-    localStorage.removeItem(draftKey);
-    onMessageSent?.();
-    if (
-      attachedTasks.length ||
-      attachedBacklogItems.length ||
-      attachedMessages.length ||
-      snippetAttachments.length
-    )
-      clearAll();
-    if (textareaRef.current) textareaRef.current.style.height = 'auto';
-    setTimeout(() => textareaRef.current?.focus(), 0);
-    onMessageSent?.();
+    await args.sendMessage(buildSendMessageArgs(args));
+    completeSuccessfulSend(args);
   } catch (error) {
     console.error('Failed to send message:', error);
-    setSendError(
-      error instanceof Error && error.message
-        ? `Failed to send: ${error.message}`
-        : 'Failed to send message. Please try again.'
-    );
+    args.setSendError(sendErrorMessage(error));
   } finally {
-    setSending(false);
+    args.setSending(false);
   }
 }
 
@@ -313,6 +333,7 @@ export function MessageInput({
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [sketchOpen, setSketchOpen] = useState(false);
+  const [codeSketchOpen, setCodeSketchOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const formContainerRef = useRef<HTMLDivElement>(null);
   const snippetRefsRef = useRef<string[]>([]);
@@ -325,12 +346,22 @@ export function MessageInput({
   // Prefill from explorer Cmd+I selection
   const { add, remove, clearAll } = useAttachments();
   const snippetAttachments = useSnippetAttachments();
+  const codeSketchAttachments = useCodeSketchAttachments();
 
+  // Focus the composer on mount so opening a chatroom lands ready to type,
+  // whichever path opened it (sidebar, listing, Cmd+K, ephemeral navigation).
+  // Only Cmd+K and run-in-chatroom request pending focus; the other paths set
+  // no flag, so mount focus must not depend on it. Drain the flag anyway so a
+  // request cannot leak to a later mount. Skip touch devices so opening a
+  // chatroom never pops the mobile keyboard.
   useLayoutEffect(() => {
-    if (takePendingComposerFocus()) {
+    takePendingComposerFocus();
+    // Focus only when the device is known to have a fine pointer. An unknown
+    // device (`undefined`) must not pop a keyboard or steal focus.
+    if (isTouchDevice === false) {
       textareaRef.current?.focus();
     }
-  }, []);
+  }, [isTouchDevice]);
 
   useEffect(() => {
     snippetRefsRef.current = snippetAttachments.map((s) => s.id);
@@ -486,6 +517,7 @@ export function MessageInput({
         startInNewSession,
         setStartInNewSession,
         snippetAttachments,
+        codeSketchAttachments,
         attachedTasks,
         attachedBacklogItems,
         attachedMessages,
@@ -507,6 +539,7 @@ export function MessageInput({
       attachedBacklogItems,
       attachedMessages,
       snippetAttachments,
+      codeSketchAttachments,
       clearAll,
       draftKey,
       onMessageSent,
@@ -515,26 +548,9 @@ export function MessageInput({
     ]
   );
 
-  const pendingTextRef = useRef<string | null>(null);
-  const [wakeNotice, setWakeNotice] = useState<StartFavoritesCheckFailure | null>(null);
-  const wakeFlow = useStartAgentsWithFavorites({
-    chatroomId,
-    planMode: 'wake',
-    onAttemptStart: () => setWakeNotice(null),
-    start: async ({ checkFailure }) => {
-      const text = pendingTextRef.current;
-      pendingTextRef.current = null;
-      if (text === null) return;
-      await doSend(text);
-      if (checkFailure) setWakeNotice(checkFailure);
-    },
-  });
-
-  const handleSubmit = useCallback(() => {
-    if (!message.trim() || sending || hasActiveUploads || wakeFlow.isBusy) return;
-    pendingTextRef.current = message;
-    wakeFlow.requestStart();
-  }, [message, sending, hasActiveUploads, wakeFlow.isBusy, wakeFlow.requestStart]);
+  const handleSubmit = useCallback(async () => {
+    await doSend(message);
+  }, [doSend, message]);
 
   // ── Input handlers ─────────────────────────────────────────────────────────
   const handleChange = fileAutocomplete.handleTextareaChange;
@@ -562,7 +578,8 @@ export function MessageInput({
     attachedTasks.length > 0 ||
     attachedBacklogItems.length > 0 ||
     attachedMessages.length > 0 ||
-    snippetAttachments.length > 0;
+    snippetAttachments.length > 0 ||
+    codeSketchAttachments.length > 0;
 
   const handleRemoveSnippet = useCallback(
     (reference: string) => {
@@ -574,13 +591,7 @@ export function MessageInput({
     [remove]
   );
 
-  const canSend = message.trim().length > 0 && !sending && !hasActiveUploads && !wakeFlow.isBusy;
-
-  const handleWakeCancel = useCallback(() => {
-    pendingTextRef.current = null;
-    wakeFlow.dialogProps.onCancel();
-    setTimeout(() => textareaRef.current?.focus(), 0);
-  }, [wakeFlow.dialogProps.onCancel]);
+  const canSend = message.trim().length > 0 && !sending && !hasActiveUploads;
 
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressOriginRef = useRef<{ x: number; y: number } | null>(null);
@@ -738,6 +749,17 @@ export function MessageInput({
               onRemove={() => handleRemoveSnippet(s.id)}
             />
           ))}
+          {codeSketchAttachments.map((s) => (
+            <AttachedCodeSketchChip
+              key={s.id}
+              mode="editable"
+              draftId={s.id}
+              name={s.name}
+              fileCount={s.fileCount}
+              contentChars={s.contentChars}
+              onRemove={() => remove('codesketch', s.id)}
+            />
+          ))}
         </div>
       )}
 
@@ -756,18 +778,6 @@ export function MessageInput({
           onDismiss={dismissAttachError}
         />
       )}
-      {wakeNotice && !sendError ? (
-        <InlineFeedback
-          feedback={{
-            id: wakeNotice === 'timeout' ? 1 : wakeNotice === 'error' ? 2 : 3,
-            tone: 'warning',
-            message: composerCheckFailureLine(wakeNotice),
-          }}
-          onDismiss={() => setWakeNotice(null)}
-          data-testid="composer-favourites-not-checked"
-          className="mx-2 mt-1.5"
-        />
-      ) : null}
 
       <WorkspaceUploadProgressList jobs={uploadJobs} embedded onDismiss={dismissUploadJob} />
 
@@ -783,9 +793,10 @@ export function MessageInput({
           tabIndex={-1}
         />
         <AttachmentSourcePicker
-          disabled={sending || wakeFlow.isBusy}
+          disabled={sending}
           onPickFile={handleAttachClick}
           onPickSketch={() => setSketchOpen(true)}
+          onPickCodeSketch={() => setCodeSketchOpen(true)}
           trigger={
             <ComposerAccessoryButton
               aria-label="Add attachment"
@@ -800,6 +811,11 @@ export function MessageInput({
           onOpenChange={setSketchOpen}
           onSave={(file) => attachFiles([file])}
         />
+        <CodeSketchDialog
+          open={codeSketchOpen}
+          onOpenChange={setCodeSketchOpen}
+          onAttach={(d) => add({ type: 'codesketch', ...d })}
+        />
       </div>
 
       {/* Input row */}
@@ -813,7 +829,7 @@ export function MessageInput({
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             placeholder="Type a message..."
-            disabled={sending || wakeFlow.isBusy}
+            disabled={sending}
             rows={1}
             className="block w-full self-start bg-transparent border-none outline-none text-sm text-chatroom-text-primary placeholder:text-chatroom-text-muted px-2 py-1.5 resize-none overflow-y-auto"
             style={{ maxHeight: `${effectiveMaxTextareaHeightPx}px` }}
@@ -828,13 +844,8 @@ export function MessageInput({
             type="button"
             aria-haspopup="menu"
             aria-expanded={scheduleMenuOpen}
-            aria-busy={wakeFlow.isBusy || sending}
-            aria-label={wakeFlow.isBusy ? 'Checking favourite models' : 'Send message'}
-            title={
-              wakeFlow.isBusy
-                ? 'Checking favourite models…'
-                : 'Right-click or long-press to schedule'
-            }
+            aria-label="Send message"
+            title="Right-click or long-press to schedule"
             onClick={handleSendClick}
             onContextMenu={handleSendContextMenu}
             onPointerDown={handleSendPointerDown}
@@ -849,21 +860,10 @@ export function MessageInput({
             }}
             className="rounded-none w-8 h-8 flex-shrink-0 flex items-center justify-center transition-all duration-100 bg-chatroom-accent text-chatroom-bg-primary hover:bg-chatroom-text-secondary disabled:opacity-40 disabled:cursor-not-allowed select-none [-webkit-touch-callout:none]"
           >
-            {wakeFlow.isBusy ? (
-              <Loader2 size={16} className="animate-spin" aria-hidden />
-            ) : (
-              <ArrowUp size={16} />
-            )}
+            <ArrowUp size={16} />
           </button>
         </div>
       </div>
-
-      <StartWithFavoritesDialog
-        {...wakeFlow.dialogProps}
-        context="message"
-        onCancel={handleWakeCancel}
-        finalFocusRef={textareaRef}
-      />
 
       <SendScheduleMenu
         open={scheduleMenuOpen}

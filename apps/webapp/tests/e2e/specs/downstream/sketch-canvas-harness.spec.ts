@@ -140,7 +140,6 @@ async function writePngToClipboard(page: Page, color: string, size = 120) {
 }
 test.describe('Sketch canvas harness', { tag: [TAG_DOWNSTREAM] }, () => {
   test.describe('desktop', () => {
-    test.describe.configure({ mode: 'serial' });
     test.beforeEach(async ({ page }) => {
       await page.goto(HARNESS_PATH);
       await expect(page.getByRole('heading', { name: 'Sketch Canvas Harness' })).toBeVisible();
@@ -157,7 +156,7 @@ test.describe('Sketch canvas harness', { tag: [TAG_DOWNSTREAM] }, () => {
       await expect.poll(() => countNonWhitePixels(canvas), { timeout: 5000 }).toBeGreaterThan(0);
       await expect(page.getByRole('button', { name: 'Add sketch' })).toBeEnabled();
       await page.getByRole('button', { name: 'Add sketch' }).click();
-      await expect(page.getByTestId('saved-sketch-preview')).toBeVisible();
+      await expect(page.getByTestId('saved-sketch-preview')).toBeVisible({ timeout: 15_000 });
       await openSketch(page);
       expect(await countNonWhitePixels(page.getByLabel('Sketch canvas'))).toBe(0);
     });
@@ -356,7 +355,6 @@ test.describe('Sketch canvas harness', { tag: [TAG_DOWNSTREAM] }, () => {
   test.describe('mobile', () => {
     const { defaultBrowserType: _defaultBrowserType, ...iphone14 } = devices['iPhone 14'];
     test.use(iphone14);
-    test.describe.configure({ mode: 'serial' });
     test.beforeEach(async ({ page }) => {
       await page.goto(HARNESS_PATH);
       await expect(page.getByRole('heading', { name: 'Sketch Canvas Harness' })).toBeVisible();

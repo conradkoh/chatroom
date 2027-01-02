@@ -25,7 +25,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '26'
           cache: pnpm
 
       - name: Set up Bun
@@ -33,6 +33,16 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Check Convex codegen is current
+        run: |
+          bun scripts/convex-codegen.ts --strict
+          if [ -n "$(git status --porcelain -- services/backend/convex/_generated)" ]; then
+            git status --short -- services/backend/convex/_generated
+            git --no-pager diff -- services/backend/convex/_generated
+            echo "::error::Convex bindings are stale. Run pnpm codegen and commit services/backend/convex/_generated."
+            exit 1
+          fi
 
       # ESLint type-aware linting over the full repo needs more than the Node
       # default heap (about 4 GB). Raise the heap so `pnpm lint` does not OOM.
@@ -87,7 +97,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '26'
           cache: pnpm
 
       - name: Set up Bun

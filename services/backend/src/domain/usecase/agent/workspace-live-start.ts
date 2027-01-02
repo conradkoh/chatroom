@@ -1,9 +1,9 @@
 /**
- * Shared queued-start dedup for the favourites plan and confirmation.
+ * Shared queued-start dedup for the chatroom agent operation.
  *
  * A projected status row is not matched here: liveness belongs to the daemon.
  * A queued pending or processing start/restart command has no projection yet, so
- * both surfaces still see it and can deduplicate against it.
+ * the operation still sees it and can deduplicate against it.
  */
 
 import { AGENT_OPERATION_BUDGET, operationLimitError } from './agent-operation-limits';
@@ -80,26 +80,4 @@ export function buildLiveStartSet(
     find: (input) =>
       commands.get(liveStartKey(input.role, input.machineId, input.workingDir)) ?? null,
   };
-}
-
-export async function loadLiveStartCommands(
-  ctx: DbCtx,
-  args: { chatroomId: Id<'chatroom_rooms'>; machineIds: readonly string[]; now?: number }
-): Promise<LiveStartSet> {
-  const rows = await loadLiveStartCommandRows(ctx, args);
-  return buildLiveStartSet(rows, args.chatroomId);
-}
-
-/** True when a queued start or restart already covers this exact slot. */
-export function isSlotStarting(input: {
-  liveStarts: LiveStartSet;
-  role: string;
-  machineId: string;
-  workingDir: string;
-}): boolean {
-  return input.liveStarts.has({
-    role: input.role,
-    machineId: input.machineId,
-    workingDir: input.workingDir,
-  });
 }

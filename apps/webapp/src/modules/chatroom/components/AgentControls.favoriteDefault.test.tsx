@@ -48,6 +48,7 @@ vi.mock('../../../hooks/useMachineModels', () => ({
     availableModels: {
       'opencode-sdk': ['m1', 'm2', 'm3'],
       'pi-sdk': ['p1'],
+      'deepseek-sdk': ['deepseek-official/deepseek-flash'],
     },
     isLoading: false,
   }),
@@ -297,7 +298,7 @@ describe('favourite-based default harness and model', () => {
     expect(screen.getByTestId('model').textContent).toBe('m2');
   });
 
-  it('skips a deepseek-sdk favourite and selects the next installed main-room favourite', () => {
+  it('selects a deepseek-sdk favourite when it is installed', () => {
     favoritesState = {
       favorites: [
         entry('deepseek-sdk', 'deepseek-official/deepseek-flash'),
@@ -306,17 +307,17 @@ describe('favourite-based default harness and model', () => {
     };
     render(<Harness machines={[mkMachine('machine-a', ['deepseek-sdk', 'opencode-sdk'])]} />);
 
-    expect(screen.getByTestId('harness').textContent).toBe('opencode-sdk');
-    expect(screen.getByTestId('harness').textContent).not.toBe('deepseek-sdk');
-    expect(screen.getByTestId('model').textContent).toBe('m1');
+    expect(screen.getByTestId('harness').textContent).toBe('deepseek-sdk');
+    expect(screen.getByTestId('model').textContent).toBe('deepseek-official/deepseek-flash');
   });
 
-  it('selects no harness when the machine reports only deepseek-sdk', () => {
+  it('selects deepseek-sdk when the machine reports only deepseek-sdk', () => {
     favoritesState = {
       favorites: [entry('deepseek-sdk', 'deepseek-official/deepseek-flash')],
     };
     render(<Harness machines={[mkMachine('machine-a', ['deepseek-sdk'])]} />);
 
-    expect(screen.getByTestId('harness').textContent).toBe('none');
+    expect(screen.getByTestId('harness').textContent).toBe('deepseek-sdk');
+    expect(screen.getByTestId('model').textContent).toBe('deepseek-official/deepseek-flash');
   });
 });

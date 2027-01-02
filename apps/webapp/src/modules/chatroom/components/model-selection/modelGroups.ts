@@ -72,6 +72,21 @@ export function providerOptionsToFilterModelIds(providers: ProviderOption[]): st
   );
 }
 
+/**
+ * Reorder a provider-first full label (`Provider / Model`) as model-first (`Model / Provider`).
+ * Only apply this to flat-model labels from `getModelDisplayLabel` or
+ * `getUnresolvedHarnessModelLabel`. Their model part contains no ` / ` separator, so the first
+ * separator is the provider/model boundary. Labels without a separator stay unchanged.
+ */
+export function getModelFirstTriggerLabel(fullLabel: string): string {
+  const separatorIndex = fullLabel.indexOf(' / ');
+  if (separatorIndex === -1) return fullLabel;
+  const provider = fullLabel.slice(0, separatorIndex);
+  const model = fullLabel.slice(separatorIndex + 3);
+  if (!provider || !model) return fullLabel;
+  return `${model} / ${provider}`;
+}
+
 /** Find the display label for a value within ModelGroup[]. */
 export function findModelLabel(groups: ModelGroup[], value: string): string | undefined {
   if (!value) return undefined;

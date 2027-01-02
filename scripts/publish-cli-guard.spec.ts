@@ -10,6 +10,7 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const WORKFLOW_PATH = join(REPO_ROOT, '.github/workflows/publish-cli.yml');
 
 const CHECK_VERSION_JOB = 'check-version';
+const CLI_TESTS_JOB = 'cli-tests';
 const PUBLISH_JOB = 'publish';
 const PUBLISH_STEP_NAME = 'Publish to npm';
 const STAGING_STEP_NAME = 'Prepare npm publish staging';
@@ -82,6 +83,15 @@ function readWorkflow(): Workflow {
   return { jobs, concurrency: readConcurrency(parsed.concurrency) };
 }
 
+/** Returns the `needs` list for one job. GitHub accepts a string or a list. */
+function needsList(workflow: Workflow, jobName: string): string[] {
+  const needs = workflow.jobs[jobName]?.needs;
+  if (Array.isArray(needs)) {
+    return needs.filter((entry): entry is string => typeof entry === 'string');
+  }
+  return typeof needs === 'string' ? [needs] : [];
+}
+
 function stepsForJob(workflow: Workflow, jobName: string): Step[] {
   const job = workflow.jobs[jobName];
   if (!job) {
@@ -150,7 +160,11 @@ function runGuardStep(step: Step, registryVersion: string | null): Record<string
 
 describe('publish-cli workflow: registry guard shape', () => {
   it('keeps the check-version and publish job names for the required status check', () => {
-    expect(Object.keys(readWorkflow().jobs).sort()).toEqual([CHECK_VERSION_JOB, PUBLISH_JOB]);
+    expect(Object.keys(readWorkflow().jobs).sort()).toEqual([
+      CHECK_VERSION_JOB,
+      CLI_TESTS_JOB,
+      PUBLISH_JOB,
+    ]);
   });
 
   it('still computes should_publish from a numeric version comparison', () => {
@@ -206,6 +220,33 @@ describe('publish-cli workflow: registry guard shape', () => {
       group: 'publish-cli-${{ github.ref }}',
       cancelInProgress: false,
     });
+  });
+});
+
+describe('publish-cli workflow: tests do not gate publishing', () => {
+  it('publishes without waiting for the cli-tests job', () => {
+    const workflow = readWorkflow();
+
+    expect(needsList(workflow, PUBLISH_JOB)).toEqual([CHECK_VERSION_JOB]);
+  });
+
+  it('runs cli-tests in parallel behind check-version only', () => {
+    const workflow = readWorkflow();
+    const shouldPublishCondition = `needs.${CHECK_VERSION_JOB}.outputs.should_publish == 'true'`;
+
+    expect(needsList(workflow, CLI_TESTS_JOB)).toEqual([CHECK_VERSION_JOB]);
+    expect(workflow.jobs[CLI_TESTS_JOB]?.if).toBe(shouldPublishCondition);
+    expect(workflow.jobs[PUBLISH_JOB]?.if).toBe(shouldPublishCondition);
+  });
+
+  it('keeps the build in publish and moves the test run to cli-tests', () => {
+    const workflow = readWorkflow();
+    const publishRuns = stepsForJob(workflow, PUBLISH_JOB).map((step) => step.run ?? '');
+    const testRuns = stepsForJob(workflow, CLI_TESTS_JOB).map((step) => step.run ?? '');
+
+    expect(publishRuns).toContain('pnpm turbo run build --filter=chatroom-cli');
+    expect(publishRuns.some((run) => run.includes('turbo run test'))).toBe(false);
+    expect(testRuns).toContain('pnpm turbo run test --filter=chatroom-cli');
   });
 });
 

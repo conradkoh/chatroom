@@ -36,6 +36,7 @@ export interface Task {
   attachedBacklogItems?: { id: string; content: string; status: string }[];
   attachedMessages?: { _id: string; content: string; senderRole: string; _creationTime: number }[];
   attachedSnippets?: { reference: string; fileSource: string; selectedContent: string }[];
+  attachedCodesketches?: { name: string; files: { path: string; content: string }[] }[];
 }
 
 export interface TaskCounts {

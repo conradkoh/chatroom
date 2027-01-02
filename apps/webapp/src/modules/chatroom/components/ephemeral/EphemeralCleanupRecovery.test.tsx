@@ -12,7 +12,7 @@ const { mockRetryCleanup } = vi.hoisted(() => ({
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
     chatrooms: {
-      retryEphemeralArchiveCleanup: { name: 'retryEphemeralArchiveCleanup' },
+      retryEphemeralCompletionCleanup: { name: 'retryEphemeralCompletionCleanup' },
     },
   },
 }));
@@ -28,10 +28,13 @@ function child(overrides: Partial<EphemeralChild> = {}): EphemeralChild {
     type: 'ephemeral',
     phase: 'ready',
     missingParent: false,
+    completed: true,
     archived: true,
     cleanupState: 'failed',
     deleteError: 'host-offline',
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     createdAt: 1,
     ...overrides,
   };
@@ -117,7 +120,7 @@ describe('EphemeralCleanupRecovery', () => {
               <span
                 class="shrink-0 text-[9px] font-bold uppercase tracking-wide text-chatroom-text-muted"
               >
-                Archived
+                Completed
               </span>
             </div>
             <p
@@ -144,7 +147,7 @@ describe('EphemeralCleanupRecovery', () => {
     `);
   });
 
-  it('renders one named recovery group with one item per failed archived child', () => {
+  it('renders one named recovery group with one item per failed completed child', () => {
     render(<EphemeralCleanupRecovery items={[failedNew, failedOld]} density="panel" />);
 
     const group = screen.getByRole('group', { name: 'Failed workspace cleanup' });
@@ -157,7 +160,7 @@ describe('EphemeralCleanupRecovery', () => {
       'beta-id',
     ]);
     expect(screen.getAllByTestId('ephemeral-cleanup-name')[0]).toHaveTextContent('Alpha copy');
-    expect(screen.getAllByText('Archived')).toHaveLength(2);
+    expect(screen.getAllByText('Completed')).toHaveLength(2);
     expect(screen.getAllByTestId('ephemeral-cleanup-reason')[0]).toHaveTextContent(
       'The copied workspace was not removed. The host is offline.'
     );
@@ -166,7 +169,7 @@ describe('EphemeralCleanupRecovery', () => {
     ).toBeInTheDocument();
   });
 
-  it('does not render an archived chat as a listing row', () => {
+  it('does not render a completed chat as a listing row', () => {
     render(<EphemeralCleanupRecovery items={[failedNew]} density="listing" />);
 
     expect(screen.queryByTestId('ephemeral-child-row')).toBeNull();
@@ -176,7 +179,7 @@ describe('EphemeralCleanupRecovery', () => {
     ).toHaveClass('min-h-11');
   });
 
-  it('uses the fallback name for an unnamed archived child', () => {
+  it('uses the fallback name for an unnamed completed child', () => {
     const unnamed = child({ name: undefined });
     render(<EphemeralCleanupRecovery items={[unnamed]} density="nested" />);
 
@@ -296,7 +299,7 @@ describe('EphemeralCleanupRecovery', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Parent row' })).toHaveFocus());
   });
 
-  it('renders nothing when there are no failed archived children', () => {
+  it('renders nothing when there are no failed completed children', () => {
     const { container } = render(<EphemeralCleanupRecovery items={[]} density="nested" />);
     expect(container).toBeEmptyDOMElement();
   });

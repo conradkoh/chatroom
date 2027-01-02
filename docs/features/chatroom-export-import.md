@@ -423,9 +423,9 @@ mark. No product mutation edits message content, so this cannot be triggered thr
 - A rolled-back import exits `1` with `IMPORT_ROLLED_BACK` and says the import did not complete and
   no rows were kept.
 - A failed rollback exits `1` with `IMPORT_ROLLBACK_FAILED` and names the orphan chatroom id. It says
-  the room may still exist **and may be active; archive or delete it in the webapp**. Rollback
-  refuses active rooms, so a failed rollback can leave an active room that the user must archive or
-  delete.
+  the room may still exist **and may be active; mark it as complete or delete it in the webapp**. Rollback
+  refuses active rooms, so a failed rollback can leave an active room that the user must mark as
+  complete or delete.
 - The importing room may be visible as `completed` between `begin` and `finalize`. It becomes the
   exported status only when finalize runs.
 - Rollback uses the same guard as every import write. It accepts the room only while it is
@@ -433,9 +433,9 @@ mark. No product mutation edits message content, so this cannot be triggered thr
   sets the status from the plan, so a room finalized as `completed` (source status `completed`)
   remains rollback-able until the window closes. Finalize does not protect it. A room finalized as
   `active` is refused by rollback. If finalize commits and the response is then lost, that complete
-  room stays, and the user must archive or delete it in the webapp. The window also stops the
-  mutation from deleting unrelated chatroom history. A killed process that leaves an archived,
-  partial chatroom leaves it past that window eventually. The user can archive or delete it
+  room stays, and the user must mark it as complete or delete it in the webapp. The window also stops the
+  mutation from deleting unrelated chatroom history. A killed process that leaves a completed,
+  partial chatroom leaves it past that window eventually. The user can mark it as complete or delete it
   with the id printed at `import started`.
 - `SIGINT` and `SIGTERM` during the write phase abort the chatroom in progress and trigger the same
   rollback. The remaining selected chatrooms are reported as not started.

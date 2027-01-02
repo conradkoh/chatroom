@@ -10,17 +10,8 @@ import { mapMessageToTimelineEvent } from '../../timeline/mapMessageToTimelineEv
 import type { TimelineEvent } from '../../timeline/types';
 
 const mockUseConversation = vi.fn();
-const mockUseHandoffNotification = vi.fn();
-const { mockComposerPreflightBar, listingState } = vi.hoisted(() => ({
+const { mockComposerPreflightBar } = vi.hoisted(() => ({
   mockComposerPreflightBar: vi.fn(),
-  listingState: {
-    targets: [] as {
-      _id: string;
-      name?: string;
-      teamName?: string;
-      hasUnreadHandoff: boolean;
-    }[],
-  },
 }));
 
 const PREV_NAME = 'Previous session page';
@@ -29,10 +20,6 @@ const NEXT_NAME = 'Next session page';
 
 vi.mock('./hooks/useConversation', () => ({
   useConversation: (...args: unknown[]) => mockUseConversation(...args),
-}));
-
-vi.mock('../../hooks/useHandoffNotification', () => ({
-  useHandoffNotification: (...args: unknown[]) => mockUseHandoffNotification(...args),
 }));
 
 vi.mock('../../components/timeline/ComposerPreflightBar', () => ({
@@ -46,7 +33,7 @@ vi.mock('../../context/ChatroomListingContext', () => ({
   useChatroomListing: () => ({
     chatrooms: [{ _id: 'room-1', name: 'Foo', teamName: 'Duo' }],
     isLoading: false,
-    handoffNotificationTargets: listingState.targets,
+    handoffNotificationTargets: [],
   }),
 }));
 
@@ -145,9 +132,6 @@ function stubFeedScroll(initial: {
 describe('ConversationPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    listingState.targets = [
-      { _id: 'room-1', name: 'Foo', teamName: 'Duo', hasUnreadHandoff: false },
-    ];
     mockUseConversation.mockReturnValue({
       events: [],
       messages: [],
@@ -196,10 +180,10 @@ describe('ConversationPanel', () => {
     expect((screen.getByRole('button', { name: NEXT_NAME }) as HTMLButtonElement).disabled).toBe(
       true
     );
-    expect(screen.getByTestId('conversation-page-label').textContent).toBe('Session');
+    expect(screen.queryByTestId('conversation-page-label')).toBeNull();
   });
 
-  it('renders the session names and band with jump to latest disabled on the latest page', () => {
+  it('renders the session names with jump to latest disabled on the latest page', () => {
     render(<ConversationPanel chatroomId="room-1" />);
 
     expect(screen.getByTestId('conversation-page-navigator')).toBeDefined();
@@ -209,10 +193,10 @@ describe('ConversationPanel', () => {
     expect(screen.getByRole('button', { name: NEXT_NAME })).toBeDefined();
     expect(screen.queryByLabelText('Previous user message')).toBeNull();
     expect(screen.queryByLabelText('Next user message')).toBeNull();
-    expect(screen.getByTestId('conversation-page-label').textContent).toBe('Session');
+    expect(screen.queryByTestId('conversation-page-label')).toBeNull();
   });
 
-  it('renders the pre-session band label', () => {
+  it('renders the pre-session controls', () => {
     mockUseConversation.mockReturnValue({
       events: [],
       messages: [],
@@ -230,7 +214,7 @@ describe('ConversationPanel', () => {
 
     render(<ConversationPanel chatroomId="room-1" />);
 
-    expect(screen.getByTestId('conversation-page-label').textContent).toBe('Before first session');
+    expect(screen.queryByTestId('conversation-page-label')).toBeNull();
     expect((screen.getByRole('button', { name: PREV_NAME }) as HTMLButtonElement).disabled).toBe(
       true
     );
@@ -242,7 +226,7 @@ describe('ConversationPanel', () => {
     );
   });
 
-  it('renders the empty chatroom state with disabled controls and an empty band', () => {
+  it('renders the empty chatroom state with disabled controls', () => {
     mockUseConversation.mockReturnValue({
       events: [],
       messages: [],
@@ -261,7 +245,7 @@ describe('ConversationPanel', () => {
     render(<ConversationPanel chatroomId="room-1" />);
 
     expect(screen.getByText('No messages yet')).toBeDefined();
-    expect(screen.getByTestId('conversation-page-label').textContent).toBe('');
+    expect(screen.queryByTestId('conversation-page-label')).toBeNull();
     for (const name of [PREV_NAME, JUMP_NAME, NEXT_NAME]) {
       expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
     }
@@ -300,7 +284,7 @@ describe('ConversationPanel', () => {
 
     expect(screen.getByTestId('conversation-page-navigator')).toBeDefined();
     expect(screen.getByTestId('event-row-msg-1')).toBeDefined();
-    expect(screen.getByTestId('conversation-page-label').textContent).toBe('Session');
+    expect(screen.queryByTestId('conversation-page-label')).toBeNull();
   });
 
   it('disables arrow buttons at bounds', () => {
@@ -431,7 +415,7 @@ describe('ConversationPanel', () => {
     }
   });
 
-  it('scrolls the latest page to the top on navigation without pinning the bottom', () => {
+  it('anchors the latest page at the bottom on navigation and pins it', () => {
     const { container, listEl, restore } = stubFeedScroll({
       clientHeight: 400,
       scrollHeight: 1600,
@@ -462,7 +446,9 @@ describe('ConversationPanel', () => {
       );
 
       container.scrollTop = 500;
-      listEl().dispatchEvent(new Event('scroll'));
+      act(() => {
+        listEl().dispatchEvent(new Event('scroll'));
+      });
       act(() => registered.current!.goToLatestPage());
 
       state = latestPage;
@@ -470,34 +456,13 @@ describe('ConversationPanel', () => {
         <ConversationPanel chatroomId="room-1" onRegisterConversationNavigation={register} />
       );
 
-      expect(container.scrollTop).toBe(0);
+      expect(container.scrollTop).toBe(1200);
+      expect(
+        document.querySelector('[data-testid="conversation-jump-to-new-messages"]')
+      ).toBeNull();
     } finally {
       restore();
     }
-  });
-
-  it('passes the matching chatroom to useHandoffNotification', () => {
-    render(<ConversationPanel chatroomId="room-1" />);
-
-    expect(mockUseHandoffNotification).toHaveBeenCalledWith(
-      expect.anything(),
-      'room-1',
-      expect.objectContaining({ name: 'Foo' })
-    );
-  });
-
-  it('passes the child name to useHandoffNotification for an ephemeral child', () => {
-    listingState.targets = [
-      { _id: 'room-1', name: 'Foo', teamName: 'Duo', hasUnreadHandoff: false },
-      { _id: 'child-1', name: 'Child task', hasUnreadHandoff: false },
-    ];
-    render(<ConversationPanel chatroomId="child-1" />);
-
-    expect(mockUseHandoffNotification).toHaveBeenCalledWith(
-      expect.anything(),
-      'child-1',
-      expect.objectContaining({ name: 'Child task' })
-    );
   });
 
   it('forwards onRequestComposerFocus to ComposerPreflightBar', () => {

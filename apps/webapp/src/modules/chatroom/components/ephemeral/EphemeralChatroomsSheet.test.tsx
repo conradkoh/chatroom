@@ -2,7 +2,10 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EphemeralChatroomsSheet } from './EphemeralChatroomsSheet';
+import { MASKED_BRANCH } from './ephemeralRowState';
 import type { EphemeralChild } from './types';
+import { PrivacyModeProvider, usePrivacyMode } from '../../context/PrivacyModeContext';
+import { PrivacyModeToggle } from '../PrivacyModeToggle';
 
 import type { ChatroomStatus } from '@/domain/entities/chatroom-status';
 
@@ -12,8 +15,10 @@ const {
   mockDeleteChild,
   mockRetrySetup,
   mockRetryCleanup,
+  mockSetSensitive,
   mockOpenChange,
-  mockArchive,
+  mockNewChatroom,
+  mockComplete,
   mockStatuses,
 } = vi.hoisted(() => ({
   mockQueryState: {
@@ -25,8 +30,10 @@ const {
   mockDeleteChild: vi.fn(async () => undefined),
   mockRetrySetup: vi.fn(async () => undefined),
   mockRetryCleanup: vi.fn(async () => undefined),
+  mockSetSensitive: vi.fn(async () => ({ sensitive: true })),
   mockOpenChange: vi.fn(),
-  mockArchive: vi.fn(async () => ({ success: true, disabledPromptCount: 0 })),
+  mockNewChatroom: vi.fn(),
+  mockComplete: vi.fn(async () => ({ success: true, disabledPromptCount: 0 })),
   mockStatuses: new Map<string, ChatroomStatus>(),
 }));
 
@@ -38,9 +45,11 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       deleteEphemeralChatroom: { name: 'deleteEphemeralChatroom' },
       markAsRead: { name: 'markAsRead' },
       markAsUnread: { name: 'markAsUnread' },
-      archive: { name: 'archive' },
+      setSensitive: { name: 'setSensitive' },
+      rename: { name: 'rename' },
+      complete: { name: 'complete' },
       getLifecycleImpacts: { name: 'getLifecycleImpacts' },
-      retryEphemeralArchiveCleanup: { name: 'retryEphemeralArchiveCleanup' },
+      retryEphemeralCompletionCleanup: { name: 'retryEphemeralCompletionCleanup' },
     },
     commands: { stopAllCommandRunsForChatroom: { name: 'stopAllCommandRunsForChatroom' } },
     agents: {
@@ -57,8 +66,10 @@ const SESSION_MUTATIONS = {
   deleteEphemeralChatroom: mockDeleteChild,
   markAsRead: vi.fn(async () => undefined),
   markAsUnread: vi.fn(async () => undefined),
-  retryEphemeralArchiveCleanup: mockRetryCleanup,
-  archive: mockArchive,
+  setSensitive: mockSetSensitive,
+  rename: vi.fn(async () => ({ success: true, name: 'Renamed' })),
+  retryEphemeralCompletionCleanup: mockRetryCleanup,
+  complete: mockComplete,
   stopAllCommandRunsForChatroom: vi.fn(async () => undefined),
   applyTopAgentFavorites: vi.fn(async () => undefined),
   requestChatroomAgentOperation: vi.fn(async () => ({ requested: [{}], skipped: [], failed: [] })),
@@ -104,27 +115,62 @@ function child(id: string, phase: EphemeralChild['phase'], name = `${phase} copy
     type: 'ephemeral',
     phase,
     missingParent: false,
+    completed: false,
     archived: false,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     createdAt: 1,
     ...(phase === 'failed' ? { errorCategory: 'workspace-copy-failed' as const } : {}),
     ...(phase === 'delete-failed' ? { deleteError: 'host-offline' } : {}),
   };
 }
 
-function renderSheet() {
-  render(
+function renderSheet(
+  overrides: {
+    newChatroomDisabled?: boolean;
+    newChatroomReason?: string;
+    onNewChatroom?: () => void;
+  } = {}
+) {
+  return render(
     <EphemeralChatroomsSheet
       open
       onOpenChange={mockOpenChange}
       parentChatroomId={PARENT_ID}
       parentName="Demo Room"
+      newChatroomDisabled={overrides.newChatroomDisabled ?? false}
+      newChatroomReason={overrides.newChatroomReason}
+      onNewChatroom={overrides.onNewChatroom ?? mockNewChatroom}
     />
+  );
+}
+
+/** Reads the shared privacy state for the header toggle, like `ChatroomDashboard` does. */
+function HeaderPrivacyToggle() {
+  const { privacyModeActive, togglePrivacyMode } = usePrivacyMode();
+  return <PrivacyModeToggle privacyModeActive={privacyModeActive} onToggle={togglePrivacyMode} />;
+}
+
+function renderSheetInChatroom() {
+  return render(
+    <PrivacyModeProvider>
+      <HeaderPrivacyToggle />
+      <EphemeralChatroomsSheet
+        open
+        onOpenChange={mockOpenChange}
+        parentChatroomId={PARENT_ID}
+        parentName="Demo Room"
+        newChatroomDisabled={false}
+        onNewChatroom={mockNewChatroom}
+      />
+    </PrivacyModeProvider>
   );
 }
 
 describe('EphemeralChatroomsSheet', () => {
   beforeEach(() => {
+    localStorage.clear();
     mockQueryState.value = undefined;
     mockQueryState.error = null;
     mockPush.mockClear();
@@ -133,8 +179,9 @@ describe('EphemeralChatroomsSheet', () => {
     mockRetryCleanup.mockReset();
     mockRetryCleanup.mockResolvedValue(undefined);
     mockOpenChange.mockClear();
-    mockArchive.mockClear();
-    mockArchive.mockResolvedValue({ success: true, disabledPromptCount: 0 });
+    mockNewChatroom.mockClear();
+    mockComplete.mockClear();
+    mockComplete.mockResolvedValue({ success: true, disabledPromptCount: 0 });
     mockStatuses.clear();
   });
 
@@ -155,6 +202,60 @@ describe('EphemeralChatroomsSheet', () => {
     expect(loading.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(3);
   });
 
+  it('renders the footer action in the loading, empty, error, and rows states', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const states: Record<string, EphemeralChild[] | undefined | Error> = {
+      loading: undefined,
+      empty: [],
+      error: new Error('children read failed'),
+      rows: [child('ready-id', 'ready', 'Ready copy')],
+    };
+
+    for (const [state, value] of Object.entries(states)) {
+      mockQueryState.error = value instanceof Error ? value : null;
+      mockQueryState.value = value instanceof Error ? undefined : value;
+      const view = renderSheet();
+
+      const button = screen.getByTestId('ephemeral-sheet-new');
+      expect(button, state).toHaveTextContent('New Ephemeral Chatroom');
+      expect(button, state).toBeEnabled();
+      expect(button, state).toHaveClass('h-11', 'w-full');
+      expect(button.querySelector('svg.lucide-plus'), state).not.toBeNull();
+      view.unmount();
+    }
+    consoleError.mockRestore();
+  });
+
+  it('closes the sheet and opens the dialog on the footer action', () => {
+    mockQueryState.value = [];
+    renderSheet();
+
+    fireEvent.click(screen.getByTestId('ephemeral-sheet-new'));
+
+    expect(mockOpenChange).toHaveBeenCalledWith(false);
+    expect(mockNewChatroom).toHaveBeenCalledTimes(1);
+    expect(mockOpenChange.mock.invocationCallOrder[0]).toBeLessThan(
+      mockNewChatroom.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY
+    );
+  });
+
+  it('disables the footer action and shows the reason when ineligible', () => {
+    mockQueryState.value = [];
+    renderSheet({
+      newChatroomDisabled: true,
+      newChatroomReason: 'The workspace host is offline.',
+    });
+
+    const button = screen.getByTestId('ephemeral-sheet-new');
+    expect(button).toBeDisabled();
+    expect(screen.getByTestId('ephemeral-sheet-new-reason')).toHaveTextContent(
+      'The workspace host is offline.'
+    );
+    fireEvent.click(button);
+    expect(mockOpenChange).not.toHaveBeenCalled();
+    expect(mockNewChatroom).not.toHaveBeenCalled();
+  });
+
   it('renders the empty state and keeps the Close button reachable', () => {
     mockQueryState.value = [];
     renderSheet();
@@ -162,9 +263,7 @@ describe('EphemeralChatroomsSheet', () => {
     expect(screen.getByText('Ephemeral chatrooms')).toBeInTheDocument();
     expect(screen.getByTestId('ephemeral-sheet-empty')).toBeInTheDocument();
     expect(screen.getByText('No ephemeral chatrooms yet.')).toBeInTheDocument();
-    expect(
-      screen.getByText('Run New Ephemeral Chatroom from the Command Palette.')
-    ).toBeInTheDocument();
+    expect(screen.getByText('Tap New Ephemeral Chatroom to start one.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
   });
@@ -230,10 +329,11 @@ describe('EphemeralChatroomsSheet', () => {
     ]);
   });
 
-  it('hides an archived child row and shows failed cleanup recovery instead', () => {
+  it('hides a completed child row and shows failed cleanup recovery instead', () => {
     mockQueryState.value = [
       {
-        ...child('archived-id', 'deleting'),
+        ...child('completed-id', 'deleting'),
+        completed: true,
         archived: true,
         cleanupState: 'failed',
         deleteError: 'host-offline',
@@ -249,9 +349,14 @@ describe('EphemeralChatroomsSheet', () => {
     ).toHaveClass('h-11');
   });
 
-  it('shows the existing empty state for a parent with only pending archived cleanup', () => {
+  it('shows the existing empty state for a parent with only pending completed cleanup', () => {
     mockQueryState.value = [
-      { ...child('archived-id', 'deleting'), archived: true, cleanupState: 'pending' },
+      {
+        ...child('completed-id', 'deleting'),
+        completed: true,
+        archived: true,
+        cleanupState: 'pending',
+      },
     ];
     renderSheet();
 
@@ -263,7 +368,8 @@ describe('EphemeralChatroomsSheet', () => {
     mockQueryState.value = [
       child('ready-id', 'ready', 'Ready copy'),
       {
-        ...child('archived-id', 'deleting'),
+        ...child('completed-id', 'deleting'),
+        completed: true,
         archived: true,
         cleanupState: 'failed',
         deleteError: 'host-offline',
@@ -283,7 +389,8 @@ describe('EphemeralChatroomsSheet', () => {
     mockRetryCleanup.mockRejectedValueOnce(new Error('offline'));
     mockQueryState.value = [
       {
-        ...child('archived-id', 'deleting'),
+        ...child('completed-id', 'deleting'),
+        completed: true,
         archived: true,
         cleanupState: 'failed',
         deleteError: 'host-offline',
@@ -310,7 +417,8 @@ describe('EphemeralChatroomsSheet', () => {
   it('moves focus to Close after an accepted cleanup retry', async () => {
     mockQueryState.value = [
       {
-        ...child('archived-id', 'deleting'),
+        ...child('completed-id', 'deleting'),
+        completed: true,
         archived: true,
         cleanupState: 'failed',
         deleteError: 'host-offline',
@@ -323,7 +431,7 @@ describe('EphemeralChatroomsSheet', () => {
     );
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus());
-    expect(mockRetryCleanup).toHaveBeenCalledWith({ chatroomId: 'archived-id' });
+    expect(mockRetryCleanup).toHaveBeenCalledWith({ chatroomId: 'completed-id' });
   });
 
   it('opens a ready child and closes the sheet before navigating', () => {
@@ -393,11 +501,106 @@ describe('EphemeralChatroomsSheet', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
     expect(screen.getByRole('menuitem', { name: 'Mark as Unread' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'Archive Chat' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Mark as Complete' })).toBeInTheDocument();
 
     mockQueryState.value = [child('deleting-id', 'deleting')];
     renderSheet();
     expect(screen.queryByRole('button', { name: 'Chatroom actions' })).toBeNull();
+  });
+
+  it('renders the mask for an effectively sensitive child while privacy mode is on', async () => {
+    mockQueryState.value = [
+      {
+        ...child('masked-id', 'ready', 'Masked copy'),
+        branch: 'feat/invoices',
+        sensitive: false,
+        effectiveSensitive: true,
+      },
+    ];
+    renderSheetInChatroom();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(MASKED_BRANCH)
+    );
+    expect(document.body.innerHTML).not.toContain('feat/invoices');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
+  });
+
+  it('shows the real branch of an effectively sensitive child when no privacy provider wraps the sheet', () => {
+    mockQueryState.value = [
+      {
+        ...child('masked-id', 'ready', 'Masked copy'),
+        branch: 'feat/invoices',
+        sensitive: false,
+        effectiveSensitive: true,
+      },
+    ];
+    renderSheet();
+
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices');
+  });
+
+  it('shows the real branch of a non-sensitive sheet child with privacy mode on and off', async () => {
+    mockQueryState.value = [
+      {
+        ...child('ready-id', 'ready', 'Ready copy'),
+        branch: 'feat/invoices',
+        sensitive: false,
+        effectiveSensitive: false,
+      },
+    ];
+    renderSheetInChatroom();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices')
+    );
+    expect(screen.getByTestId('ephemeral-child-row').innerHTML).toContain('feat/invoices');
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
+    expect(screen.getByTestId('privacy-mode-toggle')).toHaveAttribute('aria-pressed', 'false');
+    await waitFor(() =>
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices')
+    );
+    expect(screen.getByTestId('ephemeral-child-row').innerHTML).toContain('feat/invoices');
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
+    await waitFor(() =>
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices')
+    );
+    expect(screen.getByTestId('ephemeral-child-row').innerHTML).toContain('feat/invoices');
+  });
+
+  it('masks a sensitive sheet child only while privacy mode is on', async () => {
+    mockQueryState.value = [
+      {
+        ...child('masked-id', 'ready', 'Masked copy'),
+        branch: 'feat/invoices',
+        sensitive: false,
+        effectiveSensitive: true,
+      },
+    ];
+    renderSheetInChatroom();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(MASKED_BRANCH)
+    );
+    expect(screen.getByTestId('ephemeral-child-row').innerHTML).not.toContain('feat/invoices');
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
+    expect(screen.getByTestId('privacy-mode-toggle')).toHaveAttribute('aria-pressed', 'false');
+    await waitFor(() =>
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices')
+    );
+    expect(screen.getByTestId('ephemeral-child-row').innerHTML).toContain('feat/invoices');
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle'));
+    await waitFor(() =>
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(MASKED_BRANCH)
+    );
+    expect(screen.getByTestId('ephemeral-child-row').innerHTML).not.toContain('feat/invoices');
   });
 
   it('asks before archiving and Cancel changes nothing', () => {
@@ -405,51 +608,51 @@ describe('EphemeralChatroomsSheet', () => {
     renderSheet();
 
     fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
-    expect(screen.getByText('Archive this ephemeral chatroom?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as Complete' }));
+    expect(screen.getByText('Mark this ephemeral chatroom as complete?')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
-    expect(mockArchive).not.toHaveBeenCalled();
-    expect(screen.queryByText('Archive this ephemeral chatroom?')).toBeNull();
+    expect(mockComplete).not.toHaveBeenCalled();
+    expect(screen.queryByText('Mark this ephemeral chatroom as complete?')).toBeNull();
   });
 
-  it('confirms exactly one archive call for a ready child', async () => {
+  it('confirms exactly one complete call for a ready child', async () => {
     mockQueryState.value = [child('ready-id', 'ready', 'Ready copy')];
     renderSheet();
 
     fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as Complete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as Complete' }));
 
-    await waitFor(() => expect(mockArchive).toHaveBeenCalledTimes(1));
-    expect(mockArchive).toHaveBeenCalledWith({ chatroomId: 'ready-id' });
+    await waitFor(() => expect(mockComplete).toHaveBeenCalledTimes(1));
+    expect(mockComplete).toHaveBeenCalledWith({ chatroomId: 'ready-id' });
   });
 
-  it('keeps the dialog open with an inline error when archive rejects', async () => {
-    mockArchive.mockRejectedValueOnce(new Error('host offline'));
+  it('keeps the dialog open with an inline error when complete rejects', async () => {
+    mockComplete.mockRejectedValueOnce(new Error('host offline'));
     mockQueryState.value = [child('ready-id', 'ready', 'Ready copy')];
     renderSheet();
 
     fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as Complete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as Complete' }));
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(
-        'Could not archive this chatroom. Try again.'
+        'Could not mark this chatroom as complete. Try again.'
       );
     });
-    expect(screen.getByText('Archive this ephemeral chatroom?')).toBeInTheDocument();
+    expect(screen.getByText('Mark this ephemeral chatroom as complete?')).toBeInTheDocument();
   });
 
-  it('moves focus to the Close button after a confirmed archive settles', async () => {
+  it('moves focus to the Close button after a confirmed completion settles', async () => {
     mockQueryState.value = [child('ready-id', 'ready', 'Ready copy')];
     renderSheet();
 
     fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive Chat' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark as Complete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as Complete' }));
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus());
   });

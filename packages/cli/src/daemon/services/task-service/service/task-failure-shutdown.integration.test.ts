@@ -110,6 +110,8 @@ function createWorkManager(args: {
       subscribeAgentTurnEnded: () => () => undefined,
       subscribeAgentSessionLost: () => () => undefined,
       subscribeAgentTurnProgress: () => () => undefined,
+      subscribeAgentPresenceChanged: () => () => undefined,
+      listAllSlots: () => [],
     } as never,
     runSerializedForAgent: vi.fn(async () => {
       throw new Error('not used in this scenario');

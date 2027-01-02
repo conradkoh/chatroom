@@ -17,6 +17,7 @@ export interface FilePreviewMenuArgs {
   triggerVariant?: 'copy' | 'more';
   onOpenInExplorer?: () => void;
   onOpenFileOnRemote?: () => void;
+  onRevealFile?: () => void;
   onCopyError?: (message: string) => void;
   onCopied?: (info: WorkspaceFileCopyInfo) => void;
   onDownloadStart?: () => void;
@@ -44,6 +45,7 @@ export function buildFilePreviewMenuProps(args: FilePreviewMenuArgs): WorkspaceF
     handlers: {
       onOpenInExplorer: args.onOpenInExplorer,
       onOpenFileOnRemote: args.onOpenFileOnRemote,
+      onRevealInFinder: args.onRevealFile,
       onCopyError: args.onCopyError,
       onCopied: args.onCopied,
       onDownloadStart: args.onDownloadStart,
@@ -56,6 +58,7 @@ export function buildFilePreviewMenuProps(args: FilePreviewMenuArgs): WorkspaceF
       copyFileContent: showFileContent,
       openInExplorer: !!args.onOpenInExplorer,
       openFileOnRemote: !!args.onOpenFileOnRemote,
+      revealInFinder: !!args.onRevealFile,
     },
   };
 }

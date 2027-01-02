@@ -30,7 +30,7 @@ function makeStatus(
 function makeChild(
   chatroomId: string,
   parentChatroomId: string,
-  archived = false
+  completed = false
 ): ListedEphemeralChild {
   return {
     // Test fixtures carry readable ids; the branded id type is compile-time only.
@@ -38,8 +38,11 @@ function makeChild(
     parentChatroomId: parentChatroomId as ListedEphemeralChild['parentChatroomId'],
     type: 'ephemeral',
     phase: 'ready',
-    archived,
+    completed,
+    archived: completed,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     missingParent: false,
     createdAt: 1,
   };
@@ -92,20 +95,20 @@ describe('deriveActiveEphemeralParentIds', () => {
     expect([...deriveActiveEphemeralParentIds(children, statuses)]).toEqual([]);
   });
 
-  it('leaves out a parent whose online child is archived', () => {
+  it('leaves out a parent whose online child is completed', () => {
     const children = groupByParent([makeChild('child-1', 'parent', true)]);
     const statuses = new Map([['child-1', makeStatus('child-1', 'working', 'running')]]);
 
     expect([...deriveActiveEphemeralParentIds(children, statuses)]).toEqual([]);
   });
 
-  it('leaves out a parent when only its archived child is online and its live child is offline', () => {
+  it('leaves out a parent when only its completed child is online and its live child is offline', () => {
     const children = groupByParent([
-      makeChild('child-archived', 'parent', true),
+      makeChild('child-completed', 'parent', true),
       makeChild('child-live', 'parent'),
     ]);
     const statuses = new Map([
-      ['child-archived', makeStatus('child-archived', 'working', 'running')],
+      ['child-completed', makeStatus('child-completed', 'working', 'running')],
       ['child-live', makeStatus('child-live', 'idle')],
     ]);
 

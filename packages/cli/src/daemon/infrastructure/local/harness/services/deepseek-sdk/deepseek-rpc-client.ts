@@ -252,6 +252,9 @@ export class DeepseekRpcClient {
   private failure?: Error | undefined;
   private exited = false;
   private readonly exitWaiters: (() => void)[] = [];
+  private readonly exitHandlers = new Set<
+    (code: number | null, signal: NodeJS.Signals | null) => void
+  >();
   private nextId = 1;
   private stdoutBuffer = '';
   private stderrBuffer = '';
@@ -308,12 +311,24 @@ export class DeepseekRpcClient {
     });
     this.child.stderr.on('error', () => undefined);
 
-    this.child.on('exit', () => this.handleExit());
+    this.child.on('exit', (code, signal) => this.handleExit(code, signal));
     this.child.on('error', (error: Error) => {
       this.failTransport(
         new DeepseekTransportClosedError(`DeepSeek process error: ${error.message}`)
       );
     });
+  }
+
+  get pid(): number | undefined {
+    return this.child.pid;
+  }
+
+  /** Subscribe to child exit. Returns an unsubscribe function. */
+  onExit(listener: (code: number | null, signal: NodeJS.Signals | null) => void): () => void {
+    this.exitHandlers.add(listener);
+    return () => {
+      this.exitHandlers.delete(listener);
+    };
   }
 
   /** Register a notification handler. Returns an unsubscribe function. */
@@ -493,9 +508,16 @@ export class DeepseekRpcClient {
     });
   }
 
-  private handleExit(): void {
+  private handleExit(code: number | null = null, signal: NodeJS.Signals | null = null): void {
     this.exited = true;
     for (const waiter of this.exitWaiters.splice(0)) waiter();
+    for (const handler of [...this.exitHandlers]) {
+      try {
+        handler(code, signal);
+      } catch {
+        // Exit listeners must not break each other or transport teardown.
+      }
+    }
     this.failTransport(new DeepseekTransportClosedError('DeepSeek process exited'));
   }
 

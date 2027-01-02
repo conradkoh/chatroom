@@ -13,7 +13,7 @@
 import { getLastSentLaunchRequestForRole } from './get-last-sent-launch-request';
 import type { Id } from '../../../../convex/_generated/dataModel';
 import type { QueryCtx } from '../../../../convex/_generated/server';
-import { filterMainRoomHarnesses, type AgentHarness } from '../../entities/agent';
+import type { AgentHarness } from '../../entities/agent';
 import { getMachineAvailableModels } from '../machine/machine-available-models';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -73,7 +73,7 @@ export async function getAgentConfigForStart(
       return {
         machineId: m.machineId,
         hostname: m.hostname,
-        availableHarnesses: filterMainRoomHarnesses(capabilities?.availableHarnesses ?? []),
+        availableHarnesses: capabilities?.availableHarnesses ?? [],
         availableModels: models ?? capabilities?.availableModels /* @deprecated fallback */ ?? {},
       };
     })

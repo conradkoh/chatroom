@@ -8,6 +8,10 @@ import {
   ChatroomListingProvider,
   type ListedEphemeralChild,
 } from '../../context/ChatroomListingContext';
+import { PrivacyModeProvider } from '../../context/PrivacyModeContext';
+import { MASKED_BRANCH } from '../ephemeral/ephemeralRowState';
+
+import { PrivacyModeToggleProbe } from '@/test/privacyModeHarness';
 
 const { sessionQueryMocks, mockUseQueries, mockRetryCleanup } = vi.hoisted(() => ({
   sessionQueryMocks: {} as Record<string, unknown>,
@@ -31,9 +35,10 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       deleteEphemeralChatroom: { name: 'chatrooms:deleteEphemeralChatroom' },
       markAsRead: { name: 'chatrooms:markAsRead' },
       markAsUnread: { name: 'chatrooms:markAsUnread' },
-      retryEphemeralArchiveCleanup: { name: 'chatrooms:retryEphemeralArchiveCleanup' },
+      setSensitive: { name: 'chatrooms:setSensitive' },
+      retryEphemeralCompletionCleanup: { name: 'chatrooms:retryEphemeralCompletionCleanup' },
       getLifecycleImpacts: { name: 'chatrooms:getLifecycleImpacts' },
-      archive: { name: 'chatrooms:archive' },
+      complete: { name: 'chatrooms:complete' },
     },
     commands: { stopAllCommandRunsForChatroom: { name: 'commands:stopAllCommandRuns' } },
     agents: {
@@ -68,14 +73,18 @@ function listedChild(
   chatroomId: string,
   overrides: Partial<ListedEphemeralChild> = {}
 ): ListedEphemeralChild {
+  const completed = overrides.completed ?? false;
   return {
     chatroomId: chatroomId as ListedEphemeralChild['chatroomId'],
     parentChatroomId: PARENT_ID as ListedEphemeralChild['parentChatroomId'],
     type: 'ephemeral',
     name: `${chatroomId} copy`,
     phase: 'ready',
-    archived: false,
+    completed,
+    archived: completed,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     missingParent: false,
     createdAt: 0,
     ...overrides,
@@ -95,6 +104,26 @@ function renderChildren(
         surface={surface}
       />
     </ChatroomListingProvider>
+  );
+  return { onOpen };
+}
+
+function renderChildrenWithPrivacy(
+  onOpen = vi.fn(),
+  parentChatroomId = PARENT_ID,
+  surface: ListingEphemeralSurface = 'card'
+) {
+  render(
+    <PrivacyModeProvider>
+      <ChatroomListingProvider>
+        <PrivacyModeToggleProbe />
+        <ListingEphemeralChildren
+          parentChatroomId={parentChatroomId}
+          onOpen={onOpen}
+          surface={surface}
+        />
+      </ChatroomListingProvider>
+    </PrivacyModeProvider>
   );
   return { onOpen };
 }
@@ -123,6 +152,7 @@ function renderChildrenWithFallback(surface: ListingEphemeralSurface) {
 
 describe('ListingEphemeralChildren', () => {
   beforeEach(() => {
+    localStorage.clear();
     sessionQueryMocks['chatrooms:listByUser'] = [];
     sessionQueryMocks['chatrooms:listFavoriteIds'] = [];
     sessionQueryMocks['chatrooms:listUnreadStatus'] = [];
@@ -206,8 +236,8 @@ describe('ListingEphemeralChildren', () => {
   it.each([
     {
       surface: 'card' as const,
-      classes: ['border-t', 'border-chatroom-border', 'lg:hidden', 'ml-4', 'border-l'],
-      absent: ['border-b', 'pl-2'],
+      classes: ['border-t', 'border-chatroom-border', 'ml-4', 'border-l'],
+      absent: ['border-b', 'pl-2', 'lg:hidden', 'lg:ml-[37px]'],
     },
     {
       surface: 'table' as const,
@@ -215,11 +245,11 @@ describe('ListingEphemeralChildren', () => {
         'border-b',
         'border-chatroom-border',
         'last:border-b-0',
-        'lg:hidden',
         'ml-4',
         'border-l',
+        'lg:ml-[37px]',
       ],
-      absent: ['border-t', 'pl-2'],
+      absent: ['border-t', 'pl-2', 'lg:hidden'],
     },
   ])(
     'indents the $surface group under its parent with the sidebar left guide',
@@ -239,6 +269,67 @@ describe('ListingEphemeralChildren', () => {
       );
     }
   );
+
+  it.each(['card', 'table'] as const)(
+    'masks an effectively sensitive child only while privacy mode is on in the %s surface',
+    (surface) => {
+      sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+        listedChild('chr_child_a', {
+          branch: 'feat/invoices',
+          sensitive: false,
+          effectiveSensitive: true,
+        }),
+      ];
+      renderChildrenWithPrivacy(vi.fn(), PARENT_ID, surface);
+
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(MASKED_BRANCH);
+      expect(document.body.innerHTML).not.toContain('feat/invoices');
+
+      fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+      expect(screen.getByTestId('privacy-mode-toggle-probe')).toHaveAttribute(
+        'aria-pressed',
+        'false'
+      );
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices');
+      expect(document.body.innerHTML).toContain('feat/invoices');
+
+      fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(MASKED_BRANCH);
+      expect(document.body.innerHTML).not.toContain('feat/invoices');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Chatroom actions' }));
+      expect(screen.getByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Clear Sensitive Mark' })).toBeNull();
+    }
+  );
+
+  it('shows the real branch of a sensitive child when no privacy provider wraps the listing', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      listedChild('chr_child_a', {
+        branch: 'feat/invoices',
+        sensitive: false,
+        effectiveSensitive: true,
+      }),
+    ];
+    renderChildren();
+
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices');
+  });
+
+  it('shows the real branch of a non-sensitive child with privacy mode on and off', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      listedChild('chr_child_a', {
+        branch: 'feat/invoices',
+        sensitive: false,
+        effectiveSensitive: false,
+      }),
+    ];
+    renderChildrenWithPrivacy();
+
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices');
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices');
+  });
 
   it('opens the child through the injected callback', async () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [listedChild('chr_child_a')];
@@ -301,13 +392,13 @@ describe('ListingEphemeralChildren', () => {
     }
   );
 
-  it('hides archived children without agent controls even when their status is known', () => {
+  it('hides completed children without agent controls even when their status is known', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
-      listedChild('chr_child_archived', { archived: true }),
-      listedChild('chr_child_pending', { archived: true, cleanupState: 'pending' }),
+      listedChild('chr_child_completed', { completed: true }),
+      listedChild('chr_child_pending', { completed: true, cleanupState: 'pending' }),
     ];
     mockUseQueries.mockReturnValue({
-      chr_child_archived: {
+      chr_child_completed: {
         activityStatus: 'working',
         state: 'active',
         canStop: true,
@@ -318,13 +409,13 @@ describe('ListingEphemeralChildren', () => {
 
     expect(screen.queryByTestId('listing-ephemeral-children')).toBeNull();
     expect(screen.queryByTestId('ephemeral-child-row')).toBeNull();
-    expect(screen.queryByText('Archived')).toBeNull();
+    expect(screen.queryByText('Completed')).toBeNull();
   });
 
-  it('renders a failed archived child as recovery in the indented group, not as a listing row', () => {
+  it('renders a failed completed child as recovery in the indented group, not as a listing row', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
       listedChild('chr_child_failed', {
-        archived: true,
+        completed: true,
         cleanupState: 'failed',
         deleteError: 'host-offline',
       }),
@@ -341,10 +432,10 @@ describe('ListingEphemeralChildren', () => {
     expect(retry).toHaveClass('min-h-11');
   });
 
-  it('renders no group when every child is archived with pending or finished cleanup', () => {
+  it('renders no group when every child is completed with pending or finished cleanup', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
-      listedChild('chr_pending', { archived: true, cleanupState: 'pending' }),
-      listedChild('chr_finished', { archived: true }),
+      listedChild('chr_pending', { completed: true, cleanupState: 'pending' }),
+      listedChild('chr_finished', { completed: true }),
     ];
     renderChildren();
 
@@ -356,7 +447,7 @@ describe('ListingEphemeralChildren', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
       listedChild('chr_active'),
       listedChild('chr_failed', {
-        archived: true,
+        completed: true,
         cleanupState: 'failed',
         deleteError: 'host-offline',
       }),
@@ -375,7 +466,7 @@ describe('ListingEphemeralChildren', () => {
     async (surface) => {
       sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
         listedChild('chr_child_failed', {
-          archived: true,
+          completed: true,
           cleanupState: 'failed',
           deleteError: 'host-offline',
         }),

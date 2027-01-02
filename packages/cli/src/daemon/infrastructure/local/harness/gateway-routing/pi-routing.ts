@@ -5,8 +5,16 @@ import { dirname } from 'node:path';
 import { getActiveAIGatewayPiModelsPath, getActiveAIGatewayRouting } from './active-routing.js';
 import { GATEWAY_PROVIDER_ID, GATEWAY_TOKEN_HEADER } from './constants.js';
 import type { HarnessGatewayRouting } from './constants.js';
+import {
+  collectLiveGatewayVariantIds,
+  groupLiveGatewayBaseModels,
+  readLiveGatewayModelLimit,
+  readLiveGatewayModelName,
+  type LiveGatewayModel,
+} from './live-model-catalog.js';
 import { parseJsonc } from '../../../../../infrastructure/services/workspace/jsonc.js';
 import { importBundledPiSdk } from '../services/pi-sdk/pi-sdk-package.js';
+import { PI_THINKING_LEVELS } from '../services/pi-sdk/pure.js';
 
 export interface PiGatewayModelsInput {
   userModelsPath: string;
@@ -76,6 +84,56 @@ export async function loadPiGatewayModelDefinitions(): Promise<PiGatewayModelDef
   );
 }
 
+function buildThinkingLevelMap(
+  variantIds: readonly string[]
+): Record<string, string | null> | undefined {
+  if (!PI_THINKING_LEVELS.some((level) => variantIds.includes(level))) return undefined;
+  const map: Record<string, string | null> = {};
+  for (const level of PI_THINKING_LEVELS) {
+    map[level] = variantIds.includes(level) ? level : null;
+  }
+  return map;
+}
+
+function synthesizePiGatewayModelDefinition(
+  baseModel: string,
+  models: readonly LiveGatewayModel[]
+): PiGatewayModelDefinition {
+  const thinkingLevelMap = buildThinkingLevelMap(collectLiveGatewayVariantIds(models));
+  return {
+    id: baseModel,
+    name: readLiveGatewayModelName(baseModel, models),
+    api: 'openai-completions',
+    reasoning: thinkingLevelMap !== undefined,
+    ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    ...readLiveGatewayModelLimit(models),
+    compat: { supportsStore: false, supportsStrictMode: true, maxTokensField: 'max_tokens' },
+  };
+}
+
+/**
+ * Build Pi gateway definitions with the live catalog as the source of truth:
+ * one definition per live base model in live order. A live id that matches a
+ * bundled definition reuses it unchanged; any other live id is synthesized
+ * from the live fields. An empty live catalog falls back to the bundled
+ * definitions in bundled order.
+ */
+export function buildPiGatewayModelDefinitions(input: {
+  liveModels: readonly LiveGatewayModel[];
+  bundled: readonly PiGatewayModelDefinition[];
+}): PiGatewayModelDefinition[] {
+  const groups = groupLiveGatewayBaseModels(input.liveModels);
+  if (groups.size === 0) {
+    return input.bundled.map((definition) => ({ ...definition }));
+  }
+  const bundledById = new Map(input.bundled.map((definition) => [definition.id, definition]));
+  return [...groups.entries()].map(
+    ([baseModel, models]) =>
+      bundledById.get(baseModel) ?? synthesizePiGatewayModelDefinition(baseModel, models)
+  );
+}
+
 /** Build the Pi custom provider that routes gateway-prefixed models through the local proxy. */
 // fallow-ignore-next-line unused-export
 export function buildPiGatewayProvider(
@@ -100,7 +158,7 @@ export function buildPiGatewayProvider(
 /**
  * Write the daemon-managed Pi models file under the gateway directory.
  * Copies the user's models file when present without modifying it, preserves
- * `providers["opencode-go"]`, and declares the gateway provider from bundled
+ * `providers["opencode-go"]`, and declares the gateway provider from the supplied
  * definitions. Throws when no gateway definitions exist, so a ready gateway
  * always has a declared provider and a user-defined gateway provider stays
  * untouched.

@@ -27,29 +27,29 @@ function renderQuickPick(
 }
 
 describe('MachineConfigQuickPick', () => {
-  it('hides a deepseek-sdk favourite and keeps the original favourite index for reorder', () => {
+  it('shows a deepseek-sdk favourite and keeps the original favourite index for reorder', () => {
     const { props } = renderQuickPick({ favorites: [DEEPSEEK_FAVORITE, OPENCODE_FAVORITE] });
 
     expect(screen.getByText('Favorites')).toBeInTheDocument();
+    expect(screen.getAllByText('DeepSeek (SDK)')).toHaveLength(1);
     expect(screen.getAllByText('OpenCode (SDK)')).toHaveLength(1);
-    expect(screen.queryByText('DeepSeek (SDK)')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Move up' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Move up' })[1]!);
     expect(props.onMoveFavorite).toHaveBeenCalledWith(1, 0);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Move down' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Move down' })[1]!);
     expect(props.onMoveFavorite).toHaveBeenCalledWith(1, 2);
   });
 
-  it('renders nothing when only a deepseek-sdk favourite is present and there are no recommended rows', () => {
+  it('renders a deepseek-sdk favourite when it is the only row', () => {
     renderQuickPick({ favorites: [DEEPSEEK_FAVORITE], recommended: [] });
 
-    expect(screen.queryByTestId('machine-config-quick-pick')).toBeNull();
-    expect(screen.queryByText('Favorites')).toBeNull();
-    expect(screen.queryByText('DeepSeek (SDK)')).toBeNull();
+    expect(screen.getByTestId('machine-config-quick-pick')).toBeInTheDocument();
+    expect(screen.getByText('Favorites')).toBeInTheDocument();
+    expect(screen.getByText('DeepSeek (SDK)')).toBeInTheDocument();
   });
 
-  it('hides deepseek-sdk recommended rows and keeps the main-room recommendations', () => {
+  it('shows deepseek-sdk recommended rows beside the other recommendations', () => {
     renderQuickPick({
       favorites: [DEEPSEEK_FAVORITE],
       recommended: [
@@ -58,9 +58,9 @@ describe('MachineConfigQuickPick', () => {
       ],
     });
 
-    expect(screen.queryByText('Favorites')).toBeNull();
+    expect(screen.getByText('Favorites')).toBeInTheDocument();
     expect(screen.getByText('Recommended')).toBeInTheDocument();
     expect(screen.getAllByText('Cursor (SDK)')).toHaveLength(1);
-    expect(screen.queryByText('DeepSeek (SDK)')).toBeNull();
+    expect(screen.getAllByText('DeepSeek (SDK)')).toHaveLength(2);
   });
 });

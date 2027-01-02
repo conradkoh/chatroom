@@ -1,17 +1,15 @@
 /**
- * Reviewed favourites plan and apply.
+ * Reviewed favourites plan and apply for the Apply Top Favourites button
+ * (save-or-restart per row).
  *
- * The single server-side entry point for the favourite surfaces:
- *   - `mode: 'start'`  — the sidebar/dialog plan and its confirmation (save only)
- *   - `mode: 'wake'`   — the message-wake dialog plan (save through start mode)
- *   - `mode: 'apply'`  — the Apply Top Favourites button (save-or-restart per row)
- *
- * Start and wake modes read queued-command liveness. Apply mode does not read
- * liveness in the plan: it never hides a candidate for liveness.
- * `applyTopAgentFavorites` checks the team-switch stop, so a conditional start
- * request waits for an outstanding switch.
- * Both use `resolveWorkspaceAgentConfig`, so preview, confirmation and start
- * eligibility cannot drift apart. The top entry is the only favourite ever used.
+ * The plan returns the named workspace's real top candidates, including
+ * invalid ones, so apply can return the validator's reason; an inactive or
+ * unavailable workspace is reported instead of thrown. The plan does not
+ * read queued-command liveness: it never hides a candidate for liveness.
+ * `applyTopAgentFavorites` checks the team-switch stop, so a conditional
+ * start request waits for an outstanding switch.
+ * Preview and confirmation both use `resolveWorkspaceAgentConfig`, so they
+ * cannot drift apart. The top entry is the only favourite ever used.
  */
 
 import { readTopFavouriteForRole } from './agent-favourite-read';
@@ -28,7 +26,6 @@ import {
   type ApplyAgentConfigResult,
 } from './apply-agent-config';
 import { availabilityFor, type HarnessAvailability } from './assert-agent-harness-available';
-import { resolveMessageWakeTarget } from './message-wake-target';
 import { buildAgentConfigTarget } from './resolve-agent-config-target';
 import {
   resolveSavedWorkspaceAgentConfig,
@@ -38,11 +35,8 @@ import {
   type FavoriteConfig,
   type ProposedWorkspaceConfig,
   type SavedWorkspaceConfig,
-  readHarnessModels,
 } from './resolve-workspace-agent-config';
-import { saveAgentConfig } from './save-agent-config';
 import { findTeamSwitchStop } from './team-switch-stop';
-import { isSlotStarting, loadLiveStartCommands } from './workspace-live-start';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
 import { isActiveWorkspace } from '../../entities/workspace';
@@ -61,33 +55,22 @@ type WorkspaceId = Id<'chatroom_workspaces'>;
 export type FavoriteSlot = { workspaceId: WorkspaceId; workspaceLabel: string; role: string };
 
 export type FavoriteOffer = FavoriteSlot & {
-  kind: 'configure' | 'change' | 'candidate';
+  kind: 'candidate';
   favourite: FavoriteConfig;
   previous: FavoriteConfig | null;
   expectedRequestId: string | null;
   reason?: AgentConfigReason | undefined;
 };
 
-export type FavoriteApplyModeArgs = { mode: 'start' } | { mode: 'apply'; workspaceId: WorkspaceId };
-export type FavoritePlanModeArgs = FavoriteApplyModeArgs | { mode: 'wake' };
-export type FavoritePlanArgs = { chatroomId: ChatroomId } & FavoritePlanModeArgs;
+export type FavoritePlanArgs = { chatroomId: ChatroomId; workspaceId: WorkspaceId };
 
 export type FavoritePlan = {
   activeTeam: AssignmentToken | null;
   workspaceCount: number;
   offers: FavoriteOffer[];
-  /** Apply mode only: the workspace cannot be planned (inactive or unavailable). */
+  /** The workspace cannot be planned (inactive or unavailable). */
   unavailable?: AgentConfigReason | undefined;
 };
-
-/**
- * Shared optional-role rule: optional roles are never initialised by start-all.
- * A configured optional role whose valid configuration differs is still offered
- * a `change`, which is why eligibility depends on `savedUsable`.
- */
-function canOfferStart(input: { optional: boolean; savedUsable: boolean }): boolean {
-  return !(input.optional && !input.savedUsable);
-}
 
 export type ReviewedFavorite = {
   role: string;
@@ -96,10 +79,10 @@ export type ReviewedFavorite = {
   expectedRequestId: string | null;
 };
 
-export type ApplyTopAgentFavoritesArgs = { chatroomId: ChatroomId } & FavoriteApplyModeArgs & {
-    expectedTeam: AssignmentToken;
-    reviewed: ReviewedFavorite[];
-  };
+export type ApplyTopAgentFavoritesArgs = { chatroomId: ChatroomId; workspaceId: WorkspaceId } & {
+  expectedTeam: AssignmentToken;
+  reviewed: ReviewedFavorite[];
+};
 
 export type FavoriteApplyResult =
   | { outcome: 'stale_team'; activeTeam: AssignmentToken | null }
@@ -116,12 +99,9 @@ export type FavoriteApplyResult =
 // ─── Plan ────────────────────────────────────────────────────────────────────
 
 /**
- * Read-only plan. Start mode returns configure/change offers for permanent roles
- * (plus a change for an already-configured optional role) and skips any slot
- * already live or starting. Apply mode returns the named active workspace's
- * real top candidates, including invalid ones, so apply can return the
- * validator's reason; an inactive or unavailable workspace is reported instead
- * of thrown.
+ * Read-only plan. Returns the named active workspace's real top candidates,
+ * including invalid ones, so apply can return the validator's reason; an
+ * inactive or unavailable workspace is reported instead of thrown.
  */
 // fallow-ignore-next-line complexity
 export async function getAgentFavoritePlan(
@@ -131,26 +111,10 @@ export async function getAgentFavoritePlan(
   const resolved = await resolveActiveTeam(ctx, args.chatroomId);
   if (!resolved) return { activeTeam: null, workspaceCount: 0, offers: [] };
   const { active, structure } = resolved;
-  assertModeWorkspaceCombo(args);
 
   const workspaces = await loadActiveWorkspaces(ctx, args.chatroomId);
-  const reviewStart = args.mode !== 'apply';
-  let wakeRoles: Set<string> | null = null;
-  let scoped: Doc<'chatroom_workspaces'>[];
-  if (args.mode === 'wake') {
-    const wake = await resolveMessageWakeTarget(ctx, args.chatroomId);
-    if (!wake || wake.roles.length === 0) {
-      return { activeTeam: toAssignmentToken(active), workspaceCount: 0, offers: [] };
-    }
-    wakeRoles = new Set(wake.roles.map((role) => role.trim().toLowerCase()));
-    scoped = workspaces.filter((workspace) => workspace._id === wake.workspace._id);
-  } else {
-    scoped =
-      args.mode === 'apply'
-        ? workspaces.filter((workspace) => workspace._id === args.workspaceId)
-        : workspaces;
-  }
-  if (args.mode === 'apply' && scoped.length === 0) {
+  const scoped = workspaces.filter((workspace) => workspace._id === args.workspaceId);
+  if (scoped.length === 0) {
     return {
       activeTeam: toAssignmentToken(active),
       workspaceCount: scoped.length,
@@ -162,7 +126,6 @@ export async function getAgentFavoritePlan(
     };
   }
   // An oversize room is an expected typed outcome, before any read of pairs.
-  // Both preview modes share the same workspace × remote-role budget.
   assertPairBudget(
     scoped.length,
     structure.roles.filter((entry) => entry.role.trim().toLowerCase() !== 'user').length
@@ -171,36 +134,23 @@ export async function getAgentFavoritePlan(
   const machines = await loadWorkspaceMachines(ctx, scoped);
   const labels = buildWorkspaceLabelMap(scoped, machines);
   const availability = new Map<string, HarnessAvailability>();
-  const harnessModelCache = new Map<string, string[] | null>();
-  // Queued commands only: the daemon owns whether a slot is running, so the
-  // plan cannot hide a slot from the status projection.
-  const liveStarts = reviewStart
-    ? await loadLiveStartCommands(ctx, {
-        chatroomId: args.chatroomId,
-        machineIds: [...new Set(scoped.map((workspace) => workspace.machineId))],
-      })
-    : null;
   const offers: FavoriteOffer[] = [];
   for (const workspace of scoped) {
     const machine = machines.get(workspace.machineId);
     if (!machine || machine.userId !== args.requestedBy) {
-      if (args.mode === 'apply') {
-        return {
-          activeTeam: toAssignmentToken(active),
-          workspaceCount: scoped.length,
-          offers: [],
-          unavailable: {
-            code: 'workspace_machine_unavailable',
-            message: `Machine ${workspace.machineId} is not registered to this user`,
-          },
-        };
-      }
-      continue;
+      return {
+        activeTeam: toAssignmentToken(active),
+        workspaceCount: scoped.length,
+        offers: [],
+        unavailable: {
+          code: 'workspace_machine_unavailable',
+          message: `Machine ${workspace.machineId} is not registered to this user`,
+        },
+      };
     }
     const harnesses = await availabilityFor(ctx, workspace.machineId, availability);
     for (const role of structure.roles) {
       if (role.role.trim().toLowerCase() === 'user') continue;
-      if (wakeRoles && !wakeRoles.has(role.role.trim().toLowerCase())) continue;
       const favourite = await readTopFavouriteForRole(ctx, {
         userId: args.requestedBy,
         machineId: workspace.machineId,
@@ -209,18 +159,6 @@ export async function getAgentFavoritePlan(
       });
       if (!favourite) continue;
 
-      // Only start/wake plans validate the favourite. Apply mode discards the
-      // validation result, so it must not read the large model catalogue.
-      let harnessModels: string[] | null | undefined;
-      if (reviewStart) {
-        const key = `${workspace.machineId}\u0000${favourite.agentHarness}`;
-        harnessModels = harnessModelCache.get(key);
-        if (harnessModels === undefined) {
-          harnessModels = await readHarnessModels(ctx, workspace.machineId, favourite.agentHarness);
-          harnessModelCache.set(key, harnessModels);
-        }
-      }
-
       const target = await buildAgentConfigTarget(ctx, {
         chatroomId: args.chatroomId,
         teamStructureId: active.teamStructureId,
@@ -228,68 +166,28 @@ export async function getAgentFavoritePlan(
         role: role.role,
         workspace,
       });
-      const { proposed, saved } = await resolveWorkspaceAgentConfig(ctx, {
+      // Validation is skipped here, so `proposed` is null and the plan keeps
+      // the real top candidate; apply returns the validator's reason.
+      const { saved } = await resolveWorkspaceAgentConfig(ctx, {
         target,
-        favourite: reviewStart ? favourite : null,
+        favourite: null,
         requestedBy: args.requestedBy,
         machine,
         availability: harnesses,
-        harnessModels,
       });
-      // Start offers exclude invalid favourites. Apply mode skips validation,
-      // so `proposed` is null and the plan keeps the real top candidate.
-      if (reviewStart && !proposed?.usable) continue;
 
       const slot = {
         workspaceId: workspace._id,
         workspaceLabel: labels.get(workspace._id) ?? workspace.workingDir,
         role: role.role,
       };
-      if (
-        reviewStart &&
-        liveStarts &&
-        isSlotStarting({
-          liveStarts,
-          role: role.role,
-          machineId: workspace.machineId,
-          workingDir: workspace.workingDir,
-        })
-      ) {
-        continue;
-      }
-
-      if (args.mode === 'apply') {
-        offers.push({
-          ...slot,
-          kind: 'candidate',
-          favourite,
-          previous: saved.usable ? previousConfig(saved) : rawPrevious(target),
-          expectedRequestId: target.previous?.requestId ?? null,
-          ...(saved.usable ? {} : { reason: saved.reason }),
-        });
-        continue;
-      }
-
-      if (saved.usable) {
-        if (sameConfig(saved, favourite)) continue;
-        offers.push({
-          ...slot,
-          kind: 'change',
-          favourite,
-          previous: previousConfig(saved),
-          expectedRequestId: target.previous?.requestId ?? null,
-        });
-        continue;
-      }
-      // Optional roles are never initialised by start-all.
-      if (!canOfferStart({ optional: role.optional, savedUsable: saved.usable })) continue;
       offers.push({
         ...slot,
-        kind: 'configure',
+        kind: 'candidate',
         favourite,
-        previous: rawPrevious(target),
+        previous: saved.usable ? previousConfig(saved) : rawPrevious(target),
         expectedRequestId: target.previous?.requestId ?? null,
-        reason: saved.reason,
+        ...(saved.usable ? {} : { reason: saved.reason }),
       });
     }
   }
@@ -324,7 +222,6 @@ export async function applyTopAgentFavorites(
   args: ApplyTopAgentFavoritesArgs & { requestedBy: Id<'users'> }
 ): Promise<FavoriteApplyResult> {
   assertReviewedBudget(args.reviewed);
-  assertModeWorkspaceCombo(args);
 
   const resolved = await resolveActiveTeam(ctx, args.chatroomId);
   const active = resolved?.active ?? null;
@@ -352,13 +249,6 @@ export async function applyTopAgentFavorites(
   const labels = buildWorkspaceLabelMap(workspaces, machines);
   const availability = new Map<string, HarnessAvailability>();
   const stopPending = (await findTeamSwitchStop(ctx, { chatroomId: args.chatroomId })) !== null;
-  const liveStarts =
-    args.mode === 'start'
-      ? await loadLiveStartCommands(ctx, {
-          chatroomId: args.chatroomId,
-          machineIds: [...new Set(workspaces.map((workspace) => workspace.machineId))],
-        })
-      : null;
 
   const results: {
     slot: FavoriteSlot;
@@ -384,7 +274,7 @@ export async function applyTopAgentFavorites(
     const fail = (reason: AgentConfigReason) =>
       results.push({ slot, order, outcome: 'failed', reason });
 
-    if (!workspace || (args.mode === 'apply' && reviewed.workspaceId !== args.workspaceId)) {
+    if (!workspace || reviewed.workspaceId !== args.workspaceId) {
       fail(reason('inactive_workspace', 'Workspace is not active in this chatroom'));
       continue;
     }
@@ -441,15 +331,6 @@ export async function applyTopAgentFavorites(
       results.push({ slot, order, outcome: 'unchanged' });
       continue;
     }
-    // Start-all never initialises an optional role. Apply keeps its explicit
-    // ability to configure an optional role when that surface chose it.
-    if (
-      args.mode === 'start' &&
-      !canOfferStart({ optional: member.entry.optional, savedUsable: saved.usable })
-    ) {
-      fail(reason('no_saved_configuration', 'Optional roles are not configured by start-all'));
-      continue;
-    }
     if ((target.previous?.requestId ?? null) !== reviewed.expectedRequestId) {
       fail(reason('configuration_changed', 'The saved configuration changed; review it again'));
       continue;
@@ -458,24 +339,7 @@ export async function applyTopAgentFavorites(
       fail(reason('custom_agent', 'This role runs a custom agent and cannot be reconfigured'));
       continue;
     }
-    if (args.mode === 'start') {
-      if (stopPending) {
-        fail(reason('team_stop_pending', TEAM_STOP_PENDING_MESSAGE));
-        continue;
-      }
-      if (
-        liveStarts &&
-        isSlotStarting({
-          liveStarts,
-          role: canonicalRole,
-          machineId: target.machineId,
-          workingDir: target.workingDir,
-        })
-      ) {
-        fail(reason('start_pending', 'A start or restart is already pending for this agent'));
-        continue;
-      }
-    } else if (target.previous && stopPending) {
+    if (target.previous && stopPending) {
       // A changed saved configuration appends a start request, which is a
       // launch and waits for the team-switch stop.
       fail(reason('team_stop_pending', TEAM_STOP_PENDING_MESSAGE));
@@ -497,10 +361,7 @@ export async function applyTopAgentFavorites(
   let appliedCount = 0;
   const outcomes = new Map<string, ApplyAgentConfigResult['outcome']>();
   for (const write of writes) {
-    const outcome =
-      args.mode === 'start'
-        ? await writeSavedConfig(ctx, write, args.requestedBy)
-        : await writeAppliedConfig(ctx, write, args.requestedBy);
+    const outcome = await writeAppliedConfig(ctx, write, args.requestedBy);
     if (outcome !== 'unchanged') appliedCount += 1;
     outcomes.set(slotKey(write.workspace._id, write.canonicalRole), outcome);
   }
@@ -531,25 +392,6 @@ function slotKey(workspaceId: WorkspaceId, role: string): string {
   return `${workspaceId}:${role.trim().toLowerCase()}`;
 }
 
-async function writeSavedConfig(
-  ctx: MutationCtx,
-  write: PlannedWrite,
-  requestedBy: Id<'users'>
-): Promise<'saved'> {
-  await saveAgentConfig(ctx, {
-    chatroomId: write.target.chatroomId,
-    workspaceId: write.workspace._id,
-    role: write.canonicalRole,
-    machineId: write.machine.machineId,
-    agentHarness: write.proposed.effective.agentHarness,
-    model: write.proposed.effective.model,
-    workingDir: write.proposed.effective.workingDir,
-    requestedBy,
-    target: write.target,
-  });
-  return 'saved';
-}
-
 async function writeAppliedConfig(
   ctx: MutationCtx,
   write: PlannedWrite,
@@ -568,21 +410,6 @@ async function writeAppliedConfig(
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-// fallow-ignore-next-line complexity
-function assertModeWorkspaceCombo(args: FavoritePlanArgs): void {
-  if (
-    (args.mode === 'start' || args.mode === 'wake') &&
-    'workspaceId' in args &&
-    args.workspaceId !== undefined
-  ) {
-    const label = args.mode === 'wake' ? 'Wake' : 'Start';
-    throw new Error(`${label} mode does not accept a workspace`);
-  }
-  if (args.mode === 'apply' && !args.workspaceId) {
-    throw new Error('Apply mode requires a workspace');
-  }
-}
 
 function assertReviewedBudget(reviewed: readonly ReviewedFavorite[]): void {
   if (reviewed.length > AGENT_OPERATION_BUDGET.pairs) {

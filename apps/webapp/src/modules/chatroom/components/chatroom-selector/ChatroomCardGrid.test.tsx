@@ -9,13 +9,10 @@ import {
   type ListedEphemeralChild,
 } from '../../context/ChatroomListingContext';
 
-const { state, sessionQueryMocks, mockUseQueries } = vi.hoisted(() => ({
-  state: { isDesktop: false },
+const { sessionQueryMocks, mockUseQueries } = vi.hoisted(() => ({
   sessionQueryMocks: {} as Record<string, unknown>,
   mockUseQueries: vi.fn(),
 }));
-
-vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => state.isDesktop }));
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/app',
@@ -33,9 +30,10 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       deleteEphemeralChatroom: { name: 'chatrooms:deleteEphemeralChatroom' },
       markAsRead: { name: 'chatrooms:markAsRead' },
       markAsUnread: { name: 'chatrooms:markAsUnread' },
-      retryEphemeralArchiveCleanup: { name: 'chatrooms:retryEphemeralArchiveCleanup' },
+      retryEphemeralCompletionCleanup: { name: 'chatrooms:retryEphemeralCompletionCleanup' },
       getLifecycleImpacts: { name: 'chatrooms:getLifecycleImpacts' },
-      archive: { name: 'chatrooms:archive' },
+      getEphemeralEligibility: { name: 'chatrooms:getEphemeralEligibility' },
+      complete: { name: 'chatrooms:complete' },
     },
     commands: { stopAllCommandRunsForChatroom: { name: 'commands:stopAllCommandRuns' } },
     agents: {
@@ -81,6 +79,7 @@ function mainChatroom(id: string, name: string): ChatroomWithStatus {
     isFavorite: false,
     hasUnread: false,
     hasUnreadHandoff: false,
+    sensitive: false,
   };
 }
 
@@ -91,29 +90,52 @@ function listedChild(chatroomId: string, parentChatroomId = PARENT_ID): ListedEp
     type: 'ephemeral',
     name: `${chatroomId} copy`,
     phase: 'ready',
+    completed: false,
     archived: false,
     hasUnread: false,
+    sensitive: false,
+    effectiveSensitive: false,
     missingParent: false,
     createdAt: 0,
   };
 }
 
-function renderGrid(onSelect = vi.fn(), chatrooms = [mainChatroom(PARENT_ID, 'Alpha')]) {
+function renderGrid({
+  onSelect = vi.fn(),
+  chatrooms = [mainChatroom(PARENT_ID, 'Alpha')],
+  activeTab = 'current' as const,
+  showInAnyTab = false,
+  focusAfterFavoriteToggle,
+}: {
+  onSelect?: (chatroomId: string) => void;
+  chatrooms?: ChatroomWithStatus[];
+  activeTab?: 'current' | 'complete';
+  showInAnyTab?: boolean;
+  focusAfterFavoriteToggle?: () => void;
+} = {}) {
+  const onNewEphemeralChatroom = vi.fn();
   render(
     <ChatroomListingProvider>
-      <ChatroomCardGrid chatrooms={chatrooms} onSelect={onSelect} activeTab="current" />
+      <ChatroomCardGrid
+        chatrooms={chatrooms}
+        onSelect={onSelect}
+        activeTab={activeTab}
+        showInAnyTab={showInAnyTab}
+        onNewEphemeralChatroom={onNewEphemeralChatroom}
+        focusAfterFavoriteToggle={focusAfterFavoriteToggle}
+      />
     </ChatroomListingProvider>
   );
-  return { onSelect };
+  return { onSelect, onNewEphemeralChatroom };
 }
 
 describe('ChatroomCardGrid', () => {
   beforeEach(() => {
-    state.isDesktop = false;
     sessionQueryMocks['chatrooms:listByUser'] = [];
     sessionQueryMocks['chatrooms:listFavoriteIds'] = [];
     sessionQueryMocks['chatrooms:listUnreadStatus'] = [];
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [];
+    sessionQueryMocks['chatrooms:getEphemeralEligibility'] = undefined;
     mockUseQueries.mockReturnValue({});
   });
 
@@ -122,12 +144,14 @@ describe('ChatroomCardGrid', () => {
 
     const cell = screen.getByTestId('chatroom-card-cell');
     const grid = cell.parentElement as HTMLElement;
-    expect(grid.className).toContain('grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4');
+    expect(grid.className).toContain(
+      'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4'
+    );
     expect(grid.className).toContain('items-start');
     expect(cell.className).toContain('min-w-0');
   });
 
-  it('nests the parent child group inside the same grid cell below 1024px', () => {
+  it('nests the parent child group inside the same grid cell', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [listedChild('chr_child_a')];
     renderGrid();
 
@@ -151,24 +175,13 @@ describe('ChatroomCardGrid', () => {
     expect(surface).toContainElement(group);
     expect(surface.className).toContain('border-2');
     expect(parentButton.parentElement).toBe(surface);
+    expect(parentButton.nextElementSibling).toBe(group);
     expect(group.parentElement).toBe(surface);
     expect(cell.children).toHaveLength(1);
-    expect(group).toHaveClass(
-      'border-t',
-      'border-chatroom-border',
-      'ml-4',
-      'border-l',
-      'lg:hidden'
-    );
-  });
-
-  it('renders no child group at 1024px and wider', () => {
-    state.isDesktop = true;
-    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [listedChild('chr_child_a')];
-    renderGrid();
-
-    expect(screen.queryByTestId('listing-ephemeral-children')).not.toBeInTheDocument();
-    expect(screen.queryAllByTestId('ephemeral-child-row')).toHaveLength(0);
+    expect(group).toHaveAttribute('data-surface', 'card');
+    expect(group).toHaveClass('border-t', 'border-chatroom-border', 'ml-4', 'border-l');
+    expect(group).not.toHaveClass('lg:hidden');
+    expect(screen.getAllByTestId('ephemeral-child-row')).toHaveLength(1);
   });
 
   it('does not select the parent when a child row is clicked', async () => {
@@ -203,5 +216,24 @@ describe('ChatroomCardGrid', () => {
     expect(onSelect).toHaveBeenCalledWith(PARENT_ID);
     expect(parentCard).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByTestId('listing-ephemeral-children')).toBeInTheDocument();
+  });
+
+  it('forwards showInAnyTab so a completed card renders on the Current tab', () => {
+    renderGrid({
+      chatrooms: [{ ...mainChatroom(PARENT_ID, 'Done'), status: 'completed' }],
+      activeTab: 'current',
+      showInAnyTab: true,
+    });
+
+    expect(screen.getAllByTestId('chatroom-card-cell')).toHaveLength(1);
+  });
+
+  it('hides a completed card on the Current tab when showInAnyTab is not set', () => {
+    renderGrid({
+      chatrooms: [{ ...mainChatroom(PARENT_ID, 'Done'), status: 'completed' }],
+      activeTab: 'current',
+    });
+
+    expect(screen.queryByTestId('chatroom-card-cell')).toBeNull();
   });
 });

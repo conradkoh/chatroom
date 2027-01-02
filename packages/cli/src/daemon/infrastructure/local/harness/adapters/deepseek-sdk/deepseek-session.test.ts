@@ -2,7 +2,11 @@ import { PassThrough, type Readable, type Writable } from 'node:stream';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { DeepseekSdkSession } from './deepseek-session.js';
+import {
+  DeepseekSdkSession,
+  type DeepseekSessionCallbacks,
+  type DeepseekTurnSettlement,
+} from './deepseek-session.js';
 import type { OpenCodeSessionId } from '../../../../../domain/entities/harness-session.js';
 import type { DeepseekRoute } from '../../services/deepseek-sdk/deepseek-model-catalog.js';
 import {
@@ -143,13 +147,43 @@ class SessionPeer implements DeepseekChildLike {
     this.notify('session.status', { sessionId, status });
   }
 
+  emitSystemMessage(sessionId: string, message: unknown): void {
+    this.notify('session.event', {
+      sessionId,
+      event: { type: 'system/message', seq: 3, time: 3, data: { turn: 1, step: 1, message } },
+    });
+  }
+
+  emitToolCall(sessionId: string, data: Record<string, unknown>): void {
+    this.notify('session.event', {
+      sessionId,
+      event: { type: 'tool/call', seq: 4, time: 4, data: { turn: 1, step: 1, ...data } },
+    });
+  }
+
+  emitToolResult(sessionId: string): void {
+    this.notify('session.event', {
+      sessionId,
+      event: { type: 'tool/result', seq: 5, time: 5, data: { turn: 1, step: 1 } },
+    });
+  }
+
+  emitExitWithSignal(code: number | null, signal: NodeJS.Signals | null): void {
+    this.events.push('process:exit');
+    for (const listener of [...this.exitListeners]) listener(code, signal);
+  }
+
   emitExit(code: number | null = 0): void {
     this.events.push('process:exit');
     for (const listener of [...this.exitListeners]) listener(code, null);
   }
 }
 
-function createSession(options?: { route?: DeepseekRoute; promptTimeoutMs?: number }): {
+function createSession(options?: {
+  route?: DeepseekRoute;
+  promptTimeoutMs?: number;
+  callbacks?: DeepseekSessionCallbacks;
+}): {
   peer: SessionPeer;
   session: DeepseekSdkSession;
   events: { type: string; payload: unknown }[];
@@ -170,6 +204,7 @@ function createSession(options?: { route?: DeepseekRoute; promptTimeoutMs?: numb
     client,
     onClose,
     promptTimeoutMs: options?.promptTimeoutMs,
+    callbacks: options?.callbacks,
   });
   const events: { type: string; payload: unknown }[] = [];
   session.onEvent((event) => events.push({ type: event.type, payload: event.payload }));
@@ -476,5 +511,252 @@ describe('DeepseekSdkSession lifecycle', () => {
     session.setTitle('Renamed');
     expect(session.sessionTitle).toBe('Renamed');
     expect(events).toEqual([]);
+  });
+});
+
+describe('DeepseekSdkSession main-room callbacks', () => {
+  it('startPrompt resolves after the prompt receipt without waiting for settlement', async () => {
+    const settlements: DeepseekTurnSettlement[] = [];
+    const { peer, session, events } = createSession({
+      callbacks: { onTurnSettled: (settlement) => settlements.push(settlement) },
+    });
+
+    await session.startPrompt({ agent: 'builder', parts: [{ type: 'text', text: 'start me' }] });
+    expect(peer.events).not.toContain('process:exit');
+    expect(settlements).toEqual([]);
+    expect(events).toEqual([]);
+
+    peer.emitStatus(SESSION_ID, 'running');
+    peer.emitAssistantMessage(SESSION_ID, 'msg-1', [{ type: 'text', text: 'step done' }]);
+    peer.emitTurnEnd(SESSION_ID, { kind: 'completed' });
+    peer.emitStatus(SESSION_ID, 'idle');
+    await flush();
+
+    expect(settlements).toEqual([{ status: 'completed', reasonKind: 'completed' }]);
+    expect(events.map((event) => event.type)).toEqual(['message.part.delta', 'session.idle']);
+  });
+
+  it('rejects startPrompt before the receipt on invalid input and on a second active prompt', async () => {
+    const { session } = createSession();
+    await expect(session.startPrompt({ agent: 'builder', parts: [] })).rejects.toThrow(
+      'DeepSeek prompt text is empty'
+    );
+    await session.startPrompt({ agent: 'builder', parts: [{ type: 'text', text: 'first' }] });
+    await expect(
+      session.startPrompt({ agent: 'builder', parts: [{ type: 'text', text: 'second' }] })
+    ).rejects.toThrow('DeepSeek session already has an active prompt');
+  });
+
+  it.each([
+    [{ kind: 'completed' }, { status: 'completed', reasonKind: 'completed' }],
+    [{ kind: 'max-tokens' }, { status: 'completed', reasonKind: 'max-tokens' }],
+  ] as const)('reports one settlement for successful turn %j', async (reason, expected) => {
+    const settlements: DeepseekTurnSettlement[] = [];
+    const { peer, session } = createSession({
+      callbacks: { onTurnSettled: (settlement) => settlements.push(settlement) },
+    });
+    const pending = session.prompt({ agent: 'builder', parts: [{ type: 'text', text: 'ok' }] });
+    await peer.nextFrame();
+    peer.emitTurnEnd(SESSION_ID, reason);
+    peer.emitStatus(SESSION_ID, 'idle');
+    await pending;
+    expect(settlements).toEqual([expected]);
+  });
+
+  it.each([
+    [
+      { kind: 'error', error: { message: 'Provider exploded', code: 'PROVIDER_ERROR' } },
+      'failed',
+      'error',
+      'DeepSeek turn failed: Provider exploded',
+    ],
+    [
+      { kind: 'aborted', reason: { kind: 'user' } },
+      'aborted',
+      'aborted',
+      'DeepSeek turn was aborted.',
+    ],
+    [{ kind: 'blocked' }, 'failed', 'blocked', 'DeepSeek turn was blocked.'],
+    [{ kind: 'interrupted' }, 'failed', 'interrupted', 'DeepSeek turn was interrupted.'],
+  ] as const)(
+    'reports one settlement for failed turn %j',
+    async (reason, status, reasonKind, error) => {
+      const settlements: DeepseekTurnSettlement[] = [];
+      const { peer, session } = createSession({
+        callbacks: { onTurnSettled: (settlement) => settlements.push(settlement) },
+      });
+      const pending = session.prompt({ agent: 'builder', parts: [{ type: 'text', text: 'bad' }] });
+      await peer.nextFrame();
+      peer.emitTurnEnd(SESSION_ID, reason);
+      peer.emitStatus(SESSION_ID, 'idle');
+      await expect(pending).rejects.toThrow(error);
+      expect(settlements).toEqual([{ status, reasonKind, error }]);
+    }
+  );
+
+  it('reports a timed_out settlement once when a prompt times out', async () => {
+    const settlements: DeepseekTurnSettlement[] = [];
+    const { peer, session } = createSession({
+      promptTimeoutMs: 20,
+      callbacks: { onTurnSettled: (settlement) => settlements.push(settlement) },
+    });
+    const pending = session.startPrompt({
+      agent: 'builder',
+      parts: [{ type: 'text', text: 'slow' }],
+    });
+    await pending;
+    await peer.nextFrame();
+    await sleep(40);
+    expect(settlements).toEqual([
+      { status: 'timed_out', reasonKind: 'timed_out', error: 'DeepSeek prompt timed out' },
+    ]);
+  });
+
+  it('reports two settlements for two turns', async () => {
+    const settlements: DeepseekTurnSettlement[] = [];
+    const { peer, session } = createSession({
+      callbacks: { onTurnSettled: (settlement) => settlements.push(settlement) },
+    });
+    const first = session.prompt({ agent: 'builder', parts: [{ type: 'text', text: 'one' }] });
+    await peer.nextFrame();
+    peer.emitTurnEnd(SESSION_ID, { kind: 'completed' });
+    peer.emitStatus(SESSION_ID, 'idle');
+    await first;
+
+    const second = session.prompt({ agent: 'builder', parts: [{ type: 'text', text: 'two' }] });
+    await peer.nextFrame();
+    peer.emitTurnEnd(SESSION_ID, { kind: 'completed' });
+    peer.emitStatus(SESSION_ID, 'idle');
+    await second;
+
+    expect(settlements).toHaveLength(2);
+  });
+
+  it('does not report a settlement on close or transport close', async () => {
+    const settlements: DeepseekTurnSettlement[] = [];
+    const { peer, session } = createSession({
+      callbacks: { onTurnSettled: (settlement) => settlements.push(settlement) },
+    });
+    const pending = session.startPrompt({ agent: 'builder', parts: [{ type: 'text', text: 'x' }] });
+    await pending;
+    await peer.nextFrame();
+    await session.close();
+    expect(settlements).toEqual([]);
+
+    const crashed = createSession({
+      callbacks: { onTurnSettled: (settlement) => settlements.push(settlement) },
+    });
+    await crashed.session.startPrompt({ agent: 'builder', parts: [{ type: 'text', text: 'y' }] });
+    await crashed.peer.nextFrame();
+    crashed.peer.emitExit(1);
+    await flush();
+    expect(settlements).toEqual([]);
+  });
+
+  it('forwards system/message, tool activity, and committed assistant messages to callbacks', async () => {
+    const log: unknown[] = [];
+    const { peer, session } = createSession({
+      callbacks: {
+        onSystemMessage: (message) => log.push({ system: message }),
+        onToolActivity: (info) => log.push({ tool: info }),
+        onAssistantMessage: (info) => log.push({ assistant: info }),
+      },
+    });
+    const pending = session.prompt({ agent: 'builder', parts: [{ type: 'text', text: 'run' }] });
+    await peer.nextFrame();
+
+    const systemMessage = {
+      id: 'sys-1',
+      role: 'system',
+      content: [{ type: 'text', text: 'system' }],
+      source: { kind: 'system-prompt', sections: [] },
+    };
+    peer.emitSystemMessage(SESSION_ID, systemMessage);
+    peer.emitToolCall(SESSION_ID, { callId: 'call-1', name: 'bash', arguments: {} });
+    peer.emitToolCall(SESSION_ID, { callId: 'call-2', arguments: {} });
+    peer.emitToolResult(SESSION_ID);
+    peer.emitAssistantMessage(SESSION_ID, 'msg-1', [
+      { type: 'reasoning', text: 'thinking' },
+      { type: 'text', text: 'answer' },
+    ]);
+    peer.emitTurnEnd(SESSION_ID, { kind: 'completed' });
+    peer.emitStatus(SESSION_ID, 'idle');
+    await pending;
+    await flush();
+
+    expect(log).toEqual([
+      { system: systemMessage },
+      { tool: { kind: 'call', toolName: 'bash' } },
+      { tool: { kind: 'call' } },
+      { tool: { kind: 'result' } },
+      { assistant: { messageId: 'msg-1' } },
+    ]);
+  });
+
+  it('skips an assistant/message without an id for deltas and the callback', async () => {
+    const assistant: { messageId: string }[] = [];
+    const { peer, session, events } = createSession({
+      callbacks: { onAssistantMessage: (info) => assistant.push(info) },
+    });
+    const pending = session.prompt({ agent: 'builder', parts: [{ type: 'text', text: 'blank' }] });
+    await peer.nextFrame();
+    peer.emitAssistantMessage(SESSION_ID, '', [{ type: 'text', text: 'ignored' }]);
+    peer.emitTurnEnd(SESSION_ID, { kind: 'completed' });
+    peer.emitStatus(SESSION_ID, 'idle');
+    await pending;
+    await flush();
+
+    expect(assistant).toEqual([]);
+    expect(events).toEqual([{ type: 'session.idle', payload: {} }]);
+  });
+
+  it('isolates callback faults so deltas and settlement still run', async () => {
+    const settlements: DeepseekTurnSettlement[] = [];
+    const { peer, session, events } = createSession({
+      callbacks: {
+        onSystemMessage: () => {
+          throw new Error('system fault');
+        },
+        onAssistantMessage: () => {
+          throw new Error('assistant fault');
+        },
+        onToolActivity: () => {
+          throw new Error('tool fault');
+        },
+        onTurnSettled: (settlement) => {
+          settlements.push(settlement);
+          throw new Error('settlement fault');
+        },
+      },
+    });
+    const pending = session.prompt({ agent: 'builder', parts: [{ type: 'text', text: 'faulty' }] });
+    await peer.nextFrame();
+    peer.emitSystemMessage(SESSION_ID, { id: 'sys-1' });
+    peer.emitToolCall(SESSION_ID, { name: 'bash' });
+    peer.emitAssistantMessage(SESSION_ID, 'msg-1', [{ type: 'text', text: 'still here' }]);
+    peer.emitTurnEnd(SESSION_ID, { kind: 'completed' });
+    peer.emitStatus(SESSION_ID, 'idle');
+    await expect(pending).resolves.toBeUndefined();
+    await flush();
+
+    expect(events.map((event) => event.type)).toEqual(['message.part.delta', 'session.idle']);
+    expect(settlements).toEqual([{ status: 'completed', reasonKind: 'completed' }]);
+  });
+
+  it('exposes the client pid and forwards child exit events through onExit', async () => {
+    const { peer, session } = createSession();
+    expect(session.pid).toBe(5150);
+
+    const seen: { code: number | null; signal: NodeJS.Signals | null }[] = [];
+    const unsubscribe = session.onExit((code, signal) => seen.push({ code, signal }));
+    peer.emitExitWithSignal(0, null);
+    expect(seen).toEqual([{ code: 0, signal: null }]);
+    unsubscribe();
+    const other = createSession();
+    const otherSeen: unknown[] = [];
+    const remove = other.session.onExit((code, signal) => otherSeen.push({ code, signal }));
+    remove();
+    other.peer.emitExitWithSignal(null, 'SIGTERM');
+    expect(otherSeen).toEqual([]);
   });
 });

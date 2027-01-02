@@ -1,7 +1,10 @@
 import { getActiveAIGatewayOpencodeModels, getActiveAIGatewayRouting } from './active-routing.js';
 import { GATEWAY_PROVIDER_ID, GATEWAY_TOKEN_HEADER } from './constants.js';
 import type { HarnessGatewayRouting } from './constants.js';
-import type { OpencodeProviderModel } from '../services/opencode-sdk/opencode-model-catalog.js';
+import {
+  copyOpencodeModelFields,
+  type OpencodeProviderModel,
+} from '../services/opencode-sdk/opencode-model-catalog.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -16,31 +19,11 @@ function stripBaseUrl(
   return Object.keys(copy).length > 0 ? copy : undefined;
 }
 
-function copyVariant(variant: {
-  id: string;
-  settings?: unknown;
-  headers?: unknown;
-  body?: unknown;
-}): Record<string, unknown> {
-  return {
-    id: variant.id,
-    ...(variant.settings !== undefined ? { settings: variant.settings } : {}),
-    ...(variant.headers !== undefined ? { headers: variant.headers } : {}),
-    ...(variant.body !== undefined ? { body: variant.body } : {}),
-  };
-}
-
 function buildGatewayModelEntry(model: OpencodeProviderModel): Record<string, unknown> {
   const settings = stripBaseUrl(model.settings);
   return {
     name: model.name,
-    ...(model.package !== undefined ? { package: model.package } : {}),
-    ...(model.variants !== undefined
-      ? { variants: model.variants.map((variant) => copyVariant(variant)) }
-      : {}),
-    ...(model.capabilities !== undefined ? { capabilities: model.capabilities } : {}),
-    ...(model.compatibility !== undefined ? { compatibility: model.compatibility } : {}),
-    ...(model.limit !== undefined ? { limit: model.limit } : {}),
+    ...copyOpencodeModelFields(model),
     ...(settings !== undefined ? { settings } : {}),
   };
 }

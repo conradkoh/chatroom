@@ -13,8 +13,8 @@ if [ "$FORK_AUDITS" = 1 ]; then
   bun scripts/check-upstream-modifications.ts
 fi
 
-# Regenerate Convex bindings: container first, host fallback when Docker is unreachable.
-bun scripts/convex-codegen.ts
+# Regenerate Convex bindings when staged codegen inputs change: container first, host fallback when Docker is unreachable.
+bun scripts/convex-codegen.ts --staged
 git add services/backend/convex/_generated/
 
 # Run lint-staged to only process staged files

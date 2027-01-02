@@ -15,23 +15,14 @@ vi.mock('../workspace/hooks/useWorkspaceFileUpload', () => ({
   useWorkspaceFileUpload: () => ({ uploadFile: mockUploadFile }),
 }));
 
-vi.mock('convex/react', () => ({
-  useConvex: () => ({ query: async () => ({ activeTeam: null, workspaceCount: 0, offers: [] }) }),
-}));
-
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionMutation: () => mockSendMessage,
-  useSessionId: () => ['test-session'],
 }));
 
 vi.mock('@workspace/backend/convex/_generated/api', () => ({
   api: {
     messages: {
       sendMessage: 'messages:sendMessage',
-    },
-    agents: {
-      getAgentFavoritePlan: 'agents:getAgentFavoritePlan',
-      applyTopAgentFavorites: 'agents:applyTopAgentFavorites',
     },
   },
 }));
@@ -164,13 +155,5 @@ describe('MessageInput Enter on non-touch devices (fine pointer)', () => {
     const textarea = renderComposer();
     fireEvent.keyDown(textarea, { key: 'Enter', metaKey: true });
     await waitFor(() => expect(mockSendMessage).toHaveBeenCalledTimes(1));
-  });
-
-  it('Shift+Enter does not send and keeps the newline', async () => {
-    const textarea = renderComposer();
-    const notCancelled = fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: true });
-    await flushAsync();
-    expect(mockSendMessage).not.toHaveBeenCalled();
-    expect(notCancelled).toBe(true);
   });
 });

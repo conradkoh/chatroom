@@ -5,10 +5,12 @@ import { getTeamStructure } from '@workspace/shared/domain/team-presets';
 import type * as ConvexReact from 'convex/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { TeamConfigEntry } from '../../hooks/use-team-configs';
 import { AgentPanel } from '../AgentPanel';
 
 const mocks = vi.hoisted(() => ({
   list: undefined as unknown,
+  seeds: undefined as unknown,
   currentRun: undefined as unknown,
   mutation: vi.fn(),
   workspaceId: 'ws-1' as string | null,
@@ -22,6 +24,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionId: () => ['session-1'],
   useSessionMutation: () => mocks.mutation,
+  useSessionQuery: () => undefined,
 }));
 
 vi.mock('convex/react', async (importOriginal) => {
@@ -33,6 +36,8 @@ vi.mock('convex/react', async (importOriginal) => {
       for (const [key, entry] of Object.entries(queries)) {
         if (!entry) continue;
         if (entry.query === 'agentModelPresets:listAgentModelPresets') result[key] = mocks.list;
+        else if (entry.query === 'agentModelPresets:getAgentModelPresetEditorSeeds')
+          result[key] = mocks.seeds;
         else if (entry.query === 'applyToMachine:getCurrentRun') result[key] = mocks.currentRun;
       }
       return result;
@@ -49,9 +54,14 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
     agentModelPresets: {
       listAgentModelPresets: 'agentModelPresets:listAgentModelPresets',
       getAgentModelPresetApplyPlan: 'agentModelPresets:getAgentModelPresetApplyPlan',
+      getAgentModelPresetEditorSeeds: 'agentModelPresets:getAgentModelPresetEditorSeeds',
       writeAgentModelPreset: 'agentModelPresets:writeAgentModelPreset',
       applyAgentModelPreset: 'agentModelPresets:applyAgentModelPreset',
       deleteAgentModelPreset: 'agentModelPresets:deleteAgentModelPreset',
+    },
+    machines: {
+      getMachineModels: 'machines:getMachineModels',
+      getMachineCapabilities: 'machines:getMachineCapabilities',
     },
     applyToMachine: {
       getCurrentRun: 'applyToMachine:getCurrentRun',
@@ -112,7 +122,7 @@ Object.defineProperty(window, 'matchMedia', {
 
 const duoStructure = getTeamStructure({ teamId: 'duo' });
 
-const TEAMS = [
+const TEAMS: readonly TeamConfigEntry[] = [
   { id: 'duo', name: 'Duo', description: '', roles: ['planner', 'builder'], entryPoint: 'planner' },
 ];
 
@@ -222,19 +232,19 @@ describe('AgentPanel apply to machine', () => {
     mocks.mutation.mockResolvedValue({ outcome: 'started', runId: 'run-1' });
   });
 
-  it('places the trigger immediately after the preset trigger and before Save changes', () => {
+  it('places the trigger immediately after the preset trigger and before Apply preset', () => {
     mocks.list = listResult({ activePreset: { ...PRESET, modified: true } });
     render(<AgentPanel {...baseProps} />);
 
     const presetTrigger = screen.getByTestId('preset-trigger');
     const trigger = applyTrigger();
-    const saveChanges = screen.getByTestId('preset-save-changes');
+    const applyActive = screen.getByTestId('preset-apply-active');
 
     expect(
       presetTrigger.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     expect(
-      trigger.compareDocumentPosition(saveChanges) & Node.DOCUMENT_POSITION_FOLLOWING
+      trigger.compareDocumentPosition(applyActive) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
 
     const row = trigger.closest('.flex-wrap');

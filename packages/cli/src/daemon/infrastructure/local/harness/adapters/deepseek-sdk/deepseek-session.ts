@@ -28,7 +28,30 @@ interface ActivePrompt {
   settled: boolean;
   sawSuccessTurnEnd: boolean;
   sawIdleAfterPrompt: boolean;
+  reasonKind: string | undefined;
   timer: ReturnType<typeof setTimeout> | undefined;
+}
+
+/** One terminal outcome of a prompt turn, reported through `onTurnSettled`. */
+export interface DeepseekTurnSettlement {
+  readonly status: 'completed' | 'failed' | 'aborted' | 'timed_out';
+  readonly reasonKind: string;
+  readonly error?: string | undefined;
+}
+
+/** One runtime tool event: the tool call with its name when present, or its result. */
+export interface DeepseekToolActivity {
+  readonly kind: 'call' | 'result';
+  readonly toolName?: string | undefined;
+}
+
+/** Optional main-room lifecycle callbacks. Direct-harness sessions omit them. */
+export interface DeepseekSessionCallbacks {
+  readonly onAssistantMessage?: ((info: { messageId: string }) => void) | undefined;
+  readonly onToolActivity?: ((info: DeepseekToolActivity) => void) | undefined;
+  /** Raw `system/message` payload from the runtime; the caller validates its shape. */
+  readonly onSystemMessage?: ((message: unknown) => void) | undefined;
+  readonly onTurnSettled?: ((settlement: DeepseekTurnSettlement) => void) | undefined;
 }
 
 export interface DeepseekSdkSessionOptions {
@@ -38,6 +61,7 @@ export interface DeepseekSdkSessionOptions {
   readonly client: DeepseekRpcClient;
   readonly onClose?: ((sessionId: string) => void) | undefined;
   readonly promptTimeoutMs?: number | undefined;
+  readonly callbacks?: DeepseekSessionCallbacks | undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -56,6 +80,7 @@ export class DeepseekSdkSession implements DirectHarnessSession {
   private readonly client: DeepseekRpcClient;
   private readonly onClose?: ((sessionId: string) => void) | undefined;
   private readonly promptTimeoutMs: number;
+  private readonly callbacks: DeepseekSessionCallbacks;
   private readonly listeners = new Set<(event: DirectHarnessSessionEvent) => void>();
   private unsubNotification?: (() => void) | undefined;
   private unsubTransportClosed?: (() => void) | undefined;
@@ -71,6 +96,7 @@ export class DeepseekSdkSession implements DirectHarnessSession {
     this.client = options.client;
     this.onClose = options.onClose;
     this.promptTimeoutMs = options.promptTimeoutMs ?? DEFAULT_PROMPT_TIMEOUT_MS;
+    this.callbacks = options.callbacks ?? {};
     this.unsubNotification = this.client.onNotification((method, params) => {
       this.handleNotification(method, params);
     });
@@ -90,7 +116,25 @@ export class DeepseekSdkSession implements DirectHarnessSession {
     };
   }
 
+  get pid(): number | undefined {
+    return this.client.pid;
+  }
+
+  onExit(listener: (code: number | null, signal: NodeJS.Signals | null) => void): () => void {
+    return this.client.onExit(listener);
+  }
+
+  /** Start one prompt and resolve after the runtime accepts the prompt receipt. */
+  async startPrompt(input: PromptInput): Promise<void> {
+    await this.startPromptInternal(input);
+  }
+
   async prompt(input: PromptInput): Promise<void> {
+    const { completion } = await this.startPromptInternal(input);
+    await completion;
+  }
+
+  private async startPromptInternal(input: PromptInput): Promise<{ completion: Promise<void> }> {
     if (this.closed) throw new Error('DeepSeek session is closed');
     this.assertRouteMatches(input);
 
@@ -108,6 +152,11 @@ export class DeepseekSdkSession implements DirectHarnessSession {
         active.settled = true;
         if (active.timer) clearTimeout(active.timer);
         this.activePrompt = undefined;
+        this.notifyTurnSettled({
+          status: 'timed_out',
+          reasonKind: 'timed_out',
+          error: 'DeepSeek prompt timed out',
+        });
         reject(new Error('DeepSeek prompt timed out'));
       }, this.promptTimeoutMs);
       timer.unref?.();
@@ -117,10 +166,11 @@ export class DeepseekSdkSession implements DirectHarnessSession {
         settled: false,
         sawSuccessTurnEnd: false,
         sawIdleAfterPrompt: false,
+        reasonKind: undefined,
         timer,
       };
     });
-    // Mark the completion handled until prompt() awaits it, so an early turn failure
+    // Mark the completion handled until the caller awaits it, so an early turn failure
     // cannot surface as an unhandled rejection.
     completion.catch(() => undefined);
 
@@ -133,7 +183,7 @@ export class DeepseekSdkSession implements DirectHarnessSession {
       this.rejectActivePrompt(error instanceof Error ? error : new Error(String(error)));
       throw error;
     }
-    await completion;
+    return { completion };
   }
 
   async close(): Promise<void> {
@@ -187,6 +237,21 @@ export class DeepseekSdkSession implements DirectHarnessSession {
   private handleSessionEvent(event: Record<string, unknown>): void {
     const type = typeof event.type === 'string' ? event.type : undefined;
     const data = isRecord(event.data) ? event.data : {};
+    if (type === 'system/message') {
+      this.invokeCallback(() => this.callbacks.onSystemMessage?.(data.message));
+      return;
+    }
+    if (type === 'tool/call') {
+      const name = typeof data.name === 'string' && data.name.length > 0 ? data.name : undefined;
+      this.invokeCallback(() =>
+        this.callbacks.onToolActivity?.({ kind: 'call', ...(name ? { toolName: name } : {}) })
+      );
+      return;
+    }
+    if (type === 'tool/result') {
+      this.invokeCallback(() => this.callbacks.onToolActivity?.({ kind: 'result' }));
+      return;
+    }
     if (type === 'assistant/message') {
       this.emitAssistantMessage(data.message);
       return;
@@ -198,8 +263,10 @@ export class DeepseekSdkSession implements DirectHarnessSession {
 
   private emitAssistantMessage(message: unknown): void {
     if (!isRecord(message)) return;
-    const messageId = typeof message.id === 'string' ? message.id : undefined;
+    const messageId =
+      typeof message.id === 'string' && message.id.length > 0 ? message.id : undefined;
     if (!messageId) return;
+    this.invokeCallback(() => this.callbacks.onAssistantMessage?.({ messageId }));
     const content = message.content;
     if (!Array.isArray(content)) return;
     for (const block of content) {
@@ -221,13 +288,18 @@ export class DeepseekSdkSession implements DirectHarnessSession {
     if (!active || active.settled) return;
     const kind = isRecord(reason) && typeof reason.kind === 'string' ? reason.kind : undefined;
     if (kind === 'completed' || kind === 'max-tokens') {
+      active.reasonKind = kind;
       active.sawSuccessTurnEnd = true;
       this.trySettleActivePrompt();
       return;
     }
-    this.rejectActivePrompt(new Error(this.turnFailureMessage(kind, reason)), {
-      awaitIdleReset: true,
+    const message = this.turnFailureMessage(kind, reason);
+    this.notifyTurnSettled({
+      status: kind === 'aborted' ? 'aborted' : 'failed',
+      reasonKind: kind ?? 'unknown',
+      error: message,
     });
+    this.rejectActivePrompt(new Error(message), { awaitIdleReset: true });
   }
 
   private turnFailureMessage(kind: string | undefined, reason: unknown): string {
@@ -265,8 +337,24 @@ export class DeepseekSdkSession implements DirectHarnessSession {
     active.settled = true;
     if (active.timer) clearTimeout(active.timer);
     this.activePrompt = undefined;
+    this.notifyTurnSettled({
+      status: 'completed',
+      reasonKind: active.reasonKind ?? 'completed',
+    });
     this.emit({ type: 'session.idle', payload: {}, timestamp: Date.now() });
     active.resolve();
+  }
+
+  private notifyTurnSettled(settlement: DeepseekTurnSettlement): void {
+    this.invokeCallback(() => this.callbacks.onTurnSettled?.(settlement));
+  }
+
+  private invokeCallback(call: () => void): void {
+    try {
+      call();
+    } catch {
+      // A callback fault must not break the transport or turn settlement.
+    }
   }
 
   private rejectActivePrompt(error: Error, options?: { awaitIdleReset?: boolean }): void {

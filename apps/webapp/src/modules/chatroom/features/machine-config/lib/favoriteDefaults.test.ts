@@ -50,7 +50,7 @@ describe('favoriteHarnessDefault', () => {
     ).toBeNull();
   });
 
-  test('skips a top-ranked deepseek-sdk favourite and returns the next installed main-room favourite', () => {
+  test('returns a top-ranked deepseek-sdk favourite when it is installed', () => {
     const ordered = [entry(DEEPSEEK, 'deepseek-official/deepseek-flash'), entry(PI, 'p1')];
     expect(
       favoriteHarnessDefault({
@@ -58,17 +58,17 @@ describe('favoriteHarnessDefault', () => {
         availableHarnesses: [DEEPSEEK, PI],
         blocked: false,
       })
-    ).toBe(PI);
+    ).toBe(DEEPSEEK);
   });
 
-  test('returns null when only a deepseek-sdk favourite is installed', () => {
+  test('returns deepseek-sdk when it is the only installed favourite', () => {
     expect(
       favoriteHarnessDefault({
         favorites: [entry(DEEPSEEK, 'deepseek-official/deepseek-flash')],
         availableHarnesses: [DEEPSEEK],
         blocked: false,
       })
-    ).toBeNull();
+    ).toBe(DEEPSEEK);
   });
 
   test('returns null when blocked, even with a usable favourite', () => {

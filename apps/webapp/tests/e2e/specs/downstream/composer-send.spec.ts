@@ -1,10 +1,8 @@
 import { api } from '@workspace/backend/convex/_generated/api';
-import { ConvexHttpClient } from 'convex/browser';
 
-import { expect, test } from '../../fixtures/auth.fixture';
-import { getConvexUrl } from '../../support/env';
+import { expect, test } from '../../fixtures/downstream.fixture';
+import { createChatroom, userSession } from '../../support/chatroom-seed';
 import { TAG_DOWNSTREAM, TAG_MAIN } from '../../support/tags';
-import { readSessionId } from '../../support/wizard-seed';
 
 /**
  * The product's primary loop: a user types into the main composer and the room takes the
@@ -27,12 +25,7 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
   test('sends a typed message from the main composer and routes it to the team entry point', async ({
     authenticatedPage: page,
   }) => {
-    const sessionId = await readSessionId(page);
-    const client = new ConvexHttpClient(getConvexUrl());
-    const chatroomId = await client.mutation(api.chatrooms.create, {
-      sessionId,
-      teamStructureId: 'duo@1',
-    });
+    const { client, sessionId, chatroomId } = await createChatroom(page);
 
     await page.goto(`/app/chatroom?id=${chatroomId}`);
 
@@ -86,14 +79,45 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
     });
   });
 
+  test('focuses the main composer when a chatroom is opened from the /app listing', async ({
+    authenticatedPage: page,
+  }) => {
+    const { client, sessionId, chatroomId } = await createChatroom(page, 'duo@1', {
+      dismissTrioMigrationPrompt: true,
+    });
+
+    // Seed history so the room is past setup: no setup dialog opens over the
+    // composer and steals focus after the composer mounts.
+    await client.mutation(api.messages.sendMessage, {
+      sessionId,
+      chatroomId,
+      senderRole: 'user',
+      content: 'Seed history so the room opens past setup.',
+      type: 'message',
+    });
+
+    // The listing path never requests pending composer focus (only Cmd+K and
+    // run-in-chatroom do), so this pins mount focus on the composer itself.
+    await page.goto('/app');
+    const card = page.locator(
+      `[data-chatroom-id="${chatroomId}"] [data-testid="chatroom-card-surface"]`
+    );
+    await expect(card).toBeVisible({ timeout: 15_000 });
+    await card.click();
+
+    await expect(page).toHaveURL(new RegExp(`/app/chatroom\\?id=${chatroomId}`), {
+      timeout: 15_000,
+    });
+    await expect(page.getByPlaceholder('Type a message...')).toBeFocused({ timeout: 15_000 });
+  });
+
   test.describe('New Session marker', () => {
     test.use({ viewport: { width: 375, height: 812 } });
 
     test('marks only the message that started a new session, at 375, 320 and 640px', async ({
       authenticatedPage: page,
     }) => {
-      const sessionId = await readSessionId(page);
-      const client = new ConvexHttpClient(getConvexUrl());
+      const { client, sessionId } = await userSession(page);
 
       // A fresh room has no pending task, so the first send writes a timeline row
       // instead of a queued row.
@@ -142,9 +166,8 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
       // The toggle is one-shot.
       await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 
-      // The navigator names the session grouping and keeps the label band.
+      // The navigator names the session grouping.
       const navigator = page.getByTestId('conversation-page-navigator');
-      const pageLabel = page.getByTestId('conversation-page-label');
       const expectNavigatorHeight = async (expected: number) => {
         const box = await navigator.boundingBox();
         expect(box).not.toBeNull();
@@ -157,7 +180,6 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
         page.getByRole('button', { name: 'Jump to latest session page' })
       ).toBeDisabled();
       await expect(page.getByRole('button', { name: 'Next session page' })).toBeDisabled();
-      await expect(pageLabel).toHaveText('Session');
       await expect(page.getByLabel('Previous user message')).toHaveCount(0);
       await expect(page.getByLabel('Next user message')).toHaveCount(0);
       const messageList = page.getByTestId('conversation-message-list');
@@ -169,7 +191,7 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
       // The header row keeps its 32px height and never overflows at the smallest width.
       for (const width of [320, 375, 640]) {
         await page.setViewportSize({ width, height: 800 });
-        if (width === 320 || width === 640) await expectNavigatorHeight(62);
+        if (width === 320 || width === 640) await expectNavigatorHeight(38);
         const header = marked.getByTestId('timeline-message-header');
         const headerRow = header.locator(':scope > div').first();
         const headerBox = await headerRow.boundingBox();
@@ -182,7 +204,7 @@ test.describe('Main composer send', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () => {
       }
 
       await page.setViewportSize({ width: 1280, height: 800 });
-      await expectNavigatorHeight(82);
+      await expectNavigatorHeight(54);
 
       // A second fresh room proves the unmarked case. The first room has a pending
       // task, so a second send there would queue and never reach the timeline.

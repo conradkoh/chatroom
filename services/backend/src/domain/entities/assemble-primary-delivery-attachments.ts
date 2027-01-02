@@ -9,6 +9,7 @@
 import type {
   DeliveryAttachedMessage,
   DeliveryBacklogItem,
+  DeliveryCodeSketch,
   DeliverySnippet,
   DeliveryTaskItem,
   PrimaryDeliveryAttachmentKind,
@@ -25,6 +26,7 @@ type PrimaryDeliveryPicker = (
   | DeliverySnippet[]
   | DeliveryTaskItem[]
   | DeliveryAttachedMessage[]
+  | DeliveryCodeSketch[]
   | undefined;
 
 /**
@@ -36,6 +38,8 @@ const PICK_PRIMARY_DELIVERY_FIELD = {
   snippet: (input) => (input.attachedSnippets?.length ? input.attachedSnippets : undefined),
   task: (input) => (input.attachedTasks?.length ? input.attachedTasks : undefined),
   message: (input) => (input.attachedMessages?.length ? input.attachedMessages : undefined),
+  codesketch: (input) =>
+    input.attachedCodesketches?.length ? input.attachedCodesketches : undefined,
 } satisfies Record<PrimaryDeliveryAttachmentKind, PrimaryDeliveryPicker>;
 
 export interface SourceMessageForPrimaryDelivery {
@@ -43,6 +47,7 @@ export interface SourceMessageForPrimaryDelivery {
   attachedBacklogItemIds?: string[] | undefined;
   attachedTaskIds?: string[] | undefined;
   attachedMessageIds?: string[] | undefined;
+  attachedCodesketches?: DeliveryCodeSketch[] | undefined;
 }
 
 export interface ResolvedBacklogItemRecord {
@@ -124,6 +129,9 @@ export function resolvePrimaryDeliveryAssemblyInput(
   if (message?.attachedSnippets?.length) {
     input.attachedSnippets = message.attachedSnippets;
   }
+  if (message?.attachedCodesketches?.length) {
+    input.attachedCodesketches = message.attachedCodesketches;
+  }
   const attachedBacklogItems = resolveBacklogItemsFromIds(
     message?.attachedBacklogItemIds,
     backlogItemsById
@@ -157,7 +165,14 @@ export function assemblePrimaryDeliveryAttachments(
   const attachedSnippets = PICK_PRIMARY_DELIVERY_FIELD.snippet(input);
   const attachedTasks = PICK_PRIMARY_DELIVERY_FIELD.task(input);
   const attachedMessages = PICK_PRIMARY_DELIVERY_FIELD.message(input);
-  if (!attachedBacklogItems && !attachedSnippets && !attachedTasks && !attachedMessages) {
+  const attachedCodesketches = PICK_PRIMARY_DELIVERY_FIELD.codesketch(input);
+  if (
+    !attachedBacklogItems &&
+    !attachedSnippets &&
+    !attachedTasks &&
+    !attachedMessages &&
+    !attachedCodesketches
+  ) {
     return undefined;
   }
 
@@ -166,5 +181,6 @@ export function assemblePrimaryDeliveryAttachments(
   if (attachedSnippets) result.attachedSnippets = attachedSnippets;
   if (attachedTasks) result.attachedTasks = attachedTasks;
   if (attachedMessages) result.attachedMessages = attachedMessages;
+  if (attachedCodesketches) result.attachedCodesketches = attachedCodesketches;
   return result;
 }

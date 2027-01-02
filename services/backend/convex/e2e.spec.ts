@@ -398,7 +398,7 @@ test('re-seeding deletes the seeded child workspace, primary selection, head row
   ).toBeNull();
 });
 
-test('seedEphemeralChatroomSurfaces exposes activity, unread and archived cleanup states', async () => {
+test('seedEphemeralChatroomSurfaces exposes activity, unread and completed cleanup states', async () => {
   vi.stubEnv('E2E_SEEDING_ENABLED', 'true');
   const { sessionId } = await createTestSession(`e2e-child-status-${crypto.randomUUID()}`);
   const parentChatroomId = await createDuoTeamChatroom(sessionId);
@@ -407,8 +407,8 @@ test('seedEphemeralChatroomSurfaces exposes activity, unread and archived cleanu
     parentChatroomId,
     children: [
       { phase: 'ready', agentStatus: 'working', hasUnread: true },
-      { phase: 'ready', archived: true, cleanupState: 'pending' },
-      { phase: 'ready', archived: true, cleanupState: 'failed' },
+      { phase: 'ready', completed: true, cleanupState: 'pending' },
+      { phase: 'ready', completed: true, cleanupState: 'failed' },
     ],
   });
   const [readyId, pendingId, failedId] = childChatroomIds;
@@ -417,33 +417,33 @@ test('seedEphemeralChatroomSurfaces exposes activity, unread and archived cleanu
     parentChatroomId,
   });
   expect(children.find((child) => child.chatroomId === readyId)).toMatchObject({
-    archived: false,
+    completed: false,
     hasUnread: true,
   });
   expect(children.find((child) => child.chatroomId === pendingId)).toMatchObject({
-    archived: true,
+    completed: true,
     cleanupState: 'pending',
   });
   expect(children.find((child) => child.chatroomId === failedId)).toMatchObject({
-    archived: true,
+    completed: true,
     cleanupState: 'failed',
     deleteError: 'host-offline',
   });
   expect(
     await t.query(api.agents.getChatroomStatus, { sessionId, chatroomId: readyId! })
   ).toMatchObject({ activityStatus: 'working', remoteAgentStatus: 'running', canStop: true });
-  await t.mutation(api.chatrooms.retryEphemeralArchiveCleanup, {
+  await t.mutation(api.chatrooms.retryEphemeralCompletionCleanup, {
     sessionId,
     chatroomId: failedId!,
   });
-  await t.mutation(api.chatrooms.archive, { sessionId, chatroomId: readyId! });
+  await t.mutation(api.chatrooms.complete, { sessionId, chatroomId: readyId! });
   const after = await t.query(api.chatrooms.listEphemeralChildren, { sessionId, parentChatroomId });
   expect(after.find((child) => child.chatroomId === readyId)).toMatchObject({
-    archived: true,
+    completed: true,
     cleanupState: 'pending',
   });
   expect(after.find((child) => child.chatroomId === failedId)).toMatchObject({
-    archived: true,
+    completed: true,
     cleanupState: 'pending',
   });
 });

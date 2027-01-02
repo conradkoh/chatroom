@@ -74,7 +74,9 @@ describe('machineReset', () => {
     expect(text).toContain('~/.chatroom/daemon/' + OLD_ID + '/');
     expect(text).toContain('Chatrooms bound to this machine identity must be rebound');
     expect(text).toContain(`✅ New machine identity: ${NEW_ID}`);
-    expect(text).toContain('Run "chatroom machine daemon start" to register it.');
+    expect(text).toContain(
+      'Run "chatroom machine daemon start --owner-user-id <userId>" to register it.'
+    );
     expect(rotateMachineIdentity).toHaveBeenCalledTimes(1);
   });
 
@@ -120,7 +122,9 @@ describe('machineReset', () => {
     await machineReset({}, deps);
 
     expect(output(out)).toContain(`⚪ No machine identity for ${CURRENT_URL}.`);
-    expect(output(out)).toContain('Run "chatroom machine daemon start" to create one.');
+    expect(output(out)).toContain(
+      'Run "chatroom machine daemon start --owner-user-id <userId>" to create one.'
+    );
     expect(rotateMachineIdentity).not.toHaveBeenCalled();
     expect(exit).not.toHaveBeenCalled();
   });

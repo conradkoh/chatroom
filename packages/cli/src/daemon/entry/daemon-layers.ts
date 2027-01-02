@@ -8,6 +8,7 @@ import { Layer } from 'effect';
 
 import { enqueueAgentLifecycleFact } from './agent-lifecycle-outbox-runtime.js';
 import { createModelRefreshEnv } from './bridge/models-refresh-bridge.js';
+import type { ModelRefreshEnvOptions } from './bridge/models-refresh-bridge.js';
 import {
   DaemonAgentProcessManagerServiceLive,
   DaemonAgentProcessManagerCommandServiceLive,
@@ -38,7 +39,7 @@ import { ModelRefreshEnv } from '../domain/usecase/refresh-models.js';
  *   - WorkspaceService carried on DaemonSessionService (sole owner of workspace sync)
  *   - DaemonSessionService  carrying sessionId, machineId, config, agentServices
  */
-export function daemonSessionToLayers(init: DaemonSessionInit) {
+export function daemonSessionToLayers(init: DaemonSessionInit, options?: ModelRefreshEnvOptions) {
   return Layer.mergeAll(
     BackendServiceLive({
       mutation: (e, a) => init.backend.mutation(e, a),
@@ -52,7 +53,7 @@ export function daemonSessionToLayers(init: DaemonSessionInit) {
     DaemonSpawningServiceLive(init.spawning),
     DaemonAgentProcessManagerServiceLive(init.agentProcessManager, init.agentProcessManagerService),
     DaemonAgentProcessManagerCommandServiceLive(init.agentProcessManagerService),
-    Layer.succeed(ModelRefreshEnv, createModelRefreshEnv(init)),
+    Layer.succeed(ModelRefreshEnv, createModelRefreshEnv(init, options)),
     Layer.succeed(DaemonSessionService, {
       sessionId: init.sessionId,
       machineId: init.machineId,

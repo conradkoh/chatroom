@@ -159,6 +159,26 @@ footer is the dismiss action. Initial focus is the browser heading (the browser 
 final focus returns to the input after Select or to Browse after Cancel/escape. The wizard card
 height is unchanged.
 
+## Model preset picker (agents step)
+
+`SetupAgentTeamStep.tsx` renders `SetupPresetSection.tsx` between the workspace card and the
+Agents heading. The section lists the presets for the locked machine and team only.
+
+- A workspace target is the chatroom workspace row for the locked machine and the normalized
+  folder. The latest `registeredAt` row wins. No row means the section shows its unavailable
+  state and Start Agents still works from the cards.
+- A pick reads the preset plan only. Setup never writes, deletes, or applies a preset, and
+  never writes a saved preset selection. The pick configures cards locally.
+- `setupPresetApply.ts` partitions the plan entries. An entry applies only when it names a
+  shown role, the locked machine reports its harness, and the machine offers its trimmed model.
+  Other roles keep their current card setup. The summary names each group.
+- A pick reaches a card as a `setupPresetOverride` (harness, model, nonce). `AgentControls`
+  applies it once per nonce, so a manual edit after a pick wins. A new pick sends a new nonce
+  and reapplies to matched roles only.
+- A chatroom, machine, team-roles, or workspace change clears the applied preset, the pending
+  plan, the overrides, and the summary. Card values stay as the user set them.
+- Start Agents reads the card configs. It does not read the preset.
+
 ## Consumers
 
 - `SetupChecklistModal.tsx` renders `SetupWorkspaceStep.tsx` and `SetupAgentTeamStep.tsx`.

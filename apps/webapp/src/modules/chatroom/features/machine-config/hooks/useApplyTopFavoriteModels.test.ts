@@ -119,7 +119,6 @@ describe('useApplyTopFavoriteModels', () => {
 
     expect(mocks.apply).toHaveBeenCalledWith({
       chatroomId: 'room-1',
-      mode: 'apply',
       workspaceId: 'ws-1',
       expectedTeam: TOKEN,
       reviewed: [

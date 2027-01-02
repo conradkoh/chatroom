@@ -445,6 +445,69 @@ describe('getSessionMessageCount', () => {
   });
 });
 
+describe('getLatestTimelineCreationTime', () => {
+  test('returns the newest timeline row time and ignores later join and progress rows', async () => {
+    const { sessionId } = await createTestSession('conversation-latest-time');
+    const chatroomId = await createChatroom(sessionId);
+
+    const marker = await insertMarker(chatroomId, 'session one');
+    const reply = await insertMessage(chatroomId, 'planner', 'reply', { type: 'handoff' });
+    await insertMessage(chatroomId, 'planner', 'join row', { type: 'join' });
+    await insertMessage(chatroomId, 'planner', 'progress row', { type: 'progress' });
+
+    const latest = await t.query(api.conversation.getLatestTimelineCreationTime, {
+      sessionId,
+      chatroomId,
+    });
+
+    expect(latest).toBe(await getMessageCreationTime(reply));
+    expect(latest).toBeGreaterThan(await getMessageCreationTime(marker));
+  });
+
+  test('returns null when the chatroom has no timeline row', async () => {
+    const { sessionId } = await createTestSession('conversation-latest-time-empty');
+    const emptyChatroomId = await createChatroom(sessionId);
+    const progressOnlyChatroomId = await createChatroom(sessionId);
+    await insertMessage(progressOnlyChatroomId, 'planner', 'progress only', { type: 'progress' });
+
+    const empty = await t.query(api.conversation.getLatestTimelineCreationTime, {
+      sessionId,
+      chatroomId: emptyChatroomId,
+    });
+    const progressOnly = await t.query(api.conversation.getLatestTimelineCreationTime, {
+      sessionId,
+      chatroomId: progressOnlyChatroomId,
+    });
+
+    expect(empty).toBeNull();
+    expect(progressOnly).toBeNull();
+  });
+
+  test('rejects a caller without chatroom access', async () => {
+    const { sessionId } = await createTestSession('conversation-latest-time-owner');
+    const { sessionId: foreignSessionId } = await createTestSession(
+      'conversation-latest-time-foreign'
+    );
+    const chatroomId = await createChatroom(sessionId);
+    await insertMarker(chatroomId, 'session one');
+
+    await expectConvexErrorCode(
+      t.query(api.conversation.getLatestTimelineCreationTime, {
+        sessionId: foreignSessionId,
+        chatroomId,
+      }),
+      'ACCESS_DENIED'
+    );
+    await expectConvexErrorCode(
+      t.query(api.conversation.getLatestTimelineCreationTime, {
+        sessionId: 'unknown-session-id' as SessionId,
+        chatroomId,
+      }),
+      'AUTH_FAILED'
+    );
+  });
+});
+
 describe('listSessionMessages', () => {
   test('returns the middle session range and excludes earlier rows, later markers, and progress', async () => {
     const { sessionId } = await createTestSession('conversation-session-middle');
@@ -620,6 +683,327 @@ describe('listSessionMessages', () => {
       'SESSION_NOT_FOUND'
     );
   });
+
+  test('newestFirst walks from the newest row to the marker without gaps or duplicates', async () => {
+    const { sessionId } = await createTestSession('conversation-session-newest-first');
+    const chatroomId = await createChatroom(sessionId);
+
+    const m1 = await insertMarker(chatroomId, 'session one');
+    const expected: Id<'chatroom_messages'>[] = [m1];
+    for (let index = 0; index < 24; index += 1) {
+      expected.push(
+        await insertMessage(chatroomId, 'planner', `reply ${index}`, { type: 'handoff' })
+      );
+      await insertMessage(chatroomId, 'planner', `progress ${index}`, { type: 'progress' });
+    }
+    const m2 = await insertMarker(chatroomId, 'session two');
+    await insertMessage(chatroomId, 'planner', 'later reply', { type: 'handoff' });
+    const endExclusive = await getMessageCreationTime(m2);
+
+    const batches: Id<'chatroom_messages'>[][] = [];
+    const doneFlags: boolean[] = [];
+    let cursor: string | null = null;
+    let isDone = false;
+    while (!isDone) {
+      const batch = await t.query(api.conversation.listSessionMessages, {
+        sessionId,
+        chatroomId,
+        sessionMarkerId: m1,
+        endExclusive,
+        paginationOpts: { numItems: 10, cursor },
+        newestFirst: true,
+      });
+      batches.push(batch.page.map((message) => message._id));
+      doneFlags.push(batch.isDone);
+      cursor = batch.continueCursor;
+      isDone = batch.isDone;
+    }
+
+    // Each batch is chronological, batches start at the newest row, and the
+    // walk reaches the marker without a duplicate or a gap.
+    expect(batches).toEqual([expected.slice(15), expected.slice(5, 15), expected.slice(0, 5)]);
+    expect(doneFlags).toEqual([false, false, true]);
+    const flattened = batches.flat();
+    expect(flattened).not.toContain(m2);
+    expect(new Set(flattened).size).toBe(flattened.length);
+    expect(flattened).toHaveLength(expected.length);
+  });
+
+  test('newestFirst false keeps the ascending batch identical to the default', async () => {
+    const { sessionId } = await createTestSession('conversation-session-ascending-default');
+    const chatroomId = await createChatroom(sessionId);
+    const m1 = await insertMarker(chatroomId, 'session one');
+    for (let index = 0; index < 4; index += 1) {
+      await insertMessage(chatroomId, 'planner', `reply ${index}`, { type: 'handoff' });
+    }
+
+    const args = {
+      sessionId,
+      chatroomId,
+      sessionMarkerId: m1,
+      endExclusive: null,
+      paginationOpts: { numItems: 3, cursor: null },
+    };
+    const omitted = await t.query(api.conversation.listSessionMessages, args);
+    const explicitFalse = await t.query(api.conversation.listSessionMessages, {
+      ...args,
+      newestFirst: false,
+    });
+
+    expect(explicitFalse.page.map((message) => message._id)).toEqual(
+      omitted.page.map((message) => message._id)
+    );
+    expect(explicitFalse.continueCursor).toBe(omitted.continueCursor);
+    expect(explicitFalse.isDone).toBe(omitted.isDone);
+  });
+
+  test('newestCreationTime includes the bound and excludes rows above it', async () => {
+    const { sessionId } = await createTestSession('conversation-session-snapshot-bound');
+    const chatroomId = await createChatroom(sessionId);
+
+    const m1 = await insertMarker(chatroomId, 'session one');
+    const replyOne = await insertMessage(chatroomId, 'planner', 'reply one', { type: 'handoff' });
+    const replyTwo = await insertMessage(chatroomId, 'planner', 'reply two', { type: 'handoff' });
+    const replyThree = await insertMessage(chatroomId, 'planner', 'reply three', {
+      type: 'handoff',
+    });
+    const bound = await getMessageCreationTime(replyTwo);
+    await insertMarker(chatroomId, 'session two');
+
+    const result = await t.query(api.conversation.listSessionMessages, {
+      sessionId,
+      chatroomId,
+      sessionMarkerId: m1,
+      endExclusive: null,
+      paginationOpts: { numItems: 50, cursor: null },
+      newestFirst: true,
+      newestCreationTime: bound,
+    });
+
+    expect(result.page.map((message) => message._id)).toEqual([m1, replyOne, replyTwo]);
+    expect(result.page.map((message) => message._id)).not.toContain(replyThree);
+    expect(result.isDone).toBe(true);
+  });
+
+  test('newestCreationTime at the marker keeps the marker and below it returns an empty batch', async () => {
+    const { sessionId } = await createTestSession('conversation-session-bound-edges');
+    const chatroomId = await createChatroom(sessionId);
+
+    const m1 = await insertMarker(chatroomId, 'session one');
+    await insertMessage(chatroomId, 'planner', 'reply', { type: 'handoff' });
+    const markerTime = await getMessageCreationTime(m1);
+    const paginationOpts = { numItems: 50, cursor: null };
+
+    const atMarker = await t.query(api.conversation.listSessionMessages, {
+      sessionId,
+      chatroomId,
+      sessionMarkerId: m1,
+      endExclusive: null,
+      paginationOpts,
+      newestFirst: true,
+      newestCreationTime: markerTime,
+    });
+    expect(atMarker.page.map((message) => message._id)).toEqual([m1]);
+
+    const belowMarker = await t.query(api.conversation.listSessionMessages, {
+      sessionId,
+      chatroomId,
+      sessionMarkerId: m1,
+      endExclusive: null,
+      paginationOpts,
+      newestFirst: true,
+      newestCreationTime: markerTime - 1,
+    });
+    expect(belowMarker.page).toEqual([]);
+    expect(belowMarker.isDone).toBe(true);
+  });
+
+  test('endExclusive wins a tie with newestCreationTime and a closed session is never widened', async () => {
+    const { sessionId } = await createTestSession('conversation-session-bound-tie');
+    const chatroomId = await createChatroom(sessionId);
+
+    const m1 = await insertMarker(chatroomId, 'session one');
+    const reply = await insertMessage(chatroomId, 'planner', 'reply', { type: 'handoff' });
+    const m2 = await insertMarker(chatroomId, 'session two');
+    const m2Time = await getMessageCreationTime(m2);
+    const m3 = await insertMarker(chatroomId, 'session three');
+    const m3Time = await getMessageCreationTime(m3);
+    const paginationOpts = { numItems: 50, cursor: null };
+
+    const tie = await t.query(api.conversation.listSessionMessages, {
+      sessionId,
+      chatroomId,
+      sessionMarkerId: m1,
+      endExclusive: m2Time,
+      paginationOpts,
+      newestFirst: true,
+      newestCreationTime: m2Time,
+    });
+    expect(tie.page.map((message) => message._id)).toEqual([m1, reply]);
+    expect(tie.page.map((message) => message._id)).not.toContain(m2);
+    expect(tie.page.map((message) => message._id)).not.toContain(m3);
+
+    const widened = await t.query(api.conversation.listSessionMessages, {
+      sessionId,
+      chatroomId,
+      sessionMarkerId: m1,
+      endExclusive: null,
+      paginationOpts,
+      newestFirst: true,
+      newestCreationTime: m3Time,
+    });
+    expect(widened.page.map((message) => message._id)).toEqual([m1, reply]);
+    expect(widened.page.map((message) => message._id)).not.toContain(m2);
+    expect(widened.page.map((message) => message._id)).not.toContain(m3);
+  });
+
+  test('unbounded newest-first batches shift on insert and a stored cursor skips the row that left', async () => {
+    const { sessionId } = await createTestSession('conversation-session-unbounded-shift');
+    const chatroomId = await createChatroom(sessionId);
+
+    const m1 = await insertMarker(chatroomId, 'session one');
+    const replies: Id<'chatroom_messages'>[] = [];
+    for (let index = 0; index < 10; index += 1) {
+      replies.push(
+        await insertMessage(chatroomId, 'planner', `reply ${index}`, { type: 'handoff' })
+      );
+    }
+
+    const firstBefore = await t.query(api.conversation.listSessionMessages, {
+      sessionId,
+      chatroomId,
+      sessionMarkerId: m1,
+      endExclusive: null,
+      paginationOpts: { numItems: 5, cursor: null },
+      newestFirst: true,
+    });
+    expect(firstBefore.page.map((message) => message._id)).toEqual(replies.slice(5));
+
+    const newReply = await insertMessage(chatroomId, 'planner', 'new reply', { type: 'handoff' });
+
+    const firstAfter = await t.query(api.conversation.listSessionMessages, {
+      sessionId,
+      chatroomId,
+      sessionMarkerId: m1,
+      endExclusive: null,
+      paginationOpts: { numItems: 5, cursor: null },
+      newestFirst: true,
+    });
+    expect(firstAfter.page.map((message) => message._id)).toEqual([...replies.slice(6), newReply]);
+    expect(firstAfter.continueCursor).not.toBe(firstBefore.continueCursor);
+
+    // The stored cursor from the older first batch skips `replies[5]`, the row
+    // that left the first batch when `newReply` arrived.
+    const storedCursorBatch = await t.query(api.conversation.listSessionMessages, {
+      sessionId,
+      chatroomId,
+      sessionMarkerId: m1,
+      endExclusive: null,
+      paginationOpts: { numItems: 5, cursor: firstBefore.continueCursor },
+      newestFirst: true,
+    });
+    expect(storedCursorBatch.page.map((message) => message._id)).toEqual(replies.slice(0, 5));
+    expect(storedCursorBatch.page.map((message) => message._id)).not.toContain(replies[5]);
+  });
+
+  test('newestCreationTime freezes the batch and cursor while newer rows arrive and the tail sees them', async () => {
+    const { sessionId } = await createTestSession('conversation-session-snapshot-stable');
+    const chatroomId = await createChatroom(sessionId);
+
+    const m1 = await insertMarker(chatroomId, 'session one');
+    const replies: Id<'chatroom_messages'>[] = [];
+    for (let index = 0; index < 10; index += 1) {
+      replies.push(
+        await insertMessage(chatroomId, 'planner', `reply ${index}`, { type: 'handoff' })
+      );
+    }
+    const bound = await t.query(api.conversation.getLatestTimelineCreationTime, {
+      sessionId,
+      chatroomId,
+    });
+    if (bound === null) throw new Error('expected the newest timeline row time');
+    expect(bound).toBe(await getMessageCreationTime(replies[9]));
+
+    const args = {
+      sessionId,
+      chatroomId,
+      sessionMarkerId: m1,
+      endExclusive: null,
+      paginationOpts: { numItems: 5, cursor: null },
+      newestFirst: true,
+      newestCreationTime: bound,
+    };
+    const before = await t.query(api.conversation.listSessionMessages, args);
+    expect(before.page.map((message) => message._id)).toEqual(replies.slice(5));
+
+    const newReply = await insertMessage(chatroomId, 'planner', 'new reply', { type: 'handoff' });
+    await insertMessage(chatroomId, 'planner', 'new progress', { type: 'progress' });
+
+    const after = await t.query(api.conversation.listSessionMessages, args);
+    expect(after.page.map((message) => message._id)).toEqual(
+      before.page.map((message) => message._id)
+    );
+    expect(after.continueCursor).toBe(before.continueCursor);
+    expect(after.isDone).toBe(before.isDone);
+
+    const second = await t.query(api.conversation.listSessionMessages, {
+      ...args,
+      paginationOpts: { numItems: 5, cursor: before.continueCursor },
+    });
+    expect(second.page.map((message) => message._id)).toEqual(replies.slice(0, 5));
+    expect(second.page.map((message) => message._id)).not.toContain(newReply);
+    expect(second.isDone).toBe(false);
+
+    const third = await t.query(api.conversation.listSessionMessages, {
+      ...args,
+      paginationOpts: { numItems: 5, cursor: second.continueCursor },
+    });
+    expect(third.page.map((message) => message._id)).toEqual([m1]);
+    expect(third.page.map((message) => message._id)).not.toContain(newReply);
+    expect(third.isDone).toBe(true);
+
+    const tail = await t.query(api.conversation.subscribePageTail, {
+      sessionId,
+      chatroomId,
+      afterCreationTime: bound,
+      endExclusive: null,
+    });
+    expect(tail?.map((message) => message._id)).toEqual([newReply]);
+  });
+
+  test('rejects missing, deleted, foreign, and non-marker session ids when newestFirst is true', async () => {
+    const { sessionId } = await createTestSession('conversation-session-errors-newest-first');
+    const chatroomId = await createChatroom(sessionId);
+    const otherChatroomId = await createChatroom(sessionId);
+
+    const plainUser = await insertMessage(chatroomId, 'user', 'no marker', {
+      targetRole: 'planner',
+    });
+    const foreignMarker = await insertMarker(otherChatroomId, 'foreign');
+    const deletedMarker = await insertMarker(chatroomId, 'deleted');
+    await t.run((ctx) => ctx.db.delete('chatroom_messages', deletedMarker));
+
+    const base = {
+      sessionId,
+      chatroomId,
+      endExclusive: null,
+      paginationOpts: { numItems: 10, cursor: null },
+      newestFirst: true,
+    };
+
+    await expectConvexErrorCode(
+      t.query(api.conversation.listSessionMessages, { ...base, sessionMarkerId: plainUser }),
+      'NOT_A_SESSION_START'
+    );
+    await expectConvexErrorCode(
+      t.query(api.conversation.listSessionMessages, { ...base, sessionMarkerId: foreignMarker }),
+      'SESSION_NOT_FOUND'
+    );
+    await expectConvexErrorCode(
+      t.query(api.conversation.listSessionMessages, { ...base, sessionMarkerId: deletedMarker }),
+      'SESSION_NOT_FOUND'
+    );
+  });
 });
 
 describe('listPreSessionMessages', () => {
@@ -761,6 +1145,68 @@ describe('listPreSessionMessages', () => {
     expect(collected).toEqual(expected);
     expect(new Set(collected).size).toBe(collected.length);
     expect(collected).not.toContain(m1);
+  });
+
+  test('newestFirst walks from the newest pre-session row to the earliest without gaps', async () => {
+    const { sessionId } = await createTestSession('conversation-pre-session-newest-first');
+    const chatroomId = await createChatroom(sessionId);
+
+    const expected: Id<'chatroom_messages'>[] = [];
+    for (let index = 0; index < 24; index += 1) {
+      expected.push(
+        await insertMessage(chatroomId, 'user', `pre ${index}`, { targetRole: 'planner' })
+      );
+      await insertMessage(chatroomId, 'planner', `progress ${index}`, { type: 'progress' });
+    }
+    const m1 = await insertMarker(chatroomId, 'session one');
+    await insertMessage(chatroomId, 'planner', 'session reply', { type: 'handoff' });
+
+    const batches: Id<'chatroom_messages'>[][] = [];
+    const doneFlags: boolean[] = [];
+    let cursor: string | null = null;
+    let isDone = false;
+    while (!isDone) {
+      const batch = await t.query(api.conversation.listPreSessionMessages, {
+        sessionId,
+        chatroomId,
+        endExclusive: null,
+        paginationOpts: { numItems: 10, cursor },
+        newestFirst: true,
+      });
+      batches.push(batch.page.map((message) => message._id));
+      doneFlags.push(batch.isDone);
+      cursor = batch.continueCursor;
+      isDone = batch.isDone;
+    }
+
+    expect(batches).toEqual([expected.slice(14), expected.slice(4, 14), expected.slice(0, 4)]);
+    expect(doneFlags).toEqual([false, false, true]);
+    const flattened = batches.flat();
+    expect(flattened).not.toContain(m1);
+    expect(new Set(flattened).size).toBe(flattened.length);
+    expect(flattened).toHaveLength(expected.length);
+  });
+
+  test('newestFirst with newestCreationTime bounds the pre-session page and keeps newer rows out', async () => {
+    const { sessionId } = await createTestSession('conversation-pre-session-snapshot-bound');
+    const chatroomId = await createChatroom(sessionId);
+
+    const preOne = await insertMessage(chatroomId, 'user', 'pre one', { targetRole: 'planner' });
+    const preTwo = await insertMessage(chatroomId, 'planner', 'pre two', { type: 'handoff' });
+    await insertMessage(chatroomId, 'planner', 'pre three', { type: 'handoff' });
+    const bound = await getMessageCreationTime(preTwo);
+
+    const result = await t.query(api.conversation.listPreSessionMessages, {
+      sessionId,
+      chatroomId,
+      endExclusive: null,
+      paginationOpts: { numItems: 50, cursor: null },
+      newestFirst: true,
+      newestCreationTime: bound,
+    });
+
+    expect(result.page.map((message) => message._id)).toEqual([preOne, preTwo]);
+    expect(result.isDone).toBe(true);
   });
 });
 

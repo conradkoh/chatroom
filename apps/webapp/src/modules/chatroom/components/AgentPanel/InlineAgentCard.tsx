@@ -2,7 +2,6 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import { DIRECT_HARNESS_ONLY_REFUSAL } from '@workspace/backend/src/domain/entities/agent';
 import { isEphemeralAgentRole } from '@workspace/shared/domain/agent-role';
 import type { ChatroomAgentActivityVariant } from '@workspace/shared/domain/chatroom-agent-activity-status';
 import { deriveChatroomAgentActivityVariant } from '@workspace/shared/domain/chatroom-agent-activity-status';
@@ -23,8 +22,10 @@ import {
   type WorkspaceAgentStatus,
 } from '../../hooks/useWorkspaceAgentQueries';
 import { useChatroomWorkspaces } from '../../workspace/hooks/useChatroomWorkspaces';
+import type { SetupPresetOverride } from '../setup/setupPresetApply';
 
 import { getDaemonStartCommand } from '@/lib/environment';
+import { useCurrentUser } from '@/modules/auth/AuthProvider';
 
 // Re-export helpers that are still imported from this file elsewhere
 export { formatLastSeen } from './AgentStatusRow';
@@ -52,9 +53,9 @@ function isDefaultHarnessAllowed(role: string, setupMode: boolean): boolean {
   return !(setupMode && isEphemeralAgentRole(role));
 }
 
-/** Status errors that show inline: gateway errors and the direct-harness-only refusal. */
+/** Status errors that show inline: gateway errors and spawn failures. */
 function isInlineStatusMessage(message: string): boolean {
-  return message.startsWith('AI Gateway ') || message.includes(DIRECT_HARNESS_ONLY_REFUSAL);
+  return message.startsWith('AI Gateway ') || message.includes('Failed to spawn agent:');
 }
 
 // ─── InlineAgentCard ─────────────────────────────────────────────────────────
@@ -81,6 +82,8 @@ export interface InlineAgentCardProps {
   /** Setup wizard: the locked machine's harness list is still loading. */
   harnessesLoading?: boolean;
   onSetupConfigChange?: (harness: AgentHarness | null, model: string | null) => void;
+  /** Setup mode only: preset-picked harness and model for this card. Applied once per nonce. */
+  setupPresetOverride?: SetupPresetOverride;
   teamId?: string;
 }
 
@@ -161,6 +164,7 @@ export const InlineAgentCard = memo(function InlineAgentCard({
   lockedWorkingDir,
   harnessesLoading,
   onSetupConfigChange,
+  setupPresetOverride,
   teamId,
 }: InlineAgentCardProps) {
   const { machines, agentConfigs: fallbackAgentConfigs, sendCommand } = useAgentControlData();
@@ -234,6 +238,7 @@ export const InlineAgentCard = memo(function InlineAgentCard({
     lockedWorkingDir,
     defaultHarnessAllowed,
     harnessesLoading,
+    setupPresetOverride,
     teamId,
   });
 
@@ -253,7 +258,8 @@ export const InlineAgentCard = memo(function InlineAgentCard({
     return s;
   }, [chatroomWorkspaces]);
 
-  const daemonStartCommand = getDaemonStartCommand();
+  const ownerUserId = useCurrentUser()?._id;
+  const daemonStartCommand = ownerUserId === undefined ? '' : getDaemonStartCommand(ownerUserId);
 
   // Resolve machineId from agentConfigs for restart stats query (used for machine-specific stats modal)
   const statsMachineId = useMemo(() => {

@@ -1,6 +1,7 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { AGENT_LIFECYCLE_OPERATION_TIMEOUT_MS } from '@workspace/backend/config/reliability.js';
 import type { LaunchBinding } from '@workspace/backend/convex/validators/agent_lifecycle_fact.js';
@@ -1617,28 +1618,100 @@ describe('AgentProcessManager', () => {
       expect(slot!.state).toBe('idle');
     });
 
-    test('deepseek-sdk main-room start refuses before any child process and leaves the manager usable', async () => {
-      const deepseekService = new DeepseekSdkAgentService();
+    test('deepseek-sdk main-room start spawns through the service and stores harnessSessionId', async () => {
+      const deepseekSdkService = {
+        ...createMockService(),
+        id: 'deepseek-sdk',
+        spawn: vi.fn().mockResolvedValue({
+          pid: PID,
+          harnessSessionId: 'dsh-session-1',
+          onExit: vi.fn(),
+          onOutput: vi.fn(),
+          onAgentEnd: vi.fn(),
+        }),
+      };
+      deps.agentServices = new Map([['deepseek-sdk', deepseekSdkService]]);
+      manager = new AgentProcessManager(deps);
+
+      const result = await manager.ensureRunning(
+        createOpts({ agentHarness: 'deepseek-sdk', model: 'deepseek-official/deepseek-flash' })
+      );
+
+      expect(result).toMatchObject({ success: true, pid: PID });
+      const slot = manager.getSlot(CHATROOM_ID, ROLE);
+      expect(slot?.state).toBe('running');
+      expect(slot?.harness).toBe('deepseek-sdk');
+      expect(slot?.harnessSessionId).toBe('dsh-session-1');
+      expect(deps.lifecycleOutbox.enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'spawned',
+          harnessSessionId: 'dsh-session-1',
+        })
+      );
+    });
+
+    test('deepseek-sdk spawn receives wantResume and onSystemPromptObserved', async () => {
+      for (const wantResume of [true, false]) {
+        const deepseekSdkService = {
+          ...createMockService(),
+          id: 'deepseek-sdk',
+          spawn: vi.fn().mockResolvedValue({
+            pid: PID,
+            harnessSessionId: 'dsh-session-2',
+            onExit: vi.fn(),
+            onOutput: vi.fn(),
+            onAgentEnd: vi.fn(),
+          }),
+        };
+        const captureDeps = depsWithCapture();
+        captureDeps.agentServices = new Map([['deepseek-sdk', deepseekSdkService]]);
+        const captureManager = new AgentProcessManager(captureDeps);
+
+        await captureManager.ensureRunning(
+          createOpts({
+            agentHarness: 'deepseek-sdk',
+            model: 'deepseek-official/deepseek-flash',
+            wantResume,
+          })
+        );
+
+        const spawnOptions = (deepseekSdkService.spawn as ReturnType<typeof vi.fn>).mock
+          .calls[0][0] as SpawnOptions;
+        expect(spawnOptions.wantResume).toBe(wantResume);
+        expect(spawnOptions.deferInitialTurn).toBe(true);
+        expect(spawnOptions.onSystemPromptObserved).toBeTypeOf('function');
+      }
+    });
+
+    test('deepseek-sdk start failure leaves the slot idle and the manager usable', async () => {
+      const failingDeepseekService = {
+        ...createMockService(),
+        id: 'deepseek-sdk',
+        spawn: vi
+          .fn()
+          .mockRejectedValue(
+            new Error('deepseek-sdk unavailable: no dsh launcher was found on PATH.')
+          ),
+      };
       const opencodeService = createMockService();
       deps.agentServices = new Map<string, RemoteAgentService>([
-        ['deepseek-sdk', deepseekService],
+        ['deepseek-sdk', failingDeepseekService],
         ['opencode-sdk', opencodeService],
       ]);
       manager = new AgentProcessManager(deps);
 
-      const refused = await manager.ensureRunning(
+      const failed = await manager.ensureRunning(
         createOpts({ agentHarness: 'deepseek-sdk', model: 'deepseek-official/deepseek-flash' })
       );
 
-      expect(refused).toEqual({
+      expect(failed).toEqual({
         success: false,
         error:
-          'Failed to spawn agent: DeepSeek (SDK) is available for direct-harness sessions only. Main-room agents are not supported.',
+          'Failed to spawn agent: deepseek-sdk unavailable: no dsh launcher was found on PATH.',
       });
       const slot = manager.getSlot(CHATROOM_ID, ROLE);
       expect(slot?.state).toBe('idle');
       expect(slot?.pid).toBeUndefined();
-      expect(deepseekService.getTrackedProcesses()).toEqual([]);
       expect(opencodeService.spawn).not.toHaveBeenCalled();
 
       const next = await manager.ensureRunning(createOpts({ agentHarness: 'opencode-sdk' }));
@@ -2634,6 +2707,47 @@ describe('AgentProcessManager', () => {
 
       expect(manager.getSlot(CHATROOM_ID, ROLE)?.nativeTurnPhase).toBe('turn_in_flight');
     });
+
+    test('a turn that settles before resumeTurn resolves stays idle', async () => {
+      type TurnResultCallback = Parameters<NonNullable<SpawnResult['onTurnResult']>>[0];
+      let turnResultCb: TurnResultCallback | undefined;
+      const service = {
+        ...createMockService(),
+        id: 'opencode-sdk',
+        resumeTurn: vi.fn(async () => {
+          // A fast harness can answer the prompt and emit its completion in the same read;
+          // wait for that completion's cleanup before returning from resumeTurn.
+          turnResultCb?.({
+            turnId: 'turn-early',
+            status: 'completed',
+            source: 'test.early-completion',
+          });
+          await manager.whenTurnEndsIdle();
+        }),
+        spawn: vi.fn().mockResolvedValue({
+          pid: PID,
+          harnessSessionId: 'sess-opencode-early',
+          onExit: vi.fn(),
+          onOutput: vi.fn(),
+          onTurnResult: (cb: TurnResultCallback) => {
+            turnResultCb = cb;
+          },
+        }),
+      };
+      deps.agentServices = new Map([['opencode-sdk', service]]);
+      manager = new AgentProcessManager(deps);
+
+      await manager.ensureRunning(
+        createOpts({ agentHarness: 'opencode-sdk' as EnsureRunningOpts['agentHarness'] })
+      );
+      await manager.resumeTurnForSlot({
+        chatroomId: CHATROOM_ID,
+        role: ROLE,
+        prompt: 'Continue working',
+      });
+
+      expect(manager.getSlot(CHATROOM_ID, ROLE)?.nativeTurnPhase).toBe('idle');
+    });
   });
 
   // ── resumeTurnForSlot failures ───────────────────────────────────────
@@ -3455,6 +3569,130 @@ describe('antigravity-sdk process-backed lifecycle', () => {
     });
 
     expect(stopped).toEqual({ success: true });
+    expect(service.getTrackedProcesses()).toEqual([]);
+    expect(() => process.kill(pid, 0)).toThrow();
+  });
+});
+
+describe('deepseek-sdk process-backed lifecycle', () => {
+  const FAKE_PEER_PATH = fileURLToPath(
+    new URL(
+      '../../../infrastructure/local/harness/adapters/deepseek-sdk/fake-dsh-peer.mjs',
+      import.meta.url
+    )
+  );
+  let workingDir: string;
+  let homeDir: string;
+  let recordPath: string;
+  let service: DeepseekSdkAgentService;
+  let manager: AgentProcessManager | undefined;
+
+  function buildManager(): { manager: AgentProcessManager; deps: AgentProcessManagerDeps } {
+    service = new DeepseekSdkAgentService({
+      machineId: 'test-machine',
+      homeDir,
+      requireLaunch: async () => ({
+        launcher: FAKE_PEER_PATH,
+        realPath: FAKE_PEER_PATH,
+        command: process.execPath,
+        argsPrefix: [FAKE_PEER_PATH],
+      }),
+      baseEnv: { FAKE_DSH_RECORD_PATH: recordPath },
+      clientOptions: { disposeEofGraceMs: 50, disposeGraceMs: 50, shutdownTimeoutMs: 1000 },
+    });
+    const deps = createDeps({
+      agentServices: new Map([['deepseek-sdk', service]]),
+      convexUrl: 'http://127.0.0.1:3210',
+      processes: {
+        kill: (pid: number, signal?: number | NodeJS.Signals) => {
+          process.kill(pid, signal);
+        },
+      },
+    });
+    const created = new AgentProcessManager(deps);
+    manager = created;
+    return { manager: created, deps };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    workingDir = mkdtempSync(join(tmpdir(), 'deepseek-manager-'));
+    homeDir = mkdtempSync(join(tmpdir(), 'deepseek-manager-home-'));
+    recordPath = join(homeDir, 'peer-record.json');
+    manager = undefined;
+  });
+
+  afterEach(async () => {
+    await manager
+      ?.stop({ chatroomId: CHATROOM_ID, role: ROLE, reason: 'user.stop', workingDir })
+      .catch(() => undefined);
+    rmSync(workingDir, { recursive: true, force: true });
+    rmSync(homeDir, { recursive: true, force: true });
+  });
+
+  test('spawns deferred, delivers one turn with one completion, and stops through shutdown', async () => {
+    const { manager } = buildManager();
+    const result = await manager.ensureRunning(
+      createOpts({
+        agentHarness: 'deepseek-sdk',
+        model: 'deepseek-official/deepseek-flash',
+        workingDir,
+      })
+    );
+
+    expect(result.success).toBe(true);
+    if (!result.success || result.pid === undefined) throw new Error('expected a started slot');
+    const pid = result.pid;
+    const slot = manager.getSlot(CHATROOM_ID, ROLE);
+    expect(slot?.state).toBe('running');
+    expect(slot?.harness).toBe('deepseek-sdk');
+    expect(slot?.harnessSessionId).toEqual(expect.any(String));
+
+    const spawnedRecord = JSON.parse(readFileSync(recordPath, 'utf8')) as {
+      initialize: Record<string, unknown> | null;
+      prompts: { text: string }[];
+      shutdown: boolean;
+    };
+    expect(spawnedRecord.initialize).toMatchObject({
+      provider: 'deepseek-official',
+      model: 'deepseek-flash',
+      approvalRequests: true,
+    });
+    expect(spawnedRecord.prompts).toEqual([]);
+
+    const completions: { status: string; source: string }[] = [];
+    manager.subscribeAgentTurnEnded(async (event) => {
+      completions.push({ status: event.completion.status, source: event.completion.source });
+    });
+
+    await manager.resumeTurnForSlot({
+      chatroomId: CHATROOM_ID,
+      role: ROLE,
+      prompt: 'do the task',
+    });
+    await vi.waitFor(() => expect(completions).toHaveLength(1), { timeout: 5000 });
+    await manager.whenTurnEndsIdle();
+
+    expect(completions).toEqual([{ status: 'completed', source: 'deepseek-sdk.turn_end' }]);
+    expect(manager.getSlot(CHATROOM_ID, ROLE)?.nativeTurnPhase).toBe('idle');
+    expect(manager.getSlot(CHATROOM_ID, ROLE)?.pid).toBe(pid);
+
+    const turnRecord = JSON.parse(readFileSync(recordPath, 'utf8')) as {
+      prompts: { text: string }[];
+      methods: string[];
+    };
+    expect(turnRecord.prompts.map((entry) => entry.text)).toEqual(['do the task']);
+    expect(turnRecord.methods).not.toContain('session/query');
+
+    const stopped = await manager.stop({
+      chatroomId: CHATROOM_ID,
+      role: ROLE,
+      reason: 'user.stop',
+      workingDir,
+    });
+    expect(stopped).toEqual({ success: true });
+    const stoppedRecord = JSON.parse(readFileSync(recordPath, 'utf8')) as { shutdown: boolean };
+    expect(stoppedRecord.shutdown).toBe(true);
     expect(service.getTrackedProcesses()).toEqual([]);
     expect(() => process.kill(pid, 0)).toThrow();
   });

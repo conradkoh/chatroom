@@ -446,6 +446,11 @@ export const completeTaskById = mutation({
         // Only the custom-role path without a placement and an offline machine
         // reach the direct completion below.
         if (placement !== null && machineOnline) {
+          // The owner asked for this completion. Mark the task so the daemon's
+          // completed projection resolves a pending handoff only.
+          await ctx.db.patch('chatroom_tasks', task._id, {
+            userCompletionRequestedAt: Date.now(),
+          });
           await enqueueMachineCommand(ctx, {
             machineId: placement.machineId,
             command: {
@@ -475,6 +480,7 @@ export const completeTaskById = mutation({
       await transitionTask(ctx, args.taskId, 'completed', 'completeTaskById', undefined, {
         skipAgentStatusUpdate: true,
         skipAutoPromotion: task.createdBy !== 'user',
+        doneEventCause: 'user',
       } satisfies TransitionTaskOptions);
 
       // Log force completion (suppress during testing)

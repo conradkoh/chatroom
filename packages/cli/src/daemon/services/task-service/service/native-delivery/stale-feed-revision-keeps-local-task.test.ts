@@ -89,6 +89,8 @@ function createFakeAgents() {
     subscribeAgentTurnEnded: () => () => undefined,
     subscribeAgentSessionLost: () => () => undefined,
     subscribeAgentTurnProgress: () => () => undefined,
+    subscribeAgentPresenceChanged: () => () => undefined,
+    listAllSlots: () => [],
   };
   return { agentMgr, prompts };
 }

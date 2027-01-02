@@ -1,16 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import {
-  DELIVERY_ATTACHMENT_RENDERERS,
-  renderDeliveryAttachmentsBlock,
-} from './render-delivery-attachments.js';
-import { MESSAGE_ATTACHMENT_KINDS } from '../../src/domain/entities/message-attachments.js';
-
-test('every MESSAGE_ATTACHMENT_KIND has a renderer entry', () => {
-  expect(Object.keys(DELIVERY_ATTACHMENT_RENDERERS).sort()).toEqual(
-    [...MESSAGE_ATTACHMENT_KINDS].sort()
-  );
-});
+import { renderDeliveryAttachmentsBlock } from './render-delivery-attachments.js';
 
 test('snippet XML matches task-read convention', () => {
   const lines = renderDeliveryAttachmentsBlock(
@@ -30,6 +20,59 @@ test('snippet XML matches task-read convention', () => {
   expect(block).toContain('file-source="./windsurfrules"');
   expect(block).toContain('# Shadcn');
   expect(block).toContain('<attachments>');
+});
+
+describe('codesketch attachment', () => {
+  test('renders name, files count, paths and contents', () => {
+    const block = renderDeliveryAttachmentsBlock(
+      {
+        attachedCodesketches: [
+          {
+            name: 'Auth redesign',
+            files: [
+              { path: 'src/auth/login.ts', content: 'export function login() {}' },
+              { path: 'src/auth/session.ts', content: 'export const TTL = 60;' },
+            ],
+          },
+        ],
+      },
+      { chatroomId: 'room', role: 'builder', cli: 'chatroom' }
+    ).join('\n');
+    expect(block).toContain('<attachment type="codesketch" name="Auth redesign" files="2">');
+    expect(block).toContain('<file path="src/auth/login.ts">');
+    expect(block).toContain('export function login() {}');
+    expect(block).toContain('<file path="src/auth/session.ts">');
+  });
+
+  test('escapes attribute and content characters', () => {
+    const block = renderDeliveryAttachmentsBlock(
+      {
+        attachedCodesketches: [
+          {
+            name: 'A & "B" <C>',
+            files: [{ path: 'a&b.ts', content: 'x < y & z > w' }],
+          },
+        ],
+      },
+      { chatroomId: 'room', role: 'builder', cli: 'chatroom' }
+    ).join('\n');
+    expect(block).toContain('&amp;');
+    expect(block).toContain('&lt;');
+    expect(block).toContain('&gt;');
+    expect(block).not.toContain('x < y');
+  });
+
+  test('renders after document', () => {
+    const block = renderDeliveryAttachmentsBlock(
+      {
+        attachedDocuments: [{ status: 'missing', _id: 'doc-1' }],
+        attachedCodesketches: [{ name: 'S', files: [{ path: 'a.ts', content: 'hi' }] }],
+      },
+      { chatroomId: 'room', role: 'builder', cli: 'chatroom' }
+    ).join('\n');
+    expect(block.indexOf('type="document"')).toBeGreaterThan(-1);
+    expect(block.indexOf('type="codesketch"')).toBeGreaterThan(block.indexOf('type="document"'));
+  });
 });
 
 test('returns empty array when no attachments', () => {

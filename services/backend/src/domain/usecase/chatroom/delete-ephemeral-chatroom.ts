@@ -14,8 +14,9 @@ import { ConvexError } from 'convex/values';
 import { requireOwnedEphemeralSetup } from './create-ephemeral-chatroom';
 import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
-import type { MutationCtx, QueryCtx } from '../../../../convex/_generated/server';
+import type { MutationCtx } from '../../../../convex/_generated/server';
 import type { EphemeralCleanupKind } from '../../entities/chatroom';
+import { deletePresetSelectionsForChatroom } from '../agent/agent-model-presets';
 import { deleteChatroomWorkspaceRows } from '../workspace/delete-chatroom-workspace-rows';
 
 export type DeleteEphemeralChatroomStatus = 'deleted' | 'pending' | 'delete-failed';
@@ -28,7 +29,12 @@ function conflict(message: string): ConvexError<{ code: string; message: string 
   return new ConvexError({ code: BACKEND_ERROR_CODES.CONFLICT, message });
 }
 
-/** Remove the setup, the primary selection and every workspace row. */
+/**
+ * Remove the setup, the preset selection, the primary selection and every
+ * workspace row. The copied preset selection goes with these facts: the room
+ * is deleted here, or kept completed on completion with no workspace left, so
+ * the row could never resolve again.
+ */
 export async function deleteEphemeralChatroomFacts(
   ctx: MutationCtx,
   chatroomId: Id<'chatroom_rooms'>
@@ -38,6 +44,7 @@ export async function deleteEphemeralChatroomFacts(
     .withIndex('by_chatroomId', (q) => q.eq('chatroomId', chatroomId))
     .first();
   if (setup !== null) await ctx.db.delete('chatroom_ephemeralSetups', setup._id);
+  await deletePresetSelectionsForChatroom(ctx, chatroomId);
   await deleteChatroomWorkspaceRows(ctx, chatroomId);
 }
 
@@ -142,8 +149,9 @@ export async function deleteEphemeralChatroom(
   input: { userId: Id<'users'>; chatroomId: Id<'chatroom_rooms'>; now: number }
 ): Promise<DeleteEphemeralChatroomResult> {
   const { setup } = await requireOwnedEphemeralSetup(ctx, input.userId, input.chatroomId);
+  // Stored `cleanupKind` value for a completed room; rename needs a migration.
   if (setup.cleanupKind === 'archive') {
-    throw conflict('This archived chatroom only retries its workspace cleanup');
+    throw conflict('This completed chatroom only retries its workspace cleanup');
   }
 
   if (setup.deleteState === 'requested' || setup.deleteState === 'claimed') {
@@ -166,13 +174,4 @@ export async function deleteEphemeralChatroom(
     now: input.now,
   });
   return { status: 'pending' };
-}
-
-/** A child whose parent row is gone reports a missing parent but still deletes. */
-export async function isMissingParent(
-  ctx: QueryCtx | MutationCtx,
-  parentChatroomId: Id<'chatroom_rooms'> | undefined
-): Promise<boolean> {
-  if (parentChatroomId === undefined) return true;
-  return (await ctx.db.get('chatroom_rooms', parentChatroomId)) === null;
 }
