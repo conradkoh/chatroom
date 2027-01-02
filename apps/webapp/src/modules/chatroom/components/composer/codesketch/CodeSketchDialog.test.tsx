@@ -11,6 +11,7 @@ type DraftRow = {
   contentChars: number;
   updatedAt: number;
 };
+type WriteDraftResult = { updatedAt: number; fileCount: number; contentChars: number };
 type DraftData = {
   _id: string;
   name: string;
@@ -1002,16 +1003,8 @@ describe('CodeSketchDialog', () => {
 
   it('one Escape in the editor dismisses the dialog and no popup appears', async () => {
     seedMainDraft();
-    let resolveWrite: (value: {
-      updatedAt: number;
-      fileCount: number;
-      contentChars: number;
-    }) => void = () => {};
-    const writePromise = new Promise<{
-      updatedAt: number;
-      fileCount: number;
-      contentChars: number;
-    }>((resolve) => {
+    let resolveWrite: (value: WriteDraftResult) => void = () => {};
+    const writePromise = new Promise<WriteDraftResult>((resolve) => {
       resolveWrite = resolve;
     });
     mocks.writeDraft.mockImplementation(() => writePromise);
@@ -1027,7 +1020,7 @@ describe('CodeSketchDialog', () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 
-  it('Escape in the name input cancels only the rename and keeps the dialog open', async () => {
+  it('Escape in the name input cancels only the rename and a second Escape dismisses the dialog', async () => {
     seedMainDraft();
     const { onOpenChange } = renderDialog();
     await openMainFile();
@@ -1039,5 +1032,7 @@ describe('CodeSketchDialog', () => {
     expect(mocks.writeDraft).not.toHaveBeenCalled();
     expect(screen.getAllByLabelText('Edit main.ts').length).toBeGreaterThan(0);
     expect(onOpenChange).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 });
