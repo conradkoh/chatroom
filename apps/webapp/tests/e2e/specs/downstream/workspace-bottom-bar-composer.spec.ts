@@ -26,11 +26,20 @@ const RIGHT_ALIGNED_STATUS_WIDTHS = [1024, 1280];
 const STATUS_VIEWPORT_HEIGHT = 800;
 const STATUS_BRANCH = 'feat/landscape';
 const STATUS_REMOTE_URL = 'git@github.com:acme/app.git';
-/** Gap from the selector right edge to the branch trigger while the spacer is hidden. */
+/**
+ * Gap from the selector right edge to the branch trigger while the spacer is hidden.
+ * A compiled-Tailwind harness measured 90px at 640/667/844px; the old spacer gave 240px at 844px.
+ */
 const LEFT_PACKED_GAP_MAX_PX = 140;
-/** Gap from the selector right edge to the branch trigger while the spacer pushes right. */
+/**
+ * Gap from the selector right edge to the branch trigger while the spacer pushes right.
+ * A compiled-Tailwind harness measured 420px at 1024px and 676px at 1280px.
+ */
 const RIGHT_ALIGNED_GAP_MIN_PX = 200;
-/** Gap from the diff stat right edge to the bar right edge while the spacer pushes right. */
+/**
+ * Gap from the diff stat right edge to the bar right edge while the spacer pushes right.
+ * A compiled-Tailwind harness measured 24px at 1024px and 1280px.
+ */
 const RIGHT_ALIGNED_GUTTER_MAX_PX = 40;
 
 type Geometry = {
@@ -206,10 +215,12 @@ test.describe('Workspace bottom bar and chat composer geometry', { tag: [TAG_DOW
       test.setTimeout(120_000);
       await openChatroom(page, null, STATUS_BRANCH);
       const status = page.getByTestId('workspace-status-content');
+      const spacer = status.getByTestId('workspace-status-spacer');
       await expect(status.getByTitle(STATUS_BRANCH)).toBeVisible({ timeout: 15_000 });
 
       for (const width of LEFT_PACKED_STATUS_WIDTHS) {
         await page.setViewportSize({ width, height: STATUS_VIEWPORT_HEIGHT });
+        await expect(spacer).toBeHidden();
         await expect
           .poll(async () =>
             Math.round((await readStatusAlignment(page, STATUS_BRANCH)).branchGapPx)
@@ -219,6 +230,7 @@ test.describe('Workspace bottom bar and chat composer geometry', { tag: [TAG_DOW
 
       for (const width of RIGHT_ALIGNED_STATUS_WIDTHS) {
         await page.setViewportSize({ width, height: STATUS_VIEWPORT_HEIGHT });
+        await expect(spacer).toBeVisible();
         await expect
           .poll(async () =>
             Math.round((await readStatusAlignment(page, STATUS_BRANCH)).rightGutterPx)
