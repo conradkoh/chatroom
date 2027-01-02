@@ -2,7 +2,9 @@ import { describe, expect, test } from 'vitest';
 
 import {
   applyImportSuggestion,
+  caretAfterAcceptedImport,
   detectImportContext,
+  hasImportSuggestionQuery,
   suggestImportPaths,
 } from './codesketchImportPaths';
 
@@ -61,5 +63,37 @@ describe('suggestImportPaths', () => {
     const applied = applyImportSuggestion(value, ctx, 'src/auth/session.ts');
     expect(applied.value).toBe("import { x } from 'src/auth/session.ts';");
     expect(applied.caret).toBe(ctx.start + 'src/auth/session.ts'.length);
+  });
+});
+
+describe('hasImportSuggestionQuery', () => {
+  test('an empty or whitespace token takes no popup', () => {
+    expect(hasImportSuggestionQuery('')).toBe(false);
+    expect(hasImportSuggestionQuery('   ')).toBe(false);
+  });
+  test('a dot, a path prefix, and ./ are queries', () => {
+    expect(hasImportSuggestionQuery('.')).toBe(true);
+    expect(hasImportSuggestionQuery('./se')).toBe(true);
+    expect(hasImportSuggestionQuery('./')).toBe(true);
+  });
+});
+
+describe('caretAfterAcceptedImport', () => {
+  test('moves past a closing quote', () => {
+    const value = "import { x } from './se';";
+    const ctx = detectImportContext(value, 21); // token './'
+    expect(ctx).not.toBeNull();
+    if (!ctx) return;
+    expect(caretAfterAcceptedImport(value, ctx, 'src/service.ts')).toBe(34); // between ' and ;
+  });
+
+  test('stays at the path end without a closing quote', () => {
+    const value = "import { x } from './se";
+    const ctx = detectImportContext(value, value.length);
+    expect(ctx).not.toBeNull();
+    if (!ctx) return;
+    expect(caretAfterAcceptedImport(value, ctx, 'src/service.ts')).toBe(
+      19 + 'src/service.ts'.length
+    );
   });
 });

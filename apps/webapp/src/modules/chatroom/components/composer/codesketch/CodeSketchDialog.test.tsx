@@ -91,6 +91,29 @@ async function openDraftEditor(name = 'Auth redesign') {
   return screen.findByRole('button', { name: 'Edit codesketch name' });
 }
 
+function seedMainDraft() {
+  mocks.drafts = [
+    { _id: 'd1', name: 'Auth redesign', fileCount: 2, contentChars: 0, updatedAt: 1 },
+  ];
+  mocks.draftById['d1'] = {
+    _id: 'd1',
+    name: 'Auth redesign',
+    entries: [
+      { kind: 'file', path: 'main.ts', content: '' },
+      { kind: 'file', path: 'src/service.ts', content: 'export const service = 1;' },
+    ],
+    fileCount: 2,
+    contentChars: 0,
+    updatedAt: 1,
+  };
+}
+
+async function openMainFile() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Open' }));
+  await screen.findByRole('button', { name: 'Edit codesketch name' });
+  return (await screen.findAllByLabelText('Edit main.ts'))[0]! as HTMLTextAreaElement;
+}
+
 async function startNameEdit() {
   await userEvent.click(await screen.findByRole('button', { name: 'Edit codesketch name' }));
   return (await screen.findByLabelText('codesketch name')) as HTMLInputElement;
@@ -975,5 +998,31 @@ describe('CodeSketchDialog', () => {
     expect(nameInput.value).toBe('Auth redesign');
     fireEvent.keyDown(nameInput, { key: 'Escape' });
     expect(await screen.findByLabelText(/Edit src\/auth\/login\.ts/)).toBeInTheDocument();
+  });
+
+  it('typing an import quote shows no popup and Enter starts a new line', async () => {
+    seedMainDraft();
+    renderDialog();
+    const textarea = await openMainFile();
+    await userEvent.type(textarea, 'import {{ x } from ');
+    await userEvent.keyboard("'");
+    expect(textarea.value).toBe("import { x } from ''");
+    expect(document.querySelector('[data-codesketch-suggestions]')).toBeNull();
+    await userEvent.keyboard('{Enter}');
+    expect(textarea.value).toBe("import { x } from '\n'");
+  });
+
+  it('Escape closes the popup and keeps the draft open, then Escape asks to close', async () => {
+    seedMainDraft();
+    const { onOpenChange } = renderDialog();
+    const textarea = await openMainFile();
+    await userEvent.type(textarea, "import {{ x } from './se");
+    expect(document.querySelector('[data-codesketch-suggestions]')).not.toBeNull();
+    await userEvent.keyboard('{Escape}');
+    expect(document.querySelector('[data-codesketch-suggestions]')).toBeNull();
+    expect(screen.getAllByLabelText('Edit main.ts').length).toBeGreaterThan(0);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 });
