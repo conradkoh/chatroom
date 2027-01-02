@@ -599,6 +599,39 @@ describe('daemon detection and actions', () => {
     }
   );
 
+  it('ignores an in-flight action snapshot after a daemon URL change and detects again', async () => {
+    const daemon = createFakeDaemon();
+    let release: () => void = () => undefined;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    daemon.start.mockImplementation(() => pending);
+    const { controller } = createHarness({ daemon });
+    controller.init();
+    daemon.emit(daemonSnapshot({ state: 'installed_and_stopped' }));
+    daemon.detect.mockClear();
+
+    const startPromise = controller.startDaemon();
+    await controller.saveSettings({
+      chatroomUrl: 'http://localhost:3000',
+      daemonUrl: 'http://127.0.0.1:28765',
+    });
+    expect(daemon.detect).toHaveBeenCalledWith('http://127.0.0.1:28765');
+
+    daemon.emit(daemonSnapshot({ daemonUrl: MACHINE_URL, state: 'running_and_current' }));
+    expect(controller.getState().machine.daemon).toMatchObject({
+      state: 'unknown',
+      daemonUrl: 'http://127.0.0.1:28765',
+    });
+
+    release();
+    await startPromise;
+
+    expect(controller.getState().machine.daemonAction).toBeNull();
+    expect(daemon.detect).toHaveBeenCalledTimes(2);
+    expect(daemon.detect).toHaveBeenLastCalledWith('http://127.0.0.1:28765');
+  });
+
   it('sets inAppActions false on Windows', () => {
     const { controller } = createHarness({ platform: 'win32' });
 

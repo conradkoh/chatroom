@@ -230,11 +230,17 @@ export class ShellController {
         machine: { ...this.state.machine, daemonAction: null },
       };
       this.emitChange();
+      // A daemon URL change during the action discarded its detect; run it now.
+      if (this.state.settings.daemonUrl !== daemonUrl) {
+        void this.daemon.detect(this.state.settings.daemonUrl);
+      }
     }
   }
 
   private applyDaemonSnapshot(snapshot: ShellState['machine']['daemon']): void {
     if (this.current === null) return;
+    // An action started before a daemon URL change must not replace the new URL's snapshot.
+    if (snapshot.daemonUrl !== this.state.settings.daemonUrl) return;
     this.current = {
       ...this.state,
       machine: { ...this.state.machine, daemon: snapshot },
