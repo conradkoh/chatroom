@@ -22,6 +22,11 @@ type TriggerPointerHandler = NonNullable<TriggerProps['onPointerDown']>;
 type TriggerKeyHandler = NonNullable<TriggerProps['onKeyDown']>;
 type TriggerClickHandler = NonNullable<TriggerProps['onClickCapture']>;
 
+type TouchPoint = { x: number; y: number };
+
+/** A finger that is still held on the trigger. The timer and origin always exist together. */
+type ActiveLongPress = { origin: TouchPoint; timer: ReturnType<typeof setTimeout> };
+
 function ContextMenuTrigger({
   onTouchStart,
   onTouchMove,
@@ -32,16 +37,14 @@ function ContextMenuTrigger({
   onKeyDown,
   ...props
 }: ContextMenuPrimitive.Trigger.Props) {
-  const longPressTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const touchOriginRef = React.useRef<{ x: number; y: number } | null>(null);
+  const activeLongPressRef = React.useRef<ActiveLongPress | null>(null);
   const suppressNextClickRef = React.useRef(false);
 
   const clearLongPress = React.useCallback(() => {
-    if (longPressTimerRef.current !== null) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-    touchOriginRef.current = null;
+    const active = activeLongPressRef.current;
+    if (!active) return;
+    clearTimeout(active.timer);
+    activeLongPressRef.current = null;
   }, []);
 
   React.useEffect(() => clearLongPress, [clearLongPress]);
@@ -53,22 +56,25 @@ function ContextMenuTrigger({
     clearLongPress();
     if (event.touches.length !== 1) return;
     const touch = event.touches[0];
-    touchOriginRef.current = { x: touch.clientX, y: touch.clientY };
-    longPressTimerRef.current = setTimeout(() => {
-      longPressTimerRef.current = null;
-      touchOriginRef.current = null;
-      // Base UI opens the menu after the same delay. Suppress the release click.
-      suppressNextClickRef.current = true;
-    }, LONG_PRESS_DELAY_MS);
+    activeLongPressRef.current = {
+      origin: { x: touch.clientX, y: touch.clientY },
+      timer: setTimeout(() => {
+        activeLongPressRef.current = null;
+        // Base UI opens the menu after the same delay. Suppress the release click.
+        suppressNextClickRef.current = true;
+      }, LONG_PRESS_DELAY_MS),
+    };
   };
 
   const handleTouchMove: TriggerTouchHandler = (event) => {
     onTouchMove?.(event);
-    const origin = touchOriginRef.current;
-    if (!origin || event.touches.length !== 1) return;
+    const active = activeLongPressRef.current;
+    if (!active || event.touches.length !== 1) return;
     const touch = event.touches[0];
-    const moved = Math.hypot(touch.clientX - origin.x, touch.clientY - origin.y);
-    if (moved > LONG_PRESS_MOVE_THRESHOLD_PX) clearLongPress();
+    // Match Base UI's per-axis threshold so the guard clears with its timer.
+    const movedX = Math.abs(touch.clientX - active.origin.x) > LONG_PRESS_MOVE_THRESHOLD_PX;
+    const movedY = Math.abs(touch.clientY - active.origin.y) > LONG_PRESS_MOVE_THRESHOLD_PX;
+    if (movedX || movedY) clearLongPress();
   };
 
   const handleTouchEnd: TriggerTouchHandler = (event) => {
