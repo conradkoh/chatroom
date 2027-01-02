@@ -20,7 +20,11 @@ import { resolveMainParentChatroom } from './resolve-main-parent-chatroom';
 import { BACKEND_ERROR_CODES } from '../../../../config/errorCodes';
 import type { Doc, Id } from '../../../../convex/_generated/dataModel';
 import type { MutationCtx } from '../../../../convex/_generated/server';
-import { defaultEphemeralName, deriveEphemeralPhase } from '../../entities/chatroom';
+import {
+  defaultEphemeralName,
+  deriveEphemeralPhase,
+  type EphemeralAgentModelPresetChoice,
+} from '../../entities/chatroom';
 import { parseFirstMessage } from '../../entities/ephemeral-first-message';
 import {
   EPHEMERAL_START_MAX_IDEMPOTENCY_KEY_LENGTH,
@@ -61,7 +65,10 @@ export interface CreateEphemeralChatroomInput {
   attachedCodeSketchDraftIds?: Id<'chatroom_codesketchDrafts'>[] | undefined;
   /** A selectable builtin team preset id. Absent inherits the parent active team. */
   teamPresetId?: string | undefined;
-  /** `'none'` writes no selection; an id selects one preset; absent inherits the parent row. */
+  /**
+   * `'none'` writes no selection; an id selects one preset; absent inherits the
+   * parent row. The setup row records whether the call inherited or chose.
+   */
   agentModelPresetId?: AgentModelPresetChoice | undefined;
   now: number;
 }
@@ -332,11 +339,14 @@ export async function createEphemeralChatroom(
   }
   // 'none' writes no selection row.
 
+  const presetChoice: EphemeralAgentModelPresetChoice =
+    presetWrite.kind === 'inherit' ? 'inherit' : 'chosen';
   const setupId = await ctx.db.insert('chatroom_ephemeralSetups', {
     chatroomId,
     parentChatroomId: parent._id,
     userId: input.userId,
     idempotencyKey,
+    agentModelPresetChoice: presetChoice,
     sourceMachineId: eligibility.sourceMachineId,
     sourceWorkingDir: eligibility.sourceWorkingDir,
     ...(input.runBacklogItemId === undefined

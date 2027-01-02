@@ -2707,6 +2707,74 @@ describe('createEphemeralChatroom preset choice', () => {
     expect(await selectionsFor(child.chatroomId)).toEqual([]);
     expect(await selectionsFor(parentId)).toEqual(parentBefore);
   });
+
+  test('records the agent model preset choice on the setup row', async () => {
+    const session = await owner('choice-setup-field');
+    const { parentId, machineId } = await seedEligibleParent(session, 'choice-setup-field');
+    await assignTeam(parentId, session.userId, 'duo@1');
+    const presetId = await seedPreset(session, machineId, 'Chosen work', 'duo');
+
+    const inheritChild = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-setup-field-inherit',
+    });
+    const chosenChild = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-setup-field-chosen',
+      agentModelPresetId: presetId,
+    });
+    const noneChild = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-setup-field-none',
+      agentModelPresetId: 'none',
+    });
+
+    expect((await setupFor(inheritChild.chatroomId))?.agentModelPresetChoice).toBe('inherit');
+    expect((await setupFor(chosenChild.chatroomId))?.agentModelPresetChoice).toBe('chosen');
+    expect((await setupFor(noneChild.chatroomId))?.agentModelPresetChoice).toBe('chosen');
+
+    const repeated = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-setup-field-inherit',
+      agentModelPresetId: presetId,
+    });
+    expect(repeated).toEqual(inheritChild);
+    expect((await setupFor(inheritChild.chatroomId))?.agentModelPresetChoice).toBe('inherit');
+  });
+
+  test('a retry keeps the recorded agent model preset choice', async () => {
+    const session = await owner('choice-setup-field-retry');
+    const { parentId, machineId } = await seedEligibleParent(session, 'choice-setup-field-retry');
+    await assignTeam(parentId, session.userId, 'duo@1');
+    const presetId = await seedPreset(session, machineId, 'Chosen work', 'duo');
+    const child = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parentId,
+      idempotencyKey: 'choice-setup-field-retry',
+      agentModelPresetId: presetId,
+    });
+
+    const claimed = await claim(session);
+    expect(claimed?.requestId).toBe(child.startRequestId);
+    await t.mutation(api.ephemeralStarts.complete, {
+      sessionId: session.sessionId,
+      requestId: child.startRequestId,
+      status: 'failed',
+      errorCategory: 'workspace-missing',
+    });
+
+    at(100);
+    await t.mutation(api.chatrooms.retryEphemeralChatroom, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+    });
+
+    expect((await setupFor(child.chatroomId))?.agentModelPresetChoice).toBe('chosen');
+  });
 });
 
 // ─── Ephemeral create preset options read ───────────────────────────────────
