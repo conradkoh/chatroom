@@ -11,8 +11,113 @@ function ContextMenu({ ...props }: ContextMenuPrimitive.Root.Props) {
   return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />;
 }
 
-function ContextMenuTrigger({ ...props }: ContextMenuPrimitive.Trigger.Props) {
-  return <ContextMenuPrimitive.Trigger data-slot="context-menu-trigger" {...props} />;
+// Mirrors Base UI's ContextMenuTrigger long press so the click guard starts
+// when the menu opens.
+const LONG_PRESS_DELAY_MS = 500;
+const LONG_PRESS_MOVE_THRESHOLD_PX = 10;
+
+type TriggerProps = ContextMenuPrimitive.Trigger.Props;
+type TriggerTouchHandler = NonNullable<TriggerProps['onTouchStart']>;
+type TriggerPointerHandler = NonNullable<TriggerProps['onPointerDown']>;
+type TriggerKeyHandler = NonNullable<TriggerProps['onKeyDown']>;
+type TriggerClickHandler = NonNullable<TriggerProps['onClickCapture']>;
+
+type TouchPoint = { x: number; y: number };
+
+/** A finger that is still held on the trigger. The timer and origin always exist together. */
+type ActiveLongPress = { origin: TouchPoint; timer: ReturnType<typeof setTimeout> };
+
+function ContextMenuTrigger({
+  onTouchStart,
+  onTouchMove,
+  onTouchEnd,
+  onTouchCancel,
+  onClickCapture,
+  onPointerDown,
+  onKeyDown,
+  ...props
+}: ContextMenuPrimitive.Trigger.Props) {
+  const activeLongPressRef = React.useRef<ActiveLongPress | null>(null);
+  const suppressNextClickRef = React.useRef(false);
+
+  const clearLongPress = React.useCallback(() => {
+    const active = activeLongPressRef.current;
+    if (!active) return;
+    clearTimeout(active.timer);
+    activeLongPressRef.current = null;
+  }, []);
+
+  React.useEffect(() => clearLongPress, [clearLongPress]);
+
+  const handleTouchStart: TriggerTouchHandler = (event) => {
+    onTouchStart?.(event);
+    // A new gesture is not the release of the previous long press.
+    suppressNextClickRef.current = false;
+    clearLongPress();
+    if (event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    activeLongPressRef.current = {
+      origin: { x: touch.clientX, y: touch.clientY },
+      timer: setTimeout(() => {
+        activeLongPressRef.current = null;
+        // Base UI opens the menu after the same delay. Suppress the release click.
+        suppressNextClickRef.current = true;
+      }, LONG_PRESS_DELAY_MS),
+    };
+  };
+
+  const handleTouchMove: TriggerTouchHandler = (event) => {
+    onTouchMove?.(event);
+    const active = activeLongPressRef.current;
+    if (!active || event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    // Match Base UI's per-axis threshold so the guard clears with its timer.
+    const movedX = Math.abs(touch.clientX - active.origin.x) > LONG_PRESS_MOVE_THRESHOLD_PX;
+    const movedY = Math.abs(touch.clientY - active.origin.y) > LONG_PRESS_MOVE_THRESHOLD_PX;
+    if (movedX || movedY) clearLongPress();
+  };
+
+  const handleTouchEnd: TriggerTouchHandler = (event) => {
+    onTouchEnd?.(event);
+    clearLongPress();
+  };
+
+  const handleTouchCancel: TriggerTouchHandler = (event) => {
+    onTouchCancel?.(event);
+    clearLongPress();
+  };
+
+  const handlePointerDown: TriggerPointerHandler = (event) => {
+    onPointerDown?.(event);
+    suppressNextClickRef.current = false;
+  };
+
+  const handleKeyDown: TriggerKeyHandler = (event) => {
+    onKeyDown?.(event);
+    suppressNextClickRef.current = false;
+  };
+
+  const handleClickCapture: TriggerClickHandler = (event) => {
+    onClickCapture?.(event);
+    if (!suppressNextClickRef.current) return;
+    suppressNextClickRef.current = false;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  return (
+    <ContextMenuPrimitive.Trigger
+      data-slot="context-menu-trigger"
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
+      onPointerDown={handlePointerDown}
+      onKeyDown={handleKeyDown}
+      onClickCapture={handleClickCapture}
+      {...props}
+    />
+  );
 }
 
 function ContextMenuGroup({ ...props }: ContextMenuPrimitive.Group.Props) {
