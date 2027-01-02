@@ -129,31 +129,54 @@ export function removePid(): void {
  *   tests inject a probe so they never read a live PID.
  * @returns Object with running status and PID if running
  */
+type PidCheck = { running: boolean; pid: number | null; stale: boolean };
+
 // fallow-ignore-next-line complexity
-export function isDaemonRunning(isRunning: (pid: number) => boolean = isProcessRunning): {
-  running: boolean;
-  pid: number | null;
-} {
+function checkPidRecord(isRunning: (pid: number) => boolean): PidCheck {
   const record = readPidRecord();
 
   if (record === null) {
-    return { running: false, pid: null };
+    return { running: false, pid: null, stale: false };
   }
 
   if (!isRunning(record.pid)) {
-    // Stale PID file - process is not running
-    removePid();
-    return { running: false, pid: null };
+    return { running: false, pid: null, stale: true };
   }
 
   // A reused PID has a different start marker. A markerless file from an older
   // CLI falls back to the live PID.
   if (record.marker.length > 0 && processStartMarker(record.pid) !== record.marker) {
-    removePid();
-    return { running: false, pid: null };
+    return { running: false, pid: null, stale: true };
   }
 
-  return { running: true, pid: record.pid };
+  return { running: true, pid: record.pid, stale: false };
+}
+
+// fallow-ignore-next-line complexity
+export function isDaemonRunning(isRunning: (pid: number) => boolean = isProcessRunning): {
+  running: boolean;
+  pid: number | null;
+} {
+  const check = checkPidRecord(isRunning);
+  if (check.stale) {
+    // Stale PID file - process is not running
+    removePid();
+  }
+  return { running: check.running, pid: check.pid };
+}
+
+/**
+ * Read-only variant of `isDaemonRunning` for status commands.
+ *
+ * It performs the same record, liveness and start-marker checks, but never
+ * removes a stale PID file.
+ */
+export function peekDaemonRunning(isRunning: (pid: number) => boolean = isProcessRunning): {
+  running: boolean;
+  pid: number | null;
+} {
+  const check = checkPidRecord(isRunning);
+  return { running: check.running, pid: check.pid };
 }
 
 /** Default interval between lock acquisition retries during daemon restart. */

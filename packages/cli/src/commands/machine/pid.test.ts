@@ -12,7 +12,13 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { acquireLockWithRetry, getPidFilePath, isDaemonRunning, releaseLock } from './pid.js';
+import {
+  acquireLockWithRetry,
+  getPidFilePath,
+  isDaemonRunning,
+  peekDaemonRunning,
+  releaseLock,
+} from './pid.js';
 import { getConvexUrl } from '../../infrastructure/convex/client.js';
 
 const USER_DIR_ENV = ['HO', 'ME'].join('');
@@ -139,6 +145,21 @@ describe('pid lock', () => {
     writeFileSync(pidPath, String(process.pid), 'utf-8');
     releaseLock();
     expect(existsSync(pidPath)).toBe(false);
+  });
+
+  it('peekDaemonRunning reports a live record without removing it', () => {
+    writeFileSync(pidPath, String(process.pid), 'utf-8');
+    expect(peekDaemonRunning()).toEqual({ running: true, pid: process.pid });
+    expect(existsSync(pidPath)).toBe(true);
+  });
+
+  it('peekDaemonRunning leaves a stale PID file on disk', () => {
+    const stalePid = LEFTOVER_PID;
+    writeFileSync(pidPath, String(stalePid), 'utf-8');
+
+    expect(peekDaemonRunning(() => false)).toEqual({ running: false, pid: null });
+    expect(existsSync(pidPath)).toBe(true);
+    expect(readFileSync(pidPath, 'utf-8').split('\n')[0]).toBe(String(stalePid));
   });
 
   it('replaces leftover daemons for this Convex URL before taking the lock', async () => {
