@@ -596,6 +596,17 @@ describe('WorkspaceBottomBar branch display', () => {
     expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
   });
 
+  it('desktop: hides the status spacer below lg and shows it at lg and wider', () => {
+    mockUseIsDesktop.mockReturnValue(true);
+    render(<WorkspaceBottomBar />);
+
+    const status = screen.getByTestId('workspace-status-content');
+    const spacer = screen.getByTestId('workspace-status-spacer');
+    expect(status.firstElementChild).toBe(spacer);
+    expect(spacer).toHaveClass('hidden', 'flex-1', 'lg:block');
+    expect(spacer.className.split(/\s+/)).not.toContain('block');
+  });
+
   it('mobile: shows the real branch in the compact bar and the modal branch row and never masks', () => {
     mockUseIsDesktop.mockReturnValue(false);
     render(<WorkspaceBottomBar />);

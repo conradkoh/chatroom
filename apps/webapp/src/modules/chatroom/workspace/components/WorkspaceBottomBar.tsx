@@ -4,7 +4,10 @@
  * VS Code-style status bar at the bottom of the chatroom that displays
  * workspace information horizontally.
  *
- * Layout: <workspace selector> | <spacer> <remote>  <branch>  <diff stat>
+ * Layout:
+ * - Mobile: compact status button that opens the workspace details modal
+ * - Below 1024px: <workspace selector> | <remote>  <branch>  <diff stat>
+ * - 1024px and wider: <workspace selector> | <spacer> <remote>  <branch>  <diff stat>
  *
  * Interactions:
  * - Click workspace selector → dropdown to switch workspaces, sub-menu for local actions
@@ -346,9 +349,12 @@ const WorkspaceStatusContent = memo(function WorkspaceStatusContent({
   const hasPopoverContent = isLocal || repoHttpsUrl;
 
   return (
-    <div className="flex items-center gap-4 min-w-0 flex-1 px-4">
-      {/* Spacer pushes everything to the right */}
-      <div className="flex-1" />
+    <div
+      data-testid="workspace-status-content"
+      className="flex items-center gap-4 min-w-0 flex-1 px-4"
+    >
+      {/* Spacer pushes everything to the right at 1024px and wider */}
+      <div data-testid="workspace-status-spacer" className="hidden flex-1 lg:block" />
 
       {isAvailable && (
         <>
