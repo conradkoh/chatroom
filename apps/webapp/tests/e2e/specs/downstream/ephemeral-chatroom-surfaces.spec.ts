@@ -1047,10 +1047,17 @@ test.describe('ephemeral chatroom child page', { tag: [TAG_DOWNSTREAM] }, () => 
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await page.addInitScript(() => {
         const state = window as unknown as { __setupHeaderSeen?: boolean };
+        const selector = '[data-testid="ephemeral-setup-header"]';
         state.__setupHeaderSeen = false;
-        new MutationObserver(() => {
-          if (document.querySelector('[data-testid="ephemeral-setup-header"]')) {
-            state.__setupHeaderSeen = true;
+        // Record the mount from added nodes, so a header removed in the same task still counts.
+        new MutationObserver((mutations) => {
+          for (const mutation of mutations) {
+            for (const node of Array.from(mutation.addedNodes)) {
+              if (!(node instanceof Element)) continue;
+              if (node.matches(selector) || node.querySelector(selector)) {
+                state.__setupHeaderSeen = true;
+              }
+            }
           }
         }).observe(document, { childList: true, subtree: true });
       });
