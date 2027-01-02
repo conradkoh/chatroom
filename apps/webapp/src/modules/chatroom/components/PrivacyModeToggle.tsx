@@ -3,13 +3,12 @@
 import { Eye, EyeOff } from 'lucide-react';
 import { memo } from 'react';
 
+import { headerIconButtonClassName } from '@/components/ui/headerIconButtonStyles';
+
 export interface PrivacyModeToggleProps {
   privacyModeActive: boolean;
   onToggle: () => void;
 }
-
-const headerIconButtonClassName =
-  'bg-transparent text-chatroom-text-secondary w-8 h-8 flex items-center justify-center cursor-pointer transition-all duration-100 hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary outline-none focus:outline-none focus-visible:outline-none';
 
 export const PrivacyModeToggle = memo(function PrivacyModeToggle({
   privacyModeActive,
