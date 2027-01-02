@@ -140,7 +140,7 @@ describe('import lifecycle', () => {
     );
     expect(readModelState).not.toBeNull();
 
-    // The seam lists every owned room, including archived ones; a room being
+    // The seam lists every owned room, including completed ones; a room being
     // imported must never surface as active. The webapp filters `completed`
     // rooms out of the active list using this same `chatStatus`.
     const listed = await t.query(api.chatrooms.listByUserWithStatus, { sessionId });

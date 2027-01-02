@@ -113,6 +113,7 @@ export type ClaimedCommandPayload =
       type: 'daemon.breakoutStop';
       breakoutChatroomId: string;
       generation: number;
+      // Stored machine command value, mirrored from schema.ts; keep the literal.
       reason: 'retire' | 'parent_archived';
     };
 

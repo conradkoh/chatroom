@@ -10,13 +10,13 @@ import type { TaskStatus } from './taskStateMachine';
  */
 export type TaskSection =
   | 'current' // Current/active task section
-  | 'archived'; // Archived/completed section
+  | 'completed'; // Completed task section
 
 /** Returns the UI section for a task based on its status. */
 export function getTaskSection(status: TaskStatus): TaskSection {
   // Terminal state
   if (status === 'completed') {
-    return 'archived';
+    return 'completed';
   }
 
   // Active work - shows in current section
@@ -26,7 +26,7 @@ export function getTaskSection(status: TaskStatus): TaskSection {
   }
 
   // Fallback
-  return 'archived';
+  return 'completed';
 }
 
 /**

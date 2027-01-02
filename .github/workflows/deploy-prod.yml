@@ -115,7 +115,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '26'
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
@@ -159,7 +159,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '26'
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
@@ -183,7 +183,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v3
         with:
-          node-version: '22'
+          node-version: '26'
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
@@ -233,13 +233,14 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '26'
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Keep nodeVersion aligned with the Node major this workflow installs.
       - name: Configure Vercel monorepo project
         run: |
           mkdir -p .vercel apps/webapp/.vercel
@@ -266,7 +267,7 @@ jobs:
                   outputDirectory: null,
                   rootDirectory: "apps/webapp",
                   directoryListing: false,
-                  nodeVersion: "24.x"
+                  nodeVersion: "26.x"
                 }
               })
             )'
@@ -330,7 +331,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '26'
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 

@@ -33,9 +33,13 @@ export interface ChatroomCardProps {
   chatroom: ChatroomWithStatus;
   onSelect: (chatroomId: string) => void;
   activeTab: TabType;
+  /** Favorites sets this: render the card on any tab. */
+  showInAnyTab?: boolean;
   onNewEphemeralChatroom: NewEphemeralChatroomHandler;
   /** Focus target outside the card for a successful mark-as-current. Only the Complete tab passes it. */
   focusListingFallback?: () => void;
+  /** Focus target after a successful favorite toggle that removes this card. */
+  focusAfterFavoriteToggle?: () => void;
 }
 
 /** Live activity and state for one chatroom. Both are undefined until the status arrives. */
@@ -50,10 +54,12 @@ export const ChatroomCard = memo(function ChatroomCard({
   chatroom,
   onSelect,
   activeTab,
+  showInAnyTab,
   onNewEphemeralChatroom,
   focusListingFallback,
+  focusAfterFavoriteToggle,
 }: ChatroomCardProps) {
-  const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
+  const [completeDialogOpen, setCompleteDialogOpen] = useState(false);
   const { opening, handleSelect } = useChatroomOpening(onSelect, chatroom._id);
   const {
     pending: markAsCurrentPending,
@@ -75,19 +81,23 @@ export const ChatroomCard = memo(function ChatroomCard({
         await toggleFavorite({
           chatroomId: chatroom._id as Id<'chatroom_rooms'>,
         });
+        // A favorite moves between the Favorites section and its tab section on
+        // every toggle, so this card always unmounts.
+        focusAfterFavoriteToggle?.();
       } catch (error) {
         console.error('Failed to toggle favorite:', error);
       }
     },
-    [toggleFavorite, chatroom._id]
+    [toggleFavorite, chatroom._id, focusAfterFavoriteToggle]
   );
 
-  const handleArchive = useCallback((e: React.MouseEvent) => {
+  const handleComplete = useCallback((e: React.MouseEvent) => {
     e.stopPropagation(); // Prevent card click
-    setArchiveDialogOpen(true);
+    setCompleteDialogOpen(true);
   }, []);
 
-  if (!isChatroomShownInTab(chatroom, state, activeTab)) {
+  // The Favorites section owns its membership, so its cards never hide by tab.
+  if (!showInAnyTab && !isChatroomShownInTab(chatroom, state, activeTab)) {
     return null;
   }
 
@@ -142,12 +152,12 @@ export const ChatroomCard = memo(function ChatroomCard({
               />
               <ChatroomActionsMenu
                 chatroomId={chatroom._id}
-                canArchive={!completed}
+                canComplete={!completed}
                 canMarkAsCurrent={completed}
                 markAsCurrentPending={markAsCurrentPending}
                 allowNewEphemeral={!completed}
                 triggerHoverClassName="hover:bg-chatroom-bg-hover"
-                onArchive={handleArchive}
+                onComplete={handleComplete}
                 onMarkAsCurrent={markAsCurrent}
                 onNewEphemeralChatroom={onNewEphemeralChatroom}
                 focusListingFallback={focusListingFallback}
@@ -174,10 +184,10 @@ export const ChatroomCard = memo(function ChatroomCard({
       />
 
       <LifecycleConfirmDialog
-        open={archiveDialogOpen}
-        onOpenChange={setArchiveDialogOpen}
+        open={completeDialogOpen}
+        onOpenChange={setCompleteDialogOpen}
         chatroomId={chatroom._id as Id<'chatroom_rooms'>}
-        action="archive"
+        action="complete"
       />
     </div>
   );

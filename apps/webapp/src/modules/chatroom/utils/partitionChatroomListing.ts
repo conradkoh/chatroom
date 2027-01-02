@@ -20,7 +20,7 @@ const EMPTY_PARENT_IDS: ReadonlySet<string> = new Set();
 
 /**
  * Splits the main listing into Active, recency, and Completed sections.
- * `activeEphemeralParentIds` holds main chatroom ids that have a non-archived
+ * `activeEphemeralParentIds` holds main chatroom ids that have a non-completed
  * ephemeral child in a state that matches `isChatroomActiveState`. Such a
  * parent joins Active even when its own state is offline.
  */

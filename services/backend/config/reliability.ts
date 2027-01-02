@@ -54,6 +54,13 @@ export const DAEMON_HEARTBEAT_INTERVAL_MS = 5 * 60_000; // 5 min
  *  so throttled lastSeenAt writes never expire between heartbeats. Set to 6× heartbeat. */
 export const DAEMON_HEARTBEAT_TTL_MS = 6 * DAEMON_HEARTBEAT_INTERVAL_MS; // 30 min
 
+// ─── Host Power Sampling ─────────────────────────────────────────────────────
+
+/** How often the daemon samples host battery percentage and AC state (ms).
+ *  Runs on its own timer, not the 5-minute heartbeat. Windows PowerShell startup
+ *  forbids a shorter interval than 15 s; 30 s is the slow end of the 15-30 s range. */
+export const HOST_POWER_POLL_INTERVAL_MS = 30_000;
+
 // ─── Machine Deletion ────────────────────────────────────────────────────────
 
 /** A 'purging' machine deletion with no progress for this long is considered a dead chain. */

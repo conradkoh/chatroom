@@ -161,6 +161,7 @@ import { pendingHighlightForLocation } from './workspace/utils/openFileLocation'
 import { resolveWorkspaceFileLinkOpenTarget } from './workspace/utils/workspaceFileLink';
 
 import { InlineFeedback, type Feedback } from '@/components/inline-feedback';
+import { headerIconButtonClassName } from '@/components/ui/headerIconButtonStyles';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { PromptsProvider } from '@/contexts/PromptsContext';
 import { getKeyboardInsetLayoutStyle } from '@/hooks/getKeyboardInsetLayoutStyle';
@@ -172,6 +173,7 @@ import { getAppTitle } from '@/lib/environment';
 import { exhaustive } from '@/lib/exhaustive';
 import { toRepoHttpsUrl } from '@/lib/git-url';
 import { openExternalUrl } from '@/lib/navigation';
+import { cn } from '@/lib/utils';
 import { useSetHeaderPortal } from '@/modules/header/HeaderPortalProvider';
 
 const AgentSettingsModal = dynamic(
@@ -238,17 +240,35 @@ interface ChatroomDashboardProps {
 /** Edit target for the saved command modal */
 type SavedCommandEditTarget = SavedCommand;
 
-function ChatroomHeaderBackButton({ onBack }: { onBack?: () => void }) {
+export function ChatroomHeaderBackButton({ onBack }: { onBack?: () => void }) {
   if (!onBack) return null;
   return (
     <button
       type="button"
-      className="bg-transparent text-chatroom-text-secondary w-8 h-8 flex items-center justify-center cursor-pointer transition-all duration-100 hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary outline-none focus:outline-none focus-visible:outline-none"
+      className={headerIconButtonClassName}
       onClick={onBack}
       title="Back to chatroom list"
       aria-label="Back to chatroom list"
     >
       <ArrowLeft size={16} />
+    </button>
+  );
+}
+
+const headerSetupButtonClassName = cn(
+  headerIconButtonClassName,
+  'bg-chatroom-status-warning/15 border-2 border-chatroom-status-warning/30 text-chatroom-status-warning hover:bg-chatroom-status-warning/25 hover:text-chatroom-status-warning hover:border-chatroom-status-warning/50'
+);
+
+export function ChatroomHeaderSetupButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className={headerSetupButtonClassName}
+      onClick={onClick}
+      title="Open setup"
+    >
+      <Settings2 size={16} />
     </button>
   );
 }
@@ -1868,7 +1888,7 @@ function ChatroomDashboardContent({
   // the status reads that feed the gate are pending.
   const isEphemeralChatroom =
     chatroom != null && normalizeChatroomType(chatroom.type) === 'ephemeral';
-  const canArchive = chatroom != null && !isChatroomCompleted(chatroom, chatroomStatus?.state);
+  const canComplete = chatroom != null && !isChatroomCompleted(chatroom, chatroomStatus?.state);
   const isMainChatroom = chatroom != null && normalizeChatroomType(chatroom.type) === 'main';
   const isMainStatusLoading = isMainChatroom && agentPanelData.isStatusLoading;
   const isSetupMode =
@@ -1948,8 +1968,8 @@ function ChatroomDashboardContent({
             }
             newEphemeralDisabled={newEphemeralEntry.disabled}
             newEphemeralReason={newEphemeralEntry.reason}
-            canArchive={canArchive}
-            archiveVariant={isEphemeralChatroom ? 'ephemeral-child' : 'chatroom'}
+            canComplete={canComplete}
+            completeVariant={isEphemeralChatroom ? 'ephemeral-child' : 'chatroom'}
           />
         ),
         right: (
@@ -1959,15 +1979,7 @@ function ChatroomDashboardContent({
               offerStatus: trioMigration.offerStatus,
               isSetupMode,
               setupModalOpen,
-            }) && (
-              <button
-                className="bg-chatroom-status-warning/15 border-2 border-chatroom-status-warning/30 text-chatroom-status-warning w-8 h-8 flex items-center justify-center cursor-pointer transition-all duration-100 hover:bg-chatroom-status-warning/25 hover:border-chatroom-status-warning/50 outline-none focus:outline-none focus-visible:outline-none"
-                onClick={handleOpenSetup}
-                title="Open setup"
-              >
-                <Settings2 size={16} />
-              </button>
-            )}
+            }) && <ChatroomHeaderSetupButton onClick={handleOpenSetup} />}
             <PrivacyModeToggle privacyModeActive={privacyModeActive} onToggle={togglePrivacyMode} />
             <NotificationSoundToggleButton />
             <ThemeToggleButton />
@@ -2007,7 +2019,7 @@ function ChatroomDashboardContent({
     newEphemeralEntry,
     handleOpenNewEphemeralChatroomDialog,
     activeWorkspace,
-    canArchive,
+    canComplete,
     isEphemeralChatroom,
     privacyModeActive,
     togglePrivacyMode,
@@ -2045,6 +2057,7 @@ function ChatroomDashboardContent({
           teamName={teamName ?? 'Team'}
           teamRoles={teamRoles}
           teamEntryPoint={teamEntryPoint}
+          chatroomType={chatroom?.type}
         >
           <PendingFileHighlightProvider
             value={pendingFileHighlight}

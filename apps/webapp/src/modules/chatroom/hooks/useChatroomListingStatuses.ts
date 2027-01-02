@@ -24,7 +24,7 @@ export interface UseChatroomListingStatusesResult {
   /** Owned ephemeral children grouped by parent id. */
   ephemeralChildrenByParentId: ReadonlyMap<string, ListedEphemeralChild[]>;
   /**
-   * Main chatroom ids with a non-archived ephemeral child in state `active` or
+   * Main chatroom ids with a non-completed ephemeral child in state `active` or
    * `attention`. The reference stays stable while the membership is unchanged.
    */
   activeEphemeralParentIds: ReadonlySet<string>;
@@ -52,7 +52,7 @@ export function useChatroomListingStatuses(): UseChatroomListingStatusesResult {
     const ids: string[] = [];
     for (const children of ephemeralChildrenByParentId.values()) {
       for (const child of children) {
-        if (!child.archived) ids.push(child.chatroomId);
+        if (!child.completed) ids.push(child.chatroomId);
       }
     }
     return ids;

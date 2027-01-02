@@ -110,7 +110,6 @@ export function CodeSketchEditor({
 
   const entries = useMemo(() => draft?.entries ?? [], [draft]);
   const files = useMemo(() => codeSketchFiles(entries), [entries]);
-  const sketchFilePaths = useMemo(() => files.map((f) => f.path), [files]);
   const fileCount = files.length;
   const contentChars = codeSketchContentChars(files);
   const sketchName = draft?.name ?? '';
@@ -284,6 +283,11 @@ export function CodeSketchEditor({
                 onStartEdit={handleStartEdit}
                 onCancel={handleCancel}
                 onSave={() => void handleSave()}
+                onKeyDown={(event) => {
+                  // Keep Escape in the name input from reaching the dialog dismiss.
+                  // Leave preventDefault alone so applyInlineEditableTitleKeyDown cancels the rename.
+                  if (event.key === 'Escape') event.stopPropagation();
+                }}
                 isPending={isNamePending}
                 isSaveDisabled={isEditedNameInvalid}
                 placeholder="Enter name..."
@@ -388,7 +392,6 @@ export function CodeSketchEditor({
                   key={selectedFile.path}
                   path={selectedFile.path}
                   value={selectedFile.content}
-                  sketchFilePaths={sketchFilePaths}
                   onChange={handleContentChange}
                   onFlushRequest={flush}
                   autoFocusOnMount={pendingEditorFocusPath === selectedFile.path}
@@ -424,7 +427,6 @@ export function CodeSketchEditor({
                   key={selectedFile.path}
                   path={selectedFile.path}
                   value={selectedFile.content}
-                  sketchFilePaths={sketchFilePaths}
                   onChange={handleContentChange}
                   onFlushRequest={flush}
                   autoFocusOnMount={pendingEditorFocusPath === selectedFile.path}

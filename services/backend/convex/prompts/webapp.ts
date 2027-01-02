@@ -5,7 +5,9 @@ import { SessionIdArg } from 'convex-helpers/server/sessions';
 
 import { generateAgentPrompt } from '../../prompts/base/webapp/init/generator';
 import { composeRoleGuidance } from '../../prompts/role-guidance';
+import { getChatroomIdLine } from '../../prompts/sections/chatroom-id-line';
 import { WRITING_STANDARD } from '../../prompts/sections/writing-standard';
+import { normalizeChatroomType } from '../../src/domain/entities/chatroom';
 import { DEVELOPMENT_WORKFLOW_CUSTOMIZATION_TYPE } from '../../src/domain/types/skills';
 import { getAgentConfig } from '../../src/domain/usecase/agent/get-agent-config';
 import type { Id } from '../_generated/dataModel';
@@ -29,7 +31,7 @@ export const getAgentPrompt = query({
   handler: async (ctx, args) => {
     const chatroomId = args.chatroomId as Id<'chatroom_rooms'>;
     // The prompt carries this room's skill customization, so the caller must own the room.
-    await requireChatroomAccess(ctx, args.sessionId, chatroomId);
+    const { chatroom } = await requireChatroomAccess(ctx, args.sessionId, chatroomId);
 
     // Check for a skill customization for this chatroom
     const customization = await ctx.db
@@ -47,13 +49,17 @@ export const getAgentPrompt = query({
       teamRoles: args.teamRoles,
       teamEntryPoint: args.teamEntryPoint,
       convexUrl: args.convexUrl,
+      chatroomType: normalizeChatroomType(chatroom.type),
     });
 
     if (customization && customization.isEnabled) {
-      // Saved workflow text replaces the base prompt; the shared writing standard is appended once.
-      return customization.content.includes(WRITING_STANDARD)
-        ? customization.content
-        : `${customization.content}\n\n${WRITING_STANDARD}`;
+      // Saved workflow text replaces the base prompt; the writing standard and the
+      // chatroom id line are each appended once.
+      const parts = [customization.content];
+      if (!customization.content.includes(WRITING_STANDARD)) parts.push(WRITING_STANDARD);
+      const chatroomIdLine = getChatroomIdLine(args.chatroomId);
+      if (!customization.content.includes(chatroomIdLine)) parts.push(chatroomIdLine);
+      return parts.join('\n\n');
     }
 
     return basePrompt;

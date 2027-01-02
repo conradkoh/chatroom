@@ -11,6 +11,7 @@ type DraftRow = {
   contentChars: number;
   updatedAt: number;
 };
+type WriteDraftResult = { updatedAt: number; fileCount: number; contentChars: number };
 type DraftData = {
   _id: string;
   name: string;
@@ -89,6 +90,29 @@ async function openDraftEditor(name = 'Auth redesign') {
   renderDialog();
   await userEvent.click(await screen.findByRole('button', { name: 'Open' }));
   return screen.findByRole('button', { name: 'Edit codesketch name' });
+}
+
+function seedMainDraft() {
+  mocks.drafts = [
+    { _id: 'd1', name: 'Auth redesign', fileCount: 2, contentChars: 0, updatedAt: 1 },
+  ];
+  mocks.draftById['d1'] = {
+    _id: 'd1',
+    name: 'Auth redesign',
+    entries: [
+      { kind: 'file', path: 'main.ts', content: '' },
+      { kind: 'file', path: 'src/service.ts', content: 'export const service = 1;' },
+    ],
+    fileCount: 2,
+    contentChars: 0,
+    updatedAt: 1,
+  };
+}
+
+async function openMainFile() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Open' }));
+  await screen.findByRole('button', { name: 'Edit codesketch name' });
+  return (await screen.findAllByLabelText('Edit main.ts'))[0]! as HTMLTextAreaElement;
 }
 
 async function startNameEdit() {
@@ -735,7 +759,9 @@ describe('CodeSketchDialog', () => {
     fireEvent.change(nameInput, { target: { value: 'Fixed name' } });
     fireEvent.keyDown(nameInput, { key: 'Enter' });
     expect(await screen.findByText('Fixed name')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Edit codesketch name' })).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Edit codesketch name' })).toHaveFocus()
+    );
   });
 
   it('disables the name input and action buttons while the save flush is pending', async () => {
@@ -973,5 +999,40 @@ describe('CodeSketchDialog', () => {
     expect(nameInput.value).toBe('Auth redesign');
     fireEvent.keyDown(nameInput, { key: 'Escape' });
     expect(await screen.findByLabelText(/Edit src\/auth\/login\.ts/)).toBeInTheDocument();
+  });
+
+  it('one Escape in the editor dismisses the dialog and no popup appears', async () => {
+    seedMainDraft();
+    let resolveWrite: (value: WriteDraftResult) => void = () => {};
+    const writePromise = new Promise<WriteDraftResult>((resolve) => {
+      resolveWrite = resolve;
+    });
+    mocks.writeDraft.mockImplementation(() => writePromise);
+    const { onOpenChange } = renderDialog();
+    const textarea = await openMainFile();
+    await userEvent.type(textarea, "import {{ x } from './se");
+    expect(textarea.value).toBe("import { x } from './se'");
+    expect(document.querySelector('[data-codesketch-suggestions]')).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getAllByLabelText('Edit main.ts').length).toBeGreaterThan(0);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    resolveWrite({ updatedAt: 2, fileCount: 1, contentChars: 3 });
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it('Escape in the name input cancels only the rename and a second Escape dismisses the dialog', async () => {
+    seedMainDraft();
+    const { onOpenChange } = renderDialog();
+    await openMainFile();
+    const nameInput = await startNameEdit();
+    expect(document.activeElement).toBe(nameInput);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByLabelText('codesketch name')).not.toBeInTheDocument();
+    expect(screen.getByText('Auth redesign')).toBeInTheDocument();
+    expect(mocks.writeDraft).not.toHaveBeenCalled();
+    expect(screen.getAllByLabelText('Edit main.ts').length).toBeGreaterThan(0);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 });

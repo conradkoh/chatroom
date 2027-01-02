@@ -23,9 +23,9 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       deleteEphemeralChatroom: { name: 'deleteEphemeralChatroom' },
       markAsRead: { name: 'markAsRead' },
       markAsUnread: { name: 'markAsUnread' },
-      archive: { name: 'archive' },
+      complete: { name: 'complete' },
       getLifecycleImpacts: { name: 'getLifecycleImpacts' },
-      retryEphemeralArchiveCleanup: { name: 'retryEphemeralArchiveCleanup' },
+      retryEphemeralCompletionCleanup: { name: 'retryEphemeralCompletionCleanup' },
     },
     commands: { stopAllCommandRunsForChatroom: { name: 'stopAllCommandRunsForChatroom' } },
     agents: {
@@ -51,13 +51,15 @@ vi.mock('convex-helpers/react/sessions', () => ({
 }));
 
 function child(id: string, overrides: Partial<EphemeralChild> = {}): EphemeralChild {
+  const completed = overrides.completed ?? false;
   return {
     chatroomId: id as EphemeralChild['chatroomId'],
     name: `${id} copy`,
     type: 'ephemeral',
     phase: 'ready',
     missingParent: false,
-    archived: false,
+    completed,
+    archived: completed,
     hasUnread: false,
     sensitive: false,
     effectiveSensitive: false,
@@ -88,14 +90,14 @@ describe('EphemeralChildList', () => {
     mockUseQueries.mockClear();
   });
 
-  it('hides archived children and keeps active children in query order', () => {
+  it('hides completed children and keeps active children in query order', () => {
     render(
       <EphemeralChildList
         children={[
-          child('archived-id', { archived: true, cleanupState: 'failed' }),
+          child('completed-id', { completed: true, cleanupState: 'failed' }),
           child('ready-id'),
           child('preparing-id', { phase: 'preparing' }),
-          child('archived-pending-id', { archived: true, cleanupState: 'pending' }),
+          child('completed-pending-id', { completed: true, cleanupState: 'pending' }),
         ]}
         density="nested"
         onOpen={vi.fn()}
@@ -105,12 +107,12 @@ describe('EphemeralChildList', () => {
     expect(rowIds()).toEqual(['ready-id', 'preparing-id']);
   });
 
-  it('renders no rows when every child is archived', () => {
+  it('renders no rows when every child is completed', () => {
     render(
       <EphemeralChildList
         children={[
-          child('archived-pending-id', { archived: true, cleanupState: 'pending' }),
-          child('archived-finished-id', { archived: true }),
+          child('completed-pending-id', { completed: true, cleanupState: 'pending' }),
+          child('completed-finished-id', { completed: true }),
         ]}
         density="nested"
         onOpen={vi.fn()}
@@ -169,10 +171,10 @@ describe('EphemeralChildList', () => {
     expect(screen.queryByRole('button', { name: 'Stop agents and command runs' })).toBeNull();
   });
 
-  it('renders the same active rows at panel density and hides archived children', () => {
+  it('renders the same active rows at panel density and hides completed children', () => {
     render(
       <EphemeralChildList
-        children={[child('archived-id', { archived: true }), child('ready-id')]}
+        children={[child('completed-id', { completed: true }), child('ready-id')]}
         density="panel"
         onOpen={vi.fn()}
       />

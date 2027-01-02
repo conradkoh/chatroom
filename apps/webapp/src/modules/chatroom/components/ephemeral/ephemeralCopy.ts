@@ -97,7 +97,7 @@ export const EPHEMERAL_STATE_LABELS = {
   'delete-failed': 'Delete failed',
 } as const;
 
-export const EPHEMERAL_ARCHIVED_LABEL = 'Completed';
+export const EPHEMERAL_COMPLETED_LABEL = 'Completed';
 
 /** Host failure codes only. The row never renders raw host text. */
 const DELETE_FAILED_LABELS = {
@@ -113,7 +113,7 @@ export function lookupDeleteFailure(reason: string | undefined): string {
   return DELETE_FAILED_LABELS.fallback;
 }
 
-/** One muted line under an archived child while its workspace cleanup runs or fails. */
+/** One muted line under a completed child while its workspace cleanup runs or fails. */
 export const EPHEMERAL_CLEANUP_COPY = {
   pending: 'Removing the copied workspace…',
   failedOffline: 'The copied workspace was not removed. The host is offline.',
@@ -128,7 +128,7 @@ export function lookupCleanupFailure(reason: string | undefined): string {
   return EPHEMERAL_CLEANUP_COPY.failedFallback;
 }
 
-/** The parent-level recovery block for archived children whose workspace cleanup failed. */
+/** The parent-level recovery block for completed children whose workspace cleanup failed. */
 export const EPHEMERAL_CLEANUP_RECOVERY = {
   heading: 'Workspace cleanup failed',
   groupLabel: 'Failed workspace cleanup',
@@ -151,8 +151,8 @@ export const CHILD_ACTIONS = {
   retryDelete: 'Retry delete',
 } as const;
 
-/** The child archive confirmation. Four facts, no impacts query and no Completed-tab move. */
-export const EPHEMERAL_ARCHIVE_CONFIRM = {
+/** The child completion confirmation. Four facts, no impacts query and no Completed-tab move. */
+export const EPHEMERAL_COMPLETE_CONFIRM = {
   title: 'Mark this ephemeral chatroom as complete?',
   facts: [
     'Running agents and command runs stop. In-flight work is lost.',
@@ -161,12 +161,61 @@ export const EPHEMERAL_ARCHIVE_CONFIRM = {
     'It is not moved to the Completed tab.',
   ],
   cancelled: 'Cancel',
-  confirm: CHATROOM_MENU.archive,
+  confirm: CHATROOM_MENU.complete,
   busy: 'Marking as complete...',
   failed: 'Could not mark this chatroom as complete. Try again.',
 } as const;
 
+/** The fallback copy for a rejected create. `createFailureMessage` and the copy test read it. */
+// fallow-ignore-next-line unused-export
 export const CREATE_FAILED_COPY = 'Could not create the ephemeral chatroom. Try again.';
+
+/** The two create-time choices in the New Ephemeral Chatroom dialog. */
+export const EPHEMERAL_CREATE_CHOICES = {
+  teamLabel: 'Team',
+  presetLabel: 'Model preset',
+  inherit: 'Inherit from parent',
+  none: 'No preset',
+  /** Prefix of the muted second line of the team inherit row. */
+  parentTeamPrefix: 'Parent: ',
+  /** Prefix of the muted second line of the preset inherit row. */
+  parentPresetPrefix: 'Parent: ',
+  /** Second line of the preset inherit row when the parent has no fitting preset. */
+  parentNoPreset: 'Parent has no preset',
+  /** Trigger value while the preset options read for the current team choice is pending. */
+  loadingPresets: 'Loading presets...',
+  /** aria-label of the placeholder shown while the eligibility read loads. */
+  loadingChoices: 'Loading chatroom options',
+  /** Note in the preset panel when the owner has no preset for this team kind and machine. */
+  noPresets: 'No saved presets for this team.',
+  /** Note in the preset panel when the search matches no named preset. */
+  noPresetMatch: 'No presets match.',
+  /** Note in the preset panel when the listing is unavailable. */
+  presetsUnavailable: 'Presets are unavailable for this chatroom.',
+  searchPlaceholder: 'Search presets...',
+} as const;
+
+/** Field-level create failures. Branch on `code` and `fields`, never on message text. */
+// fallow-ignore-next-line unused-export
+export const EPHEMERAL_CREATE_FIELD_COPY = {
+  agentModelPresetId: 'That model preset is not available. Choose another preset and try again.',
+  teamPresetId: 'That team is not available. Choose another team and try again.',
+} as const;
+
+function isErrorRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/** The one copy for a rejected create. `fields` picks the field line; anything else is the fallback. */
+// fallow-ignore-next-line complexity
+export function createFailureMessage(error: unknown): string {
+  const data = isErrorRecord(error) ? error.data : undefined;
+  if (!isErrorRecord(data) || data.code !== 'VALIDATION_ERROR') return CREATE_FAILED_COPY;
+  const fields = Array.isArray(data.fields) ? data.fields : [];
+  if (fields.includes('agentModelPresetId')) return EPHEMERAL_CREATE_FIELD_COPY.agentModelPresetId;
+  if (fields.includes('teamPresetId')) return EPHEMERAL_CREATE_FIELD_COPY.teamPresetId;
+  return CREATE_FAILED_COPY;
+}
 
 /** The mobile sheet copy. `title` reuses the group label so both surfaces read the same name. */
 export const EPHEMERAL_LISTING = {

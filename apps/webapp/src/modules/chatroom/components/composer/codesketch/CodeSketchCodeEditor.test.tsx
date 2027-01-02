@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -24,12 +25,10 @@ vi.mock('@/modules/chatroom/workspace/file-renderers/useHighlighter', () => ({
 function Harness({
   initial,
   path = 'main.ts',
-  files = ['main.ts', 'src/service.ts', 'src/session.ts'],
   onFlushRequest,
 }: {
   initial: string;
   path?: string;
-  files?: readonly string[];
   onFlushRequest?: () => void;
 }) {
   const [value, setValue] = useState(initial);
@@ -37,7 +36,6 @@ function Harness({
     <CodeSketchCodeEditor
       path={path}
       value={value}
-      sketchFilePaths={files}
       onChange={setValue}
       onFlushRequest={onFlushRequest}
     />
@@ -163,40 +161,60 @@ describe('CodeSketchCodeEditor typing visibility', () => {
   });
 });
 
-describe('CodeSketchCodeEditor inline suggestions', () => {
-  const initial = "import { x } from './se';";
-
-  test('suggestions render inline on desktop with a caret anchor', () => {
-    render(<Harness initial={initial} />);
+describe('CodeSketchCodeEditor overlay font', () => {
+  test('overlay pre and code carry the mono font classes', () => {
+    render(<Harness initial="const a = 1;" />);
     const textarea = screen.getByLabelText('Edit main.ts') as HTMLTextAreaElement;
-    setCaret(textarea, initial.indexOf("'") + 3);
-    fireEvent.select(textarea);
-    const popup = document.querySelector('[data-codesketch-suggestions]');
-    expect(popup).toBeTruthy();
-    expect(popup?.className).toContain('lg:absolute');
-    expect((popup as HTMLElement).style.left).not.toBe('');
-    expect((popup as HTMLElement).style.top).not.toBe('');
-    expect(screen.getByText('src/service.ts')).toBeTruthy();
+    const overlay = document.querySelector('pre[aria-hidden="true"]') as HTMLElement;
+    expect(overlay).toBeTruthy();
+    expect(textarea.className.split(/\s+/)).toContain('font-mono');
+    expect(overlay.className.split(/\s+/)).toContain('font-mono');
+    expect(overlay.className.split(/\s+/)).toContain('[&_pre]:font-mono');
+    expect(overlay.className.split(/\s+/)).toContain('[&_code]:font-mono');
   });
+});
 
-  test('ArrowDown then Enter accepts the active suggestion', () => {
-    render(<Harness initial={initial} />);
+describe('CodeSketchCodeEditor after the suggestion removal', () => {
+  test('typing an import string writes only the typed text and shows no popup', () => {
+    render(<Harness initial="" />);
     const textarea = screen.getByLabelText('Edit main.ts') as HTMLTextAreaElement;
-    setCaret(textarea, initial.indexOf("'") + 3);
-    fireEvent.select(textarea);
-    fireEvent.keyDown(textarea, { key: 'ArrowDown' });
-    fireEvent.keyDown(textarea, { key: 'Enter' });
-    expect(textarea.value).toContain('src/session.ts');
-  });
-
-  test('Escape dismisses suggestions', () => {
-    render(<Harness initial={initial} />);
-    const textarea = screen.getByLabelText('Edit main.ts') as HTMLTextAreaElement;
-    setCaret(textarea, initial.indexOf("'") + 3);
-    fireEvent.select(textarea);
-    expect(document.querySelector('[data-codesketch-suggestions]')).toBeTruthy();
-    fireEvent.keyDown(textarea, { key: 'Escape' });
+    const typed = "import { x } from './se";
+    fireEvent.change(textarea, { target: { value: typed } });
+    expect(textarea.value).toBe(typed);
+    expect(textarea.selectionStart).toBe(typed.length);
     expect(document.querySelector('[data-codesketch-suggestions]')).toBeNull();
+    fireEvent.select(textarea);
+    expect(textarea.value).toBe(typed);
+    expect(textarea.selectionStart).toBe(typed.length);
+    expect(document.querySelector('[data-codesketch-suggestions]')).toBeNull();
+    fireEvent.click(textarea);
+    expect(textarea.value).toBe(typed);
+    expect(textarea.selectionStart).toBe(typed.length);
+    expect(document.querySelector('[data-codesketch-suggestions]')).toBeNull();
+  });
+
+  test('auto-paired typing inside an import string keeps the caret in the pair with no popup', async () => {
+    render(<Harness initial="" />);
+    const textarea = screen.getByLabelText('Edit main.ts') as HTMLTextAreaElement;
+    await userEvent.type(textarea, "import {{ x } from './se");
+    expect(textarea.value).toBe("import { x } from './se'");
+    expect(textarea.selectionStart).toBe(23);
+    expect(document.querySelector('[data-codesketch-suggestions]')).toBeNull();
+  });
+
+  test('Tab at the end of an import line indents the line and writes no path', () => {
+    const initial = "import { x } from './se'";
+    render(<Harness initial={initial} />);
+    const textarea = screen.getByLabelText('Edit main.ts') as HTMLTextAreaElement;
+    setCaret(textarea, initial.length);
+    fireEvent.keyDown(textarea, { key: 'Tab' });
+    expect(textarea.value).toBe(`  ${initial}`);
+  });
+
+  test('Escape is not consumed by the editor', () => {
+    render(<Harness initial="import { x } from './se'" />);
+    const textarea = screen.getByLabelText('Edit main.ts') as HTMLTextAreaElement;
+    expect(fireEvent.keyDown(textarea, { key: 'Escape' })).toBe(true);
   });
 });
 
@@ -218,17 +236,6 @@ describe('CodeSketchCodeEditor keyboard editing', () => {
     setSelection(textarea, 0, textarea.value.length);
     fireEvent.keyDown(textarea, { key: 'Tab', shiftKey: true });
     expect(textarea.value).toBe('const a = 1;\nconst b = 2;');
-  });
-
-  test('Tab accepts an open import suggestion instead of indenting', () => {
-    const initial = "import { x } from './se';";
-    render(<Harness initial={initial} />);
-    const textarea = screen.getByLabelText('Edit main.ts') as HTMLTextAreaElement;
-    setCaret(textarea, initial.indexOf("'") + 3);
-    fireEvent.select(textarea);
-    fireEvent.keyDown(textarea, { key: 'Tab' });
-    expect(textarea.value).toContain('src/service.ts');
-    expect(textarea.value).not.toContain('\t');
   });
 
   test('Ctrl+D and Cmd+D duplicate the current line below', () => {
@@ -382,19 +389,6 @@ describe('CodeSketchCodeEditor undo and redo', () => {
     await flushFrames();
     fireEvent.keyDown(textarea, { key: 'z', ctrlKey: true, shiftKey: true });
     expect(textarea.value).toBe('abc');
-  });
-
-  test('undo after accepting a suggestion restores the typed token', async () => {
-    const initial = "import { x } from './se';";
-    render(<Harness initial={initial} />);
-    const textarea = screen.getByLabelText('Edit main.ts') as HTMLTextAreaElement;
-    setCaret(textarea, initial.indexOf("'") + 3);
-    fireEvent.select(textarea);
-    fireEvent.keyDown(textarea, { key: 'Enter' });
-    expect(textarea.value).toContain('src/service.ts');
-    await flushFrames();
-    fireEvent.keyDown(textarea, { key: 'z', ctrlKey: true });
-    expect(textarea.value).toBe(initial);
   });
 
   test('undo after moving a line and after an auto-closed pair restores the prior text', async () => {

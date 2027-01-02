@@ -177,7 +177,7 @@ async function toListEntry(
  *
  * Reactivity: the only reads are the request row, `by_request_chunk`, and the shared lookup's
  * workspace/chatroom keys. A workspace row appearing at one of the page's paths re-runs the
- * query, which is what flips the badges after a chatroom is created or archived.
+ * query, which is what flips the badges after a chatroom is created or completed.
  */
 export const listEntries = query({
   args: {

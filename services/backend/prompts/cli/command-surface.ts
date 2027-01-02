@@ -17,6 +17,7 @@ export const AGENT_COMMAND_GROUPS = [
   'get-next-task',
   'handoff',
   'notify-user',
+  'complete',
   'plan',
   'grounding',
   'backlog',

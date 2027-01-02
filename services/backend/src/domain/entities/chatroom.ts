@@ -83,7 +83,8 @@ export const ephemeralDeleteStateValidator = v.union(
 
 /**
  * What the queued host cleanup must do. `delete` removes the room with its
- * facts; `archive` keeps the completed room and removes only copied-workspace facts.
+ * facts; `archive` keeps the completed room and removes only copied-workspace
+ * facts. `archive` is stored data; keep the literal.
  */
 const ephemeralCleanupKindSchema = z.enum(['delete', 'archive']);
 
@@ -96,7 +97,7 @@ export const ephemeralCleanupKindValidator = v.union(
 );
 
 /**
- * The cleanup state an archived row reports. A queued cleanup reads `pending`;
+ * The cleanup state a completed row reports. A queued cleanup reads `pending`;
  * a failed one waits for the explicit retry.
  */
 const ephemeralCleanupStateSchema = z.enum(['pending', 'failed']);
@@ -109,7 +110,7 @@ export const ephemeralCleanupStateValidator = v.union(
   ...toLiteralValidators(ephemeralCleanupStateSchema.options)
 );
 
-/** Derive the cleanup state the archived child row shows from the queue. */
+/** Derive the cleanup state the completed child row shows from the queue. */
 export function deriveEphemeralCleanupState(
   deleteState: EphemeralDeleteState | undefined
 ): EphemeralCleanupState | undefined {
@@ -147,7 +148,7 @@ export function deriveEphemeralPhase(input: DeriveEphemeralPhaseInput): Ephemera
     return input.copyCompletedAt === undefined ? 'preparing' : 'ready';
   }
   // A `queued` or `cancelled` start has no setup phase left. A cancelled start
-  // also keeps the archived flag, which wins at the row.
+  // also keeps the completed flag, which wins at the row.
   return 'preparing';
 }
 

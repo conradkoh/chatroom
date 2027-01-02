@@ -1,18 +1,23 @@
 /**
  * Workspace Bottom Bar
  *
- * VS Code-style status bar at the bottom of the chatroom that displays
- * workspace information horizontally.
+ * Status bar at the bottom of the chatroom chat column.
  *
- * Layout:
- * - Mobile: compact status button that opens the workspace details modal
- * - Below 1024px: <workspace selector> | <remote>  <branch>  <diff stat>
- * - 1024px and wider: <workspace selector> | <spacer> <remote>  <branch>  <diff stat>
+ * Desktop layout (>= 640 px):
+ *   Below 1024 px: <workspace selector> | <remote>  <branch>  <diff stat>
+ *   1024 px and wider: <workspace selector> | <spacer> <remote>  <branch>  <diff stat>
+ *   The selector opens a dropdown. Each workspace row shows the machine name and its
+ *   host battery and AC reading (HostPowerDetail).
+ *
+ * Mobile layout (< 640 px):
+ *   <folder> <workspace name> <machine label> | <spacer> <branch> <commit status> <diff stat> <power chip>
+ *   The whole bar is one button that opens MobileWorkspaceModal.
  *
  * Interactions:
  * - Click workspace selector → dropdown to switch workspaces, sub-menu for local actions
  * - Click remote → popover with all remotes
  * - Click diff stat / "Clean" → opens full-screen git panel
+ * - Mobile: tap the bar → MobileWorkspaceModal (detail rows, including the host power row)
  */
 
 'use client';
@@ -36,7 +41,9 @@ import { memo, useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { SiGithub, SiGitlab, SiBitbucket } from 'react-icons/si';
 
 import { CommitStatusIndicator } from './CommitStatusIndicator';
+import { HostPowerChip, HostPowerDetail } from './HostPowerIndicators';
 import { GitDiffStatClickable, InlineDiffStat } from './shared';
+import { StatusChecksSection } from './StatusChecksSection';
 import { formatBranchLabel } from '../../components/ephemeral/ephemeralRowState';
 import { getChatroomMobileFooterSafeAreaStyle } from '../../components/shared/chatroomMobileSafeArea';
 import { useChatroomWorkspace } from '../../context/ChatroomWorkspaceContext';
@@ -478,8 +485,12 @@ const WorkspaceStatusContent = memo(function WorkspaceStatusContent({
 // ─── MobileStatusContent ──────────────────────────────────────────────────
 
 /**
- * Compact read-only status for mobile bottom bar.
- * Shows branch name, PR number, and diff stats — non-interactive.
+ * Compact status for the mobile bottom bar.
+ * Left: workspace name and machine (same labels as the desktop selector).
+ * Right: branch + PR number, commit status, diff stat, then the host power chip.
+ * The chip is the last item in every state: inside the status group when git is
+ * available, otherwise at the right end of the row.
+ * Read-only: the enclosing bar button opens MobileWorkspaceModal.
  */
 const MobileStatusContent = memo(function MobileStatusContent({
   workspace,
@@ -498,45 +509,91 @@ const MobileStatusContent = memo(function MobileStatusContent({
     commitsBehind,
   } = useDerivedGitInfo(workspace, false);
 
+  const workspaceName = getWorkspaceName(workspace.workingDir);
+  const machineLabel = getWorkspaceDisplayHostname(workspace);
+
   return (
-    <div className="flex items-center gap-2 min-w-0 flex-1 px-2 overflow-hidden">
+    <div
+      data-testid="mobile-status-content"
+      className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden"
+    >
+      {/* Left: workspace info — mirrors the desktop selector label */}
+      <div data-testid="mobile-workspace-info" className="flex min-w-0 flex-1 items-center gap-1.5">
+        <FolderOpen size={11} className="shrink-0 text-chatroom-text-muted" />
+        <span
+          data-testid="mobile-workspace-name"
+          className="min-w-0 flex-1 truncate text-[11px] font-bold uppercase tracking-wider text-chatroom-text-primary"
+        >
+          {workspaceName}
+        </span>
+        <span
+          data-testid="mobile-machine-label"
+          className="hidden min-[360px]:block max-w-[72px] shrink-0 truncate text-[10px] uppercase tracking-wider text-chatroom-text-muted"
+        >
+          {machineLabel}
+        </span>
+      </div>
+
+      {/* Right: branch, commit status, diff stat — mirrors the desktop right group */}
       {isAvailable && (
-        <>
-          {/* Branch + PR */}
-          <div className="inline-flex items-center gap-1 text-[11px] font-mono shrink min-w-0">
+        <div
+          data-testid="mobile-status-group"
+          className="ml-auto flex min-w-0 max-w-[62%] items-center gap-1.5"
+        >
+          <div className="inline-flex min-w-0 items-center gap-1 text-[11px] font-mono">
             {hasPR ? (
-              <GitPullRequestIcon size={11} className="text-chatroom-text-muted shrink-0" />
+              <GitPullRequestIcon size={11} className="shrink-0 text-chatroom-text-muted" />
             ) : (
-              <GitBranch size={11} className="text-chatroom-text-muted shrink-0" />
+              <GitBranch size={11} className="shrink-0 text-chatroom-text-muted" />
             )}
-            <span className="text-chatroom-text-secondary uppercase tracking-wider truncate">
+            <span
+              data-testid="mobile-branch-label"
+              className="min-w-0 truncate uppercase tracking-wider text-chatroom-text-secondary"
+            >
               {branchDisplay}
             </span>
             {hasPR && (
-              <span className="text-chatroom-text-muted shrink-0">
+              <span className="shrink-0 text-chatroom-text-muted">
                 (#{openPullRequests[0]!.prNumber})
               </span>
             )}
           </div>
 
-          {/* Diff stats */}
-          <div className="shrink-0">
+          {headCommitStatus && (
+            <CommitStatusIndicator status={headCommitStatus} interactive={false} />
+          )}
+
+          <span
+            data-testid="mobile-diff-stat"
+            className="hidden min-[360px]:flex shrink-0 items-center"
+          >
             <InlineDiffStat
               diffStat={diffStat}
               showFileCount={false}
               commitsAhead={commitsAhead}
               commitsBehind={commitsBehind}
             />
-          </div>
+          </span>
 
-          {/* Commit status */}
-          {headCommitStatus && (
-            <CommitStatusIndicator status={headCommitStatus} interactive={false} />
-          )}
-        </>
+          <HostPowerChip machineId={workspace.machineId} />
+        </div>
       )}
 
-      {isLoading && <span className="text-[10px] text-chatroom-text-muted">loading…</span>}
+      {isLoading && (
+        <span
+          data-testid="mobile-git-loading"
+          className="ml-auto shrink-0 text-[10px] text-chatroom-text-muted"
+        >
+          loading…
+        </span>
+      )}
+
+      {!isAvailable && (
+        <HostPowerChip
+          machineId={workspace.machineId}
+          className={isLoading ? undefined : 'ml-auto'}
+        />
+      )}
     </div>
   );
 });
@@ -546,11 +603,13 @@ const MobileStatusContent = memo(function MobileStatusContent({
 /**
  * Fullscreen modal with workspace details in vertical layout for mobile.
  *
- * Four rows, each clickable to expand contextual actions:
+ * Six rows:
  * 1. <folder> <machine name> → switch workspace / open details / local actions
- * 2. <origin> → show all remotes
- * 3. <branch> <pr> → open PR on GitHub / open in GitHub Desktop
- * 4. <diff> → open git details modal
+ * 2. <power> → host battery and AC reading (HostPowerDetail)
+ * 3. <origin> → show all remotes
+ * 4. <branch> <pr> → status checks section, then branch actions
+ * 5. <diff> → open git details modal
+ * 6. Fixed footer → switch workspace
  */
 const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
   workspace,
@@ -596,9 +655,9 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
     commitsAhead,
     commitsBehind,
   } = useDerivedGitInfo(workspace, isLocal);
-  const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
-  const [remoteExpanded, setRemoteExpanded] = useState(false);
-  const [branchExpanded, setBranchExpanded] = useState(false);
+  const [workspaceExpanded, setWorkspaceExpanded] = useState(true);
+  const [remoteExpanded, setRemoteExpanded] = useState(true);
+  const [branchExpanded, setBranchExpanded] = useState(true);
 
   const PrimaryRemoteIcon = primaryRemote ? getPlatformIcon(primaryRemote.url) : null;
   const platformLabel = primaryRemote ? getPlatformLabel(primaryRemote.url) : 'Repository';
@@ -623,6 +682,8 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
               {hasWorkspaceActions ? (
                 <button
                   type="button"
+                  data-testid="mobile-workspace-header"
+                  data-expanded={workspaceExpanded}
                   onClick={() => setWorkspaceExpanded((prev) => !prev)}
                   className="flex items-center gap-2 px-3 py-2.5 rounded-none hover:bg-chatroom-bg-hover/50 transition-colors text-left w-full"
                 >
@@ -652,7 +713,9 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
                   </span>
                 </div>
               )}
-              {workspaceExpanded && (
+              {/* Host power detail — read-only, stays visible when the header collapses */}
+              <HostPowerDetail machineId={workspace.machineId} className="px-3 pb-2.5" />
+              {hasWorkspaceActions && workspaceExpanded && (
                 <div className="flex flex-col gap-0.5 ml-3 pl-4 border-l-2 border-chatroom-border-strong mb-1">
                   {/* Switch workspace options */}
                   {hasMultipleWorkspaces &&
@@ -664,7 +727,6 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
                           type="button"
                           onClick={() => {
                             onSwitchWorkspace(ws.id);
-                            setWorkspaceExpanded(false);
                           }}
                           className="flex items-center gap-2 px-2 py-1.5 text-[12px] text-chatroom-text-secondary hover:text-chatroom-text-primary hover:bg-chatroom-bg-hover/50 rounded-none transition-colors w-full text-left"
                         >
@@ -753,6 +815,8 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
                     {hasRemoteActions ? (
                       <button
                         type="button"
+                        data-testid="mobile-remote-header"
+                        data-expanded={remoteExpanded}
                         onClick={() => setRemoteExpanded((prev) => !prev)}
                         className="flex items-center gap-2 px-3 py-2.5 rounded-none hover:bg-chatroom-bg-hover/50 transition-colors text-left w-full"
                       >
@@ -803,7 +867,7 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
                         );
                       })()
                     )}
-                    {remoteExpanded && (
+                    {hasRemoteActions && remoteExpanded && (
                       <div className="flex flex-col gap-0.5 ml-3 pl-4 border-l-2 border-chatroom-border-strong mb-1">
                         {remotes.map((remote) => {
                           const RemoteIcon = getPlatformIcon(remote.url);
@@ -839,6 +903,8 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
                   {hasBranchActions ? (
                     <button
                       type="button"
+                      data-testid="mobile-branch-header"
+                      data-expanded={branchExpanded}
                       onClick={() => setBranchExpanded((prev) => !prev)}
                       className="flex items-center gap-2 px-3 py-2.5 rounded-none hover:bg-chatroom-bg-hover/50 transition-colors text-left w-full"
                     >
@@ -874,13 +940,10 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
                       </span>
                     </div>
                   )}
-                  {branchExpanded && (
+                  {headCommitStatus && <StatusChecksSection status={headCommitStatus} />}
+
+                  {hasBranchActions && branchExpanded && (
                     <div className="flex flex-col gap-0.5 ml-3 pl-4 border-l-2 border-chatroom-border-strong mb-1">
-                      {headCommitStatus && (
-                        <div className="px-2 py-1">
-                          <CommitStatusIndicator status={headCommitStatus} />
-                        </div>
-                      )}
                       {isLocal && (
                         <button
                           type="button"
@@ -964,6 +1027,8 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
               </>
             )}
 
+            {isLoading && <StatusChecksSection status={null} loading />}
+
             {isLoading && (
               <div className="flex items-center px-3 py-2.5">
                 <span className="text-[11px] text-chatroom-text-muted">
@@ -971,19 +1036,23 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
                 </span>
               </div>
             )}
-
-            <button
-              type="button"
-              data-testid="switch-workspace-action-mobile"
-              disabled={switchDisabled}
-              onClick={onRequestSwitch}
-              className="flex items-center gap-2 px-3 py-2.5 rounded-none hover:bg-chatroom-bg-hover/50 transition-colors text-left w-full text-[12px] font-bold uppercase tracking-wider text-chatroom-text-primary border-t border-chatroom-border disabled:opacity-50"
-            >
-              <ArrowRightLeft size={14} className="text-chatroom-text-muted shrink-0" />
-              Switch workspace…
-            </button>
           </div>
         </FixedModalBody>
+        <div
+          data-testid="mobile-workspace-footer"
+          className="flex-shrink-0 border-t border-chatroom-border bg-chatroom-bg-primary"
+        >
+          <button
+            type="button"
+            data-testid="switch-workspace-action-mobile"
+            disabled={switchDisabled}
+            onClick={onRequestSwitch}
+            className="flex items-center gap-2 px-3 py-3 rounded-none hover:bg-chatroom-bg-hover/50 transition-colors text-left w-full text-[12px] font-bold uppercase tracking-wider text-chatroom-text-primary disabled:opacity-50"
+          >
+            <ArrowRightLeft size={14} className="text-chatroom-text-muted shrink-0" />
+            Switch workspace…
+          </button>
+        </div>
       </FixedModalContent>
     </FixedModal>
   );
@@ -1080,7 +1149,7 @@ export function WorkspaceBottomBarShell({ children }: { children: ReactNode }) {
     >
       <div
         data-testid="workspace-bottom-bar-content"
-        className="flex items-center h-8 min-h-[32px] px-2"
+        className={cn('flex items-center h-8 min-h-[32px]', !mobile && 'px-2')}
       >
         {children}
       </div>
@@ -1235,9 +1304,12 @@ export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
                           >
                             {getWorkspaceName(ws.workingDir)}
                           </span>
-                          <span className="text-[10px] text-chatroom-text-muted">
-                            {getWorkspaceDisplayHostname(ws)}
-                          </span>
+                          <div className="flex min-w-0 items-center gap-1.5 text-[10px] text-chatroom-text-muted">
+                            <span className="min-w-0 truncate">
+                              {getWorkspaceDisplayHostname(ws)}
+                            </span>
+                            <HostPowerDetail machineId={ws.machineId} />
+                          </div>
                         </div>
                       </DropdownMenuSubTrigger>
                       <DropdownMenuSubContent className="min-w-[180px]">
@@ -1324,7 +1396,19 @@ export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
             className="flex items-center flex-1 min-w-0 h-full hover:bg-chatroom-bg-hover/50 transition-colors"
             title="View workspace details"
           >
-            {activeWorkspace && <MobileStatusContent workspace={activeWorkspace} />}
+            {activeWorkspace ? (
+              <MobileStatusContent workspace={activeWorkspace} />
+            ) : (
+              <div
+                data-testid="mobile-workspace-empty"
+                className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden"
+              >
+                <FolderOpen size={12} className="text-chatroom-text-muted shrink-0" />
+                <span className="text-[10px] uppercase tracking-wider text-chatroom-text-muted truncate">
+                  No workspace
+                </span>
+              </div>
+            )}
           </button>
         )}
       </WorkspaceBottomBarShell>

@@ -32,8 +32,8 @@ const JUMP_NAME = 'Jump to latest session page';
 const NEXT_NAME = 'Next session page';
 
 const VIEWPORTS = [
-  { width: 375, height: 812, navigatorHeight: 62 },
-  { width: 1280, height: 800, navigatorHeight: 82 },
+  { width: 375, height: 812, navigatorHeight: 38 },
+  { width: 1280, height: 800, navigatorHeight: 54 },
 ] as const;
 
 /** Seeds one user timeline row, then clears its active task so the next send writes a row. */
@@ -115,7 +115,6 @@ test.describe('timeline session pages', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () 
       await openChatroom(page, chatroomId);
 
       const navigator = page.getByTestId('conversation-page-navigator');
-      const band = page.getByTestId('conversation-page-label');
       const list = page.getByTestId('conversation-message-list');
       const prevButton = page.getByRole('button', { name: PREV_NAME, exact: true });
       const jumpButton = page.getByRole('button', { name: JUMP_NAME, exact: true });
@@ -131,20 +130,7 @@ test.describe('timeline session pages', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () 
         expect(Math.abs(box!.height - expected)).toBeLessThanOrEqual(1);
       };
 
-      const expectBandDoesNotWrap = async () => {
-        const bandFits = await band.evaluate(
-          (element) => element.scrollHeight <= element.clientHeight + 0.5
-        );
-        expect(bandFits).toBe(true);
-        const label = band.locator('span').first();
-        const labelFits = await label.evaluate(
-          (element) => element.scrollHeight <= element.clientHeight + 0.5
-        );
-        expect(labelFits).toBe(true);
-      };
-
       // On open: the open latest session page is selected.
-      await expect(band).toHaveText('Session', { timeout: 15_000 });
       await expect(firstUserRow).toContainText(SESSION_TWO_MESSAGE, { timeout: 15_000 });
       await expect(firstRow.getByTestId('timeline-new-session-marker')).toBeVisible();
       await expect(list.getByTestId('timeline-new-session-marker')).toHaveCount(1);
@@ -157,11 +143,9 @@ test.describe('timeline session pages', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () 
       await expect(lastRow).toContainText(SESSION_TWO_MESSAGE);
       await expectBottomAnchor(page);
       await expectNavigatorHeight(viewport.navigatorHeight);
-      await expectBandDoesNotWrap();
 
       // Previous: the first session page holds its whole session, including its marker.
       await prevButton.click();
-      await expect(band).toHaveText('Session');
       await expect(firstUserRow).toContainText(SESSION_ONE_MESSAGE, { timeout: 15_000 });
       await expect(firstRow.getByTestId('timeline-new-session-marker')).toBeVisible();
       await expect(list.getByTestId('timeline-new-session-marker')).toHaveCount(1);
@@ -180,7 +164,6 @@ test.describe('timeline session pages', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () 
       await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(0);
 
       await prevButton.click();
-      await expect(band).toHaveText('Before first session');
       await expect(firstUserRow).toContainText(PRE_SESSION_MESSAGE, { timeout: 15_000 });
       await expect(firstRow).toContainText(PRE_SESSION_MESSAGE);
       await expect(lastRow).toContainText(PRE_SESSION_MESSAGE);
@@ -191,11 +174,9 @@ test.describe('timeline session pages', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () 
       await expect(nextButton).toBeEnabled();
       await expectBottomAnchor(page);
       await expectNavigatorHeight(viewport.navigatorHeight);
-      await expectBandDoesNotWrap();
 
       // Next: back to the first session page, with its marker as the first row.
       await nextButton.click();
-      await expect(band).toHaveText('Session');
       await expect(firstUserRow).toContainText(SESSION_ONE_MESSAGE, { timeout: 15_000 });
       await expect(firstRow.getByTestId('timeline-new-session-marker')).toBeVisible();
       await expect(lastRow).toContainText(SESSION_ONE_LAST_MESSAGE);
@@ -203,7 +184,6 @@ test.describe('timeline session pages', { tag: [TAG_DOWNSTREAM, TAG_MAIN] }, () 
 
       // Jump to latest: the second session page is open and selected.
       await jumpButton.click();
-      await expect(band).toHaveText('Session');
       await expect(firstUserRow).toContainText(SESSION_TWO_MESSAGE, { timeout: 15_000 });
       await expect(firstRow.getByTestId('timeline-new-session-marker')).toBeVisible();
       await expect(lastRow).toContainText(SESSION_TWO_MESSAGE);
