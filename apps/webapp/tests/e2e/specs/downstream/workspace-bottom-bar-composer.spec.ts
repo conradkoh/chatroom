@@ -20,6 +20,18 @@ const COMPOSER_PLACEHOLDER = 'Type a message...';
 const SPLIT_TOGGLE_VIEWPORT_WIDTH = 800;
 /** Wide enough for the split's narrow right panel to keep room for the composer. */
 const EXPLORER_SPLIT_VIEWPORT = { width: 500, height: 1000 };
+/** The spacer only pushes the status right at the `lg` breakpoint (1024px) and wider. */
+const LEFT_PACKED_STATUS_WIDTHS = [640, 667, 844];
+const RIGHT_ALIGNED_STATUS_WIDTHS = [1024, 1280];
+const STATUS_VIEWPORT_HEIGHT = 800;
+const STATUS_BRANCH = 'feat/landscape';
+const STATUS_REMOTE_URL = 'git@github.com:acme/app.git';
+/** Gap from the selector right edge to the branch trigger while the spacer is hidden. */
+const LEFT_PACKED_GAP_MAX_PX = 140;
+/** Gap from the selector right edge to the branch trigger while the spacer pushes right. */
+const RIGHT_ALIGNED_GAP_MIN_PX = 200;
+/** Gap from the diff stat right edge to the bar right edge while the spacer pushes right. */
+const RIGHT_ALIGNED_GUTTER_MAX_PX = 40;
 
 type Geometry = {
   composerBottom: number;
@@ -86,7 +98,10 @@ async function expectBarBelowComposer(page: Page, keyboardInsetPx: number): Prom
   }
 }
 
-async function seedChatroomWithWorkspace(page: Page): Promise<Id<'chatroom_rooms'>> {
+async function seedChatroomWithWorkspace(
+  page: Page,
+  gitBranch?: string
+): Promise<Id<'chatroom_rooms'>> {
   const { client, sessionId, chatroomId } = await createChatroom(page);
   const machineId = await seedConnectedMachine(client, sessionId, {
     hostname: 'e2e-bottom-bar',
@@ -100,11 +115,42 @@ async function seedChatroomWithWorkspace(page: Page): Promise<Id<'chatroom_rooms
     hostname: 'e2e-bottom-bar',
     registeredBy: 'e2e-bottom-bar',
   });
+  if (gitBranch) {
+    await client.mutation(api.workspaces.patchWorkspaceGitState, {
+      sessionId,
+      machineId,
+      workingDir: WORKING_DIR,
+      unit: { kind: 'head', status: 'available', branch: gitBranch },
+    });
+    await client.mutation(api.workspaces.patchWorkspaceGitState, {
+      sessionId,
+      machineId,
+      workingDir: WORKING_DIR,
+      unit: {
+        kind: 'worktree',
+        isDirty: true,
+        diffStat: { filesChanged: 2, insertions: 12, deletions: 3 },
+      },
+    });
+    await client.mutation(api.workspaces.patchWorkspaceGitState, {
+      sessionId,
+      machineId,
+      workingDir: WORKING_DIR,
+      unit: {
+        kind: 'remotes',
+        remotes: [{ name: 'origin', url: STATUS_REMOTE_URL }],
+      },
+    });
+  }
   return chatroomId;
 }
 
-async function openChatroom(page: Page, initInsetPx: number | null): Promise<void> {
-  const chatroomId = await seedChatroomWithWorkspace(page);
+async function openChatroom(
+  page: Page,
+  initInsetPx: number | null,
+  gitBranch?: string
+): Promise<void> {
+  const chatroomId = await seedChatroomWithWorkspace(page, gitBranch);
   if (initInsetPx !== null) {
     await page.addInitScript((insetPx) => {
       const testWindow = window as KeyboardTestWindow;
@@ -126,7 +172,67 @@ async function openChatroom(page: Page, initInsetPx: number | null): Promise<voi
   await expect(page.getByTestId('workspace-bottom-bar')).toBeVisible({ timeout: 15_000 });
 }
 
+type StatusAlignment = {
+  /** Gap from the selector right edge to the branch trigger. */
+  branchGapPx: number;
+  /** Gap from the diff stat right edge to the bar right edge. */
+  rightGutterPx: number;
+};
+
+async function readStatusAlignment(page: Page, branch: string): Promise<StatusAlignment> {
+  const bar = page.getByTestId('workspace-bottom-bar');
+  const status = page.getByTestId('workspace-status-content');
+  const [barBox, selectorBox, branchBox, diffBox] = await Promise.all([
+    bar.boundingBox(),
+    bar.getByTitle(WORKING_DIR).boundingBox(),
+    status.getByTitle(branch).boundingBox(),
+    status.getByTitle('Open workspace details').boundingBox(),
+  ]);
+  if (!barBox || !selectorBox || !branchBox || !diffBox) {
+    throw new Error('bottom bar status geometry missing');
+  }
+  const selectorRight = selectorBox.x + selectorBox.width;
+  return {
+    branchGapPx: branchBox.x - selectorRight,
+    rightGutterPx: barBox.x + barBox.width - (diffBox.x + diffBox.width),
+  };
+}
+
 test.describe('Workspace bottom bar and chat composer geometry', { tag: [TAG_DOWNSTREAM] }, () => {
+  test.describe('status alignment across widths', () => {
+    test('packs status left below desktop width and keeps it right-aligned at desktop width', async ({
+      authenticatedPage: page,
+    }) => {
+      test.setTimeout(120_000);
+      await openChatroom(page, null, STATUS_BRANCH);
+      const status = page.getByTestId('workspace-status-content');
+      await expect(status.getByTitle(STATUS_BRANCH)).toBeVisible({ timeout: 15_000 });
+
+      for (const width of LEFT_PACKED_STATUS_WIDTHS) {
+        await page.setViewportSize({ width, height: STATUS_VIEWPORT_HEIGHT });
+        await expect
+          .poll(async () =>
+            Math.round((await readStatusAlignment(page, STATUS_BRANCH)).branchGapPx)
+          )
+          .toBeLessThanOrEqual(LEFT_PACKED_GAP_MAX_PX);
+      }
+
+      for (const width of RIGHT_ALIGNED_STATUS_WIDTHS) {
+        await page.setViewportSize({ width, height: STATUS_VIEWPORT_HEIGHT });
+        await expect
+          .poll(async () =>
+            Math.round((await readStatusAlignment(page, STATUS_BRANCH)).rightGutterPx)
+          )
+          .toBeLessThanOrEqual(RIGHT_ALIGNED_GUTTER_MAX_PX);
+        await expect
+          .poll(async () =>
+            Math.round((await readStatusAlignment(page, STATUS_BRANCH)).branchGapPx)
+          )
+          .toBeGreaterThanOrEqual(RIGHT_ALIGNED_GAP_MIN_PX);
+      }
+    });
+  });
+
   test.describe('mobile with a simulated keyboard', () => {
     // Playwright forbids `defaultBrowserType` inside a describe group, so copy only the device
     // fields that matter for layout. The viewport is tall because the test-hook keyboard inset
