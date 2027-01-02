@@ -62,7 +62,7 @@ export interface WorkspaceStatePullRequest {
 
 /** One workspace-state unit. The `kind` field selects the payload variant. */
 export type WorkspaceStateUnit =
-  | { kind: 'head'; status: 'available'; branch: string }
+  | { kind: 'head'; status: 'available'; branch: string; defaultBranch?: string }
   | { kind: 'head'; status: 'not_found' }
   | { kind: 'head'; status: 'error'; errorMessage: string }
   | { kind: 'worktree'; isDirty: boolean; diffStat: WorkspaceStateDiffStat }

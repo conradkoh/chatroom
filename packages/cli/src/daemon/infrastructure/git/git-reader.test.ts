@@ -1078,36 +1078,51 @@ describe('getOpenPRsForBranch / getCommitStatusChecks fallbacks', () => {
 // ─── getDefaultBranch ───────────────────────────────────────────────────────
 
 describe('getDefaultBranch', () => {
-  test('returns default branch name', async () => {
-    // First call: getOriginRepoSlug -> git remote get-url origin
-    mockSuccess('https://github.com/owner/repo.git\n');
-    // Second call: gh api repos/owner/repo -> default_branch
-    mockSuccess('main\n');
+  test('reads the branch from the local origin HEAD symbolic ref', async () => {
+    mockSuccess('refs/remotes/origin/main\n');
 
     const result = await getDefaultBranch('/repo');
+
     expect(result).toBe('main');
+    expect(mockRunGit.mock.calls[0]?.[0]).toEqual([
+      'symbolic-ref',
+      '--quiet',
+      'refs/remotes/origin/HEAD',
+    ]);
+    expect(mockRunGit.mock.calls[0]?.[1]).toBe('/repo');
+    expect(mockRunGh).not.toHaveBeenCalled();
   });
 
-  test('returns null when repo slug cannot be determined', async () => {
+  test('keeps slashes in the branch name', async () => {
+    mockSuccess('refs/remotes/origin/release/v1\n');
+
+    expect(await getDefaultBranch('/repo')).toBe('release/v1');
+  });
+
+  test('returns null when the ref is absent (exit 1, empty output)', async () => {
+    mockSuccess('');
+
+    expect(await getDefaultBranch('/repo')).toBeNull();
+  });
+
+  test('returns null when git fails', async () => {
     mockFailure('fatal: not a git repository');
-    const result = await getDefaultBranch('/repo');
-    expect(result).toBeNull();
+
+    expect(await getDefaultBranch('/repo')).toBeNull();
   });
 
-  test('returns null when gh api fails', async () => {
-    mockSuccess('https://github.com/owner/repo.git\n');
-    mockFailure('gh: not found');
+  test('returns null for a foreign prefix or non-symbolic output', async () => {
+    mockSuccess('refs/remotes/upstream/main\n');
+    expect(await getDefaultBranch('/repo')).toBeNull();
 
-    const result = await getDefaultBranch('/repo');
-    expect(result).toBeNull();
+    mockSuccess('refs/heads/main\n');
+    expect(await getDefaultBranch('/repo')).toBeNull();
   });
 
-  test('returns null for empty response', async () => {
-    mockSuccess('https://github.com/owner/repo.git\n');
-    mockSuccess('\n');
+  test('returns null for a blank branch after the prefix', async () => {
+    mockSuccess('refs/remotes/origin/\n');
 
-    const result = await getDefaultBranch('/repo');
-    expect(result).toBeNull();
+    expect(await getDefaultBranch('/repo')).toBeNull();
   });
 });
 
