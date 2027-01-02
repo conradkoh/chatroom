@@ -2565,4 +2565,51 @@ describe('AI Gateway usage route', () => {
     expect(jsonBody(result.body)).toEqual({ error: 'not_found' });
     expect(fixture.requests).toHaveLength(0);
   });
+
+  it('aborts in-flight upstream probes when the client disconnects', async () => {
+    let onClosed: (() => void) | undefined;
+    const upstreamClosed = new Promise<void>((resolve) => {
+      onClosed = resolve;
+    });
+    const { runtime, fixture, port, events } = await setup((req, res) => {
+      if (req.method === 'GET' && req.url === '/v1/usage') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.on('close', () => onClosed?.());
+        return;
+      }
+      res.writeHead(404);
+      res.end('unexpected');
+    });
+    await runtime.createConnection({ label: 'Slow', apiKey: 'key-usage-abort-secret' });
+    const before = runtime.getSnapshot();
+    const eventsBefore = events.length;
+
+    const req = httpRequest({
+      host: '127.0.0.1',
+      port,
+      path: '/usage',
+      method: 'GET',
+      headers: { 'x-chatroom-gateway-token': activeToken },
+    });
+    req.on('error', () => {
+      // Expected after the intentional client abort.
+    });
+    req.end();
+    await waitForCondition(() => fixture.requests.length === 1);
+    req.destroy();
+
+    await Promise.race([
+      upstreamClosed,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('upstream was not aborted')), 3000)
+      ),
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const after = runtime.getSnapshot();
+    expect(after.traffic).toEqual(before.traffic);
+    expect(after.keyChecks).toEqual(before.keyChecks);
+    expect(after.statuses).toEqual(before.statuses);
+    expect(events.slice(eventsBefore)).toEqual([]);
+    expect(fixture.requests).toHaveLength(1);
+  });
 });
