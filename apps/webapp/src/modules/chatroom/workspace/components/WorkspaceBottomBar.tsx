@@ -1,15 +1,22 @@
 /**
  * Workspace Bottom Bar
  *
- * VS Code-style status bar at the bottom of the chatroom that displays
- * workspace information horizontally.
+ * Status bar at the bottom of the chatroom chat column.
  *
- * Layout: <workspace selector> | <spacer> <remote>  <branch>  <diff stat>
+ * Desktop layout (>= 640 px):
+ *   <workspace selector> | <spacer> <remote>  <branch>  <diff stat>
+ *   The selector opens a dropdown. Each workspace row shows the machine name and its
+ *   host battery and AC reading (HostPowerDetail).
+ *
+ * Mobile layout (< 640 px):
+ *   <folder> <workspace name> <machine label> | <spacer> <branch> <commit status> <diff stat> <power chip>
+ *   The whole bar is one button that opens MobileWorkspaceModal.
  *
  * Interactions:
  * - Click workspace selector → dropdown to switch workspaces, sub-menu for local actions
  * - Click remote → popover with all remotes
  * - Click diff stat / "Clean" → opens full-screen git panel
+ * - Mobile: tap the bar → MobileWorkspaceModal (detail rows, including the host power row)
  */
 
 'use client';
@@ -591,12 +598,13 @@ const MobileStatusContent = memo(function MobileStatusContent({
 /**
  * Fullscreen modal with workspace details in vertical layout for mobile.
  *
- * Five rows:
+ * Six rows:
  * 1. <folder> <machine name> → switch workspace / open details / local actions
- * 2. <origin> → show all remotes
- * 3. <branch> <pr> → status checks section, then branch actions
- * 4. <diff> → open git details modal
- * 5. Fixed footer → switch workspace
+ * 2. <power> → host battery and AC reading (HostPowerDetail)
+ * 3. <origin> → show all remotes
+ * 4. <branch> <pr> → status checks section, then branch actions
+ * 5. <diff> → open git details modal
+ * 6. Fixed footer → switch workspace
  */
 const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
   workspace,
