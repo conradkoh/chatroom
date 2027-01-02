@@ -6,6 +6,7 @@
 import {
   AGENT_REQUEST_DEADLINE_MS,
   DAEMON_HEARTBEAT_INTERVAL_MS,
+  HOST_POWER_POLL_INTERVAL_MS,
 } from '@workspace/backend/config/reliability.js';
 import type { ConvexClient } from 'convex/browser';
 import { Effect, Layer } from 'effect';
@@ -59,6 +60,7 @@ import type {
   ClaimedStopCommand,
   CommandInboundEvent,
 } from '../domain/entities/claimed-machine-command.js';
+import type { HostPowerProbePort } from '../domain/entities/host-power.js';
 import {
   createCommandRunDispatcher,
   forceKillAllCommands,
@@ -66,6 +68,7 @@ import {
   type CommandRunDeps,
 } from '../domain/usecase/handle-command-run.js';
 import { createMachineCommandHandler } from '../domain/usecase/handle-machine-command.js';
+import { createHostPowerPoller } from '../domain/usecase/host-power-polling.js';
 import { createMachineBackupService } from '../domain/usecase/machine-backup-service.js';
 import {
   createObservedRunsState,
@@ -122,6 +125,8 @@ export type DaemonRuntimeDeps = {
   onAgentStopCommand?: ((command: ClaimedStopCommand) => Promise<void>) | undefined;
   /** Composition-root-owned pending-row slots; the runtime sets and clears their drain handlers. */
   pendingRowSlots: PendingRowHandlerSlots;
+  /** Machine-local battery and AC probe for the host power timer. */
+  hostPowerProbe: HostPowerProbePort;
   /** Records timestamped startup phase entries; omitted in tests. */
   startupProgress?: DaemonStartupProgress | undefined;
 };
@@ -144,6 +149,7 @@ function recordStepOutcome(
 
 export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandle {
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  let hostPowerTimer: ReturnType<typeof setInterval> | null = null;
   let gitSubscriptionHandle: GitSubscriptionHandle | null = null;
   let fileTreeSubscriptionHandle: FileTreeSubscriptionHandle | null = null;
   let workspaceServiceHandle: WorkspaceService | null = null;
@@ -236,6 +242,7 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     await deps.agentProcessManagerService.stopProcessing();
 
     if (heartbeatTimer) clearInterval(heartbeatTimer);
+    if (hostPowerTimer) clearInterval(hostPowerTimer);
     await stopWorkers();
 
     await withTimeout(
@@ -317,6 +324,36 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
         });
     }, DAEMON_HEARTBEAT_INTERVAL_MS);
     heartbeatTimer.unref();
+
+    // Host power samples on its own timer: it never writes to the heartbeat path,
+    // and a change invalidates only the per-machine host power query.
+    const hostPowerPoller = createHostPowerPoller({
+      probe: deps.hostPowerProbe,
+      report: {
+        report: (reading) =>
+          session.backend.mutation(api.machines.reportHostPower, {
+            sessionId: session.sessionId,
+            machineId: session.machineId,
+            batteryPercent: reading.batteryPercent,
+            onAcPower: reading.onAcPower,
+          }),
+      },
+      onError: (error) => {
+        console.warn(
+          `[${formatTimestamp()}] ⚠️  Host power poll failed: ${getErrorMessage(error)}`
+        );
+      },
+    });
+    const pollHostPower = (): void => {
+      void hostPowerPoller.pollOnce().then((outcome) => {
+        if (outcome !== 'no_battery' || hostPowerTimer === null) return;
+        clearInterval(hostPowerTimer);
+        hostPowerTimer = null;
+      });
+    };
+    pollHostPower();
+    hostPowerTimer = setInterval(pollHostPower, HOST_POWER_POLL_INTERVAL_MS);
+    hostPowerTimer.unref();
 
     process.on('SIGINT', () => handleSignal('SIGINT'));
     process.on('SIGTERM', () => handleSignal('SIGTERM'));
