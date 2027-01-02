@@ -43,7 +43,10 @@ import { CommitStatusIndicator } from './CommitStatusIndicator';
 import { HostPowerChip, HostPowerDetail } from './HostPowerIndicators';
 import { GitDiffStatClickable, InlineDiffStat } from './shared';
 import { StatusChecksSection } from './StatusChecksSection';
-import { formatBranchLabel } from '../../components/ephemeral/ephemeralRowState';
+import {
+  formatBranchLabel,
+  type BranchLabelInput,
+} from '../../components/ephemeral/ephemeralRowState';
 import { getChatroomMobileFooterSafeAreaStyle } from '../../components/shared/chatroomMobileSafeArea';
 import { useChatroomWorkspace } from '../../context/ChatroomWorkspaceContext';
 import { SwitchWorkspaceDialog } from '../../features/switch-workspace/SwitchWorkspaceDialog';
@@ -178,10 +181,15 @@ interface DerivedGitInfo {
   commitsBehind: number;
 }
 
+/** The branch text the bottom bar shows: live branch only for an ephemeral child. */
+function branchDisplayFor(input: BranchLabelInput, includePreviousBranch: boolean): string {
+  return formatBranchLabel(includePreviousBranch ? input : { branch: input.branch }) ?? '';
+}
+
 function useDerivedGitInfo(
   workspace: WorkspaceWithMachine,
   isLocal: boolean,
-  includePreviousBranch = true
+  includePreviousBranch: boolean
 ): DerivedGitInfo {
   const gitState = useWorkspaceGit(workspace.machineId, workspace.workingDir);
   const isAvailable = gitState.status === 'available';
@@ -198,17 +206,7 @@ function useDerivedGitInfo(
   const commitsBehind = isAvailable ? gitState.commitsBehind : 0;
 
   const hasPR = openPullRequests.length > 0;
-  const branchDisplay = isAvailable
-    ? (formatBranchLabel(
-        includePreviousBranch
-          ? {
-              branch: gitState.branch,
-              rememberedBranch: gitState.rememberedBranch,
-              defaultBranch: gitState.defaultBranch,
-            }
-          : { branch: gitState.branch }
-      ) ?? '')
-    : '';
+  const branchDisplay = isAvailable ? branchDisplayFor(gitState, includePreviousBranch) : '';
 
   const primaryRemote = remotes.find((r) => r.name === 'origin') ?? remotes[0];
   const repoHttpsUrl = primaryRemote ? toRepoHttpsUrl(primaryRemote.url) : null;
@@ -329,11 +327,11 @@ const RemotePopover = memo(function RemotePopover({ remotes }: { remotes: GitRem
 const WorkspaceStatusContent = memo(function WorkspaceStatusContent({
   workspace,
   onOpenGitPanel,
-  includePreviousBranch = true,
+  includePreviousBranch,
 }: {
   workspace: WorkspaceWithMachine;
   onOpenGitPanel: () => void;
-  includePreviousBranch?: boolean;
+  includePreviousBranch: boolean;
 }) {
   const { isConnected: isLocal } = useDaemonConnected(workspace.machineId);
   const sendAction = useSendLocalAction();
@@ -512,10 +510,10 @@ const WorkspaceStatusContent = memo(function WorkspaceStatusContent({
  */
 const MobileStatusContent = memo(function MobileStatusContent({
   workspace,
-  includePreviousBranch = true,
+  includePreviousBranch,
 }: {
   workspace: WorkspaceWithMachine;
-  includePreviousBranch?: boolean;
+  includePreviousBranch: boolean;
 }) {
   const {
     isAvailable,
@@ -642,7 +640,7 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
   sendAction,
   onCopied,
   onCopyError,
-  includePreviousBranch = true,
+  includePreviousBranch,
 }: {
   workspace: WorkspaceWithMachine;
   allWorkspaces: WorkspaceWithMachine[];
@@ -658,7 +656,7 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
   ) => void;
   onCopied?: () => void;
   onCopyError?: (message: string) => void;
-  includePreviousBranch?: boolean;
+  includePreviousBranch: boolean;
 }) {
   const { isConnected: isLocal } = useDaemonConnected(workspace.machineId);
   const {
