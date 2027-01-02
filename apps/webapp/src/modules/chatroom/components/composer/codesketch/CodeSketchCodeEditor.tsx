@@ -207,6 +207,12 @@ function currentSelection(el: HTMLTextAreaElement): TextSelection {
   return { start, end: el.selectionEnd ?? start };
 }
 
+/** True when the textarea selection equals the caret the editor restored. */
+function atRestoredSelection(el: HTMLTextAreaElement, restored: TextSelection | null): boolean {
+  if (!restored) return false;
+  return el.selectionStart === restored.start && el.selectionEnd === restored.end;
+}
+
 // fallow-ignore-next-line complexity
 export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
   path,
@@ -226,6 +232,7 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
   const preRef = useRef<HTMLPreElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const pendingSelectionRef = useRef<EditorSnapshot | null>(null);
+  const restoredSelectionRef = useRef<TextSelection | null>(null);
   const highlightTokenRef = useRef(0);
   const highlightStateRef = useRef(highlightState);
   highlightStateRef.current = highlightState;
@@ -250,6 +257,7 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
     if (!el) return;
     el.focus();
     el.setSelectionRange(pending.selection.start, pending.selection.end);
+    restoredSelectionRef.current = pending.selection;
     setAnchor(caretAnchorFor(el, pending.selection.start, POPUP_HEIGHT_PX));
     setContext(detectImportContext(el.value, pending.selection.start));
   }, [value]);
@@ -323,10 +331,22 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
   const updateContext = useCallback(() => {
     const el = textareaRef.current;
     if (!el) return;
+    restoredSelectionRef.current = null;
     setSuppressed(false);
     setActiveIndex(0);
     refreshContext(el);
   }, [refreshContext]);
+
+  /**
+   * A browser fires `selectionchange` for the editor's own programmatic caret
+   * restore. That event reaches `onSelect` at the restored selection and is
+   * not a user caret move, so keep the current popup state.
+   */
+  const handleSelect = useCallback(() => {
+    const el = textareaRef.current;
+    if (!el || atRestoredSelection(el, restoredSelectionRef.current)) return;
+    updateContext();
+  }, [updateContext]);
 
   /**
    * Apply a programmatic edit: record the pre-edit snapshot for undo,
@@ -360,6 +380,7 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
         // The token already equals the path: move only the caret, write nothing.
         el.focus();
         el.setSelectionRange(caret, caret);
+        restoredSelectionRef.current = { start: caret, end: caret };
         return;
       }
       applyEdit({ value: applied.value, selection: { start: caret, end: caret } });
@@ -596,9 +617,10 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
           autoCapitalize="off"
           autoCorrect="off"
           onScroll={handleScroll}
-          onSelect={updateContext}
+          onSelect={handleSelect}
           onClick={updateContext}
           onChange={(e) => {
+            restoredSelectionRef.current = null;
             storeHistory(
               recordHistory(
                 historyRef.current,

@@ -362,6 +362,15 @@ describe('CodeSketchCodeEditor import suggestion gate', () => {
     expect(textarea.value).toBe("import { x } from './';");
   });
 
+  test('a caret move after Escape reopens the popup', () => {
+    const textarea = renderAt("import { x } from './';", 21);
+    fireEvent.keyDown(textarea, { key: 'Escape' });
+    expect(document.querySelector('[data-codesketch-suggestions]')).toBeNull();
+    setCaret(textarea, 20);
+    fireEvent.select(textarea);
+    expect(document.querySelectorAll('[data-codesketch-suggestion]')).toHaveLength(2);
+  });
+
   test('Escape stops at the popup and a second Escape reaches the parent', () => {
     const onKeyDown = vi.fn();
     render(
@@ -401,11 +410,24 @@ describe('CodeSketchCodeEditor import suggestion gate', () => {
     expect(document.querySelector('[data-codesketch-suggestions]')).toBeNull();
   });
 
+  test('a select event at the restored caret after accept keeps the popup closed', () => {
+    const textarea = renderAt("import { x } from './se", 22);
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(textarea.value).toBe("import { x } from 'src/service.ts");
+    expect(textarea.selectionStart).toBe(33);
+    // Browsers fire `selectionchange` for the programmatic caret restore;
+    // React reports that event through the textarea's onSelect handler.
+    fireEvent.select(textarea);
+    expect(document.querySelector('[data-codesketch-suggestions]')).toBeNull();
+  });
+
   test('a select after an accept reopens the popup with the filtered rows', async () => {
     const textarea = renderAt("import { x } from './se", 22);
     fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(textarea.selectionStart).toBe(33);
     // Let jsdom report the post-accept selection so React tracks the move.
     await flushFrames();
+    expect(document.querySelector('[data-codesketch-suggestions]')).toBeNull();
     setCaret(textarea, 22);
     fireEvent.select(textarea);
     const rows = document.querySelectorAll('[data-codesketch-suggestion]');
