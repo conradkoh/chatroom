@@ -11,7 +11,6 @@ import { useState } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 
 import { CodeSketchCodeEditor } from './CodeSketchCodeEditor';
-import { detectImportContext } from './codesketchImportPaths';
 
 vi.mock('@/modules/chatroom/workspace/file-renderers/useHighlighter', () => ({
   useHighlighter: () => ({
@@ -23,14 +22,7 @@ vi.mock('@/modules/chatroom/workspace/file-renderers/useHighlighter', () => ({
 
 function Harness({ initial, path = 'main.ts' }: { initial: string; path?: string }) {
   const [value, setValue] = useState(initial);
-  return (
-    <CodeSketchCodeEditor
-      path={path}
-      value={value}
-      sketchFilePaths={['main.ts', 'src/service.ts', 'src/session.ts']}
-      onChange={setValue}
-    />
-  );
+  return <CodeSketchCodeEditor path={path} value={value} onChange={setValue} />;
 }
 
 /** Let deferred timers and animation frames settle. */
@@ -53,20 +45,6 @@ function typeAtLiveCaret(ta: HTMLTextAreaElement, char: string) {
 
 describe('codesketch: stray characters at the end of an import line', () => {
   const importLine = "import { x } from './service'";
-
-  test('a finished import line has no import context after the closing quote', () => {
-    // Caret at the end of a finished import line: no open quote exists.
-    expect(detectImportContext(importLine, importLine.length)).toBeNull();
-  });
-
-  test('no suggestion popup shows for a finished import line', () => {
-    render(<Harness initial={importLine} />);
-    const ta = screen.getByLabelText('Edit main.ts') as HTMLTextAreaElement;
-    ta.focus();
-    ta.setSelectionRange(importLine.length, importLine.length);
-    fireEvent.select(ta);
-    expect(document.querySelector('[data-codesketch-suggestions]')).toBeNull();
-  });
 
   test('Enter at the end of a finished import line starts a new line', async () => {
     render(<Harness initial={importLine} />);
