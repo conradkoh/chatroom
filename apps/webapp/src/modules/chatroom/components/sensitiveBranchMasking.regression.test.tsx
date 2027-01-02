@@ -96,6 +96,11 @@ function childRowElement() {
   return screen.getByTestId('ephemeral-child-row');
 }
 
+/** The nested row identity button: its accessible name is the displayed name. */
+function childIdentityButton() {
+  return within(childRowElement()).getByRole('button', { name: /^Parent room · / });
+}
+
 beforeEach(() => {
   localStorage.clear();
   resetListingState();
@@ -118,7 +123,7 @@ describe('sensitive branch masking across listing surfaces', () => {
     );
     expect(screen.getByTestId('handoff-target')).toHaveTextContent(BRANCH);
 
-    fireEvent.contextMenu(within(childRowElement()).getByText('Child room'));
+    fireEvent.contextMenu(childIdentityButton());
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark as Sensitive' }));
 
     await waitFor(() =>
@@ -126,11 +131,12 @@ describe('sensitive branch masking across listing surfaces', () => {
         MASKED_BRANCH
       )
     );
+    expect(childRowElement()).toHaveTextContent(`Parent room · ${MASKED_BRANCH}`);
     expect(childRowElement().innerHTML).not.toContain(BRANCH);
     expect(screen.getByTestId('handoff-target')).toHaveTextContent(MASKED_BRANCH);
     expect(screen.getByTestId('handoff-target').textContent).not.toContain(BRANCH);
 
-    fireEvent.contextMenu(within(childRowElement()).getByText('Child room'));
+    fireEvent.contextMenu(childIdentityButton());
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Clear Sensitive Mark' }));
 
     await waitFor(() =>
@@ -233,7 +239,7 @@ describe('sensitive branch masking across listing surfaces', () => {
       )
     );
 
-    fireEvent.contextMenu(within(childRowElement()).getByText('Child room'));
+    fireEvent.contextMenu(childIdentityButton());
     expect(await screen.findByRole('menuitem', { name: 'Mark as Sensitive' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Clear Sensitive Mark' })).toBeNull();
   });
@@ -345,7 +351,7 @@ describe('sensitive branch masking across listing surfaces', () => {
       </PrivacyModeProvider>
     );
 
-    fireEvent.contextMenu(within(childRowElement()).getByText('Child room'));
+    fireEvent.contextMenu(childIdentityButton());
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark as Sensitive' }));
 
     await waitFor(() => {
@@ -357,6 +363,40 @@ describe('sensitive branch masking across listing surfaces', () => {
       BRANCH
     );
     expect(childRowElement().innerHTML).not.toContain(MASKED_BRANCH);
+  });
+
+  it('masks the branch part of a composed child name and restores it when privacy mode is off', () => {
+    seedOfflineParentAndIdleRoom();
+    const child = {
+      ...childRow(CHILD_ID, PARENT_ID, 'Child room', {
+        branch: 'main',
+        rememberedBranch: BRANCH,
+        defaultBranch: 'main',
+        sensitive: false,
+        effectiveSensitive: true,
+      }),
+    };
+    listingState.ownedChildren = [child];
+    listingState.childrenByParent.set(PARENT_ID, [child]);
+    render(
+      <PrivacyModeProvider>
+        <PrivacyModeToggleProbe />
+        <ChatroomListingProvider>
+          <ChatroomSidebar activeChatroomId={PARENT_ID} />
+          <HandoffTargetProbe />
+        </ChatroomListingProvider>
+      </PrivacyModeProvider>
+    );
+
+    expect(childRowElement()).toHaveTextContent(`Parent room · ${MASKED_BRANCH}`);
+    expect(childRowElement().innerHTML).not.toContain(BRANCH);
+    expect(screen.getByTestId('handoff-target')).toHaveTextContent(
+      `Parent room · ${MASKED_BRANCH}`
+    );
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    expect(childRowElement()).toHaveTextContent(`Parent room · ${BRANCH}`);
+    expect(screen.getByTestId('handoff-target')).toHaveTextContent(`Parent room · ${BRANCH}`);
   });
 
   it('masks both branch names of a resting label and restores both when privacy mode is off', () => {

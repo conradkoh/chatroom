@@ -36,7 +36,6 @@ import { LifecycleConfirmDialog } from '../LifecycleConfirmDialog';
 import { useInlineChatroomRename, type InlineChatroomRename } from '../useInlineChatroomRename';
 import {
   CHILD_ACTIONS,
-  EPHEMERAL_CHILD_FALLBACK_NAME,
   EPHEMERAL_CHILD_FEEDBACK,
   EPHEMERAL_CLEANUP_RETRY_LABEL,
 } from './ephemeralCopy';
@@ -625,6 +624,7 @@ export function EphemeralChildRow({
   finalFocus,
   density = 'nested',
   activeChatroomId,
+  parentDisplayName,
 }: {
   child: EphemeralChild;
   status?: ChatroomStatus | undefined;
@@ -632,11 +632,18 @@ export function EphemeralChildRow({
   finalFocus?: RefObject<HTMLElement | null> | undefined;
   density?: EphemeralChildRowDensity;
   activeChatroomId?: string | undefined;
+  /** Parent row display name. Undefined when the parent row is missing. */
+  parentDisplayName?: string | undefined;
 }) {
   const styles = DENSITY[density];
   const isActive = child.chatroomId === activeChatroomId;
   const privacyModeActive = usePrivacyModeActive();
-  const model = getEphemeralChildRowModel(child, status?.activityStatus, privacyModeActive);
+  const model = getEphemeralChildRowModel(
+    child,
+    status?.activityStatus,
+    privacyModeActive,
+    parentDisplayName
+  );
   const actions = useChildActions(child);
   const [completeOpen, setCompleteOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -650,7 +657,7 @@ export function EphemeralChildRow({
     onClearError: actions.clear,
   });
   const menuOnRow = density === 'nested' && model.hasMenu;
-  const name = child.name || EPHEMERAL_CHILD_FALLBACK_NAME;
+  const name = model.displayName;
   const warningId = useId();
   // The row has no pointer position, so a row-opened menu uses the row element as its anchor.
   const openRowMenu = useCallback(() => {

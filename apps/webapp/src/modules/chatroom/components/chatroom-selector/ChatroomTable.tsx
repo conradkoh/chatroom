@@ -162,6 +162,7 @@ function ChatroomTableRow({
       <ListingEphemeralChildren
         surface="table"
         parentChatroomId={chatroom._id}
+        parentDisplayName={getChatroomDisplayName(chatroom)}
         onOpen={onSelect}
         finalFocus={rowRef}
       />

@@ -509,7 +509,25 @@ describe('EphemeralChatroomsSheet', () => {
     expect(screen.queryByRole('button', { name: 'Chatroom actions' })).toBeNull();
   });
 
-  it('shows the resting label with its previous clause in the sheet child row', async () => {
+  it('shows the composed child name in the sheet row', async () => {
+    mockQueryState.value = [
+      {
+        ...child('rested-id', 'ready', 'fix-login'),
+        branch: 'main',
+        rememberedBranch: 'fix-login',
+        defaultBranch: 'main',
+      },
+    ];
+    renderSheet();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('ephemeral-child-row')).toHaveTextContent('Demo Room · fix-login')
+    );
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('main');
+    expect(screen.getByTestId('ephemeral-child-branch')).not.toHaveTextContent('(previously');
+  });
+
+  it('shows the live branch in the sheet child row and never the previous clause', async () => {
     mockQueryState.value = [
       {
         ...child('rested-id', 'ready', 'Rested copy'),
@@ -521,9 +539,10 @@ describe('EphemeralChatroomsSheet', () => {
     renderSheet();
 
     await waitFor(() =>
-      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(
-        'main (previously: feat/invoices)'
-      )
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('main')
+    );
+    expect(screen.getByTestId('ephemeral-child-row')).toHaveTextContent(
+      'Demo Room · feat/invoices'
     );
   });
 

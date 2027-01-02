@@ -9,6 +9,7 @@ import { usePathname } from 'next/navigation';
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 
 import { ErrorBoundary } from '../components/ErrorBoundary';
+import { getChatroomDisplayName } from '../viewModels/chatroomViewModel';
 
 export type { ListedEphemeralChild };
 
@@ -52,12 +53,14 @@ export type ChatroomWithStatus = ChatroomListingItem;
 /** Narrow shared shape for notification consumers of main rooms and owned children. */
 export interface HandoffNotificationTarget {
   _id: string;
+  /** `main` or `ephemeral`; lets the title builder pick the one name rule. */
+  type: 'main' | 'ephemeral';
   name?: string;
   teamName?: string;
   hasUnreadHandoff: boolean;
   /** Server time of the last done event. Absent when none. */
   handoffEventAt?: number;
-  /** Ephemeral child targets only. Parent display name; absent when the parent has no name. */
+  /** Ephemeral child targets only. Parent row display name; absent when the parent row is missing. */
   parentName?: string;
   /** Ephemeral child targets only. Raw branch of the child's primary workspace; absent when unknown. */
   branch?: string;
@@ -124,6 +127,7 @@ function toMainTarget(
 ): HandoffNotificationTarget {
   return {
     _id: room._id,
+    type: 'main',
     hasUnreadHandoff: room.hasUnreadHandoff,
     ...(handoffEventAt === undefined ? {} : { handoffEventAt }),
     ...(room.name === undefined ? {} : { name: room.name }),
@@ -141,6 +145,7 @@ function toChildTarget(
   const handoffEventAt = handoffEventAtByChatroomId.get(child.chatroomId);
   return {
     _id: child.chatroomId,
+    type: 'ephemeral',
     hasUnreadHandoff: unreadHandoffByChatroomId.get(child.chatroomId) ?? false,
     ...(handoffEventAt === undefined ? {} : { handoffEventAt }),
     ...(child.name === undefined ? {} : { name: child.name }),
@@ -266,9 +271,10 @@ function ListingWithChildren({
     [ephemeralChildren]
   );
 
+  // The parent part reads the parent row display name, matching the parent row beside it.
   const parentNameByChatroomId = useMemo(() => {
     const byId = new Map<string, string | undefined>();
-    for (const room of value.chatrooms ?? []) byId.set(room._id, room.name);
+    for (const room of value.chatrooms ?? []) byId.set(room._id, getChatroomDisplayName(room));
     return byId;
   }, [value.chatrooms]);
 

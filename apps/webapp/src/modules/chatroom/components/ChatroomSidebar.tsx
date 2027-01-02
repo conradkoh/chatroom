@@ -370,6 +370,7 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
 
       <EphemeralChildren
         parentChatroomId={chatroom._id as Id<'chatroom_rooms'>}
+        parentDisplayName={displayName}
         activeChatroomId={activeChatroomId}
         onSelect={onSelect}
         finalFocus={triggerRef}

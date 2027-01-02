@@ -119,6 +119,7 @@ function renderRow(
     density?: 'nested' | 'panel' | 'listing';
     activeChatroomId?: string;
     privacyModeActive?: boolean;
+    parentDisplayName?: string;
   } = {}
 ) {
   const onOpen = options.onOpen ?? vi.fn();
@@ -130,6 +131,7 @@ function renderRow(
         status={options.status}
         density={options.density}
         activeChatroomId={options.activeChatroomId}
+        parentDisplayName={options.parentDisplayName}
         onOpen={onOpen}
       />
     </PrivacyModeProvider>
@@ -765,7 +767,7 @@ describe('EphemeralChildRow', () => {
     expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices');
   });
 
-  it('renders the resting label with its previous clause in every density', () => {
+  it('shows the live branch only in every density and never the previous clause', () => {
     for (const density of ['nested', 'panel', 'listing'] as const) {
       cleanup();
       renderRow(
@@ -778,25 +780,87 @@ describe('EphemeralChildRow', () => {
         { status: status(), density }
       );
       const label = screen.getByTestId('ephemeral-child-branch');
-      expect(label).toHaveTextContent('main (previously: feat/invoices)');
+      expect(label).toHaveTextContent('main');
+      expect(label).not.toHaveTextContent('(previously');
       expect(label).toHaveClass('min-w-0', 'flex-1', 'truncate');
     }
   });
 
-  it('keeps a long remembered branch in the same single truncate span', () => {
-    const long = 'feature/invoices-export-redesign-2026';
+  it('keeps a long live branch in the same single truncate span', () => {
+    const long = `feature/${'a'.repeat(40)}`;
+    renderRow({ phase: 'ready', branch: long }, { status: status() });
+    const label = screen.getByTestId('ephemeral-child-branch');
+    expect(label).toHaveTextContent(long);
+    expect(label).toHaveClass('min-w-0', 'flex-1', 'truncate');
+  });
+
+  it('shows the composed name in all three densities with the live branch line', () => {
+    for (const density of ['nested', 'panel', 'listing'] as const) {
+      cleanup();
+      renderRow(
+        {
+          phase: 'ready',
+          name: 'fix-login',
+          branch: 'main',
+          rememberedBranch: 'fix-login',
+        },
+        { status: status(), density, parentDisplayName: 'my-project' }
+      );
+      expect(row()).toHaveTextContent('my-project · fix-login');
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('main');
+      expect(screen.getByTestId('ephemeral-child-branch')).not.toHaveTextContent('(previously');
+    }
+  });
+
+  it('keeps the accessible name as the displayed name plus the phase word', () => {
+    renderRow(
+      {
+        phase: 'preparing',
+        name: 'fix-login',
+        branch: 'main',
+        rememberedBranch: 'fix-login',
+      },
+      { status: status(), density: 'nested', parentDisplayName: 'my-project' }
+    );
+    expect(
+      screen.getByRole('button', { name: 'my-project · fix-login, Preparing' })
+    ).toBeInTheDocument();
+  });
+
+  it('masks the branch part of the composed name and keeps the parent name', () => {
     renderRow(
       {
         phase: 'ready',
+        name: 'fix-login',
         branch: 'main',
-        rememberedBranch: long,
-        defaultBranch: 'main',
+        rememberedBranch: 'fix-login',
+        effectiveSensitive: true,
       },
-      { status: status() }
+      {
+        status: status(),
+        density: 'nested',
+        parentDisplayName: 'my-project',
+        privacyModeActive: true,
+      }
     );
-    const label = screen.getByTestId('ephemeral-child-branch');
-    expect(label).toHaveTextContent(`main (previously: ${long})`);
-    expect(label).toHaveClass('min-w-0', 'flex-1', 'truncate');
+    expect(row()).toHaveTextContent(`my-project · ${MASKED_BRANCH}`);
+    expect(row().innerHTML).not.toContain('fix-login');
+  });
+
+  it('hides Rename Chat while the name is composed and keeps it in the fallback', () => {
+    renderRow(
+      { phase: 'ready', name: 'fix-login', branch: 'main', rememberedBranch: 'fix-login' },
+      { status: status(), parentDisplayName: 'my-project' }
+    );
+    fireEvent.contextMenu(screen.getByText('my-project · fix-login'));
+    expect(screen.queryByRole('menuitem', { name: 'Rename Chat' })).toBeNull();
+    cleanup();
+    renderRow(
+      { phase: 'ready', name: 'fix-login', branch: 'main', rememberedBranch: 'fix-login' },
+      { status: status(), parentDisplayName: undefined }
+    );
+    fireEvent.contextMenu(screen.getByText('fix-login'));
+    expect(screen.getByRole('menuitem', { name: 'Rename Chat' })).toBeInTheDocument();
   });
 
   it('shows Mark as Sensitive for an inherited mask while its branch stays masked', () => {

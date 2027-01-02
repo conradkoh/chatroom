@@ -171,6 +171,7 @@ export const ChatroomCard = memo(function ChatroomCard({
         <ListingEphemeralChildren
           surface="card"
           parentChatroomId={chatroom._id}
+          parentDisplayName={getChatroomDisplayName(chatroom)}
           onOpen={onSelect}
           finalFocus={selectRef}
         />

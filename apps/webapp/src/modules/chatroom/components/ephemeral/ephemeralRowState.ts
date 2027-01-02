@@ -10,6 +10,8 @@ import type { ChatroomActivityStatus } from '@workspace/shared/domain/chatroom-a
 import { isRestingBranch } from '@workspace/shared/domain/resting-branch';
 
 import {
+  EPHEMERAL_CHILD_FALLBACK_NAME,
+  EPHEMERAL_CHILD_NAME_SEPARATOR,
   EPHEMERAL_COMPLETED_LABEL,
   EPHEMERAL_BRANCH_LABELS,
   formatPreviousBranchLabel,
@@ -46,10 +48,12 @@ export type EphemeralChildNote =
 export interface EphemeralChildRowModel {
   completed: boolean;
   navigable: boolean;
+  /** The one displayed name for this row: composed, or the child's own name. */
+  displayName: string;
   /**
    * The branch label of this child's primary workspace: the live branch, the
    * mask when the child is effectively sensitive and privacy mode is on, or
-   * null when the row shows none.
+   * null when the row shows none. Never adds a previous clause.
    */
   branch: string | null;
   /** Full indicator classes, including the 6x6 base. */
@@ -67,7 +71,7 @@ export interface EphemeralChildRowModel {
     canRetryCleanup: boolean;
     /** False only for a non-completed child in deleting or delete-failed. */
     canMarkSensitive: boolean;
-    /** Same eligibility as the sensitive item. Completed children stay renameable. */
+    /** True only while the row shows the child's own name, never a composed name. */
     canRename: boolean;
   };
   /** True when at least one item exists. A row with no items attaches no menu and no `aria-haspopup`. */
@@ -138,8 +142,63 @@ export function formatBranchLabel(input: BranchLabelInput, masked = false): stri
  * privacy mode is on. A non-sensitive chatroom never masks, and privacy mode
  * off unmasks every branch. The open chatroom bottom bar never masks.
  */
-export function shouldMaskBranch(sensitive: boolean, privacyModeActive: boolean): boolean {
+function shouldMaskBranch(sensitive: boolean, privacyModeActive: boolean): boolean {
   return sensitive && privacyModeActive;
+}
+
+/** The facts the one ephemeral child displayed-name rule reads. */
+export interface EphemeralChildDisplayNameInput {
+  /** The child's own stored name; blank or absent uses EPHEMERAL_CHILD_FALLBACK_NAME. */
+  name?: string;
+  /** Live head branch of the child's primary workspace; raw 'HEAD' means detached. */
+  branch?: string;
+  /** Remembered last non-resting branch of the child's primary workspace. */
+  rememberedBranch?: string;
+  /** The child's own mark or its parent main chatroom's mark. */
+  effectiveSensitive: boolean;
+  /** True when the parent chatroom row is missing or deleted. */
+  missingParent: boolean;
+  /** Parent row display name; ignored when missingParent is true. */
+  parentDisplayName?: string;
+}
+
+export interface EphemeralChildDisplayName {
+  /** The one displayed name every child surface reads. */
+  displayName: string;
+  /** True when the name is <parent display name> · <branch part>. */
+  composed: boolean;
+}
+
+/** The branch part: remembered branch, else a named live branch. Undefined when none. */
+function childBranchPart(input: EphemeralChildDisplayNameInput): string | undefined {
+  const remembered = input.rememberedBranch?.trim();
+  if (remembered) return remembered;
+  const live = input.branch?.trim();
+  return live && live !== 'HEAD' ? live : undefined;
+}
+
+/**
+ * The one ephemeral child displayed-name rule.
+ * Composed: <parent display name> · <branch part>, with the branch part masked
+ * while the mask rule applies. Own-name fallback: the child's own name, else
+ * 'Ephemeral chatroom', when the parent row is missing or no branch part exists.
+ */
+// fallow-ignore-next-line complexity
+export function resolveEphemeralChildDisplayName(
+  input: EphemeralChildDisplayNameInput,
+  privacyModeActive: boolean
+): EphemeralChildDisplayName {
+  const ownName = input.name?.trim() || EPHEMERAL_CHILD_FALLBACK_NAME;
+  const parent = input.missingParent ? undefined : input.parentDisplayName?.trim();
+  const branchPart = childBranchPart(input);
+  if (!parent || !branchPart) return { displayName: ownName, composed: false };
+  const part = shouldMaskBranch(input.effectiveSensitive, privacyModeActive)
+    ? MASKED_BRANCH
+    : branchPart;
+  return {
+    displayName: `${parent}${EPHEMERAL_CHILD_NAME_SEPARATOR}${part}`,
+    composed: true,
+  };
 }
 
 /** The main chatroom fields the row branch rule reads: branch facts and the room's own sensitive mark. */
@@ -168,10 +227,10 @@ export const EPHEMERAL_BRANCH_LINE_CLASSES =
 export const EPHEMERAL_BRANCH_TEXT_CLASSES = 'min-w-0 flex-1 truncate';
 export const EPHEMERAL_BRANCH_ICON_SIZE = 10;
 
-/** The child fields the branch-line rule reads: row guards, branch facts, and the sensitive mark. */
+/** The child fields the branch-line rule reads: row guards, live branch, and the sensitive mark. */
 export type EphemeralBranchLineChild = Pick<
   EphemeralChild,
-  'completed' | 'phase' | 'branch' | 'rememberedBranch' | 'defaultBranch' | 'effectiveSensitive'
+  'completed' | 'phase' | 'branch' | 'effectiveSensitive'
 >;
 
 /** Completed rows and the two pre-copy phases show no branch line. */
@@ -181,20 +240,23 @@ function showsBranchLine(child: EphemeralBranchLineChild): boolean {
 
 /** True when the child row renders a branch line: a visible phase and a known branch. */
 export function hasEphemeralChildBranchLine(child: EphemeralBranchLineChild): boolean {
-  return showsBranchLine(child) && formatBranchLabel(child) !== null;
+  return showsBranchLine(child) && formatBranchLabel({ branch: child.branch }) !== null;
 }
 
 /**
- * The one child-row branch label rule: a sensitive child masks only while
- * privacy mode is on, and privacy mode off shows the real branch. A row without
- * a branch line returns null.
+ * The one child-row branch label rule: live branch only, no previous clause.
+ * A sensitive child masks only while privacy mode is on, and privacy mode off
+ * shows the real branch. A row without a branch line returns null.
  */
 export function getEphemeralChildBranch(
   child: EphemeralBranchLineChild,
   privacyModeActive: boolean
 ): string | null {
   if (!showsBranchLine(child)) return null;
-  return formatBranchLabel(child, shouldMaskBranch(child.effectiveSensitive, privacyModeActive));
+  return formatBranchLabel(
+    { branch: child.branch },
+    shouldMaskBranch(child.effectiveSensitive, privacyModeActive)
+  );
 }
 
 function phaseIndicator(
@@ -313,16 +375,29 @@ function wordClassName(child: EphemeralChild, completed: boolean): string {
 export function getEphemeralChildRowModel(
   child: EphemeralChild,
   activityStatus: ChatroomActivityStatus | undefined,
-  privacyModeActive: boolean
+  privacyModeActive: boolean,
+  parentDisplayName?: string | undefined
 ): EphemeralChildRowModel {
+  const name = resolveEphemeralChildDisplayName(
+    {
+      name: child.name,
+      branch: child.branch,
+      rememberedBranch: child.rememberedBranch,
+      effectiveSensitive: child.effectiveSensitive,
+      missingParent: child.missingParent,
+      parentDisplayName,
+    },
+    privacyModeActive
+  );
   const completed = child.completed;
   const word = completed ? EPHEMERAL_COMPLETED_LABEL : phaseWord(child);
   const note = completed ? cleanupNote(child) : phaseNote(child);
   const normalItems = !completed && child.phase !== 'deleting' && child.phase !== 'delete-failed';
   const canRetryCleanup = completed && child.cleanupState === 'failed';
-  // Completed rows keep the sensitive and rename items. Non-completed deleting rows keep no menu at all.
+  // Completed rows keep the sensitive item. Non-completed deleting rows keep no menu at all.
   const canMarkSensitive = completed || normalItems;
-  const canRename = canMarkSensitive;
+  // Rename would change nothing while the row shows the composed name.
+  const canRename = canMarkSensitive && !name.composed;
   const menu = {
     canToggleRead: normalItems,
     canComplete: normalItems,
@@ -333,6 +408,7 @@ export function getEphemeralChildRowModel(
 
   return {
     completed,
+    displayName: name.displayName,
     branch: getEphemeralChildBranch(child, privacyModeActive),
     // An completed child keeps its history readable, so it stays openable.
     navigable: isEphemeralChildNavigable(child),

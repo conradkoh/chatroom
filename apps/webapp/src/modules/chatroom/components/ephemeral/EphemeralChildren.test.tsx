@@ -227,6 +227,21 @@ describe('EphemeralChildren', () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
+  it('shows the composed child name when the parent display name is passed', () => {
+    mockQueryState.value = [
+      {
+        ...child('child-1', 'fix-login', 1),
+        branch: 'main',
+        rememberedBranch: 'fix-login',
+      },
+    ];
+
+    render(<EphemeralChildren parentChatroomId={PARENT_ID} parentDisplayName="my-project" />);
+
+    expect(screen.getByTestId('ephemeral-child-row')).toHaveTextContent('my-project · fix-login');
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('main');
+  });
+
   it('renders only the recovery block when every completed child failed cleanup', () => {
     mockQueryState.value = [
       {
