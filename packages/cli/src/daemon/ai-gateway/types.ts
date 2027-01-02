@@ -134,6 +134,46 @@ export interface KeyCheckEntryView {
   reason?: string;
 }
 
+export interface UsageMeterView {
+  /** Provider-defined meter name, for example `rolling`, `weekly`, or `monthly`. */
+  name: string;
+  /** Provider-reported status, for example `ok` or `rate-limited`. */
+  status?: string;
+  /** Provider-reported percent of the limit used, 0 to 100. */
+  percent?: number;
+  /** ISO 8601 reset time. */
+  resetsAt?: string;
+}
+
+export type ConnectionUsageStatus = 'ok' | 'not_covered' | 'invalid_key' | 'unavailable';
+
+export interface ConnectionUsageView {
+  connectionId: string;
+  label: string;
+  enabled: boolean;
+  status: ConnectionUsageStatus;
+  /** Non-empty only when `status` is `ok`. */
+  meters: UsageMeterView[];
+  httpStatus?: number;
+  /** Sanitized cause for a non-`ok` status. Never contains key or body text. */
+  reason?: string;
+}
+
+export interface ProviderUsageView {
+  /** Provider id, for example `opencode-go`. */
+  providerId: string;
+  /** Display name, for example `OpenCode Go`. */
+  label: string;
+  connections: ConnectionUsageView[];
+}
+
+export interface GatewayUsageReport {
+  /** ISO 8601 completion time of the read. */
+  fetchedAt: string;
+  /** Providers with at least one saved connection, in registry order. */
+  providers: ProviderUsageView[];
+}
+
 export interface GatewaySnapshot {
   gateway: GatewayStatusView;
   enabled: boolean;

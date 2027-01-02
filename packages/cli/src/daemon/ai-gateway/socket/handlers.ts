@@ -5,6 +5,7 @@ import { ZodError } from 'zod';
 import {
   aiGatewayModelsListInputSchema,
   aiGatewaySnapshotInputSchema,
+  aiGatewayUsageGetInputSchema,
   connectionCheckKeySchema,
   connectionCreateSchema,
   connectionDeleteSchema,
@@ -97,6 +98,11 @@ export function registerAIGatewaySocketHandlers(
   registerEvent('aiGateway.models.list', async (payload, runtime) => {
     parseInput(aiGatewayModelsListInputSchema, payload);
     return runtime.listModels();
+  });
+
+  registerEvent('aiGateway.usage.get', (payload, runtime) => {
+    parseInput(aiGatewayUsageGetInputSchema, payload);
+    return runtime.getUsage();
   });
 
   registerEvent('aiGateway.connection.create', (payload, runtime) => {

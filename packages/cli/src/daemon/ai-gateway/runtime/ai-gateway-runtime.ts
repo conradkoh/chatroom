@@ -13,6 +13,8 @@ import type { ProxyServerHandle } from './proxy.js';
 import { AIGatewayRoutingState, connectionStatusEquals } from './routing-state.js';
 import { AIGatewayTrafficState } from './traffic-state.js';
 import { DEFAULT_KEY_CHECK_TIMEOUT_MS, NodeHttpUpstream } from './upstream.js';
+import { createUsageProviderRegistry } from './usage-providers.js';
+import { collectGatewayUsage, DEFAULT_USAGE_TIMEOUT_MS } from './usage-report.js';
 import {
   getActiveAIGatewayRouting,
   setActiveAIGatewayAvailability,
@@ -69,6 +71,7 @@ import type {
   DeleteConnectionResult,
   GatewaySnapshot,
   GatewayStatusView,
+  GatewayUsageReport,
   HarnessGatewayRouting,
   KeyCheckEntryView,
   ModelListResult,
@@ -85,6 +88,8 @@ export interface CreateAIGatewayOptions {
   log?: (line: string) => void;
   /** Override the default 5000 ms timeout for saved-key validation probes. */
   keyCheckTimeoutMs?: number;
+  /** Override the default 5000 ms timeout for one connection usage read. */
+  usageTimeoutMs?: number;
   /** Test seam for the raw opencode-go catalog source. */
   fetchRawModelCatalog?: () => Promise<OpencodeProviderModel[]>;
   /** Test seam for the bundled Pi gateway model definitions; used on an id match and as the empty-live fallback. */
@@ -107,6 +112,8 @@ export interface AIGatewayRuntime {
   getPiModelsPath(): string;
   getOpencodeModels(): readonly OpencodeProviderModel[];
   getSnapshot(): GatewaySnapshot;
+  /** Read current usage for every saved connection, grouped by provider. */
+  getUsage(input?: { signal?: AbortSignal }): Promise<GatewayUsageReport>;
   listModels(): Promise<ModelListResult>;
   createConnection(input: ConnectionCreateInput): Promise<ConnectionView>;
   renameConnection(input: ConnectionRenameInput): Promise<ConnectionView>;
@@ -129,9 +136,9 @@ interface InFlightKeyCheck {
   apiKey: string;
 }
 
-function normalizeKeyCheckTimeout(value: number | undefined): number {
-  if (value === undefined) return DEFAULT_KEY_CHECK_TIMEOUT_MS;
-  if (!Number.isFinite(value) || value <= 0) return DEFAULT_KEY_CHECK_TIMEOUT_MS;
+function normalizeTimeoutMs(value: number | undefined, fallback: number): number {
+  if (value === undefined) return fallback;
+  if (!Number.isFinite(value) || value <= 0) return fallback;
   return value;
 }
 
@@ -276,7 +283,12 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
   const traffic = new AIGatewayTrafficState();
   const keyRotations = new AIGatewayKeyRotationState();
   const upstream = new NodeHttpUpstream(options.upstreamBaseUrl ?? DEFAULT_UPSTREAM_BASE_URL);
-  const keyCheckTimeoutMs = normalizeKeyCheckTimeout(options.keyCheckTimeoutMs);
+  const usageProviders = createUsageProviderRegistry(upstream);
+  const keyCheckTimeoutMs = normalizeTimeoutMs(
+    options.keyCheckTimeoutMs,
+    DEFAULT_KEY_CHECK_TIMEOUT_MS
+  );
+  const usageTimeoutMs = normalizeTimeoutMs(options.usageTimeoutMs, DEFAULT_USAGE_TIMEOUT_MS);
   const keyChecks = new Map<string, KeyCheckEntryView>();
   const inFlightChecks = new Map<string, InFlightKeyCheck>();
   const keyCheckGenerations = new Map<string, number>();
@@ -510,6 +522,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
           token: rotatedToken,
           upstream,
           getConfig: () => store.getSnapshot(),
+          getUsage: (input) => getUsage(input),
           state,
           traffic,
           keyRotations,
@@ -611,6 +624,15 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
       keyRotations: keyRotations.getView(),
       keyChecks: [...keyChecks.values()].map(cloneKeyCheck),
     };
+  }
+
+  async function getUsage(input: { signal?: AbortSignal } = {}): Promise<GatewayUsageReport> {
+    return collectGatewayUsage({
+      connections: store.getSnapshot().connections,
+      registry: usageProviders,
+      timeoutMs: usageTimeoutMs,
+      ...(input.signal ? { signal: input.signal } : {}),
+    });
   }
 
   function readyRuntimeTarget(): RuntimeTarget | undefined {
@@ -947,6 +969,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
     getPiModelsPath: () => piModelsPath,
     getOpencodeModels: () => [...opencodeModels],
     getSnapshot,
+    getUsage,
     listModels,
     createConnection,
     renameConnection,
