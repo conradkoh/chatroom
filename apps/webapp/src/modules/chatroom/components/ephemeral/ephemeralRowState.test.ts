@@ -477,6 +477,23 @@ describe('getEphemeralChildRowModel', () => {
     }
   });
 
+  it('puts the composed displayed name and the masked branch part in the row model', () => {
+    const childValue = child({
+      phase: 'ready',
+      name: 'fix-login',
+      branch: 'main',
+      rememberedBranch: 'fix-login',
+      effectiveSensitive: true,
+    });
+    const masked = rowModel(childValue, undefined, true, 'my-project');
+    expect(masked.displayName).toBe(`my-project · ${MASKED_BRANCH}`);
+    expect(masked.branch).toBe(MASKED_BRANCH);
+
+    const unmasked = rowModel(childValue, undefined, false, 'my-project');
+    expect(unmasked.displayName).toBe('my-project · fix-login');
+    expect(unmasked.branch).toBe('main');
+  });
+
   it('hides Rename while the name is composed and keeps it in the fallback', () => {
     const childValue = child({
       phase: 'ready',
