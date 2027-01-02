@@ -283,6 +283,11 @@ export function CodeSketchEditor({
                 onStartEdit={handleStartEdit}
                 onCancel={handleCancel}
                 onSave={() => void handleSave()}
+                onKeyDown={(event) => {
+                  // Keep Escape in the name input from reaching the dialog dismiss.
+                  // Leave preventDefault alone so applyInlineEditableTitleKeyDown cancels the rename.
+                  if (event.key === 'Escape') event.stopPropagation();
+                }}
                 isPending={isNamePending}
                 isSaveDisabled={isEditedNameInvalid}
                 placeholder="Enter name..."
