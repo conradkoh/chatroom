@@ -1880,8 +1880,18 @@ describe('Host power indicators', () => {
     expect(chip).toHaveClass('shrink-0', 'inline-flex', 'font-mono', 'text-[10px]', 'tabular-nums');
     expect(chip).toHaveAttribute('title', 'Battery 82% · On AC power');
     expect(chip.querySelector('svg')).toHaveClass('lucide-plug');
+    expect(chip.className).not.toMatch(/\bhidden\b|min-\[/);
     expect(screen.getByTestId('mobile-status-group').lastElementChild).toBe(chip);
     expect(mockUseMachineHostPower).toHaveBeenCalledWith('m1');
+  });
+
+  it('mobile: shows the chip with no AC label when onAcPower is unknown', () => {
+    mockUseMachineHostPower.mockReturnValue({ batteryPercent: 82, onAcPower: null });
+    render(<WorkspaceBottomBar />);
+
+    const chip = screen.getByTestId('mobile-host-power-chip');
+    expect(chip).toHaveAttribute('title', 'Battery 82%');
+    expect(chip.querySelector('svg')).toHaveClass('lucide-battery-full');
   });
 
   it('mobile: shows the on-battery title and fill glyph when onAcPower is false', () => {
@@ -1959,7 +1969,18 @@ describe('Host power indicators', () => {
     expect(detail).toHaveClass('px-3', 'pb-2.5', 'shrink-0');
     const header = screen.getByTestId('mobile-workspace-header');
     expect(detail.previousElementSibling).toBe(header);
+    expect(detail.nextElementSibling).toHaveClass('border-l-2');
     expect(detail.parentElement).toBe(header.parentElement);
+  });
+
+  it('modal: shows the percentage with no AC label when onAcPower is unknown', () => {
+    mockUseMachineHostPower.mockReturnValue({ batteryPercent: 82, onAcPower: null });
+    openMobileModal();
+
+    const detail = screen.getByTestId('host-power-detail');
+    expect(detail).toHaveTextContent('82%');
+    expect(detail).not.toHaveTextContent('On AC power');
+    expect(detail).not.toHaveTextContent('On battery');
   });
 
   it('modal: shows On battery when onAcPower is false', () => {
