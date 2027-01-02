@@ -341,7 +341,7 @@ export function createAIGateway(options: CreateAIGatewayOptions): AIGatewayRunti
     controller: AbortController;
   }): Promise<KeyCheckEntryView | null> {
     try {
-      const probe = await upstream.checkKey(ctx.apiKey, {
+      const probe = await upstream.probeUsage(ctx.apiKey, {
         signal: ctx.controller.signal,
         timeoutMs: keyCheckTimeoutMs,
       });
