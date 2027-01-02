@@ -192,21 +192,21 @@ function isNullableNumber(value: unknown): value is number | null {
 
 const DAEMON_STATE_SET: ReadonlySet<string> = new Set(DAEMON_STATES);
 
-const DAEMON_URL_ISSUES: readonly DaemonUrlIssue[] = [
+const DAEMON_URL_ISSUES: ReadonlySet<string> = new Set<DaemonUrlIssue>([
   'not_local',
   'not_http',
   'unexpected_service',
-];
+]);
 
-const PREREQUISITE_IDS: readonly PrerequisiteId[] = [
+const PREREQUISITE_IDS: ReadonlySet<string> = new Set<PrerequisiteId>([
   'node',
   'npm',
   'chatroom_cli',
   'sign_in',
   'daemon',
-];
+]);
 
-const PREREQUISITE_REASONS: readonly PrerequisiteReason[] = [
+const PREREQUISITE_REASONS: ReadonlySet<string> = new Set<PrerequisiteReason>([
   'node_missing',
   'node_old',
   'npm_missing',
@@ -220,9 +220,9 @@ const PREREQUISITE_REASONS: readonly PrerequisiteReason[] = [
   'daemon_not_local',
   'daemon_not_http',
   'daemon_unexpected_service',
-];
+]);
 
-const DAEMON_FAILURE_CODES: readonly DaemonFailureCode[] = [
+const DAEMON_FAILURE_CODES: ReadonlySet<string> = new Set<DaemonFailureCode>([
   'PREREQUISITE_MISSING',
   'START_FAILED',
   'START_TIMEOUT',
@@ -234,14 +234,39 @@ const DAEMON_FAILURE_CODES: readonly DaemonFailureCode[] = [
   'UPDATE_INSTALL_FAILED',
   'UPDATE_RESTART_FAILED',
   'STOP_FAILED',
-];
+]);
 
-const MACHINE_OWNERSHIPS: readonly Exclude<MachineOwnership, null>[] = [
+const MACHINE_OWNERSHIPS: ReadonlySet<string> = new Set<Exclude<MachineOwnership, null>>([
   'owned',
   'owned_by_another_user',
   'not_registered',
   'unknown',
-];
+]);
+
+function isDaemonState(value: unknown): value is DaemonState {
+  return typeof value === 'string' && DAEMON_STATE_SET.has(value);
+}
+
+function isDaemonUrlIssue(value: unknown): value is DaemonUrlIssue {
+  return typeof value === 'string' && DAEMON_URL_ISSUES.has(value);
+}
+
+function isPrerequisiteId(value: unknown): value is PrerequisiteId {
+  return typeof value === 'string' && PREREQUISITE_IDS.has(value);
+}
+
+function isPrerequisiteReason(value: unknown): value is PrerequisiteReason {
+  return typeof value === 'string' && PREREQUISITE_REASONS.has(value);
+}
+
+function isDaemonFailureCode(value: unknown): value is DaemonFailureCode {
+  return typeof value === 'string' && DAEMON_FAILURE_CODES.has(value);
+}
+
+function isMachineOwnership(value: unknown): value is MachineOwnership {
+  if (value === null) return true;
+  return typeof value === 'string' && MACHINE_OWNERSHIPS.has(value);
+}
 
 // ─── Version helpers ─────────────────────────────────────────────────────────
 
@@ -755,6 +780,15 @@ export function parseLocalWebHealth(
   };
 }
 
+/** Parse the npm `chatroom-cli/latest` response body into a version string. */
+// fallow-ignore-next-line complexity
+export function parseLatestVersionResponse(value: unknown): string | null {
+  if (!isRecord(value)) return null;
+  const version = value.version;
+  if (typeof version !== 'string' || version.length === 0) return null;
+  return parseVersion(version) ?? version;
+}
+
 // fallow-ignore-next-line complexity
 function parsePrerequisiteAction(value: unknown): PrerequisiteAction | null {
   if (!isRecord(value)) return null;
@@ -773,43 +807,24 @@ function parsePrerequisiteAction(value: unknown): PrerequisiteAction | null {
 // fallow-ignore-next-line complexity
 function parsePrerequisiteCheck(value: unknown): PrerequisiteCheck | null {
   if (!isRecord(value)) return null;
-  if (typeof value.id !== 'string' || !PREREQUISITE_IDS.includes(value.id as PrerequisiteId)) {
-    return null;
-  }
+  const id = value.id;
+  if (!isPrerequisiteId(id)) return null;
   if (typeof value.ok !== 'boolean') return null;
-  if (
-    value.reason !== null &&
-    (typeof value.reason !== 'string' ||
-      !PREREQUISITE_REASONS.includes(value.reason as PrerequisiteReason))
-  ) {
-    return null;
-  }
+  const reason = value.reason;
+  if (reason !== null && !isPrerequisiteReason(reason)) return null;
   const action = value.action === null ? null : parsePrerequisiteAction(value.action);
   if (value.action !== null && action === null) return null;
-  return {
-    id: value.id as PrerequisiteId,
-    ok: value.ok,
-    reason: value.reason as PrerequisiteReason | null,
-    action,
-  };
+  return { id, ok: value.ok, reason, action };
 }
 
 // fallow-ignore-next-line complexity
 function parseFailure(value: unknown): DaemonFailure | null {
   if (value === null) return null;
   if (!isRecord(value)) return null;
-  if (
-    typeof value.code !== 'string' ||
-    !DAEMON_FAILURE_CODES.includes(value.code as DaemonFailureCode)
-  ) {
-    return null;
-  }
+  const code = value.code;
+  if (!isDaemonFailureCode(code)) return null;
   if (!isNullableString(value.detail) || !isNullableString(value.fallbackCommand)) return null;
-  return {
-    code: value.code as DaemonFailureCode,
-    detail: value.detail,
-    fallbackCommand: value.fallbackCommand,
-  };
+  return { code, detail: value.detail, fallbackCommand: value.fallbackCommand };
 }
 
 function parsePrerequisiteList(value: unknown): PrerequisiteCheck[] | null {
@@ -848,22 +863,11 @@ function parseActions(value: unknown): DaemonActions | null {
   };
 }
 
-function isDaemonUrlIssue(value: unknown): value is DaemonUrlIssue {
-  return typeof value === 'string' && DAEMON_URL_ISSUES.includes(value as DaemonUrlIssue);
-}
-
-function isMachineOwnership(value: unknown): value is MachineOwnership {
-  if (value === null) return true;
-  return (
-    typeof value === 'string' &&
-    MACHINE_OWNERSHIPS.includes(value as Exclude<MachineOwnership, null>)
-  );
-}
-
 // fallow-ignore-next-line complexity
 export function parseDaemonStatusSnapshot(value: unknown): DaemonStatusSnapshot | null {
   if (!isRecord(value)) return null;
-  if (typeof value.state !== 'string' || !DAEMON_STATE_SET.has(value.state)) return null;
+  const state = value.state;
+  if (!isDaemonState(state)) return null;
   if (typeof value.daemonUrl !== 'string' || typeof value.inAppActions !== 'boolean') return null;
   if (value.daemonUrlIssue !== null && !isDaemonUrlIssue(value.daemonUrlIssue)) return null;
   if (!isNullableString(value.cliVersion) || !isNullableString(value.daemonVersion)) return null;
@@ -878,7 +882,7 @@ export function parseDaemonStatusSnapshot(value: unknown): DaemonStatusSnapshot 
   if (prerequisites === null || restart === null || actions === null) return null;
   if (value.failure !== null && failure === null) return null;
   return {
-    state: value.state as DaemonState,
+    state,
     daemonUrl: value.daemonUrl,
     daemonUrlIssue: value.daemonUrlIssue,
     cliVersion: value.cliVersion,

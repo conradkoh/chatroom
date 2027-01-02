@@ -22,6 +22,7 @@ import {
   isHttpDaemonUrl,
   isLocalDaemonHost,
   parseDaemonCommandResult,
+  parseLatestVersionResponse,
   parseDaemonStatusSnapshot,
   parseLocalWebHealth,
   parseUserIdMarker,
@@ -674,6 +675,15 @@ describe('guards', () => {
     expect(parseLocalWebHealth({ status: 'ok', service: 'v2-local-web', pid: '42' })).toBeNull();
   });
 
+  it('parses a latest-version response body', () => {
+    expect(parseLatestVersionResponse({ version: '1.187.1' })).toBe('1.187.1');
+    expect(parseLatestVersionResponse({ version: 'v1.187.1' })).toBe('1.187.1');
+    expect(parseLatestVersionResponse({ version: '' })).toBeNull();
+    expect(parseLatestVersionResponse({})).toBeNull();
+    expect(parseLatestVersionResponse(null)).toBeNull();
+    expect(parseLatestVersionResponse(['1.187.1'])).toBeNull();
+  });
+
   it('round-trips a snapshot through parseDaemonStatusSnapshot', () => {
     const snapshot = deriveDaemonStatus(
       runningFacts({ latestVersion: '1.187.2', expectedOwnerUserId: 'user-1' })
@@ -683,6 +693,12 @@ describe('guards', () => {
     expect(parseDaemonStatusSnapshot({ ...snapshot, state: 'bogus' })).toBeNull();
     expect(parseDaemonStatusSnapshot({ ...snapshot, daemonUrlIssue: 'bogus' })).toBeNull();
     expect(parseDaemonStatusSnapshot({ ...snapshot, prerequisites: [{ id: 'x' }] })).toBeNull();
+    expect(
+      parseDaemonStatusSnapshot({
+        ...snapshot,
+        prerequisites: [{ id: 'node', ok: true, reason: 'bogus', action: null }],
+      })
+    ).toBeNull();
     expect(
       parseDaemonStatusSnapshot({
         ...snapshot,

@@ -33,13 +33,13 @@ import {
   resolveDaemonUrlOption,
 } from './daemon-status.js';
 import type { DaemonStatusFactsInput } from './daemon-status.js';
+import type { CliUpdateResult } from '../update/index.js';
 
 export type DaemonUpdateOptions = DaemonRestartOptions;
 
-const UPDATE_FAILURE_CODES: Record<
-  'npm_not_available' | 'version_check_failed' | 'update_failed',
-  DaemonFailureCode
-> = {
+type UpdateFailureCode = Extract<CliUpdateResult, { ok: false }>['code'];
+
+const UPDATE_FAILURE_CODES: Record<UpdateFailureCode, DaemonFailureCode> = {
   npm_not_available: 'UPDATE_NPM_NOT_AVAILABLE',
   version_check_failed: 'UPDATE_VERSION_CHECK_FAILED',
   update_failed: 'UPDATE_INSTALL_FAILED',

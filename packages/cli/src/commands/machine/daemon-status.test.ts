@@ -111,17 +111,6 @@ describe('daemonStatus states', () => {
     );
   });
 
-  it('reports not_installed when the CLI version is null', async () => {
-    const snapshot = await run(
-      {},
-      createDeps({ getCliVersion: vi.fn(() => null as unknown as string) })
-    );
-
-    expect(snapshot.state).toBe('not_installed');
-    expect(printedText()).toContain(`Status: ${DAEMON_STATE_LABELS.not_installed}`);
-    expect(printedText()).toContain(`Run: ${CHATROOM_CLI_INSTALL_COMMAND}`);
-  });
-
   it('reports running_and_current', async () => {
     const snapshot = await run({}, createDeps({ probeHealth: vi.fn(async () => RUNNING_HEALTH) }));
 

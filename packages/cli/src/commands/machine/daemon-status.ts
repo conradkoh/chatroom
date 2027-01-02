@@ -21,7 +21,7 @@ import {
   getDaemonFallbackCommand,
   isHttpDaemonUrl,
   isLocalDaemonHost,
-  parseVersion,
+  parseLatestVersionResponse,
   visiblePrerequisiteRows,
 } from '@workspace/shared/domain/daemon-lifecycle';
 import type {
@@ -122,11 +122,7 @@ async function fetchLatestVersion(): Promise<string | null> {
       signal: AbortSignal.timeout(VERSION_CHECK_TIMEOUT_MS),
     });
     if (!response.ok) return null;
-    const body: unknown = await response.json();
-    if (typeof body !== 'object' || body === null) return null;
-    const version = (body as { version?: unknown }).version;
-    if (typeof version !== 'string' || version.length === 0) return null;
-    return parseVersion(version) ?? version;
+    return parseLatestVersionResponse(await response.json());
   } catch {
     return null;
   }
