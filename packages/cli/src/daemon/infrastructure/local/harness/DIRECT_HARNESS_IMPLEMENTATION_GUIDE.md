@@ -397,7 +397,7 @@ Once the harness capabilities publish succeeds:
 ### deepseek-sdk
 
 - One child `dsh --profile sdk` process per open session, spoken to over newline-delimited JSON-RPC 2.0 (`services/deepseek-sdk/deepseek-rpc-client.ts`).
-- The harness resolves a PATH launcher pinned to `0.3.0-rc.4`, gives the child a daemon-managed `DSH_HOME` at mode `0700`, and passes `--patch <path>` for a gateway route while active routing exists and for the main-room persona patch.
+- The harness resolves a PATH launcher pinned to `0.4.0-rc.2`, gives the child a daemon-managed `DSH_HOME` at mode `0700`, and passes `--patch <path>` for a gateway route while active routing exists and for the main-room persona patch.
 - Maps `assistant/message` text and reasoning blocks to `message.part.delta` and a successful `turn/end` plus `session.status: 'idle'` to `session.idle`.
 - Main-room service: `DeepseekSdkAgentService.spawn()` starts one `dsh --profile sdk` child per open session with the role persona patch (`deployment:persona-prefix`, `interpolate: false`) and `DSH_PERMISSION_MODE=workspace-write`. A widening `approval/request` gets `{ outcome: 'allowed-once' }`. `resumeTurn()` sends task text through `session/prompt` only. Each committed `assistant/message` emits text and reasoning deltas, and each turn settles one completion. A `wantResume` start calls `session/resume` for the stored session id, and `stop()` sends protocol `shutdown` then single-PID signals. Direct-harness sessions keep their current `DeepseekSdkHarness` and `DeepseekSdkSession` behavior.
 
