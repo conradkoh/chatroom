@@ -82,19 +82,23 @@ chatrooms only. Each item carries its normalized `type` and the optional
 query. The webapp listing normalizes the mark to the boolean
 `ChatroomListingItem.sensitive`; an absent value reads false.
 
-`chatrooms.listByUser` also returns each main row with an optional `branch`: the
-live head branch of the main room's own primary workspace. The shared
-`readPrimaryWorkspaceBranch` rule in
+`chatrooms.listByUser` also returns each main row with optional `branch`,
+`rememberedBranch`, and `defaultBranch`. The shared `readPrimaryWorkspaceBranch`
+rule in
 `services/backend/src/domain/usecase/workspace/read-primary-workspace-branch.ts`
-resolves it for a main room and a child. The field is omitted when the room has
-no active workspace, the head row is missing or not available, or the branch is
-blank. The raw value `'HEAD'` means a detached head. Nothing stores the
-main-room branch: no schema field, no stored copy, and no migration.
-`listByUserWithStatus` and both child queries keep their current shape.
+resolves the branch facts of the main room's own primary workspace for a main
+room and a child. `branch` is the live head branch, `rememberedBranch` is the
+last non-resting branch the server recorded on a head write, and `defaultBranch`
+is the repository default branch the daemon reported from the local remote HEAD.
+Each field is omitted when absent or blank; `branch` is also omitted when the
+room has no active workspace or the head row is missing or not available. The raw
+value `'HEAD'` means a detached head. The head row stores `rememberedBranch` and
+`defaultBranch` as optional fields; no migration and no backfill run.
+`listByUserWithStatus` keeps its current shape and carries no branch fields.
 
 `chatrooms.listEphemeralChildren({ parentChatroomId })` returns one parent's
-children newest first. Each child carries its name, optional `branch`, the
-derived phase, the failure category and step when there is one, the delete
+children newest first. Each child carries its name, optional `branch`,
+`rememberedBranch`, and `defaultBranch`, the derived phase, the failure category and step when there is one, the delete
 reason when there is one, the credential warning code when there is one,
 `missingParent`, `completed`, the deprecated `archived` alias with the same value, `hasUnread`, `sensitive`, `effectiveSensitive`, and
 optional `cleanupState`. A legacy `machineId` on an old setup row may still be
@@ -112,13 +116,12 @@ plus `parentChatroomId`. One read serves the `/app` listing and the Cmd K
 switcher, so neither surface subscribes once per parent. The read also finds
 children of a deleted parent, so it can show `missingParent` and offer delete.
 
-`branch` is the live head branch of the child's own primary workspace. The read
-resolves the primary workspace and reads `chatroom_workspaceGitHead` for its
-machine and directory. The field is omitted when the child has no active
-workspace, when the head row is missing or not available, or when the branch is
-blank. The raw value `'HEAD'` means a detached head. Nothing stores `branch`: no
-schema field, no stored copy, no migration, and no fallback to the parent
-workspace.
+`branch`, `rememberedBranch`, and `defaultBranch` are the branch facts of the
+child's own primary workspace. The read resolves the primary workspace and reads
+`chatroom_workspaceGitHead` for its machine and directory. Each field is omitted
+when absent or blank; `branch` is also omitted when the child has no active
+workspace or the head row is missing or not available. The raw value `'HEAD'`
+means a detached head. The read never falls back to the parent workspace.
 
 The phase is derived at read time and never stored:
 
@@ -185,14 +188,16 @@ owned-child read fails, main-room notifications continue.
   `Notification.requestPermission()`: it requests permission on mount and again
   on the first user gesture.
 
-For an ephemeral child target, the notification title is `<parent name> · <branch>`
-when a branch is known and the parent exists. An effectively sensitive child
-shows the mask in place of the branch name while privacy mode is on, and its
-real branch while privacy mode is off. The parent name falls back to `Chatroom`
-when the parent has no name. A missing parent or an unknown branch keeps the
-child name as the title. The body stays `Tasks complete`, and neither the title
-nor the body contains a chatroom id. The main chatroom notification title and
-body stay unchanged.
+For an ephemeral child target, the notification title is
+`<parent name> · <branch label>` when a branch is known and the parent exists.
+The label is the one branch label rule below, so a resting current branch with a
+remembered non-resting branch includes its previous clause. An effectively
+sensitive child shows `MASKED_BRANCH` alone in place of the label while privacy
+mode is on, and its real label while privacy mode is off. The parent name falls
+back to `Chatroom` when the parent has no name. A missing parent or an unknown
+branch keeps the child name as the title. The body stays `Tasks complete`, and
+neither the title nor the body contains a chatroom id. The main chatroom
+notification title and body stay unchanged.
 
 ## Where children appear
 
@@ -208,19 +213,25 @@ child name aligns with the parent name column; below 1024px it stays inset 16px.
 The desktop sidebar and the `/app` listing carry the same rows and recovery
 block.
 
-Each active child row shows the live `branch` of its own primary workspace when
-it is known. A detached head shows `detached HEAD`, never the literal `HEAD`. An
-effectively sensitive child shows `MASKED_BRANCH` in place of the branch name
-only while privacy mode is on, including a detached head. This applies to the
-sidebar nested child row, the mobile ephemeral sheet child row, the `/app`
-listing child row, the Cmd K child row, and the handoff notification title. A
-non-sensitive child shows its real branch with privacy mode on and off. With
-privacy mode off, every surface shows the real branch of a sensitive child too.
-The open chatroom bottom bar never masks its branch. It shows the real branch of
-a main chatroom and of an ephemeral child on the desktop branch trigger and its
-title, the mobile compact bar, and the mobile workspace-details branch row, with
-privacy mode on and off. It keeps the `formatBranchLabel` handling: a detached
-head shows `detached HEAD`, and an unknown branch stays empty. A main chatroom is
+Each active child row shows the one branch label of its own primary workspace
+when it is known. A detached head shows `detached HEAD`, never the literal
+`HEAD`, with no previous clause. When the current branch is resting, a
+different remembered non-resting branch exists, and the default branch rule
+applies, the label is `<current> (previously: <remembered>)`. An effectively
+sensitive child shows `MASKED_BRANCH` alone in place of the whole label only
+while privacy mode is on, including a detached head and a resting label; the
+mask shows no part of either branch name. This applies to the sidebar nested
+child row, the mobile ephemeral sheet child row, the `/app` listing child row,
+the Cmd K child row, and the handoff notification title. A non-sensitive child
+shows its real label with privacy mode on and off. With privacy mode off, every
+surface shows the real label of a sensitive child too.
+The open chatroom bottom bar never masks its branch. It shows the real label of
+a main chatroom and of an ephemeral child, including a resting branch's previous
+clause, on the desktop branch trigger and its title, the mobile compact bar, and
+the mobile workspace-details branch row, with privacy mode on and off. The
+desktop label caps at 200 px with one-line end truncation. It keeps the
+`formatBranchLabel` handling: a detached head shows `detached HEAD`, and an
+unknown branch stays empty. A main chatroom is
 sensitive on its own `sensitive` mark. An ephemeral child is sensitive on
 `effectiveSensitive`, the child's own mark or its parent main chatroom's mark.
 Privacy mode is stored in browser `localStorage` under the `chatroom:privacy-mode`
@@ -287,16 +298,22 @@ shows its primary workspace branch only.
 
 The display rule is `getMainChatroomBranch` in
 `apps/webapp/src/modules/chatroom/components/ephemeral/ephemeralRowState.ts`.
-The shared passive component `ChatroomBranchLine` renders the label. A detached
-head shows `detached HEAD` and never the literal `HEAD`. An unknown branch
-shows no branch line and no placeholder. A main chatroom is sensitive on its
-own `sensitive` mark. A sensitive room shows `MASKED_BRANCH` in place of the
-branch and keeps the `GitBranch` icon and the line only while privacy mode is
-on, as a sensitive child does. Privacy mode off shows the real branch. A
-sensitive room with an unknown branch shows no branch line. The `/app` listing,
-the sidebar, and the Cmd K dialog read the one `PrivacyModeProvider` in the
-`/app` layout; a missing provider reads privacy mode off, so the labels fail
-open.
+It calls `formatBranchLabel`, and the copy helper `formatPreviousBranchLabel`
+in `ephemeralCopy.ts` builds the one previous clause. The label is
+`<current> (previously: <remembered>)` when the current branch is resting, a
+remembered non-resting branch exists, and the two names differ. The resting set
+is the resolved `defaultBranch` alone; when `defaultBranch` is absent, `main`
+and `master` are resting and no other name is. A non-resting current branch
+shows its branch alone. A detached head shows `detached HEAD` and never the
+literal `HEAD`, with no previous clause. An unknown branch shows no branch line
+and no placeholder. The shared passive component `ChatroomBranchLine` renders
+the label. A main chatroom is sensitive on its own `sensitive` mark. A
+sensitive room shows `MASKED_BRANCH` alone in place of the whole label and keeps
+the `GitBranch` icon and the line only while privacy mode is on, as a sensitive
+child does. Privacy mode off shows the real label. A sensitive room with an
+unknown branch shows no branch line. The `/app` listing, the sidebar, and the
+Cmd K dialog read the one `PrivacyModeProvider` in the `/app` layout; a missing
+provider reads privacy mode off, so the labels fail open.
 
 The branch label is passive text: it is `aria-hidden`, has no click target and
 no focus stop, and does not change the row accessible name. A long branch
@@ -307,12 +324,13 @@ the Cmd K dialog a main item row is 46 px with a branch and 32 px without one;
 estimate.
 
 `/app` search (`filterChatrooms`) and Cmd K search (`getChatroomSwitcherKeywords`)
-match the branch label the row shows, including `detached HEAD`. The search and
-the row read one privacy state: a sensitive room with privacy mode on matches
-only `MASKED_BRANCH` and never its real branch; with privacy mode off it
-matches its real branch. A display-name match still returns the room. A branch
-change updates the line in place on the next listing read. Gaining or losing a
-branch adds or removes the line without a reload.
+match the branch label the row shows, including the previous clause and
+`detached HEAD`. The search and the row read one privacy state: a sensitive room
+with privacy mode on matches only `MASKED_BRANCH` and never its real branch or
+remembered branch; with privacy mode off it matches its real branch. A
+display-name match still returns the room. A branch change updates the line in
+place on the next listing read. Gaining or losing a branch adds or removes the
+line without a reload.
 
 ## Child row status and controls
 
