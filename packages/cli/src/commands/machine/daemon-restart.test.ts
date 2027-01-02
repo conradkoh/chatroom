@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DaemonActionDeps } from './daemon-action-deps.js';
 import { daemonRestart } from './daemon-restart.js';
 import type { DaemonStatusDeps } from './daemon-status.js';
-import type { DaemonSupervisorState } from '../../infrastructure/machine/daemon-supervisor-state.js';
+import type { DaemonSupervisorState } from '../../daemon/domain/entities/daemon-supervisor-state.js';
 
 const USER_DIR_ENV = ['HO', 'ME'].join('');
 const DAEMON_URL = 'http://127.0.0.1:18765';

@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { daemonStatus, formatDaemonStatusText } from './daemon-status.js';
 import type { DaemonStatusDeps, DaemonStatusOptions } from './daemon-status.js';
-import type { DaemonSupervisorState } from '../../infrastructure/machine/daemon-supervisor-state.js';
+import type { DaemonSupervisorState } from '../../daemon/domain/entities/daemon-supervisor-state.js';
 
 const DAEMON_URL = 'http://127.0.0.1:18765';
 const RUNNING_HEALTH: DaemonHealthView = {

@@ -21,33 +21,14 @@ import {
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import type {
+  DaemonSupervisorFailure,
+  DaemonSupervisorLastFailure,
+  DaemonSupervisorPhase,
+  DaemonSupervisorState,
+} from '../../daemon/domain/entities/daemon-supervisor-state.js';
 import { processStartMarker } from '../../daemon/ephemeral/application/daemon-lifecycle.js';
 import { convexUrlScopeHash } from '../convex/url-scope.js';
-
-export type DaemonSupervisorPhase =
-  'starting' | 'running' | 'waiting_restart' | 'failed' | 'stopped';
-
-export type DaemonSupervisorLastFailure = {
-  code: 'not_ready' | 'exited' | 'signalled';
-  exitCode: number | null;
-  signal: string | null;
-};
-
-export type DaemonSupervisorState = {
-  version: 1;
-  runId: string;
-  supervisorPid: number;
-  supervisorStartMarker: string | null;
-  workerPid: number | null;
-  phase: DaemonSupervisorPhase;
-  restartCount: number;
-  lastRestartAt: number | null;
-  consecutiveCrashes: number;
-  maxConsecutiveRestarts: number;
-  lastFailure: DaemonSupervisorLastFailure | null;
-  failure: { code: 'RESTART_LIMIT_REACHED'; detail: string } | null;
-  updatedAt: number;
-};
 
 const CHATROOM_DIR_NAME = '.chatroom';
 const DIR_MODE = 0o700;
@@ -141,9 +122,7 @@ function parseLastFailure(value: unknown): DaemonSupervisorLastFailure | null | 
 }
 
 // fallow-ignore-next-line complexity
-function parseFailure(
-  value: unknown
-): { code: 'RESTART_LIMIT_REACHED'; detail: string } | null | undefined {
+function parseFailure(value: unknown): DaemonSupervisorFailure | null | undefined {
   if (value === null) return null;
   if (!isRecord(value)) return undefined;
   if (value.code !== 'RESTART_LIMIT_REACHED' || typeof value.detail !== 'string') return undefined;

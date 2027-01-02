@@ -25,7 +25,7 @@ import {
   writeStopRequest,
   writeSupervisorState,
 } from './daemon-supervisor-state.js';
-import type { DaemonSupervisorState } from './daemon-supervisor-state.js';
+import type { DaemonSupervisorState } from '../../daemon/domain/entities/daemon-supervisor-state.js';
 import { getConvexUrl } from '../convex/client.js';
 
 const USER_DIR_ENV = ['HO', 'ME'].join('');

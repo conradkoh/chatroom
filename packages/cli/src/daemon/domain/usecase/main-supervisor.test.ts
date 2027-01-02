@@ -6,7 +6,7 @@ import type {
   MainSupervisorDeps,
   SupervisorWorkerExit,
 } from './main-supervisor.js';
-import type { DaemonSupervisorState } from '../../infrastructure/machine/daemon-supervisor-state.js';
+import type { DaemonSupervisorState } from '../entities/daemon-supervisor-state.js';
 
 type WorkerRecord = {
   pid: number;

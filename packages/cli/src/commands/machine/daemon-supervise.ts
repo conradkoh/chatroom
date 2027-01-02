@@ -23,8 +23,8 @@ import {
 } from '@workspace/shared/domain/daemon-lifecycle';
 
 import { waitForWorkerHealth } from './daemon-health.js';
-import { createMainSupervisor } from '../../daemon/entry/main-supervisor.js';
-import type { SupervisorWorkerExit } from '../../daemon/entry/main-supervisor.js';
+import { createMainSupervisor } from '../../daemon/domain/usecase/main-supervisor.js';
+import type { SupervisorWorkerExit } from '../../daemon/domain/usecase/main-supervisor.js';
 import { resolveLocalWebPort } from '../../daemon/entry/resolve-local-web-port.js';
 import { processStartMarker } from '../../daemon/ephemeral/application/daemon-lifecycle.js';
 import { getConvexUrl } from '../../infrastructure/convex/client.js';

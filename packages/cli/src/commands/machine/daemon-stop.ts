@@ -8,12 +8,12 @@
  */
 
 import { isDaemonRunning, removePid, stopExistingDaemons } from './pid.js';
+import type { DaemonSupervisorState } from '../../daemon/domain/entities/daemon-supervisor-state.js';
 import {
   readSupervisorState,
   writeStopRequest,
   writeSupervisorState,
 } from '../../infrastructure/machine/daemon-supervisor-state.js';
-import type { DaemonSupervisorState } from '../../infrastructure/machine/daemon-supervisor-state.js';
 import { stopFleetDaemon } from '../ephemeral/daemon-stop.js';
 import type { StopFleetResult } from '../ephemeral/daemon-stop.js';
 

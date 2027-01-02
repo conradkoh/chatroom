@@ -13,8 +13,6 @@ import {
 } from '@workspace/shared/domain/daemon-lifecycle';
 import type { DaemonHealthView } from '@workspace/shared/domain/daemon-lifecycle';
 
-export type DaemonHealthProbeResult = DaemonHealthView;
-
 const DEFAULT_PROBE_TIMEOUT_MS = 2_000;
 const DEFAULT_POLL_MS = 100;
 
@@ -59,7 +57,7 @@ async function probeHealthUrl(
 export async function probeDaemonHealth(
   daemonUrl: string,
   options?: { timeoutMs?: number; fetchImpl?: typeof fetch }
-): Promise<DaemonHealthProbeResult> {
+): Promise<DaemonHealthView> {
   const url = healthUrlFor(daemonUrl);
   if (url === null) return unreachableHealth();
   return probeHealthUrl(

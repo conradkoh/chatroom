@@ -19,7 +19,7 @@ import {
 import type {
   DaemonSupervisorLastFailure,
   DaemonSupervisorState,
-} from '../../infrastructure/machine/daemon-supervisor-state.js';
+} from '../entities/daemon-supervisor-state.js';
 
 export type SupervisorWorkerExit = { code: number | null; signal: NodeJS.Signals | null };
 
@@ -29,7 +29,8 @@ export type SupervisorOutcome =
   | { kind: 'not_ready' }
   | { kind: 'stop' };
 
-export type MainSupervisorPorts = {
+/** Process, file, clock and signal operations the supervisor needs. */
+export interface MainSupervisorPort {
   spawnWorker(input: { runId: string }): {
     pid: number | null;
     exited: Promise<SupervisorWorkerExit>;
@@ -46,9 +47,9 @@ export type MainSupervisorPorts = {
   baseDelayMs?: number;
   maxDelayMs?: number;
   maxRestarts?: number;
-};
+}
 
-export type MainSupervisorDeps = MainSupervisorPorts & {
+export type MainSupervisorDeps = MainSupervisorPort & {
   runId: string;
   supervisorPid: number;
   startMarker: string | null;

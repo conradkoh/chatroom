@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DaemonActionDeps } from './daemon-action-deps.js';
 import type { DaemonStatusDeps } from './daemon-status.js';
 import { daemonUpdate } from './daemon-update.js';
-import type { DaemonSupervisorState } from '../../infrastructure/machine/daemon-supervisor-state.js';
+import type { DaemonSupervisorState } from '../../daemon/domain/entities/daemon-supervisor-state.js';
 import type { CliUpdateResult } from '../update/index.js';
 
 const USER_DIR_ENV = ['HO', 'ME'].join('');

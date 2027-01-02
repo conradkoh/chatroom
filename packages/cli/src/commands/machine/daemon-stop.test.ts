@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { daemonStop, stopDaemonCore } from './daemon-stop.js';
 import type { DaemonStopDeps } from './daemon-stop.js';
-import type { DaemonSupervisorState } from '../../infrastructure/machine/daemon-supervisor-state.js';
+import type { DaemonSupervisorState } from '../../daemon/domain/entities/daemon-supervisor-state.js';
 
 function supervisorState(overrides: Partial<DaemonSupervisorState> = {}): DaemonSupervisorState {
   return {

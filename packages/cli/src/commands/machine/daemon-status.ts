@@ -35,12 +35,12 @@ import type {
 
 import { probeDaemonHealth } from './daemon-health.js';
 import { peekDaemonRunning } from './pid.js';
+import type { DaemonSupervisorState } from '../../daemon/domain/entities/daemon-supervisor-state.js';
 import { resolveLocalWebPort } from '../../daemon/entry/resolve-local-web-port.js';
 import {
   isSupervisorAlive,
   readSupervisorState,
 } from '../../infrastructure/machine/daemon-supervisor-state.js';
-import type { DaemonSupervisorState } from '../../infrastructure/machine/daemon-supervisor-state.js';
 import { getVersion } from '../../version.js';
 import { createDefaultAuthStatusDeps } from '../auth-status/index.js';
 import { collectAuthStatusData } from '../auth-status/status-data.js';

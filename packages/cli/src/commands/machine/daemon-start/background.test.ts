@@ -8,7 +8,7 @@ import type { DaemonHealthView } from '@workspace/shared/domain/daemon-lifecycle
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { daemonStartBackground } from './background.js';
-import type { DaemonSupervisorState } from '../../../infrastructure/machine/daemon-supervisor-state.js';
+import type { DaemonSupervisorState } from '../../../daemon/domain/entities/daemon-supervisor-state.js';
 import type { DaemonActionDeps } from '../daemon-action-deps.js';
 import type { DaemonStatusDeps } from '../daemon-status.js';
 
