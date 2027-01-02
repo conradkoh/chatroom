@@ -60,6 +60,12 @@ function innerWrapper(): HTMLElement {
   return inner;
 }
 
+function headingBlock(): HTMLElement {
+  const block = innerWrapper().firstElementChild;
+  if (!(block instanceof HTMLElement)) throw new Error('missing header heading block');
+  return block;
+}
+
 function expectNoRowClass(root: HTMLElement) {
   const elements = [root, ...Array.from(root.querySelectorAll('[class]'))];
   for (const element of elements) {
@@ -393,11 +399,34 @@ describe('EphemeralSetupHeader', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(document.querySelector('[aria-modal="true"]')).toBeNull();
       expect(header()).not.toHaveAttribute('aria-modal');
+      expect(header()).not.toHaveAttribute('aria-busy');
       expect(header().className).not.toMatch(/\b(fixed|absolute)\b/);
       expect(header().className).not.toMatch(/\bz-\d+\b/);
       expect(screen.queryByRole('button', { name: /close|dismiss|collapse|hide/i })).toBeNull();
       unmount();
     }
+  });
+
+  it('shows the error icon beside the heading copy and no spinner in the failed and error states', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const state of [
+      { value: failedProgress(), error: null },
+      { value: undefined, error: new Error('setup read failed') },
+    ]) {
+      mockQueryState.value = state.value;
+      mockQueryState.error = state.error;
+      const { unmount } = renderHeader();
+
+      expect(headingBlock().querySelector('svg.lucide-circle-alert')).not.toBeNull();
+      expect(headingBlock().querySelector('svg.lucide-loader-circle')).toBeNull();
+      expect(header().querySelector('.animate-spin')).toBeNull();
+      expect(headingBlock()).toContainElement(
+        screen.getByRole('heading', { name: 'Setting up a new chatroom' })
+      );
+      expect(headingBlock()).toContainElement(screen.getByText('This takes a few minutes.'));
+      unmount();
+    }
+    consoleError.mockRestore();
   });
 
   it('hides the header for archived, ready, deleting and delete-failed children', () => {
@@ -419,7 +448,7 @@ describe('EphemeralSetupHeader', () => {
   it('renders the read error as a role alert and remounts the read on Try again', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     mockQueryState.error = new Error('setup read failed');
-    renderHeader();
+    const { rerender } = renderHeader();
 
     expect(header()).toHaveAttribute('data-phase', 'error');
     const error = screen.getByTestId('setup-header-error');
@@ -431,8 +460,14 @@ describe('EphemeralSetupHeader', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
 
     mockQueryState.error = null;
-    mockQueryState.value = progress({ phase: 'preparing' });
+    mockQueryState.value = undefined;
     fireEvent.click(screen.getByTestId('setup-header-try-again'));
+
+    // The remounted read is pending: the band disappears until the read settles.
+    expect(screen.queryByTestId('ephemeral-setup-header')).toBeNull();
+
+    mockQueryState.value = progress({ phase: 'preparing' });
+    rerender(<EphemeralSetupHeader chatroomId={CHILD_ID} />);
 
     await waitFor(() => expect(header()).toHaveAttribute('data-phase', 'preparing'));
     expect(screen.queryByTestId('setup-header-error')).toBeNull();
