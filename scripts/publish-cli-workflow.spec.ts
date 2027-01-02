@@ -169,13 +169,14 @@ function runGuardStep(step: Step, registryVersion: string | null): Record<string
 }
 
 type NpmStubResult = { stdout: string; stderr: string; status: number };
-type PublishStepResult = { status: number; npmArgs: string };
+type PublishStepResult = { status: number; stdout: string; npmArgs: string };
 
 /**
  * Runs the publish step's inline shell against a stub `npm` that prints the given
  * stdout and stderr text and exits with the given status. The stub records its
- * arguments so tests can pin the publish invocation. `local_version` is 1.2.3 and
- * `npm_version` is 1.2.2.
+ * arguments so tests can pin the publish invocation, and the result keeps the
+ * step's own stdout so tests can pin what reaches the workflow log.
+ * `local_version` is 1.2.3 and `npm_version` is 1.2.2.
  */
 function runPublishStep(step: Step, npmResult: NpmStubResult): PublishStepResult {
   const localVersion = '1.2.3';
@@ -205,6 +206,7 @@ function runPublishStep(step: Step, npmResult: NpmStubResult): PublishStepResult
 
     return {
       status: result.status ?? -1,
+      stdout: result.stdout,
       npmArgs: readFileSync(npmArgsPath, 'utf8').trim(),
     };
   } finally {
@@ -250,12 +252,10 @@ describe('publish-cli workflow: registry guard shape', () => {
   });
 
   it('conditions the publish step on the guard output', () => {
-    const publishStep = stepsForJob(readWorkflow(), PUBLISH_JOB).find(
-      (step) => step.name === PUBLISH_STEP_NAME
-    );
+    const publishStep = publishStepOf(readWorkflow());
 
-    expect(publishStep?.run ?? '').toContain('npm publish');
-    expect(publishStep?.if).toBe(`steps.${GUARD_STEP_ID}.outputs.already_published == 'false'`);
+    expect(publishStep.run ?? '').toContain('npm publish');
+    expect(publishStep.if).toBe(`steps.${GUARD_STEP_ID}.outputs.already_published == 'false'`);
   });
 
   it('does not place the registry re-check after the publish step', () => {
@@ -321,19 +321,26 @@ describe('publish-cli workflow: registry guard behaviour', () => {
 
 const EXPECTED_PUBLISH_ARGS = 'publish chatroom-cli-1.2.3.tgz --access public --ignore-scripts';
 
+const STAGED_CONFLICT_STDERR = [
+  'npm error code E409',
+  'npm error 409 Conflict - PUT https://registry.npmjs.org/chatroom-cli - Cannot publish over previously staged version "1.2.3".',
+  '',
+].join('\n');
+
 describe('publish-cli workflow: publish behaviour', () => {
   it('treats a previously staged version conflict as success', () => {
     const publishStep = publishStepOf(readWorkflow());
-    const stderr = [
-      'npm error code E409',
-      'npm error 409 Conflict - PUT https://registry.npmjs.org/chatroom-cli - Cannot publish over previously staged version "1.2.3".',
-      '',
-    ].join('\n');
 
-    const result = runPublishStep(publishStep, { stdout: '', stderr, status: 1 });
+    const result = runPublishStep(publishStep, {
+      stdout: '',
+      stderr: STAGED_CONFLICT_STDERR,
+      status: 1,
+    });
 
     expect(result.status).toBe(0);
     expect(result.npmArgs).toBe(EXPECTED_PUBLISH_ARGS);
+    expect(result.stdout).toContain('Cannot publish over previously staged version');
+    expect(result.stdout).toContain('treating E409 as success');
   });
 
   it('fails when npm rejects the publish with another error', () => {
@@ -341,6 +348,33 @@ describe('publish-cli workflow: publish behaviour', () => {
     const stderr = [
       'npm error code E401',
       'npm error 401 Unauthorized - PUT https://registry.npmjs.org/chatroom-cli',
+      '',
+    ].join('\n');
+
+    const result = runPublishStep(publishStep, { stdout: '', stderr, status: 1 });
+
+    expect(result.status).toBe(1);
+    expect(result.npmArgs).toBe(EXPECTED_PUBLISH_ARGS);
+    expect(result.stdout).toContain('401 Unauthorized');
+  });
+
+  it('passes the npm exit status through when only the conflict message matches', () => {
+    const publishStep = publishStepOf(readWorkflow());
+    const stderr = ['npm error Cannot publish over previously staged version "1.2.3"', ''].join(
+      '\n'
+    );
+
+    const result = runPublishStep(publishStep, { stdout: '', stderr, status: 4 });
+
+    expect(result.status).toBe(4);
+    expect(result.npmArgs).toBe(EXPECTED_PUBLISH_ARGS);
+  });
+
+  it('fails when only the E409 code matches', () => {
+    const publishStep = publishStepOf(readWorkflow());
+    const stderr = [
+      'npm error code E409',
+      'npm error 409 Conflict - PUT https://registry.npmjs.org/chatroom-cli - Cannot publish over existing version',
       '',
     ].join('\n');
 
