@@ -721,6 +721,20 @@ describe('WorkspaceBottomBar branch display', () => {
     expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
   });
 
+  it('desktop: keeps the status spacer out of layout below lg and in layout at lg and wider', () => {
+    mockUseIsDesktop.mockReturnValue(true);
+    render(<WorkspaceBottomBar />);
+
+    const status = screen.getByTestId('workspace-status-content');
+    const spacer = screen.getByTestId('workspace-status-spacer');
+    expect(status.firstElementChild).toBe(spacer);
+    // jsdom does not compute layout, so pin the classes that own the contract.
+    // `hidden` removes the spacer below lg; `lg:block` restores it at 1024px and wider.
+    expect(spacer).toHaveClass('hidden', 'flex-1', 'lg:block');
+    // A bare `block` overrides `hidden` at every width and brings the gap back.
+    expect(spacer).not.toHaveClass('block');
+  });
+
   it('mobile: shows the real branch in the compact bar and the modal branch row and never masks', () => {
     mockUseIsDesktop.mockReturnValue(false);
     render(<WorkspaceBottomBar />);
@@ -881,6 +895,17 @@ describe('MobileStatusContent workspace identity', () => {
     expect(screen.getByTestId('mobile-status-content')).toHaveClass('min-w-0', 'overflow-hidden');
   });
 
+  it('left-aligns the workspace identity instead of spreading it across the left section', () => {
+    render(<WorkspaceBottomBar />);
+
+    const name = screen.getByTestId('mobile-workspace-name');
+    // The name keeps its natural width, so the machine label follows at the gap-1.5 spacing.
+    expect(name).not.toHaveClass('flex-1');
+    expect(name).toHaveClass('min-w-0', 'truncate');
+    // The bar button owns text alignment; the browser default centers text inside a button.
+    expect(screen.getByTitle('View workspace details')).toHaveClass('text-left');
+  });
+
   it('keeps exactly one button and no interactive child in the mobile bar', () => {
     mockUseWorkspaceGit.mockReturnValue(
       mobileGitAvailable({
@@ -933,7 +958,7 @@ describe('MobileStatusContent workspace identity', () => {
             />
           </svg>
           <span
-            class="min-w-0 flex-1 truncate text-[11px] font-bold uppercase tracking-wider text-chatroom-text-primary"
+            class="min-w-0 truncate text-[11px] font-bold uppercase tracking-wider text-chatroom-text-primary"
             data-testid="mobile-workspace-name"
           >
             app

@@ -1,4 +1,5 @@
 import * as fs from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -448,6 +449,7 @@ describe('registerAIGatewaySocketHandlers', () => {
     for (const [event, payload] of [
       ['aiGateway.snapshot', {}],
       ['aiGateway.models.list', {}],
+      ['aiGateway.usage.get', {}],
       ['aiGateway.connection.create', { label: 'A', apiKey: 'key-12345678' }],
       ['aiGateway.connection.rename', { id: 'x', label: 'B' }],
       ['aiGateway.connection.replaceKey', { id: 'x', apiKey: 'key-12345678' }],
@@ -562,5 +564,78 @@ describe('registerAIGatewaySocketHandlers', () => {
     expect(socket.emitted).toHaveLength(8);
     cleanup();
     expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('aiGateway.usage.get', () => {
+  it('acks the usage report and never returns raw keys', async () => {
+    const requests: { method: string; url: string; authorization?: string | undefined }[] = [];
+    const server = createServer((req, res) => {
+      requests.push({
+        method: req.method ?? '',
+        url: req.url ?? '',
+        authorization: req.headers.authorization,
+      });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ usage: { rolling: { status: 'ok', percent: 30 } } }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('fixture port failed');
+    cleanups.push(
+      () =>
+        new Promise<void>((resolve) => {
+          server.close(() => resolve());
+          server.closeAllConnections?.();
+        })
+    );
+    const home = await fs.mkdtemp(join(tmpdir(), 'ai-gateway-socket-usage-'));
+    const runtime = createAIGateway({
+      machineId: 'machine-socket-usage',
+      homeDir: home,
+      upstreamBaseUrl: `http://127.0.0.1:${address.port}`,
+      port: 0,
+      log: () => undefined,
+      fetchRawModelCatalog: async () => [],
+    });
+    cleanups.push(async () => {
+      await runtime.stop();
+      await fs.rm(home, { recursive: true, force: true });
+    });
+    const rawKey = 'sk-socket-usage-secret-1234';
+    const connection = await runtime.createConnection({ label: 'Primary', apiKey: rawKey });
+    const { socket } = register(runtime);
+
+    const ack = await socket.call('aiGateway.usage.get', {});
+
+    expect(ack).toEqual({
+      ok: true,
+      data: {
+        fetchedAt: expect.any(String),
+        providers: [
+          {
+            providerId: 'opencode-go',
+            label: 'OpenCode Go',
+            connections: [
+              {
+                connectionId: connection.id,
+                label: 'Primary',
+                enabled: true,
+                status: 'ok',
+                httpStatus: 200,
+                meters: [{ name: 'rolling', status: 'ok', percent: 30 }],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(requests).toEqual([
+      { method: 'GET', url: '/v1/usage', authorization: `Bearer ${rawKey}` },
+    ]);
+    expect(JSON.stringify(ack)).not.toContain(rawKey);
+
+    const invalid = await socket.call('aiGateway.usage.get', { extra: true });
+    expect(invalid).toMatchObject({ ok: false, error: { code: 'validation_error' } });
   });
 });

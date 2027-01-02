@@ -19,7 +19,7 @@ import { parse } from 'yaml';
 const argv = process.argv.slice(2);
 
 if (argv.includes('--version') || argv.includes('-V')) {
-  process.stdout.write('0.3.0-rc.4\n');
+  process.stdout.write('0.4.0-rc.2\n');
   process.exit(0);
 }
 

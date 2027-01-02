@@ -3,7 +3,7 @@
  * DeepSeek Harness launcher detection, version gate, and child environment.
  *
  * The daemon never bundles or installs the harness. It detects a user-installed
- * `dsh` launcher on PATH and accepts only the pinned version `0.3.0-rc.4`. The
+ * `dsh` launcher on PATH and accepts only the pinned version `0.4.0-rc.2`. The
  * child gets a daemon-managed `DSH_HOME` at mode `0700`, disabled telemetry, and
  * no inherited `DSH_PERMISSION_MODE`. The gateway token and session id reach
  * the child only through the environment while a gateway route is active.
@@ -27,7 +27,7 @@ import { DetectionResult } from '../detection-result.js';
 export const DEEPSEEK_HARNESS_ID = 'deepseek-sdk';
 export const DEEPSEEK_DISPLAY_NAME = 'DeepSeek (SDK)';
 export const DEEPSEEK_COMMAND = 'dsh';
-export const DEEPSEEK_PINNED_VERSION = '0.3.0-rc.4';
+export const DEEPSEEK_PINNED_VERSION = '0.4.0-rc.2';
 
 /** Permission preset for a `dsh --profile sdk` session (`DSH_PERMISSION_MODE` or `session/resume`). */
 export type DeepseekPermissionMode = 'read-only' | 'workspace-write' | 'danger-full-access';
@@ -38,8 +38,7 @@ export const DEEPSEEK_MAIN_ROOM_PERMISSION_MODE: DeepseekPermissionMode = 'works
 export const DEEPSEEK_NODE_RANGE = '^24.22.3 || >=26.13.1';
 const DEEPSEEK_HOME_DIR = 'deepseek-home';
 // fallow-ignore-next-line unused-export
-export const DEEPSEEK_INSTALL_REMEDY =
-  'npm install -g @deepseek-ai/dsh@0.3.0-rc.4 (or python -m pip install deepseek-harness-sdk)';
+export const DEEPSEEK_INSTALL_REMEDY = `npm install -g @deepseek-ai/dsh@${DEEPSEEK_PINNED_VERSION}`;
 
 const HOME_DIR_MODE = 0o700;
 const VERSION_PROBE_TIMEOUT_MS = 5000;

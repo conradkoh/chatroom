@@ -1,4 +1,5 @@
-import type { UpstreamKeyProbe } from './upstream.js';
+import type { UpstreamUsageProbe } from './upstream.js';
+import { parseResetTimestamp, sanitizeMeterName } from './usage-meter.js';
 
 export type KeyCheckFinalStatus = 'valid' | 'invalid' | 'rate_limited' | 'could_not_verify';
 
@@ -22,24 +23,6 @@ const AUTH_REJECTION_PATTERN =
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function sanitizeMeterName(raw: string): string {
-  const safe = raw.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 32);
-  return safe || 'usage';
-}
-
-// fallow-ignore-next-line complexity
-function parseResetTimestamp(value: unknown): string | undefined {
-  if (typeof value === 'string') {
-    const parsed = Date.parse(value);
-    return Number.isFinite(parsed) ? new Date(parsed).toISOString() : undefined;
-  }
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    if (value > 1e12) return new Date(value).toISOString();
-    if (value > 1e9) return new Date(value * 1000).toISOString();
-  }
-  return undefined;
 }
 
 function isLimitedMeter(meter: Record<string, unknown>): boolean {
@@ -96,7 +79,7 @@ function classifyForbidden(bodyText: string): 'rate_limited' | 'invalid' {
  */
 // fallow-ignore-next-line complexity
 export function classifyKeyCheck(input: {
-  probe: UpstreamKeyProbe;
+  probe: UpstreamUsageProbe;
   timeoutMs: number;
   now: number;
 }): KeyCheckResult | null {

@@ -4,7 +4,7 @@
  *
  * The direct provider `deepseek-official` lists the runtime's built-in models
  * (`deepseek-flash` and `deepseek-v4-pro`, mirrored from
- * `@deepseek-ai/dsh-llm-deepseek@0.3.0-rc.4` `DEFAULT_MODELS`) with the
+ * `@deepseek-ai/dsh-llm-deepseek@0.4.0-rc.2` `DEFAULT_MODELS`) with the
  * `[thinking=<level>]` daemon-side variants. The `chatroom-local-ai-gateway`
  * provider appears only while active routing exists with non-empty gateway-owned
  * DeepSeek definitions. No OpenCode or Pi catalog is read.
@@ -33,7 +33,7 @@ import type { DeepseekGatewayModelDefinition } from '../../gateway-routing/deeps
 // fallow-ignore-next-line unused-export
 export const DEEPSEEK_DIRECT_PROVIDER_ID = 'deepseek-official';
 
-// Mirrors @deepseek-ai/dsh-llm-deepseek@0.3.0-rc.4 src/models.ts DEFAULT_MODELS.
+// Mirrors @deepseek-ai/dsh-llm-deepseek@0.4.0-rc.2 src/models.ts DEFAULT_MODELS.
 // fallow-ignore-next-line unused-export
 export const DEEPSEEK_DIRECT_MODELS = [
   { id: 'deepseek-flash', name: 'DeepSeek-V4.1-Flash', contextWindow: 1_048_576 },

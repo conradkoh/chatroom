@@ -76,8 +76,8 @@ describe('formatHarnessLabel', () => {
   });
 
   it('appends the SDK version for deepseek-sdk', () => {
-    expect(formatHarnessLabel('deepseek-sdk', { version: '0.3.0-rc.4', major: 0 })).toBe(
-      'DeepSeek (SDK) v0.3.0-rc.4'
+    expect(formatHarnessLabel('deepseek-sdk', { version: '0.4.0-rc.2', major: 0 })).toBe(
+      'DeepSeek (SDK) v0.4.0-rc.2'
     );
   });
 });
