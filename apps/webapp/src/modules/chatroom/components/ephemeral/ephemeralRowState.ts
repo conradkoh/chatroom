@@ -376,7 +376,7 @@ export function getEphemeralChildRowModel(
   child: EphemeralChild,
   activityStatus: ChatroomActivityStatus | undefined,
   privacyModeActive: boolean,
-  parentDisplayName?: string | undefined
+  parentDisplayName: string | undefined
 ): EphemeralChildRowModel {
   const name = resolveEphemeralChildDisplayName(
     {
