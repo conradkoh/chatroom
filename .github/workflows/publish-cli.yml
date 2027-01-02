@@ -154,6 +154,29 @@ jobs:
           echo "Publishing version ${{ needs.check-version.outputs.local_version }}"
           echo "Previous npm version: ${{ needs.check-version.outputs.npm_version }}"
           TARBALL="chatroom-cli-${{ needs.check-version.outputs.local_version }}.tgz"
-          npm publish "$TARBALL" --access public --ignore-scripts
+
+          # npm can delay exposing a staged version, so the guard above can miss a
+          # version that an earlier master run already staged. npm then rejects this
+          # publish with E409 "Cannot publish over previously staged version". Treat
+          # that conflict as success; any other npm failure still fails the step.
+          set +e
+          PUBLISH_OUTPUT=$(npm publish "$TARBALL" --access public --ignore-scripts 2>&1)
+          PUBLISH_STATUS=$?
+          set -e
+          if [ -n "$PUBLISH_OUTPUT" ]; then
+            printf '%s\n' "$PUBLISH_OUTPUT"
+          fi
+
+          if [ "$PUBLISH_STATUS" -eq 0 ]; then
+            exit 0
+          fi
+
+          if grep -q 'E409' <<< "$PUBLISH_OUTPUT" &&
+             grep -q 'Cannot publish over previously staged version' <<< "$PUBLISH_OUTPUT"; then
+            echo "chatroom-cli@${{ needs.check-version.outputs.local_version }} is already staged on npm; treating E409 as success."
+            exit 0
+          fi
+
+          exit "$PUBLISH_STATUS"
         # Using trusted publishing - no NPM_TOKEN needed
         # Provenance is automatic with trusted publishing
