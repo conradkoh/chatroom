@@ -74,9 +74,7 @@ function pmsetSourceToAcPower(source: string | undefined): boolean | null {
 }
 
 /** Parse `pmset -g batt`: line 1 names the source, line 2 holds the `<n>%` charge. */
-// Exported for the probe unit tests.
-// fallow-ignore-next-line unused-export
-export function parsePmsetOutput(stdout: string): HostPowerReading {
+function parsePmsetOutput(stdout: string): HostPowerReading {
   const source = /Now drawing from '([^']+)'/.exec(stdout)?.[1];
   return {
     batteryPercent: parsePercent(/(\d{1,3})%/.exec(stdout)?.[1]),
@@ -97,9 +95,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** Parse one `Win32_Battery` CIM result, object or array, from ConvertTo-Json. */
-// Exported for the probe unit tests.
-// fallow-ignore-next-line unused-export
-export function parseWindowsBatteryOutput(stdout: string): HostPowerReading {
+function parseWindowsBatteryOutput(stdout: string): HostPowerReading {
   const text = stdout.trim();
   if (text.length === 0) return NO_READING;
   const parsed: unknown = JSON.parse(text);
@@ -112,7 +108,7 @@ export function parseWindowsBatteryOutput(stdout: string): HostPowerReading {
   };
 }
 
-export interface LinuxPowerSupply {
+interface LinuxPowerSupply {
   type: string | null;
   capacity: string | null;
   status: string | null;
@@ -137,9 +133,7 @@ function acPowerFromBatteryStatus(status: string | null): boolean | null {
 }
 
 /** Derive one reading from the `power_supply` entries. */
-// Exported for the probe unit tests.
-// fallow-ignore-next-line unused-export
-export function parseLinuxPowerSupplies(supplies: readonly LinuxPowerSupply[]): HostPowerReading {
+function parseLinuxPowerSupplies(supplies: readonly LinuxPowerSupply[]): HostPowerReading {
   const battery = supplies.find(isBatterySupply);
   const acSupplies = supplies.filter(hasAcReading);
   return {
@@ -165,11 +159,24 @@ function runProbeCommand(
   });
 }
 
+const MISSING_PATH_CODES: ReadonlySet<unknown> = new Set(['ENOENT', 'ENOTDIR']);
+
+/** True only for a missing path: a real read failure must surface, not read as "no battery". */
+function isMissingPathError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    MISSING_PATH_CODES.has(error.code)
+  );
+}
+
 async function readTextOrNull(readTextFile: (path: string) => Promise<string>, path: string) {
   try {
     return (await readTextFile(path)).trim();
-  } catch {
-    return null;
+  } catch (error) {
+    if (isMissingPathError(error)) return null;
+    throw error;
   }
 }
 
@@ -194,8 +201,9 @@ async function readLinuxPowerSupply(
   let names: string[];
   try {
     names = await readDirectory(LINUX_POWER_SUPPLY_DIR);
-  } catch {
-    return NO_READING;
+  } catch (error) {
+    if (isMissingPathError(error)) return NO_READING;
+    throw error;
   }
   const supplies = await Promise.all(names.map((name) => readLinuxSupply(readTextFile, name)));
   return parseLinuxPowerSupplies(supplies);

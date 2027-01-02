@@ -1,20 +1,16 @@
 /**
  * Host power probe adapter — unit tests.
  *
- * Exercises the parsers and the adapter through fake ports only: no test starts
- * a process or reads a real `/sys/class/power_supply`.
+ * Drives `createHostPowerProbe` through its injected ports: no test starts a
+ * process or reads a real `/sys/class/power_supply`.
  */
 
 import { describe, expect, it, vi } from 'vitest';
 
 import {
   createHostPowerProbe,
-  parseLinuxPowerSupplies,
-  parsePmsetOutput,
-  parseWindowsBatteryOutput,
   type HostPowerExecError,
   type HostPowerExecFile,
-  type LinuxPowerSupply,
 } from './host-power-probe.js';
 
 // Captured on the macOS host that built this change: `pmset -g batt`, on AC, fully charged.
@@ -31,129 +27,240 @@ function fakeExecFile(outcome: string | HostPowerExecError) {
   return { execFile, calls };
 }
 
-function supply(overrides: Partial<LinuxPowerSupply> = {}): LinuxPowerSupply {
-  return { type: null, capacity: null, status: null, online: null, ...overrides };
+function pmsetProbe(stdout: string) {
+  return createHostPowerProbe({ platform: 'darwin', execFile: fakeExecFile(stdout).execFile });
 }
 
-describe('parsePmsetOutput', () => {
-  it('reads the live AC fixture: 100 percent on AC power', () => {
-    expect(parsePmsetOutput(LIVE_PMSET_OUTPUT)).toEqual({
+function windowsProbe(stdout: string) {
+  return createHostPowerProbe({ platform: 'win32', execFile: fakeExecFile(stdout).execFile });
+}
+
+interface FakeSupply {
+  type?: string;
+  capacity?: string;
+  status?: string;
+  online?: string;
+}
+
+/** Build a Linux probe over in-memory `power_supply` entries; absent files raise ENOENT. */
+function linuxProbe(supplies: Record<string, FakeSupply>) {
+  const files: Record<string, string> = {};
+  for (const [name, values] of Object.entries(supplies)) {
+    for (const [key, value] of Object.entries(values)) {
+      if (value !== undefined) files[`/sys/class/power_supply/${name}/${key}`] = value;
+    }
+  }
+  return createHostPowerProbe({
+    platform: 'linux',
+    execFile: vi.fn<HostPowerExecFile>(),
+    readDirectory: async () => Object.keys(supplies),
+    readTextFile: async (path) => {
+      const value = files[path];
+      if (value === undefined) {
+        throw Object.assign(new Error(`ENOENT ${path}`), { code: 'ENOENT' });
+      }
+      return `${value}\n`;
+    },
+  });
+}
+
+describe('macOS pmset reader', () => {
+  it('reads the live AC fixture: 100 percent on AC power', async () => {
+    await expect(pmsetProbe(LIVE_PMSET_OUTPUT).read()).resolves.toEqual({
       batteryPercent: 100,
       onAcPower: true,
     });
   });
 
-  it('reads a discharging battery as on battery power', () => {
+  it('reads a discharging battery as on battery power', async () => {
     const stdout = `Now drawing from 'Battery Power'
  -InternalBattery-0 (id=35717219)\t82%; discharging; 2:10 remaining present: true`;
 
-    expect(parsePmsetOutput(stdout)).toEqual({ batteryPercent: 82, onAcPower: false });
+    await expect(pmsetProbe(stdout).read()).resolves.toEqual({
+      batteryPercent: 82,
+      onAcPower: false,
+    });
   });
 
-  it('reports no battery for a desktop AC-only output', () => {
-    expect(parsePmsetOutput(`Now drawing from 'AC Power'\n`)).toEqual({
+  it('reports no battery for a desktop AC-only output', async () => {
+    await expect(pmsetProbe(`Now drawing from 'AC Power'\n`).read()).resolves.toEqual({
       batteryPercent: null,
       onAcPower: true,
     });
   });
 
-  it('reports no AC signal for an unknown source name', () => {
+  it('reports no AC signal for an unknown source name', async () => {
     const stdout = `Now drawing from 'Unknown Source'
  -InternalBattery-0 (id=1)\t50%; discharging; present: true`;
 
-    expect(parsePmsetOutput(stdout)).toEqual({ batteryPercent: 50, onAcPower: null });
+    await expect(pmsetProbe(stdout).read()).resolves.toEqual({
+      batteryPercent: 50,
+      onAcPower: null,
+    });
   });
 });
 
-describe('parseWindowsBatteryOutput', () => {
-  it('reads a single CIM object on AC power', () => {
-    expect(parseWindowsBatteryOutput('{"EstimatedChargeRemaining":87,"BatteryStatus":2}')).toEqual({
+describe('Windows CIM reader', () => {
+  it('reads a single CIM object on AC power', async () => {
+    await expect(
+      windowsProbe('{"EstimatedChargeRemaining":87,"BatteryStatus":2}').read()
+    ).resolves.toEqual({
       batteryPercent: 87,
       onAcPower: true,
     });
   });
 
-  it('reads the first row of an array result', () => {
+  it('reads the first row of an array result', async () => {
     const stdout = JSON.stringify([
       { EstimatedChargeRemaining: 64, BatteryStatus: 1 },
       { EstimatedChargeRemaining: 99, BatteryStatus: 2 },
     ]);
 
-    expect(parseWindowsBatteryOutput(stdout)).toEqual({ batteryPercent: 64, onAcPower: false });
+    await expect(windowsProbe(stdout).read()).resolves.toEqual({
+      batteryPercent: 64,
+      onAcPower: false,
+    });
   });
 
-  it('treats empty output as no battery', () => {
-    expect(parseWindowsBatteryOutput('   ')).toEqual({ batteryPercent: null, onAcPower: null });
+  it('treats empty output as no battery', async () => {
+    await expect(windowsProbe('   ').read()).resolves.toEqual({
+      batteryPercent: null,
+      onAcPower: null,
+    });
   });
 
-  it('maps the documented AC and battery status codes', () => {
+  it('maps the documented AC and battery status codes', async () => {
     const read = (BatteryStatus: number) =>
-      parseWindowsBatteryOutput(JSON.stringify({ EstimatedChargeRemaining: 70, BatteryStatus }));
+      windowsProbe(JSON.stringify({ EstimatedChargeRemaining: 70, BatteryStatus })).read();
 
     for (const status of [2, 3, 6, 7, 8, 9, 11]) {
-      expect(read(status).onAcPower, `status ${status}`).toBe(true);
+      await expect(read(status), `status ${status}`).resolves.toMatchObject({ onAcPower: true });
     }
     for (const status of [1, 4, 5]) {
-      expect(read(status).onAcPower, `status ${status}`).toBe(false);
+      await expect(read(status), `status ${status}`).resolves.toMatchObject({ onAcPower: false });
     }
-    expect(read(10).onAcPower).toBeNull();
+    await expect(read(10)).resolves.toMatchObject({ onAcPower: null });
   });
 
-  it('returns null for an invalid percentage', () => {
-    expect(parseWindowsBatteryOutput('{"EstimatedChargeRemaining":150,"BatteryStatus":2}')).toEqual(
-      { batteryPercent: null, onAcPower: true }
-    );
-    expect(
-      parseWindowsBatteryOutput('{"EstimatedChargeRemaining":"unknown","BatteryStatus":2}')
-    ).toEqual({ batteryPercent: null, onAcPower: true });
+  it('returns null for an invalid percentage', async () => {
+    await expect(
+      windowsProbe('{"EstimatedChargeRemaining":150,"BatteryStatus":2}').read()
+    ).resolves.toEqual({ batteryPercent: null, onAcPower: true });
+    await expect(
+      windowsProbe('{"EstimatedChargeRemaining":"unknown","BatteryStatus":2}').read()
+    ).resolves.toEqual({ batteryPercent: null, onAcPower: true });
   });
 });
 
-describe('parseLinuxPowerSupplies', () => {
-  it('reads BAT0 capacity with an online AC supply', () => {
-    const supplies = [
-      supply({ type: 'Battery', capacity: '87', status: 'Discharging' }),
-      supply({ type: 'Mains', online: '1' }),
-    ];
+describe('Linux sysfs reader', () => {
+  it('reads BAT0 capacity with an online AC supply', async () => {
+    const probe = linuxProbe({
+      BAT0: { type: 'Battery', capacity: '87', status: 'Discharging' },
+      AC: { type: 'Mains', online: '1' },
+    });
 
-    expect(parseLinuxPowerSupplies(supplies)).toEqual({ batteryPercent: 87, onAcPower: true });
+    await expect(probe.read()).resolves.toEqual({ batteryPercent: 87, onAcPower: true });
   });
 
-  it('reports offline when the AC supply online file is 0', () => {
-    const supplies = [
-      supply({ type: 'Battery', capacity: '87', status: 'Discharging' }),
-      supply({ type: 'Mains', online: '0' }),
-    ];
+  it('reports offline when the AC supply online file is 0', async () => {
+    const probe = linuxProbe({
+      BAT0: { type: 'Battery', capacity: '87', status: 'Discharging' },
+      AC: { type: 'Mains', online: '0' },
+    });
 
-    expect(parseLinuxPowerSupplies(supplies)).toEqual({ batteryPercent: 87, onAcPower: false });
+    await expect(probe.read()).resolves.toEqual({ batteryPercent: 87, onAcPower: false });
   });
 
-  it('derives AC state from battery status when no AC supply exists', () => {
-    expect(
-      parseLinuxPowerSupplies([supply({ type: 'Battery', capacity: '42', status: 'Discharging' })])
-    ).toEqual({ batteryPercent: 42, onAcPower: false });
+  it('derives AC state from battery status when no AC supply exists', async () => {
+    await expect(
+      linuxProbe({ BAT0: { type: 'Battery', capacity: '42', status: 'Discharging' } }).read()
+    ).resolves.toEqual({ batteryPercent: 42, onAcPower: false });
 
-    expect(
-      parseLinuxPowerSupplies([supply({ type: 'Battery', capacity: '42', status: 'Charging' })])
-    ).toEqual({ batteryPercent: 42, onAcPower: true });
+    await expect(
+      linuxProbe({ BAT0: { type: 'Battery', capacity: '42', status: 'Charging' } }).read()
+    ).resolves.toEqual({ batteryPercent: 42, onAcPower: true });
   });
 
-  it('reports no battery when no Battery supply exists', () => {
-    const supplies = [supply({ type: 'Mains', online: '1' })];
-
-    expect(parseLinuxPowerSupplies(supplies)).toEqual({
+  it('reports no battery when no Battery supply exists', async () => {
+    await expect(linuxProbe({ AC: { type: 'Mains', online: '1' } }).read()).resolves.toEqual({
       batteryPercent: null,
       onAcPower: true,
     });
   });
 
-  it('keeps a valid zero capacity as 0, not null', () => {
-    const supplies = [
-      supply({ type: 'Battery', capacity: '0', status: 'Discharging' }),
-      supply({ type: 'Mains', online: '0' }),
-    ];
+  it('keeps a valid zero capacity as 0, not null', async () => {
+    const probe = linuxProbe({
+      BAT0: { type: 'Battery', capacity: '0', status: 'Discharging' },
+      AC: { type: 'Mains', online: '0' },
+    });
 
-    expect(parseLinuxPowerSupplies(supplies)).toEqual({ batteryPercent: 0, onAcPower: false });
+    await expect(probe.read()).resolves.toEqual({ batteryPercent: 0, onAcPower: false });
+  });
+
+  it('reads the absolute sysfs paths and starts no process', async () => {
+    const files: Record<string, string> = {
+      '/sys/class/power_supply/BAT0/type': 'Battery',
+      '/sys/class/power_supply/BAT0/capacity': '87',
+      '/sys/class/power_supply/BAT0/status': 'Discharging',
+      '/sys/class/power_supply/AC/type': 'Mains',
+      '/sys/class/power_supply/AC/online': '0',
+    };
+    const execFile = vi.fn<HostPowerExecFile>();
+    const probe = createHostPowerProbe({
+      platform: 'linux',
+      execFile,
+      readDirectory: async () => ['BAT0', 'AC'],
+      readTextFile: async (path) => {
+        const value = files[path];
+        if (value === undefined) {
+          throw Object.assign(new Error(`ENOENT ${path}`), { code: 'ENOENT' });
+        }
+        return `${value}\n`;
+      },
+    });
+
+    await expect(probe.read()).resolves.toEqual({ batteryPercent: 87, onAcPower: false });
+    expect(execFile).not.toHaveBeenCalled();
+  });
+
+  it('reports no battery when the Linux power_supply directory is missing', async () => {
+    const probe = createHostPowerProbe({
+      platform: 'linux',
+      execFile: vi.fn<HostPowerExecFile>(),
+      readDirectory: async () => {
+        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      },
+      readTextFile: async () => '',
+    });
+
+    await expect(probe.read()).resolves.toEqual({ batteryPercent: null, onAcPower: null });
+  });
+
+  it('rejects when the Linux directory read fails for a reason other than missing', async () => {
+    const probe = createHostPowerProbe({
+      platform: 'linux',
+      execFile: vi.fn<HostPowerExecFile>(),
+      readDirectory: async () => {
+        throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+      },
+      readTextFile: async () => '',
+    });
+
+    await expect(probe.read()).rejects.toThrow('EACCES');
+  });
+
+  it('rejects when a Linux supply file read fails for a reason other than missing', async () => {
+    const probe = createHostPowerProbe({
+      platform: 'linux',
+      execFile: vi.fn<HostPowerExecFile>(),
+      readDirectory: async () => ['BAT0'],
+      readTextFile: async (path) => {
+        if (path.endsWith('/type')) return 'Battery\n';
+        throw Object.assign(new Error(`EACCES ${path}`), { code: 'EACCES' });
+      },
+    });
+
+    await expect(probe.read()).rejects.toThrow('EACCES');
   });
 });
 
@@ -180,43 +287,6 @@ describe('createHostPowerProbe', () => {
     await expect(probe.read()).resolves.toEqual({ batteryPercent: 73, onAcPower: true });
     expect(calls[0]?.file).toBe('powershell.exe');
     expect(calls[0]?.args[0]).toBe('-NoProfile');
-  });
-
-  it('reads the Linux sysfs paths and starts no process', async () => {
-    const files: Record<string, string> = {
-      '/sys/class/power_supply/BAT0/type': 'Battery',
-      '/sys/class/power_supply/BAT0/capacity': '87',
-      '/sys/class/power_supply/BAT0/status': 'Discharging',
-      '/sys/class/power_supply/AC/type': 'Mains',
-      '/sys/class/power_supply/AC/online': '0',
-    };
-    const execFile = vi.fn<HostPowerExecFile>();
-    const probe = createHostPowerProbe({
-      platform: 'linux',
-      execFile,
-      readDirectory: async () => ['BAT0', 'AC'],
-      readTextFile: async (path) => {
-        const value = files[path];
-        if (value === undefined) throw new Error(`ENOENT ${path}`);
-        return `${value}\n`;
-      },
-    });
-
-    await expect(probe.read()).resolves.toEqual({ batteryPercent: 87, onAcPower: false });
-    expect(execFile).not.toHaveBeenCalled();
-  });
-
-  it('reports no battery when the Linux power_supply directory is missing', async () => {
-    const probe = createHostPowerProbe({
-      platform: 'linux',
-      execFile: vi.fn<HostPowerExecFile>(),
-      readDirectory: async () => {
-        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
-      },
-      readTextFile: async () => '',
-    });
-
-    await expect(probe.read()).resolves.toEqual({ batteryPercent: null, onAcPower: null });
   });
 
   it('reports nothing for an unknown platform', async () => {
