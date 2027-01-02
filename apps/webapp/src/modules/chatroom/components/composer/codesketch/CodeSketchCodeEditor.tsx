@@ -25,18 +25,8 @@ import {
   type EditorHistory,
   type EditorSnapshot,
 } from './codesketchHistory';
-import {
-  applyImportSuggestion,
-  caretAfterAcceptedImport,
-  detectImportContext,
-  hasImportSuggestionQuery,
-  suggestImportPaths,
-  type ImportContext,
-} from './codesketchImportPaths';
 import { applyEnterIndentation } from './codesketchIndent';
 
-import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
 import { MAX_FILE_SIZE } from '@/modules/chatroom/workspace/file-renderers/language-detection';
 import {
   useHighlighter,
@@ -46,7 +36,6 @@ import {
 export type CodeSketchCodeEditorProps = {
   path: string;
   value: string;
-  sketchFilePaths: readonly string[];
   onChange: (value: string) => void;
   /** Flush the pending progressive draft save now (Ctrl+S). */
   onFlushRequest?: () => void | Promise<unknown>;
@@ -57,7 +46,6 @@ export type CodeSketchCodeEditorProps = {
 };
 
 type HighlightState = { source: string; html: string };
-type CaretAnchor = { top: number; left: number };
 
 /** Debounce highlight work so typing never waits on a full re-highlight. */
 const HIGHLIGHT_DEBOUNCE_MS = 300;
@@ -118,27 +106,6 @@ function shouldDebounceHighlight(args: {
     args.valueLength <= MAX_FILE_SIZE &&
     args.storedSource !== args.source
   );
-}
-const LINE_HEIGHT_PX = 24;
-const CHAR_WIDTH_PX = 7.81;
-const EDITOR_PADDING_PX = 16;
-const POPUP_WIDTH_PX = 264;
-const POPUP_HEIGHT_PX = 216;
-
-/** Line and column of the caret, clamped so the popup stays in the editor. */
-function caretAnchorFor(el: HTMLTextAreaElement, caret: number, popupHeight: number): CaretAnchor {
-  const before = el.value.slice(0, caret);
-  const lines = before.split('\n');
-  const line = lines.length - 1;
-  const column = lines[lines.length - 1]?.length ?? 0;
-  const rawLeft = EDITOR_PADDING_PX + column * CHAR_WIDTH_PX - el.scrollLeft;
-  const rawTop = EDITOR_PADDING_PX + line * LINE_HEIGHT_PX - el.scrollTop + LINE_HEIGHT_PX;
-  const maxLeft = Math.max(0, el.clientWidth - POPUP_WIDTH_PX - 8);
-  const maxTop = Math.max(0, el.clientHeight - popupHeight - 8);
-  return {
-    left: Math.min(Math.max(0, rawLeft), maxLeft),
-    top: Math.min(Math.max(0, rawTop), maxTop),
-  };
 }
 
 /**
@@ -207,17 +174,10 @@ function currentSelection(el: HTMLTextAreaElement): TextSelection {
   return { start, end: el.selectionEnd ?? start };
 }
 
-/** True when the textarea selection equals the caret the editor restored. */
-function atRestoredSelection(el: HTMLTextAreaElement, restored: TextSelection | null): boolean {
-  if (!restored) return false;
-  return el.selectionStart === restored.start && el.selectionEnd === restored.end;
-}
-
 // fallow-ignore-next-line complexity
 export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
   path,
   value,
-  sketchFilePaths,
   onChange,
   onFlushRequest,
   autoFocusOnMount = false,
@@ -225,14 +185,9 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
 }: CodeSketchCodeEditorProps) {
   const { status, highlight, highlightSync } = useHighlighter();
   const [highlightState, setHighlightState] = useState<HighlightState>({ source: '', html: '' });
-  const [context, setContext] = useState<ImportContext | null>(null);
-  const [suppressed, setSuppressed] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [anchor, setAnchor] = useState<CaretAnchor>({ top: 0, left: 0 });
   const preRef = useRef<HTMLPreElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const pendingSelectionRef = useRef<EditorSnapshot | null>(null);
-  const restoredSelectionRef = useRef<TextSelection | null>(null);
   const highlightTokenRef = useRef(0);
   const highlightStateRef = useRef(highlightState);
   highlightStateRef.current = highlightState;
@@ -257,9 +212,6 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
     if (!el) return;
     el.focus();
     el.setSelectionRange(pending.selection.start, pending.selection.end);
-    restoredSelectionRef.current = pending.selection;
-    setAnchor(caretAnchorFor(el, pending.selection.start, POPUP_HEIGHT_PX));
-    setContext(detectImportContext(el.value, pending.selection.start));
   }, [value]);
 
   const source = value.endsWith('\n') ? value + ' ' : value;
@@ -309,45 +261,6 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
     if (autoFocusOnMount && focusTextareaAtStart(textareaRef.current)) onMountFocused?.();
   }, [autoFocusOnMount, onMountFocused]);
 
-  const popupOpen = context !== null && !suppressed && hasImportSuggestionQuery(context.token);
-  const suggestions = useMemo(
-    () => (popupOpen && context ? suggestImportPaths(sketchFilePaths, context.token, path) : []),
-    [popupOpen, context, sketchFilePaths, path]
-  );
-
-  const activeSuggestionIndex =
-    suggestions.length === 0 ? -1 : Math.min(activeIndex, suggestions.length - 1);
-
-  const refreshContext = useCallback(
-    (el: HTMLTextAreaElement) => {
-      const caret = el.selectionStart ?? el.value.length;
-      const count = suggestions.length;
-      setAnchor(caretAnchorFor(el, caret, Math.min(POPUP_HEIGHT_PX, 36 + Math.max(1, count) * 28)));
-      setContext(detectImportContext(el.value, caret));
-    },
-    [suggestions.length]
-  );
-
-  const updateContext = useCallback(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    restoredSelectionRef.current = null;
-    setSuppressed(false);
-    setActiveIndex(0);
-    refreshContext(el);
-  }, [refreshContext]);
-
-  /**
-   * A browser fires `selectionchange` for the editor's own programmatic caret
-   * restore. That event reaches `onSelect` at the restored selection and is
-   * not a user caret move, so keep the current popup state.
-   */
-  const handleSelect = useCallback(() => {
-    const el = textareaRef.current;
-    if (!el || atRestoredSelection(el, restoredSelectionRef.current)) return;
-    updateContext();
-  }, [updateContext]);
-
   /**
    * Apply a programmatic edit: record the pre-edit snapshot for undo,
    * write the new text, then restore focus and the new selection.
@@ -368,27 +281,6 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
     [onChange, storeHistory]
   );
 
-  const pickSuggestion = useCallback(
-    (suggestion: string) => {
-      const el = textareaRef.current;
-      if (!el || !context) return;
-      const applied = applyImportSuggestion(el.value, context, suggestion);
-      const caret = caretAfterAcceptedImport(el.value, context, suggestion);
-      setSuppressed(true);
-      setActiveIndex(0);
-      if (applied.value === el.value) {
-        // The token already equals the path: move only the caret, write nothing.
-        el.focus();
-        el.setSelectionRange(caret, caret);
-        restoredSelectionRef.current = { start: caret, end: caret };
-        return;
-      }
-      applyEdit({ value: applied.value, selection: { start: caret, end: caret } });
-    },
-    [applyEdit, context]
-  );
-
-  // fallow-ignore-next-line complexity
   const handleScroll = () => {
     const ta = textareaRef.current;
     const pre = preRef.current;
@@ -396,40 +288,6 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
       pre.scrollTop = ta.scrollTop;
       pre.scrollLeft = ta.scrollLeft;
     }
-    if (ta) {
-      setAnchor(caretAnchorFor(ta, ta.selectionStart ?? ta.value.length, POPUP_HEIGHT_PX));
-    }
-  };
-
-  // fallow-ignore-next-line complexity
-  const handleSuggestionKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
-    if (e.altKey || e.ctrlKey || e.metaKey) return false;
-    if (!popupOpen) return false;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      setSuppressed(true);
-      return true;
-    }
-    if (suggestions.length === 0) return false;
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setActiveIndex((activeSuggestionIndex + 1) % suggestions.length);
-      return true;
-    }
-    if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setActiveIndex((activeSuggestionIndex - 1 + suggestions.length) % suggestions.length);
-      return true;
-    }
-    if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
-      const suggestion = suggestions[activeSuggestionIndex];
-      if (suggestion === undefined) return false;
-      e.preventDefault();
-      pickSuggestion(suggestion);
-      return true;
-    }
-    return false;
   };
 
   // fallow-ignore-next-line complexity
@@ -590,7 +448,6 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
       if (handleAltArrowKeys(e)) return;
       return;
     }
-    if (handleSuggestionKey(e)) return;
     if (handleEnterKey(e)) return;
     handlePlainEditingKeys(e);
   };
@@ -617,10 +474,7 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
           autoCapitalize="off"
           autoCorrect="off"
           onScroll={handleScroll}
-          onSelect={handleSelect}
-          onClick={updateContext}
           onChange={(e) => {
-            restoredSelectionRef.current = null;
             storeHistory(
               recordHistory(
                 historyRef.current,
@@ -629,18 +483,6 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
               )
             );
             onChange(e.target.value);
-            setSuppressed(false);
-            setActiveIndex(0);
-            setContext(
-              detectImportContext(e.target.value, e.target.selectionStart ?? e.target.value.length)
-            );
-            setAnchor(
-              caretAnchorFor(
-                e.target,
-                e.target.selectionStart ?? e.target.value.length,
-                POPUP_HEIGHT_PX
-              )
-            );
           }}
           onKeyDown={handleKeyDown}
           placeholder="Start typing code."
@@ -652,49 +494,6 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
           }
         />
       </div>
-      {popupOpen ? (
-        <div
-          data-codesketch-suggestions=""
-          style={{ top: anchor.top, left: anchor.left }}
-          className="z-20 flex shrink-0 items-center gap-1.5 overflow-x-auto border-t border-chatroom-border px-2 py-1.5 lg:absolute lg:w-64 lg:flex-col lg:items-stretch lg:gap-0.5 lg:overflow-visible lg:border lg:border-chatroom-border lg:bg-chatroom-bg-primary lg:p-1 lg:shadow-lg"
-          role="group"
-          aria-label="Import path suggestions"
-        >
-          {suggestions.length === 0 ? (
-            <p
-              data-codesketch-suggestions-empty=""
-              className="min-h-6 shrink-0 text-[10px] font-bold uppercase tracking-wider leading-4 text-chatroom-text-muted lg:min-h-0 lg:px-1"
-            >
-              No matching path
-            </p>
-          ) : (
-            <>
-              <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider leading-4 text-chatroom-text-muted lg:px-1">
-                Insert
-              </span>
-              {suggestions.map((suggestion, idx) => (
-                <Button
-                  key={suggestion}
-                  variant="outline"
-                  size="xs"
-                  data-codesketch-suggestion=""
-                  aria-current={idx === activeSuggestionIndex ? 'true' : undefined}
-                  className={cn(
-                    'shrink-0 lg:w-full lg:justify-start',
-                    idx === activeSuggestionIndex && 'bg-chatroom-bg-hover'
-                  )}
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                    pickSuggestion(suggestion);
-                  }}
-                >
-                  {suggestion}
-                </Button>
-              ))}
-            </>
-          )}
-        </div>
-      ) : null}
     </div>
   );
 });
