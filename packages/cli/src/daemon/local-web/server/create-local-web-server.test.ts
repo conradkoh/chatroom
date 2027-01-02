@@ -9,6 +9,7 @@ import { io as ioClient } from 'socket.io-client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { startLocalWebServer } from './create-local-web-server.js';
+import { getVersion } from '../../../version.js';
 import { createLogRepository, openLogDatabase } from '../../infrastructure/repository/log/index.js';
 import { createPersistenceStore } from '../../infrastructure/repository/persistence/index.js';
 
@@ -74,7 +75,12 @@ describe('startLocalWebServer', () => {
     try {
       const { status, body } = await httpGet(`http://127.0.0.1:${server.port}/health`);
       expect(status).toBe(200);
-      expect(JSON.parse(body)).toEqual({ status: 'ok', service: 'v2-local-web' });
+      expect(JSON.parse(body)).toEqual({
+        status: 'ok',
+        service: 'v2-local-web',
+        version: getVersion(),
+        pid: process.pid,
+      });
     } finally {
       await server.stop();
     }

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { handleHealth, handleHarnessHistory, routeRequest } from './routes.js';
 import type { StreamHub } from './stream-hub.js';
+import { getVersion } from '../../../version.js';
 import type { PersistenceStore } from '../../infrastructure/repository/persistence/index.js';
 
 function mockResponse(): ServerResponse & {
@@ -49,7 +50,12 @@ describe('handleHealth', () => {
     const res = mockResponse();
     handleHealth({} as IncomingMessage, res);
     expect(res.statusCode).toBe(200);
-    expect(JSON.parse(res.body!)).toEqual({ status: 'ok', service: 'v2-local-web' });
+    expect(JSON.parse(res.body!)).toEqual({
+      status: 'ok',
+      service: 'v2-local-web',
+      version: getVersion(),
+      pid: process.pid,
+    });
   });
 });
 
@@ -90,7 +96,12 @@ describe('routeRequest', () => {
     const res = mockResponse();
     routeRequest(mockRequest('/health'), res, { streamHub: streamHub() });
     expect(res.statusCode).toBe(200);
-    expect(JSON.parse(res.body!)).toEqual({ status: 'ok', service: 'v2-local-web' });
+    expect(JSON.parse(res.body!)).toEqual({
+      status: 'ok',
+      service: 'v2-local-web',
+      version: getVersion(),
+      pid: process.pid,
+    });
   });
 
   it('serves /api/* without a token header or query', () => {
