@@ -797,6 +797,9 @@ describe('ephemeral child preset choice at start', () => {
     if (result.run.status !== 'dispatched') throw new Error('expected a dispatch');
     expect(result.run.startedRoles).toEqual([]);
     expect(result.run.skippedRoles).toHaveLength(SOLO_ROLES.length);
+    expect(
+      result.run.skippedRoles.every((entry) => entry.reason === 'No saved parent configuration')
+    ).toBe(true);
     expect(await startCommandsFor(child.chatroomId)).toHaveLength(0);
     expect(await messagesFor(child.chatroomId)).toHaveLength(1);
   });
@@ -837,6 +840,159 @@ describe('ephemeral child preset choice at start', () => {
       { role: brokenRole, reason: 'favourite_model_unavailable' },
     ]);
     expect(await startCommandsFor(child.chatroomId)).toHaveLength(TEAM_ROLES.length - 1);
+    expect(await messagesFor(child.chatroomId)).toHaveLength(1);
+  });
+
+  test('a saved child launch row wins over the chosen preset entry', async () => {
+    const session = await owner('preset-child-row-wins');
+    const parent = await seedEligibleParent(session, 'preset-child-row-wins', [MODEL, CHILD_MODEL]);
+    await seedParentSnapshots(
+      session,
+      parent.parentId,
+      parent.workspaceId,
+      parent.machineId,
+      TEAM_ROLES
+    );
+    const presetId = await seedPreset(session, parent.machineId, {
+      name: 'Applied then edited',
+      teamId: 'duo',
+      roles: TEAM_ROLES,
+      model: CHILD_MODEL,
+    });
+    const itemId = await seedItem(session, parent.parentId);
+    const child = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parent.parentId,
+      idempotencyKey: 'preset-child-row-wins',
+      runBacklogItemId: itemId,
+      agentModelPresetId: presetId,
+    });
+    const childWorkspaceId = await copyChildWorkspace(session, child.chatroomId);
+
+    const applied = await t.mutation(api.agentModelPresets.applyAgentModelPreset, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      workspaceId: childWorkspaceId,
+      presetId,
+      expectedTeam: { teamStructureId: TEAM_STRUCTURE_ID, updatedAt: T0 },
+      expectedPresetUpdatedAt: T0,
+    });
+    expect(applied.outcome).toBe('complete');
+    const edited = await t.mutation(api.agentModelPresets.writeAgentModelPreset, {
+      sessionId: session.sessionId,
+      chatroomId: parent.parentId,
+      workspaceId: parent.workspaceId,
+      name: 'Applied then edited',
+      entries: TEAM_ROLES.map((role) => ({ role, agentHarness: HARNESS, model: MODEL })),
+      edit: { presetId, expectedUpdatedAt: T0 },
+    });
+    expect(edited.outcome).toBe('saved');
+
+    const claimed = await claim(session, parent.hostId);
+    expect(claimed?.requestId).toBe(child.startRequestId);
+    await completeReady(session, child.startRequestId);
+    await finishScheduled();
+
+    expect(await startModelsFor(child.chatroomId)).toEqual(TEAM_ROLES.map(() => CHILD_MODEL));
+  });
+
+  test('a chosen preset with no entry for a role skips only that role', async () => {
+    const session = await owner('preset-missing-role');
+    const parent = await seedEligibleParent(session, 'preset-missing-role', [MODEL, CHILD_MODEL]);
+    await seedParentSnapshots(
+      session,
+      parent.parentId,
+      parent.workspaceId,
+      parent.machineId,
+      TEAM_ROLES
+    );
+    const missingRole = TEAM_ROLES[0]!;
+    const presetId = await seedPreset(session, parent.machineId, {
+      name: 'Missing first role',
+      teamId: 'duo',
+      roles: TEAM_ROLES.filter((role) => role !== missingRole),
+      model: CHILD_MODEL,
+    });
+    const itemId = await seedItem(session, parent.parentId);
+    const child = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parent.parentId,
+      idempotencyKey: 'preset-missing-role',
+      runBacklogItemId: itemId,
+      agentModelPresetId: presetId,
+    });
+    await copyChildWorkspace(session, child.chatroomId);
+    const claimed = await claim(session, parent.hostId);
+    expect(claimed?.requestId).toBe(child.startRequestId);
+    await completeReady(session, child.startRequestId);
+
+    const result = await t.mutation(internal.ephemeralRuns.dispatch, {
+      chatroomId: child.chatroomId,
+    });
+    await finishScheduled();
+
+    expect(result.run.status).toBe('dispatched');
+    if (result.run.status !== 'dispatched') throw new Error('expected a dispatch');
+    expect(result.run.startedRoles).toHaveLength(TEAM_ROLES.length - 1);
+    expect(result.run.skippedRoles).toEqual([
+      { role: missingRole, reason: 'No preset entry for role' },
+    ]);
+    expect(await startCommandsFor(child.chatroomId)).toHaveLength(TEAM_ROLES.length - 1);
+    expect(await messagesFor(child.chatroomId)).toHaveLength(1);
+  });
+
+  test('a chosen child after a team switch starts no role', async () => {
+    const session = await owner('preset-team-switch-after-create');
+    const parent = await seedEligibleParent(session, 'preset-team-switch-after-create', [
+      MODEL,
+      CHILD_MODEL,
+    ]);
+    await seedParentSnapshots(
+      session,
+      parent.parentId,
+      parent.workspaceId,
+      parent.machineId,
+      TEAM_ROLES
+    );
+    const presetId = await seedPreset(session, parent.machineId, {
+      name: 'Duo choice',
+      teamId: 'duo',
+      roles: TEAM_ROLES,
+      model: CHILD_MODEL,
+    });
+    const itemId = await seedItem(session, parent.parentId);
+    const child = await t.mutation(api.chatrooms.createEphemeralChatroom, {
+      sessionId: session.sessionId,
+      parentChatroomId: parent.parentId,
+      idempotencyKey: 'preset-team-switch-after-create',
+      runBacklogItemId: itemId,
+      agentModelPresetId: presetId,
+    });
+    await copyChildWorkspace(session, child.chatroomId);
+    const switched = await t.mutation(api.chatrooms.updateTeam, {
+      sessionId: session.sessionId,
+      chatroomId: child.chatroomId,
+      teamStructureId: 'solo@1',
+    });
+    expect(switched.outcome).toBe('switched');
+
+    const claimed = await claim(session, parent.hostId);
+    expect(claimed?.requestId).toBe(child.startRequestId);
+    await completeReady(session, child.startRequestId);
+
+    const result = await t.mutation(internal.ephemeralRuns.dispatch, {
+      chatroomId: child.chatroomId,
+    });
+    await finishScheduled();
+
+    expect(result.run.status).toBe('dispatched');
+    if (result.run.status !== 'dispatched') throw new Error('expected a dispatch');
+    expect(result.run.startedRoles).toEqual([]);
+    expect(result.run.skippedRoles).toHaveLength(SOLO_ROLES.length);
+    expect(
+      result.run.skippedRoles.every((entry) => entry.reason === 'No child preset selected')
+    ).toBe(true);
+    expect(await startCommandsFor(child.chatroomId)).toHaveLength(0);
     expect(await messagesFor(child.chatroomId)).toHaveLength(1);
   });
 });
