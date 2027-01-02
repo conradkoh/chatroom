@@ -286,7 +286,11 @@ async function readPresetsInScope(
   });
 }
 
-async function readSelection(ctx: DbCtx, chatroomId: ChatroomId): Promise<SelectionRow | null> {
+/** The one selection row for a chatroom, or null. */
+export async function readSelection(
+  ctx: DbCtx,
+  chatroomId: ChatroomId
+): Promise<SelectionRow | null> {
   return (
     (await ctx.db
       .query('chatroom_agentModelPresetSelections')
