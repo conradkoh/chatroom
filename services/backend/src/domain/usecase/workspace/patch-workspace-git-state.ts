@@ -48,18 +48,35 @@ function stripRowMeta<T extends Record<UnitRowMeta, unknown>>(row: T): Omit<T, U
   return fields;
 }
 
-type UnitFields = Omit<WorkspaceGitStateUnit, 'kind'>;
+/** One unit kind's own fields, without `kind`. Distributes over the unit union. */
+type UnitFieldsFor<K extends WorkspaceGitUnitKind> = Omit<
+  Extract<WorkspaceGitStateUnit, { kind: K }>,
+  'kind'
+>;
+
+/** The head unit fields plus the server-owned remembered branch. */
+type HeadWriteFields = UnitFieldsFor<'head'> & { rememberedBranch?: string };
+
+/** What a unit write sends besides its identity fields and `updatedAt`. */
+type UnitWriteFields = UnitFieldsFor<WorkspaceGitUnitKind> | HeadWriteFields;
 
 type HeadRow = WorkspaceGitUnitRow<'head'>;
+type HeadUnit = Extract<WorkspaceGitStateUnit, { kind: 'head' }>;
 
 const DETACHED = 'HEAD';
 
 /** True when the stored unit row already matches the incoming unit payload. */
 function isUnchanged(
   existing: WorkspaceGitUnitRow<WorkspaceGitUnitKind> | null,
-  fields: Record<string, unknown>
+  fields: UnitWriteFields
 ): boolean {
   return existing !== null && canonicalJson(stripRowMeta(existing)) === canonicalJson(fields);
+}
+
+/** The unit's own fields, without its `kind` tag. */
+function fieldsOf(unit: WorkspaceGitStateUnit): UnitFieldsFor<WorkspaceGitUnitKind> {
+  const { kind: _kind, ...fields } = unit;
+  return fields;
 }
 
 /** Trimmed branch name; undefined for missing or blank input. */
@@ -112,25 +129,34 @@ function nextRememberedBranch(
 }
 
 /** The server-owned remembered branch after this head write. */
-function rememberedForHeadWrite(
-  unit: Extract<WorkspaceGitStateUnit, { kind: 'head' }>,
-  existing: HeadRow | null
-): string | undefined {
+function rememberedForHeadWrite(unit: HeadUnit, existing: HeadRow | null): string | undefined {
   if (unit.status !== 'available') return existing?.rememberedBranch;
   return nextRememberedBranch(existing, unit.branch, unit.defaultBranch);
 }
 
-/** Head writes carry the server-owned remembered branch; other units write their fields as-is. */
-function withHeadMemory(
-  unit: WorkspaceGitStateUnit,
-  existing: HeadRow | null,
-  fields: UnitFields
-): Record<string, unknown> {
-  const next: Record<string, unknown> = { ...fields };
-  if (unit.kind !== 'head') return next;
+/** The stored head row, or null when the stored row belongs to another unit kind. */
+function headRowFor(
+  kind: WorkspaceGitUnitKind,
+  row: WorkspaceGitUnitRow<WorkspaceGitUnitKind> | null
+): HeadRow | null {
+  // `findUnitRow` read the row from the table named by `kind`, so the kind check makes this sound.
+  return kind === 'head' && row !== null ? (row as HeadRow) : null;
+}
+
+/** A head write carries the server-owned remembered branch beside the unit fields. */
+function headWriteFields(unit: HeadUnit, existing: HeadRow | null): HeadWriteFields {
+  const { kind: _kind, ...fields } = unit;
   const remembered = rememberedForHeadWrite(unit, existing);
-  if (remembered !== undefined) next.rememberedBranch = remembered;
-  return next;
+  return remembered === undefined ? fields : { ...fields, rememberedBranch: remembered };
+}
+
+/** The fields a write stores: a head write adds the server-owned remembered branch. */
+function writeFieldsFor(
+  unit: WorkspaceGitStateUnit,
+  existing: WorkspaceGitUnitRow<WorkspaceGitUnitKind> | null
+): UnitWriteFields {
+  if (unit.kind === 'head') return headWriteFields(unit, headRowFor(unit.kind, existing));
+  return fieldsOf(unit);
 }
 
 /**
@@ -175,15 +201,14 @@ export async function patchWorkspaceGitState(
     return { applied: false, reason: 'workspace_inactive' };
   }
 
-  const { kind, ...fields } = unit;
-  const existing = await findUnitRow(ctx, kind, { machineId, workingDir });
-  const nextFields = withHeadMemory(unit, existing as HeadRow | null, fields);
+  const existing = await findUnitRow(ctx, unit.kind, { machineId, workingDir });
+  const nextFields = writeFieldsFor(unit, existing);
 
   if (isUnchanged(existing, nextFields)) {
     return { applied: false, reason: 'unchanged' };
   }
 
-  await writeUnitRow(ctx, kind, existing === null ? null : existing._id, {
+  await writeUnitRow(ctx, unit.kind, existing === null ? null : existing._id, {
     machineId,
     workingDir,
     ...nextFields,
