@@ -286,29 +286,36 @@ function ChatroomHeaderCenter(props: ChatroomTitleEditorProps) {
   );
 }
 
+/** The child row facts the open display name reads. It excludes the parent link. */
+export type OpenChildNameSource = Pick<
+  ListedEphemeralChild,
+  'name' | 'branch' | 'rememberedBranch' | 'effectiveSensitive' | 'missingParent'
+>;
+
+/** The open chatroom displayed-name input: one shape per chatroom kind. */
+export type OpenChatroomDisplayNameInput =
+  | {
+      kind: 'main';
+      /** Today's name: chatroom.name || teamName || 'Chatroom'. */
+      ownDisplayName: string;
+    }
+  | {
+      kind: 'ephemeral';
+      /** The child's stored own name (no team fallback). */
+      ownName?: string | undefined;
+      childRow?: OpenChildNameSource | undefined;
+      parentDisplayName?: string | undefined;
+    };
+
 /**
  * The open chatroom displayed name. Ephemeral children read the one child rule
  * with no mask (the open chatroom never masks). Main chatrooms keep today's name.
  */
 // fallow-ignore-next-line unused-export, complexity
-export function resolveOpenChatroomDisplayName(input: {
-  isEphemeralChatroom: boolean;
-  /** Today's name: chatroom.name || teamName || 'Chatroom'. */
-  ownDisplayName: string;
-  /** The child's stored own name (no team fallback). */
-  ownName?: string;
-  childRow?: Pick<
-    ListedEphemeralChild,
-    | 'name'
-    | 'branch'
-    | 'rememberedBranch'
-    | 'effectiveSensitive'
-    | 'missingParent'
-    | 'parentChatroomId'
-  >;
-  parentDisplayName?: string;
-}): EphemeralChildDisplayName {
-  if (!input.isEphemeralChatroom) {
+export function resolveOpenChatroomDisplayName(
+  input: OpenChatroomDisplayNameInput
+): EphemeralChildDisplayName {
+  if (input.kind === 'main') {
     return { displayName: input.ownDisplayName, composed: false };
   }
   return resolveEphemeralChildDisplayName(
@@ -1970,20 +1977,22 @@ function ChatroomDashboardContent({
 
   // Derive display name. An ephemeral child reads the one child displayed-name rule
   // with no mask; main chatrooms keep today's name.
-  const ownDisplayName = chatroom?.name || teamName || 'Chatroom';
   const childRow = isEphemeralChatroom
     ? ephemeralChildren?.find((child) => child.chatroomId === chatroomId)
     : undefined;
   const parentRoom = childRow
     ? listedChatrooms?.find((room) => room._id === childRow.parentChatroomId)
     : undefined;
-  const openName = resolveOpenChatroomDisplayName({
-    isEphemeralChatroom,
-    ownDisplayName,
-    ownName: chatroom?.name,
-    childRow,
-    parentDisplayName: parentRoom ? getChatroomDisplayName(parentRoom) : undefined,
-  });
+  const openName = resolveOpenChatroomDisplayName(
+    isEphemeralChatroom
+      ? {
+          kind: 'ephemeral',
+          ownName: chatroom?.name,
+          childRow,
+          parentDisplayName: parentRoom ? getChatroomDisplayName(parentRoom) : undefined,
+        }
+      : { kind: 'main', ownDisplayName: chatroom?.name || teamName || 'Chatroom' }
+  );
   const displayName = openName.displayName;
 
   // Update browser tab title with chatroom name
