@@ -71,6 +71,18 @@ describe('parseOpencodeGoUsageBody', () => {
     ]);
   });
 
+  it('drops out-of-range timestamps and unusable status tokens without throwing', () => {
+    const body = `{
+      "usage": {
+        "rolling": { "status": "ok", "resetsAt": 1e300 },
+        "weekly": { "percent": 1e400 },
+        "monthly": { "status": "!!!", "resetsAt": 1e400 }
+      }
+    }`;
+    expect(parseOpencodeGoUsageBody(body)).toEqual([{ name: 'rolling', status: 'ok' }]);
+    expect(parseOpencodeGoUsageBody('{"usage":{"rolling":{"resetsAt":1e300}}}')).toBeUndefined();
+  });
+
   it('reads top-level meters when usage is absent', () => {
     expect(
       parseOpencodeGoUsageBody(JSON.stringify({ rolling: { status: 'ok', percent: 5 } }))

@@ -14,16 +14,26 @@ export function sanitizeMeterStatus(raw: string): string | undefined {
   return sanitizeMeterToken(raw) || undefined;
 }
 
-/** Normalize an ISO 8601 string or epoch seconds/milliseconds to an ISO string. */
-// fallow-ignore-next-line complexity
-export function parseResetTimestamp(value: unknown): string | undefined {
-  if (typeof value === 'string') {
-    const parsed = Date.parse(value);
-    return Number.isFinite(parsed) ? new Date(parsed).toISOString() : undefined;
-  }
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    if (value > 1e12) return new Date(value).toISOString();
-    if (value > 1e9) return new Date(value * 1000).toISOString();
-  }
+function toIsoTimestamp(milliseconds: number): string | undefined {
+  const date = new Date(milliseconds);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : undefined;
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function epochToMilliseconds(value: unknown): number | undefined {
+  if (!isFiniteNumber(value)) return undefined;
+  if (value > 1e12) return value;
+  if (value > 1e9) return value * 1000;
   return undefined;
+}
+
+/** Normalize an ISO 8601 string or epoch seconds/milliseconds to an ISO string. */
+export function parseResetTimestamp(value: unknown): string | undefined {
+  const milliseconds = typeof value === 'string' ? Date.parse(value) : epochToMilliseconds(value);
+  return milliseconds !== undefined && Number.isFinite(milliseconds)
+    ? toIsoTimestamp(milliseconds)
+    : undefined;
 }

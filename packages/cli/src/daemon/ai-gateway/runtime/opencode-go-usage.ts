@@ -19,20 +19,29 @@ function finitePercent(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-// fallow-ignore-next-line complexity
+function readStatus(value: unknown): string | undefined {
+  return typeof value === 'string' ? sanitizeMeterStatus(value) : undefined;
+}
+
+function readResetTimestamp(meter: Record<string, unknown>): string | undefined {
+  return parseResetTimestamp(meter.resetsAt ?? meter.resets_at);
+}
+
+function dropEmptyMeter(meter: UsageMeterView): UsageMeterView | undefined {
+  const hasData =
+    meter.status !== undefined || meter.percent !== undefined || meter.resetsAt !== undefined;
+  return hasData ? meter : undefined;
+}
+
 function buildMeter(name: string, meter: Record<string, unknown>): UsageMeterView | undefined {
-  const status = typeof meter.status === 'string' ? sanitizeMeterStatus(meter.status) : undefined;
+  const view: UsageMeterView = { name };
+  const status = readStatus(meter.status);
+  if (status !== undefined) view.status = status;
   const percent = finitePercent(meter.percent);
-  const resetsAt = parseResetTimestamp(meter.resetsAt ?? meter.resets_at);
-  const recognized =
-    typeof meter.status === 'string' || percent !== undefined || resetsAt !== undefined;
-  if (!recognized) return undefined;
-  return {
-    name,
-    ...(status !== undefined ? { status } : {}),
-    ...(percent !== undefined ? { percent } : {}),
-    ...(resetsAt !== undefined ? { resetsAt } : {}),
-  };
+  if (percent !== undefined) view.percent = percent;
+  const resetsAt = readResetTimestamp(meter);
+  if (resetsAt !== undefined) view.resetsAt = resetsAt;
+  return dropEmptyMeter(view);
 }
 
 function addMeter(byName: Map<string, UsageMeterView>, rawName: string, rawMeter: unknown): void {
