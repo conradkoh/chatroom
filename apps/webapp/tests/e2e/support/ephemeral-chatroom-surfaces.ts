@@ -236,8 +236,12 @@ export async function seedBranchChildren(
   ) as Record<keyof typeof BRANCH_NAMES, Id<'chatroom_rooms'>>;
 }
 
-export function branchRow(surface: Locator, name: string): Locator {
-  return surface.locator(`[data-testid="ephemeral-child-row"]:has-text("${name}")`);
+/**
+ * Locate a child row by its stable chatroom id, not by its displayed text. A
+ * row with a branch part shows `<parent display name> · <branch part>`.
+ */
+export function branchRow(surface: Locator, chatroomId: Id<'chatroom_rooms'>): Locator {
+  return surface.locator(`[data-testid="ephemeral-child-row"][data-chatroom-id="${chatroomId}"]`);
 }
 
 export async function expectOptionHeight(option: Locator, height: number): Promise<void> {
