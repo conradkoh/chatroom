@@ -106,6 +106,25 @@ describe('collectGatewayUsage', () => {
     expect(calls.sort()).toEqual(['key-c1', 'key-c3']);
   });
 
+  it('keeps registry order, omits providers without connections, and appends an unregistered resolved provider', async () => {
+    const result: UsageProviderOutcome = { kind: 'ok', meters: [{ name: 'rolling' }] };
+    const empty = provider('provider-empty', 'Provider Empty', async () => result);
+    const registered = provider('provider-a', 'Provider A', async () => result);
+    const unregistered = provider('provider-b', 'Provider B', async () => result);
+    const registry = registryOf([empty, registered], (entry) =>
+      entry.id === 'c2' ? unregistered : registered
+    );
+    const report = await collectGatewayUsage({
+      connections: [
+        connection({ id: 'c1', apiKey: 'key-c1' }),
+        connection({ id: 'c2', apiKey: 'key-c2' }),
+      ],
+      registry,
+      timeoutMs: 5000,
+    });
+    expect(report.providers.map((view) => view.providerId)).toEqual(['provider-a', 'provider-b']);
+  });
+
   it('makes zero provider calls and returns no providers with zero connections', async () => {
     const fetchUsage = vi.fn(async (): Promise<UsageProviderOutcome> => ({
       kind: 'ok',
