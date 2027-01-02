@@ -81,13 +81,17 @@ describe('hasImportSuggestionQuery', () => {
 describe('caretAfterAcceptedImport', () => {
   test('moves past a closing quote', () => {
     const value = "import { x } from './se';";
-    const ctx = detectImportContext(value, 21)!; // token './'
+    const ctx = detectImportContext(value, 21); // token './'
+    expect(ctx).not.toBeNull();
+    if (!ctx) return;
     expect(caretAfterAcceptedImport(value, ctx, 'src/service.ts')).toBe(34); // between ' and ;
   });
 
   test('stays at the path end without a closing quote', () => {
     const value = "import { x } from './se";
-    const ctx = detectImportContext(value, value.length)!;
+    const ctx = detectImportContext(value, value.length);
+    expect(ctx).not.toBeNull();
+    if (!ctx) return;
     expect(caretAfterAcceptedImport(value, ctx, 'src/service.ts')).toBe(
       19 + 'src/service.ts'.length
     );

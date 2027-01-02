@@ -164,7 +164,7 @@ describe('CodeSketchCodeEditor typing visibility', () => {
 });
 
 describe('CodeSketchCodeEditor overlay font', () => {
-  test('overlay pre and code share the textarea mono font family', () => {
+  test('overlay pre and code carry the mono font classes', () => {
     render(<Harness initial="const a = 1;" />);
     const textarea = screen.getByLabelText('Edit main.ts') as HTMLTextAreaElement;
     const overlay = document.querySelector('pre[aria-hidden="true"]') as HTMLElement;

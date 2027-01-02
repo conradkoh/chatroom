@@ -225,7 +225,7 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
   const [anchor, setAnchor] = useState<CaretAnchor>({ top: 0, left: 0 });
   const preRef = useRef<HTMLPreElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const pendingSelectionRef = useRef<{ value: string; selection: TextSelection } | null>(null);
+  const pendingSelectionRef = useRef<EditorSnapshot | null>(null);
   const highlightTokenRef = useRef(0);
   const highlightStateRef = useRef(highlightState);
   highlightStateRef.current = highlightState;
@@ -402,8 +402,10 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
       return true;
     }
     if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+      const suggestion = suggestions[activeSuggestionIndex];
+      if (suggestion === undefined) return false;
       e.preventDefault();
-      pickSuggestion(suggestions[activeSuggestionIndex] ?? suggestions[0] ?? '');
+      pickSuggestion(suggestion);
       return true;
     }
     return false;
