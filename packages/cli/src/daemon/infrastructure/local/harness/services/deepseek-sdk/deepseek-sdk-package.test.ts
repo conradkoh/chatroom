@@ -117,7 +117,7 @@ describe('detectDeepseekInstallation', () => {
   it('accepts the exact pinned version', async () => {
     const dir = await tempDir();
     const { realPath, fakeExecSync } = await createFakeJsLauncher(dir);
-    const execFileSyncMock = vi.fn(() => Buffer.from('0.3.0-rc.4\n'));
+    const execFileSyncMock = vi.fn(() => Buffer.from('0.4.0-rc.2\n'));
 
     const detection = await detectDeepseekInstallation({
       execSync: fakeExecSync,
@@ -125,7 +125,7 @@ describe('detectDeepseekInstallation', () => {
     });
 
     expect(detection.result).toEqual({ _tag: 'Installed' });
-    expect(detection.version).toBe('0.3.0-rc.4');
+    expect(detection.version).toBe('0.4.0-rc.2');
     expect(detection.launch).toEqual({
       launcher: expect.any(String),
       realPath,
@@ -198,7 +198,7 @@ describe('requireDeepseekLaunch', () => {
         execFileSync: vi.fn() as unknown as typeof execFileSync,
       })
     ).rejects.toThrow(
-      `deepseek-sdk unavailable: no dsh launcher was found on PATH. Install DeepSeek Harness 0.3.0-rc.4 with: ${DEEPSEEK_INSTALL_REMEDY}.`
+      `deepseek-sdk unavailable: no dsh launcher was found on PATH. Install DeepSeek Harness 0.4.0-rc.2 with: ${DEEPSEEK_INSTALL_REMEDY}.`
     );
   });
 
@@ -218,7 +218,7 @@ describe('requireDeepseekLaunch', () => {
     const { realPath, fakeExecSync } = await createFakeJsLauncher(dir);
     const launch = await requireDeepseekLaunch({
       execSync: fakeExecSync,
-      execFileSync: (() => Buffer.from('0.3.0-rc.4\n')) as unknown as typeof execFileSync,
+      execFileSync: (() => Buffer.from('0.4.0-rc.2\n')) as unknown as typeof execFileSync,
     });
     expect(launch.realPath).toBe(realPath);
     expect(launch.argsPrefix).toEqual([realPath]);

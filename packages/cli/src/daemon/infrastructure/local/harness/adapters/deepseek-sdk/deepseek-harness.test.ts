@@ -545,7 +545,7 @@ describe('DeepseekSdkHarness close and start guard', () => {
   it('starts with an installed pinned dsh and creates the managed DSH_HOME', async () => {
     const binDir = await tempDir();
     const dshScript = join(binDir, 'dsh');
-    await fs.writeFile(dshScript, "#!/bin/sh\nprintf '0.3.0-rc.4\\n'\n", { mode: 0o755 });
+    await fs.writeFile(dshScript, "#!/bin/sh\nprintf '0.4.0-rc.2\\n'\n", { mode: 0o755 });
     process.env.PATH = `${binDir}:${originalPath}`;
     const homeDir = await tempDir();
     const workDir = await tempDir();
