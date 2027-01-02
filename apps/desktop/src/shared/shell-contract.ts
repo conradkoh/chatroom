@@ -1,3 +1,7 @@
+import type { DaemonStatusSnapshot } from '@workspace/shared/domain/daemon-lifecycle';
+
+import type { DaemonActionKind } from './daemon-contract';
+
 export type ModuleId = 'chatroom' | 'machine';
 export type ModuleLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -19,7 +23,11 @@ export type ShellState = {
     targetUrl: string;
     error: ModuleLoadError | null;
   };
-  machine: { view: ModuleViewState };
+  machine: {
+    view: ModuleViewState;
+    daemon: DaemonStatusSnapshot;
+    daemonAction: DaemonActionKind | null;
+  };
 };
 
 export type UrlValidationCode = 'URL_EMPTY' | 'URL_MALFORMED' | 'URL_SCHEME_UNSUPPORTED';
@@ -92,6 +100,11 @@ export const IPC = {
   saveSettings: 'desktop:save-settings',
   retryModule: 'desktop:retry-module',
   openMachineEntry: 'desktop:open-machine-entry',
+  refreshDaemon: 'desktop:refresh-daemon',
+  startDaemon: 'desktop:start-daemon',
+  restartDaemon: 'desktop:restart-daemon',
+  updateDaemon: 'desktop:update-daemon',
+  openExternal: 'desktop:open-external',
 } as const;
 
 export type ShellCommand =
@@ -106,7 +119,15 @@ export type ShellShortcutInput = {
   shift?: boolean;
 };
 
-export type DesktopShellApi = {
+export type DesktopDaemonApi = {
+  refreshDaemon(): Promise<void>;
+  startDaemon(): Promise<void>;
+  restartDaemon(): Promise<void>;
+  updateDaemon(): Promise<void>;
+  openExternal(url: string): Promise<void>;
+};
+
+export type DesktopShellApi = DesktopDaemonApi & {
   getState(): Promise<ShellState>;
   onStateChanged(listener: (state: ShellState) => void): () => void;
   setModule(module: ModuleId): Promise<void>;

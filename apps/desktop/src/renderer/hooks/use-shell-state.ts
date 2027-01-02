@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import type {
+  DesktopDaemonApi,
   DesktopShellApi,
   ModuleId,
   SaveSettingsResponse,
@@ -8,7 +9,7 @@ import type {
   ShellState,
 } from '../../shared/shell-contract';
 
-export type ShellActions = {
+export type ShellActions = DesktopDaemonApi & {
   selectModule(module: ModuleId): Promise<void>;
   setSettingsOpen(open: boolean): Promise<void>;
   saveSettings(values: SettingsValues): Promise<SaveSettingsResponse>;
@@ -44,6 +45,11 @@ export function useShellState(api?: DesktopShellApi): {
       saveSettings: (values) => client.saveSettings(values),
       retryModule: (module) => client.retryModule(module),
       openMachineEntry: () => client.openMachineEntry(),
+      refreshDaemon: () => client.refreshDaemon(),
+      startDaemon: () => client.startDaemon(),
+      restartDaemon: () => client.restartDaemon(),
+      updateDaemon: () => client.updateDaemon(),
+      openExternal: (url) => client.openExternal(url),
     }),
     [client]
   );

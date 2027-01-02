@@ -14,4 +14,5 @@ export interface ModuleViewHost {
   setVisible(visibleModule: ModuleId | null): void;
   focus(module: ModuleId): void;
   focusHostRenderer(): void;
+  readChatroomUserId(): Promise<string | null>;
 }

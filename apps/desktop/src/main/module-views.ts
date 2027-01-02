@@ -1,3 +1,7 @@
+import {
+  DESKTOP_USER_ID_GLOBAL,
+  parseUserIdMarker,
+} from '@workspace/shared/domain/daemon-lifecycle';
 import { shell, WebContentsView } from 'electron';
 import type { BrowserWindow } from 'electron';
 
@@ -89,6 +93,20 @@ export function createModuleViewHost(
     },
     focusHostRenderer() {
       win.webContents.focus();
+    },
+    async readChatroomUserId() {
+      const view = views.get('chatroom');
+      if (view === undefined || view.webContents.isDestroyed()) return null;
+      try {
+        const markerKey = JSON.stringify(DESKTOP_USER_ID_GLOBAL);
+        const value: unknown = await view.webContents.executeJavaScript(
+          `window[${markerKey}] ?? null`,
+          true
+        );
+        return parseUserIdMarker(value);
+      } catch {
+        return null;
+      }
     },
   };
 }

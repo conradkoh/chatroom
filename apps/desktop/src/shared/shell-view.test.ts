@@ -1,3 +1,4 @@
+import { createUnknownDaemonSnapshot } from '@workspace/shared/domain/daemon-lifecycle';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -35,6 +36,8 @@ function shellState(overrides: {
         error:
           machineStatus === 'error' ? { code: -102, description: 'ERR_CONNECTION_REFUSED' } : null,
       },
+      daemon: createUnknownDaemonSnapshot(DEFAULT_SETTINGS.daemonUrl, true),
+      daemonAction: null,
     },
   };
 }

@@ -4,11 +4,15 @@ import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow } from 'electron';
 
 import { resolveAppIconPath } from './app-icon';
+import { createCommandRunner } from './command-runner';
+import { createDaemonHealthProbe } from './daemon-health';
+import { createDaemonMonitor } from './daemon-monitor';
 import { createShellStateBroadcast, registerShellIpc } from './ipc';
 import { createModuleViewHost, SHELL_BACKGROUND } from './module-views';
 import { createFileSettingsStore } from './settings-store';
 import { ShellController } from './shell-controller';
 import { shortcutToCommand } from './shortcuts';
+import { createToolResolver } from './tool-resolver';
 import type { ModuleId } from '../shared/shell-contract';
 import { DEFAULT_WINDOW } from '../shared/shell-contract';
 
@@ -68,6 +72,14 @@ function createMainWindow(): void {
     }
   );
 
+  const daemon = createDaemonMonitor({
+    commands: createCommandRunner(),
+    tools: createToolResolver(),
+    health: createDaemonHealthProbe(),
+    signedInUser: { read: () => host.readChatroomUserId() },
+    platform: process.platform,
+  });
+
   controller = new ShellController({
     host,
     store,
@@ -76,6 +88,8 @@ function createMainWindow(): void {
       return { width: bounds.width, height: bounds.height };
     },
     onChange: createShellStateBroadcast(() => (win.isDestroyed() ? null : win.webContents)),
+    daemon,
+    platform: process.platform,
   });
 
   registerShellIpc(controller);

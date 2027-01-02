@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createUnknownDaemonSnapshot } from '@workspace/shared/domain/daemon-lifecycle';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from './App';
@@ -24,7 +25,11 @@ function shellState(overrides: Partial<ShellState> = {}): ShellState {
     settingsOpen: false,
     settings: DEFAULT_SETTINGS,
     chatroom: { status: 'loading', targetUrl: DEFAULT_SETTINGS.chatroomUrl, error: null },
-    machine: { view: { status: 'idle', targetUrl: DEFAULT_SETTINGS.daemonUrl, error: null } },
+    machine: {
+      view: { status: 'idle', targetUrl: DEFAULT_SETTINGS.daemonUrl, error: null },
+      daemon: createUnknownDaemonSnapshot(DEFAULT_SETTINGS.daemonUrl, true),
+      daemonAction: null,
+    },
     ...overrides,
   };
 }
@@ -44,6 +49,11 @@ function createApi(initial: InitialState) {
   }));
   const retryModule = vi.fn(async (_module: ModuleId) => undefined);
   const openMachineEntry = vi.fn(async () => undefined);
+  const refreshDaemon = vi.fn(async () => undefined);
+  const startDaemon = vi.fn(async () => undefined);
+  const restartDaemon = vi.fn(async () => undefined);
+  const updateDaemon = vi.fn(async () => undefined);
+  const openExternal = vi.fn(async (_url: string) => undefined);
   const api: DesktopShellApi = {
     getState,
     onStateChanged: (listener) => {
@@ -57,6 +67,11 @@ function createApi(initial: InitialState) {
     saveSettings,
     retryModule,
     openMachineEntry,
+    refreshDaemon,
+    startDaemon,
+    restartDaemon,
+    updateDaemon,
+    openExternal,
   };
   const push = (next: ShellState) => {
     act(() => {
@@ -134,6 +149,8 @@ describe('App surfaces', () => {
         chatroom: READY_CHATROOM,
         machine: {
           view: { status: 'loading', targetUrl: DEFAULT_SETTINGS.daemonUrl, error: null },
+          daemon: createUnknownDaemonSnapshot(DEFAULT_SETTINGS.daemonUrl, true),
+          daemonAction: null,
         },
       })
     );
@@ -157,6 +174,8 @@ describe('App surfaces', () => {
             targetUrl: DEFAULT_SETTINGS.daemonUrl,
             error: { code: -102, description: 'ERR_CONNECTION_REFUSED' },
           },
+          daemon: createUnknownDaemonSnapshot(DEFAULT_SETTINGS.daemonUrl, true),
+          daemonAction: null,
         },
       })
     );
@@ -181,6 +200,8 @@ describe('App surfaces', () => {
         chatroom: READY_CHATROOM,
         machine: {
           view: { status: 'ready', targetUrl: DEFAULT_SETTINGS.daemonUrl, error: null },
+          daemon: createUnknownDaemonSnapshot(DEFAULT_SETTINGS.daemonUrl, true),
+          daemonAction: null,
         },
       })
     );

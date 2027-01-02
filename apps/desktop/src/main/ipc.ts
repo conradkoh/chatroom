@@ -1,6 +1,7 @@
-import { ipcMain } from 'electron';
+import { ipcMain, shell } from 'electron';
 import type { WebContents } from 'electron';
 
+import { classifyWindowOpen } from './external-links';
 import type { ShellController } from './shell-controller';
 import { IPC } from '../shared/shell-contract';
 import type { ModuleId, SaveSettingsResponse, ShellState } from '../shared/shell-contract';
@@ -67,4 +68,18 @@ export function registerShellIpc(controller: ShellController): void {
   });
 
   handle(IPC.openMachineEntry, () => controller.openMachineEntry());
+
+  handle(IPC.refreshDaemon, () => controller.refreshDaemon());
+  handle(IPC.startDaemon, () => controller.startDaemon());
+  handle(IPC.restartDaemon, () => controller.restartDaemon());
+  handle(IPC.updateDaemon, () => controller.updateDaemon());
+
+  handle(IPC.openExternal, async (_event, url) => {
+    if (typeof url !== 'string' || classifyWindowOpen(url) !== 'open-external') return;
+    try {
+      await shell.openExternal(url);
+    } catch {
+      // The OS refused the URL; the renderer has no retry for an external open.
+    }
+  });
 }

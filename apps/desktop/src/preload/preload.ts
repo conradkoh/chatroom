@@ -15,6 +15,11 @@ const api: DesktopShellApi = {
   saveSettings: (values) => ipcRenderer.invoke(IPC.saveSettings, values),
   retryModule: (module) => ipcRenderer.invoke(IPC.retryModule, module),
   openMachineEntry: () => ipcRenderer.invoke(IPC.openMachineEntry),
+  refreshDaemon: () => ipcRenderer.invoke(IPC.refreshDaemon),
+  startDaemon: () => ipcRenderer.invoke(IPC.startDaemon),
+  restartDaemon: () => ipcRenderer.invoke(IPC.restartDaemon),
+  updateDaemon: () => ipcRenderer.invoke(IPC.updateDaemon),
+  openExternal: (url) => ipcRenderer.invoke(IPC.openExternal, url),
 };
 
 contextBridge.exposeInMainWorld('desktopShell', api);

@@ -2,7 +2,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import {
+  createUnknownDaemonSnapshot,
+  type DaemonStatusSnapshot,
+} from '@workspace/shared/domain/daemon-lifecycle';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 
 import type { ModuleViewHost } from './module-view-host';
 import { createFileSettingsStore, SettingsWriteError } from './settings-store';
@@ -22,6 +27,44 @@ afterEach(() => {
   rmSync(userDataDir, { recursive: true, force: true });
 });
 
+type FakeDaemon = {
+  getSnapshot(): DaemonStatusSnapshot;
+  subscribe: Mock;
+  detect: Mock;
+  start: Mock;
+  restart: Mock;
+  update: Mock;
+  emit(snapshot: DaemonStatusSnapshot): void;
+};
+
+const MACHINE_URL = 'http://127.0.0.1:18765';
+
+function daemonSnapshot(overrides: Partial<DaemonStatusSnapshot> = {}): DaemonStatusSnapshot {
+  return { ...createUnknownDaemonSnapshot(MACHINE_URL, true), ...overrides };
+}
+
+function createFakeDaemon(): FakeDaemon {
+  let snapshot = daemonSnapshot();
+  const listeners = new Set<(snapshot: DaemonStatusSnapshot) => void>();
+  return {
+    getSnapshot: () => snapshot,
+    subscribe: vi.fn((listener: (snapshot: DaemonStatusSnapshot) => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    }),
+    detect: vi.fn(async (_url: string) => undefined),
+    start: vi.fn(async (_url: string) => undefined),
+    restart: vi.fn(async (_url: string) => undefined),
+    update: vi.fn(async (_url: string) => undefined),
+    emit(next: DaemonStatusSnapshot) {
+      snapshot = next;
+      for (const listener of listeners) listener(next);
+    },
+  };
+}
+
 type Harness = {
   controller: ShellController;
   host: ModuleViewHost;
@@ -29,9 +72,12 @@ type Harness = {
   states: ShellState[];
   store: SettingsStore;
   contentSize: { width: number; height: number };
+  daemon: FakeDaemon;
 };
 
-function createHarness(overrides: { store?: SettingsStore } = {}): Harness {
+function createHarness(
+  overrides: { store?: SettingsStore; daemon?: FakeDaemon; platform?: NodeJS.Platform } = {}
+): Harness {
   const calls: string[] = [];
   const states: ShellState[] = [];
   const host: ModuleViewHost = {
@@ -53,9 +99,11 @@ function createHarness(overrides: { store?: SettingsStore } = {}): Harness {
     focusHostRenderer: vi.fn(() => {
       calls.push('focusHostRenderer');
     }),
+    readChatroomUserId: vi.fn(async () => null),
   };
   const store = overrides.store ?? createFileSettingsStore(join(userDataDir, 'user-data'));
   const contentSize = { width: 1024, height: 592 };
+  const daemon = overrides.daemon ?? createFakeDaemon();
   const controller = new ShellController({
     host,
     store,
@@ -64,8 +112,10 @@ function createHarness(overrides: { store?: SettingsStore } = {}): Harness {
       states.push(state);
       calls.push(`change:${state.revision}`);
     },
+    daemon,
+    platform: overrides.platform ?? 'darwin',
   });
-  return { controller, host, calls, states, store, contentSize };
+  return { controller, host, calls, states, store, contentSize, daemon };
 }
 
 describe('init', () => {
@@ -79,7 +129,11 @@ describe('init', () => {
       activeModule: 'chatroom',
       settingsOpen: false,
       chatroom: { status: 'loading', targetUrl: 'http://localhost:3000', error: null },
-      machine: { view: { status: 'idle', targetUrl: 'http://127.0.0.1:18765', error: null } },
+      machine: {
+        view: { status: 'idle', targetUrl: 'http://127.0.0.1:18765', error: null },
+        daemon: createUnknownDaemonSnapshot('http://127.0.0.1:18765', true),
+        daemonAction: null,
+      },
     });
     expect(host.ensureView).toHaveBeenCalledWith('chatroom');
     expect(host.setBounds).toHaveBeenCalledWith({ x: 0, y: 48, width: 1024, height: 544 });
@@ -430,6 +484,127 @@ describe('revision and resize', () => {
     controller.onResize();
 
     expect(host.setBounds).toHaveBeenCalledWith({ x: 0, y: 48, width: 1920, height: 984 });
+  });
+});
+
+describe('daemon detection and actions', () => {
+  it('starts with an unknown daemon snapshot and detects on init', () => {
+    const { controller, daemon } = createHarness();
+
+    controller.init();
+
+    expect(controller.getState().machine.daemon).toMatchObject({
+      state: 'unknown',
+      daemonUrl: MACHINE_URL,
+    });
+    expect(controller.getState().machine.daemonAction).toBeNull();
+    expect(daemon.detect).toHaveBeenCalledWith(MACHINE_URL);
+  });
+
+  it('detects again when the machine module is selected', async () => {
+    const { controller, daemon } = createHarness();
+    controller.init();
+    daemon.detect.mockClear();
+
+    await controller.setModule('machine');
+
+    expect(daemon.detect).toHaveBeenCalledWith(MACHINE_URL);
+  });
+
+  it('resets the snapshot and detects with the new URL when the daemon URL changes', async () => {
+    const { controller, daemon } = createHarness();
+    controller.init();
+    daemon.emit(daemonSnapshot({ state: 'running_and_current' }));
+    daemon.detect.mockClear();
+
+    const result = await controller.saveSettings({
+      chatroomUrl: 'http://localhost:3000',
+      daemonUrl: 'http://127.0.0.1:28765',
+    });
+
+    expect(result.ok).toBe(true);
+    expect(controller.getState().machine.daemon).toMatchObject({
+      state: 'unknown',
+      daemonUrl: 'http://127.0.0.1:28765',
+    });
+    expect(controller.getState().machine.daemonAction).toBeNull();
+    expect(daemon.detect).toHaveBeenCalledWith('http://127.0.0.1:28765');
+  });
+
+  it('does not re-detect when only the chatroom URL changes', async () => {
+    const { controller, daemon } = createHarness();
+    controller.init();
+    daemon.detect.mockClear();
+
+    await controller.saveSettings({
+      chatroomUrl: 'http://localhost:4000',
+      daemonUrl: MACHINE_URL,
+    });
+
+    expect(daemon.detect).not.toHaveBeenCalled();
+  });
+
+  it('applies monitor snapshots to state and increments the revision', () => {
+    const { controller, states, daemon } = createHarness();
+    controller.init();
+    const before = states.length;
+
+    daemon.emit(daemonSnapshot({ state: 'running_and_current' }));
+
+    expect(controller.getState().machine.daemon.state).toBe('running_and_current');
+    expect(states).toHaveLength(before + 1);
+    expect(states[states.length - 1].revision).toBeGreaterThan(states[before - 1].revision);
+  });
+
+  it('refreshDaemon calls detect and never sets daemonAction', async () => {
+    const { controller, daemon, states } = createHarness();
+    controller.init();
+    daemon.detect.mockClear();
+    const before = states.length;
+
+    await controller.refreshDaemon();
+
+    expect(daemon.detect).toHaveBeenCalledWith(MACHINE_URL);
+    expect(states.slice(before).every((state) => state.machine.daemonAction === null)).toBe(true);
+  });
+
+  it.each(['start', 'restart', 'update'] as const)(
+    'tracks daemonAction during %s and clears it after',
+    async (action) => {
+      const daemon = createFakeDaemon();
+      let release: () => void = () => undefined;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      daemon[action].mockImplementation(() => pending);
+      const { controller, states } = createHarness({ daemon });
+      controller.init();
+
+      const promise =
+        action === 'start'
+          ? controller.startDaemon()
+          : action === 'restart'
+            ? controller.restartDaemon()
+            : controller.updateDaemon();
+
+      expect(controller.getState().machine.daemonAction).toBe(action);
+      expect(states[states.length - 1].machine.daemonAction).toBe(action);
+      expect(daemon[action]).toHaveBeenCalledWith(MACHINE_URL);
+
+      release();
+      await promise;
+
+      expect(controller.getState().machine.daemonAction).toBeNull();
+      expect(states[states.length - 1].machine.daemonAction).toBeNull();
+    }
+  );
+
+  it('sets inAppActions false on Windows', () => {
+    const { controller } = createHarness({ platform: 'win32' });
+
+    controller.init();
+
+    expect(controller.getState().machine.daemon.inAppActions).toBe(false);
   });
 });
 
