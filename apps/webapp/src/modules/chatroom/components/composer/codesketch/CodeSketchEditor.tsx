@@ -110,7 +110,6 @@ export function CodeSketchEditor({
 
   const entries = useMemo(() => draft?.entries ?? [], [draft]);
   const files = useMemo(() => codeSketchFiles(entries), [entries]);
-  const sketchFilePaths = useMemo(() => files.map((f) => f.path), [files]);
   const fileCount = files.length;
   const contentChars = codeSketchContentChars(files);
   const sketchName = draft?.name ?? '';
@@ -388,7 +387,6 @@ export function CodeSketchEditor({
                   key={selectedFile.path}
                   path={selectedFile.path}
                   value={selectedFile.content}
-                  sketchFilePaths={sketchFilePaths}
                   onChange={handleContentChange}
                   onFlushRequest={flush}
                   autoFocusOnMount={pendingEditorFocusPath === selectedFile.path}
@@ -424,7 +422,6 @@ export function CodeSketchEditor({
                   key={selectedFile.path}
                   path={selectedFile.path}
                   value={selectedFile.content}
-                  sketchFilePaths={sketchFilePaths}
                   onChange={handleContentChange}
                   onFlushRequest={flush}
                   autoFocusOnMount={pendingEditorFocusPath === selectedFile.path}
