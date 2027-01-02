@@ -13,12 +13,21 @@ import {
   ContextMenuRadioItem,
   ContextMenuSeparator,
   ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from './context-menu';
 
-function TestContextMenuTrigger({ onClick }: { onClick?: () => void }) {
+function TestContextMenuTrigger({
+  onClick,
+  disabled,
+}: {
+  onClick?: () => void;
+  disabled?: boolean;
+}) {
   return (
-    <ContextMenu>
+    <ContextMenu disabled={disabled}>
       <ContextMenuTrigger data-testid="trigger" render={<button type="button" onClick={onClick} />}>
         Open
       </ContextMenuTrigger>
@@ -123,6 +132,24 @@ describe('ContextMenu', () => {
 
     expect(screen.getByText('Item')).toBeInTheDocument();
     expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('renders submenu parts inside an open menu', () => {
+    render(
+      <ContextMenu open>
+        <ContextMenuTrigger render={<button type="button" />}>Open</ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuSub>
+            <ContextMenuSubTrigger>More</ContextMenuSubTrigger>
+            <ContextMenuSubContent>
+              <ContextMenuItem>Nested</ContextMenuItem>
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+        </ContextMenuContent>
+      </ContextMenu>
+    );
+
+    expect(screen.getByText('More')).toBeInTheDocument();
   });
 
   it('does not make the trigger unselectable by default', () => {
@@ -238,6 +265,55 @@ describe('ContextMenu', () => {
     });
 
     expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('does not suppress the release click when the context menu is disabled', () => {
+    vi.useFakeTimers();
+    const onClick = vi.fn();
+    render(<TestContextMenuTrigger onClick={onClick} disabled />);
+    const trigger = screen.getByTestId('trigger');
+
+    act(() => {
+      fireEvent.touchStart(trigger, { touches: [{ clientX: 10, clientY: 10 }] });
+    });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(screen.queryByText('Item')).not.toBeInTheDocument();
+
+    act(() => {
+      fireEvent.touchEnd(trigger);
+      fireEvent.click(trigger);
+    });
+
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not arm the guard for a multi-touch gesture', () => {
+    vi.useFakeTimers();
+    const onClick = vi.fn();
+    render(<TestContextMenuTrigger onClick={onClick} />);
+    const trigger = screen.getByTestId('trigger');
+
+    act(() => {
+      fireEvent.touchStart(trigger, {
+        touches: [
+          { clientX: 10, clientY: 10 },
+          { clientX: 40, clientY: 10 },
+        ],
+      });
+    });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(screen.queryByText('Item')).not.toBeInTheDocument();
+
+    act(() => {
+      fireEvent.touchEnd(trigger);
+      fireEvent.click(trigger);
+    });
+
+    expect(onClick).toHaveBeenCalledTimes(1);
   });
 
   it('does not suppress the click after a cancelled touch', () => {
