@@ -38,7 +38,7 @@ export const DEEPSEEK_MAIN_ROOM_PERMISSION_MODE: DeepseekPermissionMode = 'works
 export const DEEPSEEK_NODE_RANGE = '^24.22.3 || >=26.13.1';
 const DEEPSEEK_HOME_DIR = 'deepseek-home';
 // fallow-ignore-next-line unused-export
-export const DEEPSEEK_INSTALL_REMEDY = 'npm install -g @deepseek-ai/dsh@0.4.0-rc.2';
+export const DEEPSEEK_INSTALL_REMEDY = `npm install -g @deepseek-ai/dsh@${DEEPSEEK_PINNED_VERSION}`;
 
 const HOME_DIR_MODE = 0o700;
 const VERSION_PROBE_TIMEOUT_MS = 5000;
