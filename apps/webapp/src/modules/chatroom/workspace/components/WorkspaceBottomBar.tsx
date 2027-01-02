@@ -4,7 +4,8 @@
  * Status bar at the bottom of the chatroom chat column.
  *
  * Desktop layout (>= 640 px):
- *   <workspace selector> | <spacer> <remote>  <branch>  <diff stat>
+ *   Below 1024 px: <workspace selector> | <remote>  <branch>  <diff stat>
+ *   1024 px and wider: <workspace selector> | <spacer> <remote>  <branch>  <diff stat>
  *   The selector opens a dropdown. Each workspace row shows the machine name and its
  *   host battery and AC reading (HostPowerDetail).
  *
@@ -320,7 +321,8 @@ const RemotePopover = memo(function RemotePopover({ remotes }: { remotes: GitRem
 // ─── WorkspaceStatusContent ───────────────────────────────────────────────────
 
 /**
- * Right-aligned git info: <remote>  <branch>  <diff stat | clean>
+ * Git info: <remote>  <branch>  <diff stat | clean>. Packed left below 1024px and
+ * right-aligned at 1024px and wider by the spacer.
  * Branch is clickable → popover with "Open in GitHub Desktop" + "View PR on GitHub".
  * Diff stat is clickable → opens git panel.
  */
@@ -371,13 +373,16 @@ const WorkspaceStatusContent = memo(function WorkspaceStatusContent({
   const hasPopoverContent = isLocal || repoHttpsUrl;
 
   return (
-    <div className="flex items-center gap-4 min-w-0 flex-1 px-4">
-      {/* Spacer pushes everything to the right */}
-      <div className="flex-1" />
+    <div
+      data-testid="workspace-status-content"
+      className="flex items-center gap-4 min-w-0 flex-1 px-4"
+    >
+      {/* Spacer pushes everything to the right at 1024px and wider */}
+      <div data-testid="workspace-status-spacer" className="hidden flex-1 lg:block" />
 
       {isAvailable && (
         <>
-          {/* Remote (first item, right-aligned) */}
+          {/* Remote (first item; right-aligned only at 1024px and wider) */}
           {remotes.length > 0 && <RemotePopover remotes={remotes} />}
 
           {/* Branch + PR + CI status — grouped together */}
@@ -540,7 +545,7 @@ const MobileStatusContent = memo(function MobileStatusContent({
         <FolderOpen size={11} className="shrink-0 text-chatroom-text-muted" />
         <span
           data-testid="mobile-workspace-name"
-          className="min-w-0 flex-1 truncate text-[11px] font-bold uppercase tracking-wider text-chatroom-text-primary"
+          className="min-w-0 truncate text-[11px] font-bold uppercase tracking-wider text-chatroom-text-primary"
         >
           {workspaceName}
         </span>
@@ -1401,7 +1406,7 @@ export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {/* Active workspace git status — right-aligned */}
+            {/* Active workspace git status — right-aligned at 1024px and wider */}
             {activeWorkspace && (
               <WorkspaceStatusContent
                 workspace={activeWorkspace}
@@ -1416,7 +1421,7 @@ export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
             type="button"
             ref={mobileTriggerRef}
             onClick={handleOpenMobileModal}
-            className="flex items-center flex-1 min-w-0 h-full hover:bg-chatroom-bg-hover/50 transition-colors"
+            className="flex items-center flex-1 min-w-0 h-full text-left hover:bg-chatroom-bg-hover/50 transition-colors"
             title="View workspace details"
           >
             {activeWorkspace ? (

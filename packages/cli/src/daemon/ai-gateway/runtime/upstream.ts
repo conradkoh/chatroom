@@ -18,7 +18,7 @@ export interface UpstreamRequest {
   signal: AbortSignal;
 }
 
-export type UpstreamKeyProbe =
+export type UpstreamUsageProbe =
   | { kind: 'response'; status: number; headers: IncomingHttpHeaders; bodyText: string }
   | { kind: 'timeout' }
   | { kind: 'network_error'; code?: string }
@@ -87,7 +87,7 @@ function safeNetworkErrorCode(error: unknown): string | undefined {
   return trimmed;
 }
 
-function networkErrorProbe(error: unknown): UpstreamKeyProbe {
+function networkErrorProbe(error: unknown): UpstreamUsageProbe {
   const code = safeNetworkErrorCode(error);
   return code ? { kind: 'network_error', code } : { kind: 'network_error' };
 }
@@ -229,10 +229,10 @@ export class NodeHttpUpstream {
   }
 
   // fallow-ignore-next-line complexity
-  async checkKey(
+  async probeUsage(
     apiKey: string,
     input: { signal: AbortSignal; timeoutMs?: number }
-  ): Promise<UpstreamKeyProbe> {
+  ): Promise<UpstreamUsageProbe> {
     const { signal } = input;
     const timeoutMs = input.timeoutMs ?? DEFAULT_KEY_CHECK_TIMEOUT_MS;
     if (signal.aborted) return { kind: 'aborted' };

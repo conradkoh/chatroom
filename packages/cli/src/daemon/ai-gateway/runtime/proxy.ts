@@ -24,6 +24,7 @@ import type {
   ConnectionStatusView,
   FailureKind,
   GatewayAttemptView,
+  GatewayUsageReport,
   KeyRotationFailureKind,
   KeyRotationOutcome,
   TrafficAttemptView,
@@ -35,6 +36,7 @@ export interface ProxyDeps {
   token: string;
   upstream: NodeHttpUpstream;
   getConfig: () => StoredConfig;
+  getUsage: (input: { signal: AbortSignal }) => Promise<GatewayUsageReport>;
   state: AIGatewayRoutingState;
   traffic: AIGatewayTrafficState;
   keyRotations: AIGatewayKeyRotationState;
@@ -54,6 +56,7 @@ export interface ProxyServerHandle {
 
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
 const ERROR_BODY_LIMIT = 64 * 1024;
+const USAGE_ROUTE_PATH = '/usage';
 
 interface AttemptRecord extends GatewayAttemptView {
   status: number | null;
@@ -799,6 +802,27 @@ async function handleConfiguredRequest(ctx: ConfiguredRequestContext): Promise<v
   }
 }
 
+function pathnameOf(urlPath: string): string {
+  const queryIndex = urlPath.indexOf('?');
+  return queryIndex === -1 ? urlPath : urlPath.slice(0, queryIndex);
+}
+
+async function handleUsageRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  deps: ProxyDeps,
+  signal: AbortSignal
+): Promise<void> {
+  req.resume();
+  if ((req.method ?? '').toUpperCase() !== 'GET') {
+    sendJson(res, 404, { error: 'not_found' });
+    return;
+  }
+  const report = await deps.getUsage({ signal });
+  if (signal.aborted) return;
+  sendJson(res, 200, report);
+}
+
 // fallow-ignore-next-line complexity
 async function handleProxyRequest(
   req: IncomingMessage,
@@ -809,6 +833,10 @@ async function handleProxyRequest(
   if (!tokensEqual(getHeaderValue(req.headers, GATEWAY_TOKEN_HEADER), deps.token)) {
     req.resume();
     sendJson(res, 401, { error: 'unauthorized' });
+    return;
+  }
+  if (pathnameOf(req.url ?? '/') === USAGE_ROUTE_PATH) {
+    await handleUsageRequest(req, res, deps, signal);
     return;
   }
   if (deps.getConfig().connections.length === 0) {

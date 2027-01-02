@@ -2,7 +2,7 @@
 /**
  * DeepseekSdkAgentService — RemoteAgentService for the DeepSeek Harness.
  *
- * Detection reads a PATH `dsh` launcher pinned to `0.3.0-rc.4`. Main-room
+ * Detection reads a PATH `dsh` launcher pinned to `0.4.0-rc.2`. Main-room
  * `spawn()` starts one `dsh --profile sdk` child per session with the role
  * persona patch, the `workspace-write` preset, and an `allowed-once` approval
  * responder. `resumeTurn()` sends task text through `session/prompt`, and

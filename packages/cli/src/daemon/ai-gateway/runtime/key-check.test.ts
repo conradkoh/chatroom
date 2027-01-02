@@ -3,15 +3,15 @@ import type { IncomingHttpHeaders } from 'node:http';
 import { describe, expect, it } from 'vitest';
 
 import { classifyKeyCheck } from './key-check.js';
-import type { UpstreamKeyProbe } from './upstream.js';
+import type { UpstreamUsageProbe } from './upstream.js';
 
 const headers: IncomingHttpHeaders = {};
 
-function response(status: number, bodyText = ''): UpstreamKeyProbe {
+function response(status: number, bodyText = ''): UpstreamUsageProbe {
   return { kind: 'response', status, headers, bodyText };
 }
 
-function classify(probe: UpstreamKeyProbe, timeoutMs = 5000) {
+function classify(probe: UpstreamUsageProbe, timeoutMs = 5000) {
   return classifyKeyCheck({ probe, timeoutMs, now: Date.parse('2026-01-01T00:00:00.000Z') });
 }
 
