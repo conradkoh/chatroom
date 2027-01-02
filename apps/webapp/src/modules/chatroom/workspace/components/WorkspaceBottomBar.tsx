@@ -522,7 +522,7 @@ const MobileStatusContent = memo(function MobileStatusContent({
         <FolderOpen size={11} className="shrink-0 text-chatroom-text-muted" />
         <span
           data-testid="mobile-workspace-name"
-          className="min-w-0 flex-1 truncate text-[11px] font-bold uppercase tracking-wider text-chatroom-text-primary"
+          className="min-w-0 truncate text-[11px] font-bold uppercase tracking-wider text-chatroom-text-primary"
         >
           {workspaceName}
         </span>
@@ -1393,7 +1393,7 @@ export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
             type="button"
             ref={mobileTriggerRef}
             onClick={handleOpenMobileModal}
-            className="flex items-center flex-1 min-w-0 h-full hover:bg-chatroom-bg-hover/50 transition-colors"
+            className="flex items-center flex-1 min-w-0 h-full text-left hover:bg-chatroom-bg-hover/50 transition-colors"
             title="View workspace details"
           >
             {activeWorkspace ? (

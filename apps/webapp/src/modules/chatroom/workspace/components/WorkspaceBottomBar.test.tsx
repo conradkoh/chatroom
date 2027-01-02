@@ -851,6 +851,17 @@ describe('MobileStatusContent workspace identity', () => {
     expect(screen.getByTestId('mobile-status-content')).toHaveClass('min-w-0', 'overflow-hidden');
   });
 
+  it('left-aligns the workspace identity instead of spreading it across the left section', () => {
+    render(<WorkspaceBottomBar />);
+
+    const name = screen.getByTestId('mobile-workspace-name');
+    // The name keeps its natural width, so the machine label follows at the gap-1.5 spacing.
+    expect(name).not.toHaveClass('flex-1');
+    expect(name).toHaveClass('min-w-0', 'truncate');
+    // The bar button owns text alignment; the browser default centers text inside a button.
+    expect(screen.getByTitle('View workspace details')).toHaveClass('text-left');
+  });
+
   it('keeps exactly one button and no interactive child in the mobile bar', () => {
     mockUseWorkspaceGit.mockReturnValue(
       mobileGitAvailable({
@@ -903,7 +914,7 @@ describe('MobileStatusContent workspace identity', () => {
             />
           </svg>
           <span
-            class="min-w-0 flex-1 truncate text-[11px] font-bold uppercase tracking-wider text-chatroom-text-primary"
+            class="min-w-0 truncate text-[11px] font-bold uppercase tracking-wider text-chatroom-text-primary"
             data-testid="mobile-workspace-name"
           >
             app
