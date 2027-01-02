@@ -40,6 +40,17 @@ function buildProgram(): Command {
   return program;
 }
 
+function daemonCommand(program: Command): Command | undefined {
+  const machine = program.commands.find((command) => command.name() === 'machine');
+  return machine?.commands.find((command) => command.name() === 'daemon');
+}
+
+function optionLongs(command: Command | undefined): string[] {
+  return (command?.options ?? []).flatMap((option) =>
+    option.long === undefined ? [] : [option.long]
+  );
+}
+
 function collectCommandPaths(command: Command, prefix = command.name()): string[] {
   const paths = [prefix];
   for (const child of command.commands) {
@@ -69,7 +80,39 @@ describe('registerMachineCommands', () => {
     expect(paths).toContain(MACHINE_DAEMON_START_COMMAND);
     expect(paths).toContain('chatroom machine daemon stop');
     expect(paths).toContain('chatroom machine daemon status');
+    expect(paths).toContain('chatroom machine daemon restart');
+    expect(paths).toContain('chatroom machine daemon update');
+    expect(paths).toContain('chatroom machine daemon supervise');
     expect(paths).toContain('chatroom machine harness status');
+  });
+
+  it('keeps the supervise command hidden', () => {
+    const supervise = daemonCommand(buildProgram())?.commands.find(
+      (command) => command.name() === 'supervise'
+    );
+    expect(supervise).toBeDefined();
+    expect((supervise as unknown as { _hidden: boolean })._hidden).toBe(true);
+  });
+
+  it('exposes the life-cycle options on the daemon commands', () => {
+    const daemon = daemonCommand(buildProgram());
+    const start = daemon?.commands.find((command) => command.name() === 'start');
+    const status = daemon?.commands.find((command) => command.name() === 'status');
+    const restart = daemon?.commands.find((command) => command.name() === 'restart');
+    const update = daemon?.commands.find((command) => command.name() === 'update');
+
+    expect(optionLongs(start)).toEqual(
+      expect.arrayContaining(['--owner-user-id', '--background', '--daemon-url', '--format'])
+    );
+    expect(optionLongs(status)).toEqual(
+      expect.arrayContaining(['--format', '--daemon-url', '--owner-user-id'])
+    );
+    expect(optionLongs(restart)).toEqual(
+      expect.arrayContaining(['--owner-user-id', '--daemon-url', '--format'])
+    );
+    expect(optionLongs(update)).toEqual(
+      expect.arrayContaining(['--owner-user-id', '--daemon-url', '--format'])
+    );
   });
 
   it('makes --owner-user-id optional on daemon start', () => {

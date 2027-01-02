@@ -1,7 +1,9 @@
 /**
  * Update command
- * Updates the chatroom CLI to the latest version
- * Phase 7: Migrated to Effect-TS services with typed error handling.
+ * Updates the chatroom CLI to the latest version.
+ *
+ * `runCliUpdate` returns the reusable outcome that `machine daemon update`
+ * calls; `update` keeps the `chatroom update` text output and exit behaviour.
  */
 
 import { exec } from 'node:child_process';
@@ -25,6 +27,25 @@ export type UpdateError =
   | { readonly _tag: 'NpmNotAvailable' }
   | { readonly _tag: 'VersionCheckFailed' }
   | { readonly _tag: 'UpdateFailed'; readonly cause: Error };
+
+export type CliUpdateResult =
+  | {
+      readonly ok: true;
+      readonly status: 'updated' | 'up_to_date';
+      readonly fromVersion: string;
+      readonly toVersion: string;
+    }
+  | {
+      readonly ok: false;
+      readonly code: 'npm_not_available' | 'version_check_failed' | 'update_failed';
+      readonly message: string;
+    };
+
+type UpdateOutcome = {
+  status: 'updated' | 'up_to_date';
+  fromVersion: string;
+  toVersion: string;
+};
 
 // ─── Default Deps Factory ──────────────────────────────────────────────────
 
@@ -52,11 +73,11 @@ function layerFromDeps(deps: UpdateDeps): Layer.Layer<UpdateService> {
  * Pure Effect program — no process.exit, no console.error inside.
  * All errors are typed; caller decides how to handle them.
  */
-// fallow-ignore-next-line unused-export
-export const updateEffect = (): Effect.Effect<void, UpdateError, UpdateService> =>
+const runUpdateProgram = (
+  log: (line: string) => void
+): Effect.Effect<UpdateOutcome, UpdateError, UpdateService> =>
   Effect.gen(function* () {
     const updateService = yield* UpdateService;
-    const log = console.log.bind(console);
 
     log('\n🔄 Checking for updates...\n');
 
@@ -95,7 +116,11 @@ export const updateEffect = (): Effect.Effect<void, UpdateError, UpdateService> 
 
     if (currentVersion === latestVersion) {
       log('\n✅ You already have the latest version!');
-      return;
+      return {
+        status: 'up_to_date' as const,
+        fromVersion: currentVersion,
+        toVersion: latestVersion,
+      };
     }
 
     log('\n📦 Updating to latest version...\n');
@@ -114,46 +139,94 @@ export const updateEffect = (): Effect.Effect<void, UpdateError, UpdateService> 
 
     log('\n✅ Successfully updated chatroom-cli!');
     log(`   ${currentVersion} → ${latestVersion}`);
+    return {
+      status: 'updated' as const,
+      fromVersion: currentVersion,
+      toVersion: latestVersion,
+    };
   });
-
-// ─── Error Handlers ────────────────────────────────────────────────────────
 
 /**
- * Maps typed errors to console.error + process.exit(1) effects.
- * This is the ONLY place process.exit is called in the Effect pipeline.
+ * Pure Effect program — no process.exit, no console.error inside.
+ * Kept for the Effect pipeline tests.
  */
-function handleUpdateError(err: UpdateError): Effect.Effect<void> {
-  return Effect.sync(() => {
-    if (err._tag === 'NpmNotAvailable') {
-      console.error('❌ npm is not available. Please install npm to update.');
-      process.exit(1);
-    } else if (err._tag === 'VersionCheckFailed') {
-      console.error('❌ Could not check for latest version.');
-      console.error('   You can manually update with: npm install -g chatroom-cli@latest');
-      process.exit(1);
-    } else if (err._tag === 'UpdateFailed') {
-      console.error(`\n❌ Update failed: ${err.cause.message}`);
-      console.error('\n   Try running manually with sudo:');
-      console.error('   sudo npm install -g chatroom-cli@latest');
-      process.exit(1);
-    }
+// fallow-ignore-next-line unused-export
+export const updateEffect = (): Effect.Effect<void, UpdateError, UpdateService> =>
+  Effect.gen(function* () {
+    yield* runUpdateProgram((line) => console.log(line));
   });
+
+// ─── Reusable outcome ──────────────────────────────────────────────────────
+
+function failureResult(error: UpdateError): CliUpdateResult {
+  switch (error._tag) {
+    case 'NpmNotAvailable':
+      return { ok: false, code: 'npm_not_available', message: 'npm is not available' };
+    case 'VersionCheckFailed':
+      return {
+        ok: false,
+        code: 'version_check_failed',
+        message: 'Could not check the latest version',
+      };
+    case 'UpdateFailed':
+      return { ok: false, code: 'update_failed', message: error.cause.message };
+  }
+}
+
+/**
+ * Run the existing update steps and return a structured outcome.
+ *
+ * Progress lines print only when a logger is passed. `machine daemon update`
+ * calls this with no logger so its stdout stays valid JSON.
+ */
+export async function runCliUpdate(
+  deps?: UpdateDeps,
+  log?: (line: string) => void
+): Promise<CliUpdateResult> {
+  const d = deps ?? createDefaultDeps();
+  const layer = layerFromDeps(d);
+  const outcome = await Effect.runPromise(
+    runUpdateProgram(log ?? (() => undefined)).pipe(
+      Effect.match({
+        onSuccess: (value) => ({ ok: true as const, value }),
+        onFailure: (error: UpdateError) => ({ ok: false as const, error }),
+      }),
+      Effect.provide(layer)
+    )
+  );
+
+  if (!outcome.ok) {
+    return failureResult(outcome.error);
+  }
+  return {
+    ok: true,
+    status: outcome.value.status,
+    fromVersion: outcome.value.fromVersion,
+    toVersion: outcome.value.toVersion,
+  };
 }
 
 // ─── Entry Point (public API — unchanged signature) ────────────────────────
 
 /**
- * Update the CLI to the latest version
- * Runs the Effect and converts typed errors to process.exit + console.error.
+ * Update the CLI to the latest version.
+ * Keeps the existing text output and exit behaviour.
  */
 export async function update(deps?: UpdateDeps): Promise<void> {
-  const d = deps ?? createDefaultDeps();
-  const layer = layerFromDeps(d);
+  const result = await runCliUpdate(deps, (line) => console.log(line));
+  if (result.ok) return;
 
-  await Effect.runPromise(
-    updateEffect().pipe(
-      Effect.catch((err) => handleUpdateError(err)),
-      Effect.provide(layer)
-    )
-  );
+  if (result.code === 'npm_not_available') {
+    console.error('❌ npm is not available. Please install npm to update.');
+    process.exit(1);
+  } else if (result.code === 'version_check_failed') {
+    console.error('❌ Could not check for latest version.');
+    console.error('   You can manually update with: npm install -g chatroom-cli@latest');
+    process.exit(1);
+  } else {
+    console.error(`\n❌ Update failed: ${result.message}`);
+    console.error('\n   Try running manually with sudo:');
+    console.error('   sudo npm install -g chatroom-cli@latest');
+    process.exit(1);
+  }
 }
