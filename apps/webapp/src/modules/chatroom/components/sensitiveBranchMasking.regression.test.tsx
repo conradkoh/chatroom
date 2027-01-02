@@ -358,4 +358,40 @@ describe('sensitive branch masking across listing surfaces', () => {
     );
     expect(childRowElement().innerHTML).not.toContain(MASKED_BRANCH);
   });
+
+  it('masks both branch names of a resting label and restores both when privacy mode is off', () => {
+    seedOfflineParentAndIdleRoom();
+    listingState.mainChatrooms = listingState.mainChatrooms.map((room) =>
+      room._id === PARENT_ID
+        ? {
+            ...room,
+            branch: 'main',
+            rememberedBranch: 'feat/invoices',
+            defaultBranch: 'main',
+            sensitive: true,
+          }
+        : room
+    );
+    render(
+      <PrivacyModeProvider>
+        <ChatroomListingProvider>
+          <PrivacyModeToggleProbe />
+          <ChatroomSidebar activeChatroomId={PARENT_ID} />
+        </ChatroomListingProvider>
+      </PrivacyModeProvider>
+    );
+    const row = screen.getByText('Parent room').closest('[role="button"]') as HTMLElement;
+    const label = () => within(row).getByTestId('chatroom-sidebar-item-branch');
+
+    expect(label()).toHaveTextContent(MASKED_BRANCH);
+    expect(row.innerHTML).not.toContain('feat/invoices');
+    expect(label()).not.toHaveTextContent('main');
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    expect(label()).toHaveTextContent('main (previously: feat/invoices)');
+    expect(row.innerHTML).toContain('main (previously: feat/invoices)');
+
+    fireEvent.click(screen.getByTestId('privacy-mode-toggle-probe'));
+    expect(label()).toHaveTextContent(MASKED_BRANCH);
+  });
 });

@@ -739,6 +739,50 @@ describe('WorkspaceBottomBar branch display', () => {
 
     expect(screen.getByTestId('mobile-status-content').className).not.toMatch(/\b(?:px|pl|pr)-/);
   });
+
+  it('desktop: shows the resting label with its previous clause and never masks', () => {
+    mockUseIsDesktop.mockReturnValue(true);
+    mockUseWorkspaceGit.mockReturnValue(
+      gitAvailable({ branch: 'main', rememberedBranch: 'feat/invoices', defaultBranch: 'main' })
+    );
+    render(<WorkspaceBottomBar />);
+
+    const trigger = screen.getByTitle('main (previously: feat/invoices)');
+    expect(trigger).toHaveTextContent('main (previously: feat/invoices)');
+    expect(trigger.querySelector('span')).toHaveClass('min-w-0', 'max-w-[200px]', 'truncate');
+    expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
+  });
+
+  it('desktop: static resting label keeps the 200 px cap and the full title', () => {
+    mockUseIsDesktop.mockReturnValue(true);
+    mockUseWorkspaceGit.mockReturnValue(
+      gitAvailable({
+        branch: 'main',
+        rememberedBranch: 'feat/invoices',
+        defaultBranch: 'main',
+        remotes: [],
+      })
+    );
+    render(<WorkspaceBottomBar />);
+
+    const text = screen.getByText('main (previously: feat/invoices)');
+    expect(text).toHaveClass('min-w-0', 'max-w-[200px]', 'truncate');
+    expect(text.parentElement).toHaveAttribute('title', 'main (previously: feat/invoices)');
+    expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
+  });
+
+  it('mobile: shows the resting label in the compact bar and the details row and never masks', () => {
+    mockUseIsDesktop.mockReturnValue(false);
+    mockUseWorkspaceGit.mockReturnValue(
+      gitAvailable({ branch: 'main', rememberedBranch: 'feat/invoices', defaultBranch: 'main' })
+    );
+    render(<WorkspaceBottomBar />);
+
+    expect(screen.getAllByText('main (previously: feat/invoices)')).toHaveLength(1);
+    fireEvent.click(screen.getByTitle('View workspace details'));
+    expect(screen.getAllByText('main (previously: feat/invoices)')).toHaveLength(2);
+    expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
+  });
 });
 
 describe('MobileStatusContent workspace identity', () => {

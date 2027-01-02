@@ -60,7 +60,12 @@ export function makeStatus(
 function mainRow(
   id: string,
   name: string,
-  overrides: { branch?: string; sensitive?: boolean } = {}
+  overrides: {
+    branch?: string;
+    rememberedBranch?: string;
+    defaultBranch?: string;
+    sensitive?: boolean;
+  } = {}
 ) {
   return {
     _id: id,
@@ -77,7 +82,19 @@ function mainRow(
   };
 }
 
-export function childRow(chatroomId: string, parentChatroomId: string, name: string) {
+export function childRow(
+  chatroomId: string,
+  parentChatroomId: string,
+  name: string,
+  overrides: {
+    branch?: string;
+    rememberedBranch?: string;
+    defaultBranch?: string;
+    sensitive?: boolean;
+    effectiveSensitive?: boolean;
+    phase?: 'preparing' | 'starting' | 'ready' | 'failed';
+  } = {}
+) {
   return {
     chatroomId,
     parentChatroomId,
@@ -92,6 +109,7 @@ export function childRow(chatroomId: string, parentChatroomId: string, name: str
     effectiveSensitive: false,
     missingParent: false,
     createdAt: 1,
+    ...overrides,
   };
 }
 

@@ -192,7 +192,13 @@ function useDerivedGitInfo(workspace: WorkspaceWithMachine, isLocal: boolean): D
   const commitsBehind = isAvailable ? gitState.commitsBehind : 0;
 
   const hasPR = openPullRequests.length > 0;
-  const branchDisplay = isAvailable ? (formatBranchLabel(gitState.branch) ?? '') : '';
+  const branchDisplay = isAvailable
+    ? (formatBranchLabel({
+        branch: gitState.branch,
+        rememberedBranch: gitState.rememberedBranch,
+        defaultBranch: gitState.defaultBranch,
+      }) ?? '')
+    : '';
 
   const primaryRemote = remotes.find((r) => r.name === 'origin') ?? remotes[0];
   const repoHttpsUrl = primaryRemote ? toRepoHttpsUrl(primaryRemote.url) : null;
@@ -383,7 +389,9 @@ const WorkspaceStatusContent = memo(function WorkspaceStatusContent({
                   ) : (
                     <GitBranch size={11} className="shrink-0" />
                   )}
-                  <span className="uppercase tracking-wider">{branchDisplay}</span>
+                  <span className="min-w-0 max-w-[200px] truncate uppercase tracking-wider">
+                    {branchDisplay}
+                  </span>
                   {hasPR && <span>(#{openPullRequests[0]!.prNumber})</span>}
                 </PopoverTrigger>
                 <PopoverContent align="end" side="top" className="w-auto min-w-[200px] p-1">
@@ -447,9 +455,12 @@ const WorkspaceStatusContent = memo(function WorkspaceStatusContent({
               </Popover>
             ) : (
               /* No popover content — static branch display */
-              <div className="inline-flex items-center gap-1 text-[11px] font-mono shrink-0">
+              <div
+                className="inline-flex items-center gap-1 text-[11px] font-mono shrink-0"
+                title={branchDisplay}
+              >
                 <GitBranch size={11} className="text-chatroom-text-muted shrink-0" />
-                <span className="text-chatroom-text-secondary uppercase tracking-wider">
+                <span className="min-w-0 max-w-[200px] truncate text-chatroom-text-secondary uppercase tracking-wider">
                   {branchDisplay}
                 </span>
               </div>
@@ -911,7 +922,7 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
                       ) : (
                         <GitBranch size={14} className="text-chatroom-text-muted shrink-0" />
                       )}
-                      <span className="text-[12px] text-chatroom-text-secondary font-mono uppercase tracking-wider truncate">
+                      <span className="min-w-0 truncate text-[12px] text-chatroom-text-secondary font-mono uppercase tracking-wider">
                         {branchDisplay}
                       </span>
                       {hasPR && (
@@ -930,7 +941,7 @@ const MobileWorkspaceModal = memo(function MobileWorkspaceModal({
                   ) : (
                     <div className="flex items-center gap-2 px-3 py-2.5">
                       <GitBranch size={14} className="text-chatroom-text-muted shrink-0" />
-                      <span className="text-[12px] text-chatroom-text-secondary font-mono uppercase tracking-wider">
+                      <span className="min-w-0 truncate text-[12px] text-chatroom-text-secondary font-mono uppercase tracking-wider">
                         {branchDisplay}
                       </span>
                     </div>

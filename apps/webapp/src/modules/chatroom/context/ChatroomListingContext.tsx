@@ -40,6 +40,10 @@ export interface ChatroomListingItem {
    * Raw `'HEAD'` means detached. Children keep their own `branch`.
    */
   branch?: string;
+  /** Remembered last non-resting branch of the primary workspace. Absent until recorded. */
+  rememberedBranch?: string;
+  /** Resolved repository default branch of the primary workspace. Absent when unknown. */
+  defaultBranch?: string;
 }
 
 /** @deprecated Use ChatroomListingItem. */
@@ -57,6 +61,10 @@ export interface HandoffNotificationTarget {
   parentName?: string;
   /** Ephemeral child targets only. Raw branch of the child's primary workspace; absent when unknown. */
   branch?: string;
+  /** Ephemeral child targets only. Remembered last non-resting branch; absent until recorded. */
+  rememberedBranch?: string;
+  /** Ephemeral child targets only. Repository default branch; absent when unknown. */
+  defaultBranch?: string;
   /** Ephemeral child targets only. True when the parent row is missing. */
   missingParent?: boolean;
   /**
@@ -137,6 +145,8 @@ function toChildTarget(
     ...(handoffEventAt === undefined ? {} : { handoffEventAt }),
     ...(child.name === undefined ? {} : { name: child.name }),
     ...(child.branch === undefined ? {} : { branch: child.branch }),
+    ...(child.rememberedBranch === undefined ? {} : { rememberedBranch: child.rememberedBranch }),
+    ...(child.defaultBranch === undefined ? {} : { defaultBranch: child.defaultBranch }),
     ...(child.effectiveSensitive ? { sensitive: true } : {}),
     ...(child.missingParent
       ? { missingParent: true }

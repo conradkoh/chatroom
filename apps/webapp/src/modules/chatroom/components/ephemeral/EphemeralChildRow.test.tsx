@@ -765,6 +765,40 @@ describe('EphemeralChildRow', () => {
     expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('feat/invoices');
   });
 
+  it('renders the resting label with its previous clause in every density', () => {
+    for (const density of ['nested', 'panel', 'listing'] as const) {
+      cleanup();
+      renderRow(
+        {
+          phase: 'ready',
+          branch: 'main',
+          rememberedBranch: 'feat/invoices',
+          defaultBranch: 'main',
+        },
+        { status: status(), density }
+      );
+      const label = screen.getByTestId('ephemeral-child-branch');
+      expect(label).toHaveTextContent('main (previously: feat/invoices)');
+      expect(label).toHaveClass('min-w-0', 'flex-1', 'truncate');
+    }
+  });
+
+  it('keeps a long remembered branch in the same single truncate span', () => {
+    const long = 'feature/invoices-export-redesign-2026';
+    renderRow(
+      {
+        phase: 'ready',
+        branch: 'main',
+        rememberedBranch: long,
+        defaultBranch: 'main',
+      },
+      { status: status() }
+    );
+    const label = screen.getByTestId('ephemeral-child-branch');
+    expect(label).toHaveTextContent(`main (previously: ${long})`);
+    expect(label).toHaveClass('min-w-0', 'flex-1', 'truncate');
+  });
+
   it('shows Mark as Sensitive for an inherited mask while its branch stays masked', () => {
     renderRow(
       {

@@ -468,36 +468,98 @@ describe('formatBranchLabel', () => {
   });
 
   it('returns a known branch unchanged after trimming', () => {
-    expect(formatBranchLabel('feat/invoices')).toBe('feat/invoices');
-    expect(formatBranchLabel('  feat/invoices  ')).toBe('feat/invoices');
+    expect(formatBranchLabel({ branch: 'feat/invoices' })).toBe('feat/invoices');
+    expect(formatBranchLabel({ branch: '  feat/invoices  ' })).toBe('feat/invoices');
   });
 
   it('maps a raw HEAD branch to detached HEAD', () => {
-    expect(formatBranchLabel('HEAD')).toBe('detached HEAD');
+    expect(formatBranchLabel({ branch: 'HEAD' })).toBe('detached HEAD');
   });
 
   it('returns null for a missing or blank branch', () => {
-    expect(formatBranchLabel(undefined)).toBeNull();
-    expect(formatBranchLabel('')).toBeNull();
-    expect(formatBranchLabel('   ')).toBeNull();
+    expect(formatBranchLabel({})).toBeNull();
+    expect(formatBranchLabel({ branch: undefined })).toBeNull();
+    expect(formatBranchLabel({ branch: '' })).toBeNull();
+    expect(formatBranchLabel({ branch: '   ' })).toBeNull();
   });
 
   it('returns the mask for a masked non-empty branch and no part of the branch', () => {
-    expect(formatBranchLabel('feat/x', true)).toBe(MASKED_BRANCH);
-    expect(formatBranchLabel('HEAD', true)).toBe(MASKED_BRANCH);
-    expect(formatBranchLabel('feat/x', true)).not.toContain('feat');
-    expect(formatBranchLabel('feat/x', true)).not.toContain('HEAD');
+    expect(formatBranchLabel({ branch: 'feat/x' }, true)).toBe(MASKED_BRANCH);
+    expect(formatBranchLabel({ branch: 'HEAD' }, true)).toBe(MASKED_BRANCH);
+    expect(formatBranchLabel({ branch: 'feat/x' }, true)).not.toContain('feat');
+    expect(formatBranchLabel({ branch: 'feat/x' }, true)).not.toContain('HEAD');
   });
 
   it('keeps the real label when masking is false or absent', () => {
-    expect(formatBranchLabel('feat/x', false)).toBe('feat/x');
-    expect(formatBranchLabel('HEAD', false)).toBe('detached HEAD');
+    expect(formatBranchLabel({ branch: 'feat/x' }, false)).toBe('feat/x');
+    expect(formatBranchLabel({ branch: 'HEAD' }, false)).toBe('detached HEAD');
   });
 
   it('returns null for blank input even when masked', () => {
-    expect(formatBranchLabel(undefined, true)).toBeNull();
-    expect(formatBranchLabel('', true)).toBeNull();
-    expect(formatBranchLabel('   ', true)).toBeNull();
+    expect(formatBranchLabel({ branch: undefined }, true)).toBeNull();
+    expect(formatBranchLabel({ branch: '' }, true)).toBeNull();
+    expect(formatBranchLabel({ branch: '   ' }, true)).toBeNull();
+  });
+
+  it('appends the previous clause only for a resting current branch', () => {
+    expect(
+      formatBranchLabel({
+        branch: 'main',
+        rememberedBranch: 'feat/invoices',
+        defaultBranch: 'main',
+      })
+    ).toBe('main (previously: feat/invoices)');
+    expect(
+      formatBranchLabel({
+        branch: 'feat/bar',
+        rememberedBranch: 'feat/invoices',
+        defaultBranch: 'main',
+      })
+    ).toBe('feat/bar');
+    expect(formatBranchLabel({ branch: 'main', rememberedBranch: 'feat/invoices' })).toBe(
+      'main (previously: feat/invoices)'
+    );
+    expect(
+      formatBranchLabel({
+        branch: 'staging',
+        rememberedBranch: 'feat/invoices',
+        defaultBranch: 'staging',
+      })
+    ).toBe('staging (previously: feat/invoices)');
+    expect(
+      formatBranchLabel({
+        branch: 'main',
+        rememberedBranch: 'feat/invoices',
+        defaultBranch: 'staging',
+      })
+    ).toBe('main');
+    expect(
+      formatBranchLabel({ branch: 'main', rememberedBranch: 'master', defaultBranch: 'main' })
+    ).toBe('main (previously: master)');
+  });
+
+  it('keeps the mask, detached head, and no-previous cases unchanged', () => {
+    expect(
+      formatBranchLabel(
+        { branch: 'main', rememberedBranch: 'feat/invoices', defaultBranch: 'main' },
+        true
+      )
+    ).toBe(MASKED_BRANCH);
+    expect(formatBranchLabel({ branch: 'HEAD', rememberedBranch: 'feat/invoices' })).toBe(
+      'detached HEAD'
+    );
+    expect(formatBranchLabel({ branch: '   ' })).toBeNull();
+    expect(
+      formatBranchLabel({ branch: 'main', rememberedBranch: 'main', defaultBranch: 'main' })
+    ).toBe('main');
+    expect(formatBranchLabel({ branch: 'main' })).toBe('main');
+    expect(
+      formatBranchLabel({
+        branch: 'main',
+        rememberedBranch: 'develop',
+        defaultBranch: 'develop',
+      })
+    ).toBe('main');
   });
 });
 

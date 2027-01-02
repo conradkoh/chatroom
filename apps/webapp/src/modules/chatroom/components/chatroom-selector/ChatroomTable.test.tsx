@@ -359,6 +359,15 @@ describe('ChatroomTable branch', () => {
     expect(within(row).getByTestId('chatroom-table-row-branch')).toHaveTextContent('detached HEAD');
   });
 
+  it('shows the resting label with its previous clause in the table row', () => {
+    renderTable(
+      makeChatroom({ branch: 'main', rememberedBranch: 'feat/invoices', defaultBranch: 'main' })
+    );
+    expect(screen.getByTestId('chatroom-table-row-branch')).toHaveTextContent(
+      'main (previously: feat/invoices)'
+    );
+  });
+
   it('keeps a 90-character branch in one truncate span', () => {
     const long = `feat/${'a'.repeat(85)}`;
     renderTable(makeChatroom({ branch: long }));

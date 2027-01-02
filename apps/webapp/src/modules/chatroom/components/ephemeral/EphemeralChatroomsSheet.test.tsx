@@ -509,6 +509,24 @@ describe('EphemeralChatroomsSheet', () => {
     expect(screen.queryByRole('button', { name: 'Chatroom actions' })).toBeNull();
   });
 
+  it('shows the resting label with its previous clause in the sheet child row', async () => {
+    mockQueryState.value = [
+      {
+        ...child('rested-id', 'ready', 'Rested copy'),
+        branch: 'main',
+        rememberedBranch: 'feat/invoices',
+        defaultBranch: 'main',
+      },
+    ];
+    renderSheet();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent(
+        'main (previously: feat/invoices)'
+      )
+    );
+  });
+
   it('renders the mask for an effectively sensitive child while privacy mode is on', async () => {
     mockQueryState.value = [
       {

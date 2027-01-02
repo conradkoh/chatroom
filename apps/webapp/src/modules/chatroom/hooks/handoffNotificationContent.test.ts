@@ -69,6 +69,63 @@ describe('buildHandoffNotificationContent', () => {
     }
   });
 
+  it('titles a child with a resting branch and a remembered branch', () => {
+    expect(
+      notificationContent({
+        name: 'fix-login',
+        parentName: 'Billing',
+        branch: 'main',
+        rememberedBranch: 'feat/invoices',
+        defaultBranch: 'main',
+      })
+    ).toEqual({ title: 'Billing · main (previously: feat/invoices)', body: 'Tasks complete' });
+  });
+
+  it('masks the whole resting label when privacy mode is on', () => {
+    const masked = notificationContent(
+      {
+        name: 'fix-login',
+        parentName: 'Billing',
+        branch: 'main',
+        rememberedBranch: 'feat/invoices',
+        defaultBranch: 'main',
+        sensitive: true,
+      },
+      true
+    );
+    expect(masked).toEqual({ title: `Billing · ${MASKED_BRANCH}`, body: 'Tasks complete' });
+    expect(masked.title).not.toContain('(previously');
+    expect(masked.title).not.toContain('feat/invoices');
+    expect(masked.title).not.toContain('main');
+
+    const unmasked = notificationContent(
+      {
+        name: 'fix-login',
+        parentName: 'Billing',
+        branch: 'main',
+        rememberedBranch: 'feat/invoices',
+        defaultBranch: 'main',
+        sensitive: true,
+      },
+      false
+    );
+    expect(unmasked.title).toBe('Billing · main (previously: feat/invoices)');
+  });
+
+  it('keeps a long remembered branch name whole in the title', () => {
+    const long = 'feature/invoices-export-redesign-2026';
+    const title = notificationContent({
+      name: 'fix-login',
+      parentName: 'Billing',
+      branch: 'main',
+      rememberedBranch: long,
+      defaultBranch: 'main',
+    }).title;
+
+    expect(title).toBe(`Billing · main (previously: ${long})`);
+    expect(title).not.toContain('…');
+  });
+
   it('falls back to Chatroom for an unnamed parent', () => {
     expect(notificationContent({ name: 'fix-login', branch: 'feat/invoices' }).title).toBe(
       'Chatroom · feat/invoices'
