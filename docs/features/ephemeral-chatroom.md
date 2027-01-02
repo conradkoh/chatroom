@@ -188,16 +188,17 @@ owned-child read fails, main-room notifications continue.
   `Notification.requestPermission()`: it requests permission on mount and again
   on the first user gesture.
 
-For an ephemeral child target, the notification title is
-`<parent name> · <branch label>` when a branch is known and the parent exists.
-The label is the one branch label rule below, so a resting current branch with a
-remembered non-resting branch includes its previous clause. An effectively
-sensitive child shows `MASKED_BRANCH` alone in place of the label while privacy
-mode is on, and its real label while privacy mode is off. The parent name falls
-back to `Chatroom` when the parent has no name. A missing parent or an unknown
-branch keeps the child name as the title. The body stays `Tasks complete`, and
-neither the title nor the body contains a chatroom id. The main chatroom
-notification title and body stay unchanged.
+For an ephemeral child target, the notification title is the child displayed
+name: `<parent display name> · <branch part>`. The parent part is the parent
+row display name: its name, else its team name, else `Chatroom`. The branch
+part is the workspace `rememberedBranch`, else the named live head branch. The
+delimiter is one space, U+00B7, one space. An effectively sensitive child shows
+`MASKED_BRANCH` in place of the branch part while privacy mode is on, and its
+real branch part while privacy mode is off. The parent display name stays
+visible. A missing parent row, a detached head with no remembered branch, or
+an unknown branch keeps the child name as the title, else `Ephemeral chatroom`.
+The body stays `Tasks complete`, and neither the title nor the body contains a
+chatroom id. The main chatroom notification title and body stay unchanged.
 
 ## Where children appear
 
@@ -213,39 +214,66 @@ child name aligns with the parent name column; below 1024px it stays inset 16px.
 The desktop sidebar and the `/app` listing carry the same rows and recovery
 block.
 
-Each active child row shows the one branch label of its own primary workspace
-when it is known. A detached head shows `detached HEAD`, never the literal
-`HEAD`, with no previous clause. When the current branch is resting, a
-different remembered non-resting branch exists, and the default branch rule
-applies, the label is `<current> (previously: <remembered>)`. An effectively
-sensitive child shows `MASKED_BRANCH` alone in place of the whole label only
-while privacy mode is on, including a detached head and a resting label; the
-mask shows no part of either branch name. This applies to the sidebar nested
-child row, the mobile ephemeral sheet child row, the `/app` listing child row,
-the Cmd K child row, and the handoff notification title. A non-sensitive child
-shows its real label with privacy mode on and off. With privacy mode off, every
-surface shows the real label of a sensitive child too.
-The open chatroom bottom bar never masks its branch. It shows the real label of
-a main chatroom and of an ephemeral child, including a resting branch's previous
-clause, on the desktop branch trigger and its title, the mobile compact bar, and
-the mobile workspace-details branch row, with privacy mode on and off. The
-desktop label caps at 200 px with one-line end truncation. It keeps the
-`formatBranchLabel` handling: a detached head shows `detached HEAD`, and an
-unknown branch stays empty. A main chatroom is
-sensitive on its own `sensitive` mark. An ephemeral child is sensitive on
-`effectiveSensitive`, the child's own mark or its parent main chatroom's mark.
-Privacy mode is stored in browser `localStorage` under the `chatroom:privacy-mode`
-key, so the preference survives reloads and chatroom switches. It starts on when
-nothing is stored, and an invalid stored value falls back to on. A storage
-failure does not break the view. One `PrivacyModeProvider` in the `/app` layout
-owns the preference for the `/app` listing, Cmd K, the sidebar, the sheet, and
-the handoff notification listener. A missing provider reads privacy mode as off,
-so the branch labels fail open. The top-right privacy-mode toggle changes every
-masked surface in place without a reload. The mask replaces only the branch
-text: the branch line and the `GitBranch` icon stay. A row with an unknown
-branch, and a `preparing`, `starting`, or completed row, shows no branch line
-and no placeholder. The label is passive text: it adds no action, no focus stop,
-and no change to the row accessible name.
+Each active child row shows the one child displayed name above its branch line.
+The displayed name is `<parent display name> · <branch part>` when the parent
+row exists and a branch part exists. The parent part is the parent row display
+name: its name, else its team name, else `Chatroom`. The branch part is the
+child workspace remembered non-resting branch (`rememberedBranch`), else the
+live head branch when it is a named branch. The raw value `'HEAD'` means a
+detached head and gives no branch part. The delimiter is one space, U+00B7, one
+space (`EPHEMERAL_CHILD_NAME_SEPARATOR`). One pure rule,
+`resolveEphemeralChildDisplayName`, builds the name. When the parent row is
+missing, or the workspace has no branch part, the row shows the child's own
+name, else `EPHEMERAL_CHILD_FALLBACK_NAME` (`Ephemeral chatroom`). The name
+never shows only a parent part or only a branch part. The displayed name is one
+`truncate` text node on every row, so a long name keeps its end ellipsis.
+
+The same displayed name appears in the sidebar nested child row, the mobile
+ephemeral sheet child row, the `/app` listing card and table child rows, the
+Cmd K child row, the child handoff notification title, the open ephemeral
+chatroom header, and the browser tab title. The open chatroom header and the
+browser tab title never mask.
+
+The child branch line shows only the live branch of the child's own primary
+workspace when it is known. A detached head shows `detached HEAD`, never the
+literal `HEAD`. The line never adds a previous clause. The line stays when
+the branch part repeats the live branch, and the row keeps its 46 px height
+with a branch line and 32 px without one. An effectively sensitive child shows
+`MASKED_BRANCH` alone in place of the branch line while privacy mode is on,
+including a detached head; the mask shows no part of the branch name. The
+composed name masks only its branch part: `<parent display name> · MASKED_BRANCH`;
+the parent display name stays visible. The own-name fallback never masks. A
+non-sensitive child shows its real branch line with privacy mode on and off.
+With privacy mode off, every surface shows the real name and branch of a
+sensitive child too.
+
+The child row menu shows `Rename Chat` and the open chatroom title menu shows
+`Edit Name` only while the row or header shows the child's own name. The
+stored name and the rename mutation do not change.
+
+The open chatroom bottom bar never masks its branch. It shows the live branch
+only for an ephemeral child: `<live branch>`, `detached HEAD`, or empty. It
+never adds a previous clause on its desktop branch trigger and its title, the
+mobile compact bar, or the mobile workspace-details branch row, with privacy
+mode on and off. A main chatroom keeps its previous clause. The desktop label
+caps at 200 px with one-line end truncation. It keeps the `formatBranchLabel`
+handling: a detached head shows `detached HEAD`, and an unknown branch stays
+empty. A main chatroom is sensitive on its own `sensitive` mark. An ephemeral
+child is sensitive on `effectiveSensitive`, the child's own mark or its parent
+main chatroom's mark. Privacy mode is stored in browser `localStorage` under
+the `chatroom:privacy-mode` key, so the preference survives reloads and
+chatroom switches. It starts on when nothing is stored, and an invalid stored
+value falls back to on. A storage failure does not break the view. One
+`PrivacyModeProvider` in the `/app` layout owns the preference for the `/app`
+listing, Cmd K, the sidebar, the sheet, and the handoff notification listener.
+A missing provider reads privacy mode as off, so the branch labels and the
+composed branch part fail open. The top-right privacy-mode toggle changes
+every masked surface in place without a reload. The mask replaces only the
+branch text: the branch line and the `GitBranch` icon stay. A row with an
+unknown branch, and a `preparing`, `starting`, or completed row, shows no
+branch line and no placeholder. The label is passive text: it adds no action,
+no focus stop, and no change to the row accessible name shape. The row
+accessible name stays `<displayed name>` or `<displayed name>, <phase word>`.
 
 The Cmd K `Chatrooms` dialog shows one child row under its parent at every width.
 A `preparing`, `starting`, `failed`, or `ready` child has a row. `deleting`,
@@ -253,18 +281,24 @@ A `preparing`, `starting`, `failed`, or `ready` child has a row. `deleting`,
 matches the dialog search, including a search that matches only that child. A
 child row opens the same `/app/chatroom?id=` route as its parent.
 
-The Cmd K dialog matches a child on its chatroom id, its display name, and the
-branch label its row shows. A sensitive child with privacy mode on matches only
-`MASKED_BRANCH`, never its real branch. With privacy mode off, it matches its
-real branch. A detached head matches as `detached HEAD`. A row with no branch
-line adds no branch search term: a missing or blank branch, and a `preparing`,
-`starting`, or completed row. A branch match keeps the parent row as the anchor
-above the matching child row.
+The Cmd K dialog matches a child on its chatroom id, its displayed name, and the
+branch label its row shows. Because the displayed name contains the parent name
+and the remembered branch, a query matches the child by the parent name and by
+the remembered branch. A masked child matches only the masked displayed name and
+`MASKED_BRANCH`, never its real branch. The child's own name is not a separate
+term while the row shows the composed name; in the own-name fallback, a query
+matches the child's own name. With privacy mode off, a sensitive child matches
+the real displayed name. A detached head matches as `detached HEAD`. A row with
+no branch line adds no separate branch search term: a missing or blank branch,
+and a `preparing`, `starting`, or completed row. A `preparing` or `starting` row
+whose displayed name includes the branch part still matches that part through
+the name. A branch match keeps the parent row as the anchor above the matching
+child row.
 
 A child row with a branch shows the branch under its name in the sidebar's nested
 branch style with a `GitBranch` icon. That row is 46 px tall; a child row without
 a branch stays 32 px. A long branch truncates on one line. The branch is passive
-text and keeps the row's accessible name unchanged.
+text and keeps the row's accessible name shape unchanged.
 
 The list shows only active children, in query order. A completed child never
 renders as a listing row, regardless of cleanup state. A parent with only
@@ -366,7 +400,7 @@ A failure or delete failure keeps its own reason and hides the credential warnin
 A click on a child row opens `/app/chatroom?id=<childId>` for the phases
 `preparing`, `starting`, `failed`, `ready`, and completed.
 Enter and Space open an openable child (`preparing`, `starting`, `failed`, `ready`, completed).
-A navigable non-ready row keeps its phase word in the accessible name (`<name>, <word>`).
+A navigable non-ready row keeps its phase word in the accessible name (`<displayed name>, <word>`).
 A navigable row has no `aria-haspopup`.
 The nested sidebar row menu opens from right-click, Shift+F10, or the context-menu key.
 The listing and sheet rows use the `Chatroom actions` control.

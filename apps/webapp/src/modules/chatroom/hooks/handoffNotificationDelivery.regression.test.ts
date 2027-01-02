@@ -313,7 +313,7 @@ describe('handoff notification delivery regressions', () => {
     const pageStartedAt = Date.now();
 
     const initialTargets: HandoffNotificationTarget[] = [
-      { _id: 'room-1', name: 'Room', hasUnreadHandoff: false },
+      { _id: 'room-1', type: 'main', name: 'Room', hasUnreadHandoff: false },
     ];
     const { rerender } = renderHook(
       ({ targets }: { targets: HandoffNotificationTarget[] }) =>
@@ -324,7 +324,13 @@ describe('handoff notification delivery regressions', () => {
     // First handoff completes: the marker advances past page start.
     rerender({
       targets: [
-        { _id: 'room-1', name: 'Room', hasUnreadHandoff: true, handoffEventAt: pageStartedAt + 1 },
+        {
+          _id: 'room-1',
+          type: 'main',
+          name: 'Room',
+          hasUnreadHandoff: true,
+          handoffEventAt: pageStartedAt + 1,
+        },
       ],
     });
     expect(swPostMessage).toHaveBeenCalledTimes(1);
@@ -338,6 +344,7 @@ describe('handoff notification delivery regressions', () => {
       targets: [
         {
           _id: 'room-1',
+          type: 'main',
           name: 'Room',
           hasUnreadHandoff: true,
           handoffEventAt: pageStartedAt + 4001,

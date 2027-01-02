@@ -37,6 +37,12 @@ export const EPHEMERAL_GROUP_LABEL = 'Ephemeral chatrooms';
 /** Shown when a child has no name yet, so a row never renders an empty label. */
 export const EPHEMERAL_CHILD_FALLBACK_NAME = 'Ephemeral chatroom';
 
+/**
+ * The one displayed-name delimiter for an ephemeral child name.
+ * One space, U+00B7, one space. Matches defaultEphemeralName and TITLE_SEPARATOR.
+ */
+export const EPHEMERAL_CHILD_NAME_SEPARATOR = ' · ';
+
 /** The branch label for a detached head. Matches WorkspaceBottomBar's branchDisplay. */
 export const EPHEMERAL_BRANCH_LABELS = {
   detachedHead: 'detached HEAD',

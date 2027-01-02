@@ -100,6 +100,7 @@ function renderChildren(
     <ChatroomListingProvider>
       <ListingEphemeralChildren
         parentChatroomId={parentChatroomId}
+        parentDisplayName="Parent room"
         onOpen={onOpen}
         surface={surface}
       />
@@ -119,6 +120,7 @@ function renderChildrenWithPrivacy(
         <PrivacyModeToggleProbe />
         <ListingEphemeralChildren
           parentChatroomId={parentChatroomId}
+          parentDisplayName="Parent room"
           onOpen={onOpen}
           surface={surface}
         />
@@ -139,6 +141,7 @@ function renderChildrenWithFallback(surface: ListingEphemeralSurface) {
         <ChatroomListingProvider>
           <ListingEphemeralChildren
             parentChatroomId={PARENT_ID}
+            parentDisplayName="Parent room"
             onOpen={vi.fn()}
             surface={surface}
             finalFocus={ref}
@@ -179,7 +182,12 @@ describe('ListingEphemeralChildren', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = undefined;
     const { unmount } = render(
       <ChatroomListingProvider>
-        <ListingEphemeralChildren parentChatroomId={PARENT_ID} onOpen={vi.fn()} surface="card" />
+        <ListingEphemeralChildren
+          parentChatroomId={PARENT_ID}
+          parentDisplayName="Parent room"
+          onOpen={vi.fn()}
+          surface="card"
+        />
       </ChatroomListingProvider>
     );
 
@@ -302,6 +310,20 @@ describe('ListingEphemeralChildren', () => {
       expect(screen.queryByRole('menuitem', { name: 'Clear Sensitive Mark' })).toBeNull();
     }
   );
+
+  it('shows the composed child name in the listing row', () => {
+    sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [
+      listedChild('chr_child_a', {
+        name: 'fix-login',
+        branch: 'main',
+        rememberedBranch: 'fix-login',
+      }),
+    ];
+    renderChildren();
+
+    expect(screen.getByTestId('ephemeral-child-row')).toHaveTextContent('Parent room · fix-login');
+    expect(screen.getByTestId('ephemeral-child-branch')).toHaveTextContent('main');
+  });
 
   it('shows the real branch of a sensitive child when no privacy provider wraps the listing', () => {
     sessionQueryMocks['chatrooms:listOwnedEphemeralChildren'] = [

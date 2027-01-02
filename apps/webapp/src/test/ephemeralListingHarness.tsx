@@ -62,6 +62,7 @@ function mainRow(
   id: string,
   name: string,
   overrides: {
+    teamName?: string;
     branch?: string;
     rememberedBranch?: string;
     defaultBranch?: string;
@@ -87,7 +88,14 @@ function mainRow(
 type ChildRowOverrides = Partial<
   Pick<
     ListedEphemeralChild,
-    'branch' | 'rememberedBranch' | 'defaultBranch' | 'sensitive' | 'effectiveSensitive' | 'phase'
+    | 'branch'
+    | 'rememberedBranch'
+    | 'defaultBranch'
+    | 'sensitive'
+    | 'effectiveSensitive'
+    | 'phase'
+    | 'missingParent'
+    | 'parentChatroomId'
   >
 >;
 
@@ -261,6 +269,7 @@ function useListingQueries(queries: Record<string, { args?: { chatroomId?: strin
   );
 }
 
+// fallow-ignore-next-line complexity
 function useListingSessionQuery(
   queryRef: { name?: string },
   args?: { chatroomId?: string; parentChatroomId?: string }

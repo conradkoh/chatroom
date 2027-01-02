@@ -326,6 +326,16 @@ describe('ChatroomTitleEditor menu', () => {
     expect(document.querySelectorAll('[data-slot="dropdown-menu-separator"]')).toHaveLength(2);
   });
 
+  it('hides Edit Name while the header shows a composed child name', async () => {
+    render(<ChatroomTitleEditor {...base} isDesktop canEditName={false} />);
+
+    await openMenu();
+    expect(screen.queryByText('Edit Name')).toBeNull();
+    expect(screen.getByText('Settings')).toBeInTheDocument();
+    expect(screen.getByText('Mark as Complete')).toBeInTheDocument();
+    expect(screen.getByText('Switch Chatrooms')).toBeInTheDocument();
+  });
+
   it('hides Mark as Complete for a completed chatroom without a disabled item', async () => {
     render(<ChatroomTitleEditor {...base} canComplete={false} isDesktop />);
 

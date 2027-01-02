@@ -9,7 +9,6 @@ import {
   getChatroomSwitcherChildRowHeight,
   getChatroomSwitcherItemRowHeight,
   getChatroomSwitcherKeywords,
-  getEphemeralChildSwitcherName,
   type ChatroomSwitcherRow,
 } from './chatroomSwitcherRows';
 import { VirtualizedScrollList } from './virtual-list';
@@ -163,14 +162,19 @@ function ChatroomSwitcherChildItem({
   const { child } = row;
   const { status } = useChatroomStatus(child.chatroomId);
   const privacyModeActive = usePrivacyModeActive();
-  const model = getEphemeralChildRowModel(child, status?.activityStatus, privacyModeActive);
-  const name = getEphemeralChildSwitcherName(child);
+  const model = getEphemeralChildRowModel(
+    child,
+    status?.activityStatus,
+    privacyModeActive,
+    row.parentName
+  );
+  const name = model.displayName;
   const height = getChatroomSwitcherChildRowHeight(child);
 
   return (
     <CommandItem
       value={child.chatroomId}
-      keywords={[name, row.parentName]}
+      keywords={[name]}
       onSelect={() => onSelect(child.chatroomId)}
       className="flex flex-row items-center gap-2 rounded-none cursor-pointer text-chatroom-text-primary hover:bg-chatroom-bg-hover data-[selected=true]:bg-chatroom-bg-hover data-[selected=true]:text-chatroom-text-primary box-border overflow-hidden"
       style={{ height }}

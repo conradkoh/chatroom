@@ -77,6 +77,8 @@ export interface ChatroomTitleEditorProps {
   newEphemeralReason?: string;
   /** False when the chatroom is completed. The menu then omits Mark as Complete. */
   canComplete: boolean;
+  /** False while the header shows an ephemeral child composed name. */
+  canEditName?: boolean;
   /** Completion confirmation copy. Defaults to the main-room copy. */
   completeVariant?: LifecycleDialogVariant;
 }
@@ -99,6 +101,7 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
   newEphemeralDisabled = false,
   newEphemeralReason,
   canComplete,
+  canEditName = true,
   completeVariant = 'chatroom',
 }: ChatroomTitleEditorProps) {
   const {
@@ -113,7 +116,7 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
   const [completeDialogOpen, setCompleteDialogOpen] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
 
-  if (isEditing) {
+  if (isEditing && canEditName) {
     return (
       <InlineEditableTitleEditing
         editedValue={editedName}
@@ -191,13 +194,15 @@ export const ChatroomTitleEditor = memo(function ChatroomTitleEditor({
           <ChevronDown size={14} className="shrink-0 text-chatroom-text-muted" aria-hidden />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="center" className="min-w-[160px]">
-          <DropdownMenuItem
-            onClick={handleStartEdit}
-            className="flex items-center gap-2 cursor-pointer"
-          >
-            <Pencil size={14} />
-            Edit Name
-          </DropdownMenuItem>
+          {canEditName && (
+            <DropdownMenuItem
+              onClick={handleStartEdit}
+              className="flex items-center gap-2 cursor-pointer"
+            >
+              <Pencil size={14} />
+              Edit Name
+            </DropdownMenuItem>
+          )}
           {onOpenSettings && (
             <DropdownMenuItem
               onClick={onOpenSettings}

@@ -34,6 +34,8 @@ const SURFACE_CLASS: Record<ListingEphemeralSurface, string> = {
 
 export interface ListingEphemeralChildrenProps {
   parentChatroomId: string;
+  /** Parent card or row display name. */
+  parentDisplayName: string;
   /** Same navigation callback the parent card uses. */
   onOpen: (chatroomId: Id<'chatroom_rooms'>) => void;
   /** The parent card element. Focus returns here after a confirmed child completion. */
@@ -49,6 +51,7 @@ export interface ListingEphemeralChildrenProps {
  */
 export function ListingEphemeralChildren({
   parentChatroomId,
+  parentDisplayName,
   onOpen,
   finalFocus,
   surface,
@@ -73,6 +76,7 @@ export function ListingEphemeralChildren({
           density="listing"
           onOpen={onOpen}
           finalFocus={finalFocus}
+          parentDisplayName={parentDisplayName}
         />
         <EphemeralCleanupRecovery
           items={cleanupRecovery}

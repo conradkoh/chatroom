@@ -54,6 +54,10 @@ import {
 } from './components/CommandPalette';
 import { EphemeralChatroomsSheet } from './components/ephemeral/EphemeralChatroomsSheet';
 import { showEphemeralListingEntry } from './components/ephemeral/ephemeralListingEntry';
+import {
+  resolveEphemeralChildDisplayName,
+  type EphemeralChildDisplayName,
+} from './components/ephemeral/ephemeralRowState';
 import { EphemeralSetupHeader } from './components/ephemeral/EphemeralSetupHeader';
 import { NewEphemeralChatroomDialog } from './components/ephemeral/NewEphemeralChatroomDialog';
 import { newEphemeralEntryState } from './components/ephemeral/newEphemeralEntry';
@@ -72,6 +76,7 @@ import { TrioMigrationPromptDialog } from './components/team/TrioMigrationPrompt
 import { TerminalOutputPanel } from './components/TerminalOutputPanel';
 import { ChatroomMessagesPanel } from './components/timeline/ChatroomMessagesPanel';
 import { WorkQueue } from './components/WorkQueue';
+import { useChatroomListing, type ListedEphemeralChild } from './context/ChatroomListingContext';
 import { ChatroomWorkspaceProvider } from './context/ChatroomWorkspaceContext';
 import { useCommandDialogActions } from './context/CommandDialogContext';
 import {
@@ -121,7 +126,7 @@ import {
   shouldAutoOpenSetupChecklist,
   shouldShowSetupHeaderButton,
 } from './utils/trioMigrationGate';
-import { isChatroomCompleted } from './viewModels/chatroomViewModel';
+import { getChatroomDisplayName, isChatroomCompleted } from './viewModels/chatroomViewModel';
 import { AgenticQueryPanel } from './workspace/components/AgenticQueryPanel';
 import { CsvTablePane } from './workspace/components/CsvTablePane';
 import { EditorSplitDropOverlay } from './workspace/components/EditorSplitDropOverlay';
@@ -278,6 +283,51 @@ function ChatroomHeaderCenter(props: ChatroomTitleEditorProps) {
     <div className="flex items-center gap-2 min-w-0 max-w-full">
       <ChatroomTitleEditor {...props} />
     </div>
+  );
+}
+
+/** The child row facts the open display name reads. It excludes the parent link. */
+export type OpenChildNameSource = Pick<
+  ListedEphemeralChild,
+  'name' | 'branch' | 'rememberedBranch' | 'effectiveSensitive' | 'missingParent'
+>;
+
+/** The open chatroom displayed-name input: one shape per chatroom kind. */
+export type OpenChatroomDisplayNameInput =
+  | {
+      kind: 'main';
+      /** Today's name: chatroom.name || teamName || 'Chatroom'. */
+      ownDisplayName: string;
+    }
+  | {
+      kind: 'ephemeral';
+      /** The child's stored own name (no team fallback). */
+      ownName?: string | undefined;
+      childRow?: OpenChildNameSource | undefined;
+      parentDisplayName?: string | undefined;
+    };
+
+/**
+ * The open chatroom displayed name. Ephemeral children read the one child rule
+ * with no mask (the open chatroom never masks). Main chatrooms keep today's name.
+ */
+// fallow-ignore-next-line unused-export, complexity
+export function resolveOpenChatroomDisplayName(
+  input: OpenChatroomDisplayNameInput
+): EphemeralChildDisplayName {
+  if (input.kind === 'main') {
+    return { displayName: input.ownDisplayName, composed: false };
+  }
+  return resolveEphemeralChildDisplayName(
+    {
+      name: input.ownName ?? input.childRow?.name,
+      branch: input.childRow?.branch,
+      rememberedBranch: input.childRow?.rememberedBranch,
+      effectiveSensitive: input.childRow?.effectiveSensitive ?? false,
+      missingParent: input.childRow?.missingParent ?? false,
+      parentDisplayName: input.parentDisplayName,
+    },
+    false
   );
 }
 
@@ -862,6 +912,7 @@ function ChatroomDashboardContent({
   const handleViewEphemeralChatrooms = useCallback(() => setEphemeralSheetOpen(true), []);
   // `PrivacyModeProvider` in the `/app` layout owns one persisted value for every branch-name surface.
   const { privacyModeActive, togglePrivacyMode } = usePrivacyMode();
+  const { chatrooms: listedChatrooms, ephemeralChildren } = useChatroomListing();
   // The keyboard lift belongs to the layout, not the bar: reserving the inset here keeps the
   // composer and the bottom bar in flow, so the bar can never be painted over the composer.
   const isMobileBottomBar = !useIsDesktop(WORKSPACE_BOTTOM_BAR_MOBILE_BREAKPOINT_PX);
@@ -1924,8 +1975,25 @@ function ChatroomDashboardContent({
     setupModalOpen,
   });
 
-  // Derive display name
-  const displayName = chatroom?.name || teamName || 'Chatroom';
+  // Derive display name. An ephemeral child reads the one child displayed-name rule
+  // with no mask; main chatrooms keep today's name.
+  const childRow = isEphemeralChatroom
+    ? ephemeralChildren?.find((child) => child.chatroomId === chatroomId)
+    : undefined;
+  const parentRoom = childRow
+    ? listedChatrooms?.find((room) => room._id === childRow.parentChatroomId)
+    : undefined;
+  const openName = resolveOpenChatroomDisplayName(
+    isEphemeralChatroom
+      ? {
+          kind: 'ephemeral',
+          ownName: chatroom?.name,
+          childRow,
+          parentDisplayName: parentRoom ? getChatroomDisplayName(parentRoom) : undefined,
+        }
+      : { kind: 'main', ownDisplayName: chatroom?.name || teamName || 'Chatroom' }
+  );
+  const displayName = openName.displayName;
 
   // Update browser tab title with chatroom name
   useEffect(() => {
@@ -1969,6 +2037,7 @@ function ChatroomDashboardContent({
             newEphemeralDisabled={newEphemeralEntry.disabled}
             newEphemeralReason={newEphemeralEntry.reason}
             canComplete={canComplete}
+            canEditName={!openName.composed}
             completeVariant={isEphemeralChatroom ? 'ephemeral-child' : 'chatroom'}
           />
         ),
@@ -2005,6 +2074,7 @@ function ChatroomDashboardContent({
     setHeaderContent,
     clearHeaderContent,
     displayName,
+    openName.composed,
     setupModalOpen,
     handleOpenSetup,
     handleOpenSettings,
@@ -2323,6 +2393,7 @@ function ChatroomDashboardContent({
                     onSwitchToSourceControl={handleSwitchToSourceControl}
                     onCopied={dashboardCopySucceeded}
                     onCopyError={showDashboardCopyError}
+                    isEphemeralChatroom={isEphemeralChatroom}
                   />
                 </div>
 

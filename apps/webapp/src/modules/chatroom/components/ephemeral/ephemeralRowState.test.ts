@@ -4,10 +4,11 @@ import { describe, expect, it } from 'vitest';
 import {
   MASKED_BRANCH,
   formatBranchLabel,
+  getEphemeralChildBranch,
   getEphemeralChildRowModel,
   getMainChatroomBranch,
   orderEphemeralChildren,
-  shouldMaskBranch,
+  resolveEphemeralChildDisplayName,
   splitEphemeralListing,
 } from './ephemeralRowState';
 import type { EphemeralChild } from './types';
@@ -33,10 +34,145 @@ function child(overrides: Partial<EphemeralChild> = {}): EphemeralChild {
 function rowModel(
   childValue: EphemeralChild,
   activityStatus: ChatroomActivityStatus | undefined,
-  privacyModeActive = true
+  privacyModeActive = true,
+  parentDisplayName?: string
 ) {
-  return getEphemeralChildRowModel(childValue, activityStatus, privacyModeActive);
+  return getEphemeralChildRowModel(
+    childValue,
+    activityStatus,
+    privacyModeActive,
+    parentDisplayName
+  );
 }
+
+describe('resolveEphemeralChildDisplayName', () => {
+  it('composes the child name from the parent display name and the remembered branch', () => {
+    expect(
+      resolveEphemeralChildDisplayName(
+        {
+          name: 'fix-login',
+          branch: 'main',
+          rememberedBranch: 'fix-login',
+          effectiveSensitive: false,
+          missingParent: false,
+          parentDisplayName: 'my-project',
+        },
+        true
+      )
+    ).toEqual({ displayName: 'my-project · fix-login', composed: true });
+  });
+
+  it('uses the live branch when no remembered branch exists', () => {
+    expect(
+      resolveEphemeralChildDisplayName(
+        {
+          name: 'fix-login',
+          branch: 'main',
+          effectiveSensitive: false,
+          missingParent: false,
+          parentDisplayName: 'my-project',
+        },
+        true
+      ).displayName
+    ).toBe('my-project · main');
+  });
+
+  it('falls back to the own name for a missing parent, no branch part, or detached head', () => {
+    const base = {
+      name: 'fix-login',
+      branch: 'main',
+      rememberedBranch: 'fix-login',
+      effectiveSensitive: false,
+      missingParent: false,
+      parentDisplayName: 'my-project',
+    };
+    expect(
+      resolveEphemeralChildDisplayName({ ...base, parentDisplayName: undefined }, true).displayName
+    ).toBe('fix-login');
+    expect(
+      resolveEphemeralChildDisplayName({ ...base, missingParent: true }, true).displayName
+    ).toBe('fix-login');
+    expect(resolveEphemeralChildDisplayName({ ...base, branch: 'HEAD' }, true).displayName).toBe(
+      'my-project · fix-login'
+    );
+    expect(
+      resolveEphemeralChildDisplayName(
+        { ...base, rememberedBranch: undefined, branch: 'HEAD' },
+        true
+      ).displayName
+    ).toBe('fix-login');
+    expect(
+      resolveEphemeralChildDisplayName(
+        { ...base, name: undefined, branch: undefined, rememberedBranch: undefined },
+        true
+      ).displayName
+    ).toBe('Ephemeral chatroom');
+  });
+
+  it('masks only the branch part while the mask rule applies', () => {
+    const sensitive = {
+      name: 'fix-login',
+      branch: 'main',
+      rememberedBranch: 'fix-login',
+      effectiveSensitive: true,
+      missingParent: false,
+      parentDisplayName: 'my-project',
+    };
+    expect(resolveEphemeralChildDisplayName(sensitive, true).displayName).toBe(
+      `my-project · ${MASKED_BRANCH}`
+    );
+    expect(resolveEphemeralChildDisplayName(sensitive, false).displayName).toBe(
+      'my-project · fix-login'
+    );
+  });
+
+  it('keeps a present parent with no name as Chatroom', () => {
+    expect(
+      resolveEphemeralChildDisplayName(
+        {
+          name: 'fix-login',
+          branch: 'main',
+          effectiveSensitive: false,
+          missingParent: false,
+          parentDisplayName: 'Chatroom',
+        },
+        true
+      ).displayName
+    ).toBe('Chatroom · main');
+  });
+
+  it('never composes a partial name', () => {
+    expect(
+      resolveEphemeralChildDisplayName(
+        {
+          name: 'fix-login',
+          branch: 'HEAD',
+          effectiveSensitive: false,
+          missingParent: false,
+          parentDisplayName: 'my-project',
+        },
+        true
+      )
+    ).toEqual({ displayName: 'fix-login', composed: false });
+  });
+});
+
+describe('getEphemeralChildBranch', () => {
+  it('never adds a previous clause to a child branch label', () => {
+    expect(
+      getEphemeralChildBranch(
+        child({
+          completed: false,
+          phase: 'ready',
+          branch: 'main',
+          rememberedBranch: 'fix-login',
+          defaultBranch: 'main',
+        }),
+        true
+      )
+    ).toBe('main');
+  });
+});
 
 describe('getEphemeralChildRowModel', () => {
   it('maps a ready child to the activity dot and no word', () => {
@@ -340,6 +476,34 @@ describe('getEphemeralChildRowModel', () => {
       expect(model.hasMenu).toBe(true);
     }
   });
+
+  it('puts the composed displayed name and the masked branch part in the row model', () => {
+    const childValue = child({
+      phase: 'ready',
+      name: 'fix-login',
+      branch: 'main',
+      rememberedBranch: 'fix-login',
+      effectiveSensitive: true,
+    });
+    const masked = rowModel(childValue, undefined, true, 'my-project');
+    expect(masked.displayName).toBe(`my-project · ${MASKED_BRANCH}`);
+    expect(masked.branch).toBe(MASKED_BRANCH);
+
+    const unmasked = rowModel(childValue, undefined, false, 'my-project');
+    expect(unmasked.displayName).toBe('my-project · fix-login');
+    expect(unmasked.branch).toBe('main');
+  });
+
+  it('hides Rename while the name is composed and keeps it in the fallback', () => {
+    const childValue = child({
+      phase: 'ready',
+      name: 'fix-login',
+      branch: 'main',
+      rememberedBranch: 'fix-login',
+    });
+    expect(rowModel(childValue, undefined, true, 'my-project').menu.canRename).toBe(false);
+    expect(rowModel(childValue, undefined, true, undefined).menu.canRename).toBe(true);
+  });
 });
 
 describe('orderEphemeralChildren', () => {
@@ -448,15 +612,6 @@ describe('splitEphemeralListing', () => {
     });
 
     expect(splitEphemeralListing([orphan])).toEqual({ rows: [], cleanupRecovery: [orphan] });
-  });
-});
-
-describe('shouldMaskBranch', () => {
-  it('masks only a sensitive chatroom while privacy mode is on', () => {
-    expect(shouldMaskBranch(true, true)).toBe(true);
-    expect(shouldMaskBranch(true, false)).toBe(false);
-    expect(shouldMaskBranch(false, true)).toBe(false);
-    expect(shouldMaskBranch(false, false)).toBe(false);
   });
 });
 

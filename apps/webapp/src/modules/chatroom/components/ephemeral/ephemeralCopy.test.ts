@@ -9,6 +9,7 @@ import {
   EPHEMERAL_COMPLETE_CONFIRM,
   EPHEMERAL_BRANCH_LABELS,
   EPHEMERAL_CHILD_FALLBACK_NAME,
+  EPHEMERAL_CHILD_NAME_SEPARATOR,
   EPHEMERAL_CHILD_FEEDBACK,
   EPHEMERAL_CLEANUP_COPY,
   EPHEMERAL_CLEANUP_RECOVERY,
@@ -35,6 +36,11 @@ describe('ephemeralCopy', () => {
   });
 
   it('names a child that has no name yet', () => {
+    expect(EPHEMERAL_CHILD_FALLBACK_NAME).toBe('Ephemeral chatroom');
+  });
+
+  it('pins the one displayed-name delimiter', () => {
+    expect(EPHEMERAL_CHILD_NAME_SEPARATOR).toBe(' · ');
     expect(EPHEMERAL_CHILD_FALLBACK_NAME).toBe('Ephemeral chatroom');
   });
 

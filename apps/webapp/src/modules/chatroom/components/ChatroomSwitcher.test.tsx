@@ -607,7 +607,7 @@ describe('ChatroomSwitcher branch labels', () => {
         <span
           class="min-w-0 truncate text-xs font-bold uppercase leading-4 tracking-wide text-chatroom-text-primary"
         >
-          chr-alpha-2 copy
+          Alpha · feat/invoices
         </span>
         <span
           aria-hidden="true"
@@ -679,7 +679,7 @@ describe('ChatroomSwitcher branch labels', () => {
     );
     expect(branchLine).toHaveAttribute('aria-hidden', 'true');
     const identity = branchLine.parentElement!;
-    expect(identity.firstElementChild).toHaveTextContent('chr-alpha-2 copy');
+    expect(identity.firstElementChild).toHaveTextContent('Alpha · feat/invoices');
     expect(identity.lastElementChild).toBe(branchLine);
     const icon = option.querySelector('svg.lucide-git-branch');
     expect(icon).not.toBeNull();
@@ -757,12 +757,12 @@ describe('ChatroomSwitcher branch labels', () => {
     [
       'a preparing row with a branch',
       { phase: 'preparing', branch: 'feat/invoices' },
-      'chr-alpha-2 copy Preparing',
+      'Alpha · feat/invoices Preparing',
     ],
     [
       'a starting row with a branch',
       { phase: 'starting', branch: 'feat/invoices' },
-      'chr-alpha-2 copy Starting',
+      'Alpha · feat/invoices Starting',
     ],
   ] as [string, Record<string, unknown>, string][])(
     'renders no branch element and a 32 px row for %s',
@@ -796,14 +796,39 @@ describe('ChatroomSwitcher branch labels', () => {
     expect(option.style.height).toBe('46px');
   });
 
-  it('keeps the option accessible name free of the branch', () => {
+  it('keeps the option accessible name as the displayed name plus the phase word', () => {
     renderChildren([
       child('chr-alpha-2', 'chr-parent', { branch: 'feat/invoices' }),
       child('chr-failed', 'chr-parent', { phase: 'failed', branch: 'fix/login' }),
     ]);
 
-    expect(screen.getByRole('option', { name: 'chr-alpha-2 copy' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'chr-failed copy Failed' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Alpha · feat/invoices' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Alpha · fix/login Failed' })).toBeInTheDocument();
+  });
+
+  it('shows the composed child name, keeps 46 px, and finds it by the remembered branch', () => {
+    renderChildRow({ name: 'fix-login', branch: 'main', rememberedBranch: 'fix-login' });
+    const option = optionFor('chr-alpha-2');
+    expect(option).toHaveTextContent('Alpha · fix-login');
+    expect(within(option).getByTestId('chatroom-switcher-child-branch')).toHaveTextContent('main');
+    expect(option.style.height).toBe('46px');
+
+    fireEvent.change(commandInput(), { target: { value: 'fix-login' } });
+    expect(optionValues()).toEqual(['chr-alpha-2']);
+  });
+
+  it('matches a masked composed child only on the mask', () => {
+    renderChildRow({
+      name: 'fix-login',
+      branch: 'main',
+      rememberedBranch: 'fix-login',
+      effectiveSensitive: true,
+    });
+
+    fireEvent.change(commandInput(), { target: { value: 'fix-login' } });
+    expect(optionValues()).toEqual([]);
+    fireEvent.change(commandInput(), { target: { value: MASKED_BRANCH } });
+    expect(optionValues()).toEqual(['chr-alpha-2']);
   });
 
   it('matches a child by its displayed branch, omits the non-matching parent row and opens the child', () => {
@@ -861,7 +886,6 @@ describe('ChatroomSwitcher branch labels', () => {
   it.each([
     ['a missing branch', {}],
     ['a blank branch', { branch: '   ' }],
-    ['a preparing child', { phase: 'preparing', branch: 'feat/invoices' }],
   ] as [string, Record<string, unknown>][])(
     'adds no branch search match for %s',
     (_label, overrides) => {
@@ -872,6 +896,14 @@ describe('ChatroomSwitcher branch labels', () => {
       expect(optionValues()).toEqual([]);
     }
   );
+
+  it('matches a preparing child by the branch part in its displayed name', () => {
+    renderChildRow({ phase: 'preparing', branch: 'feat/invoices' });
+
+    fireEvent.change(commandInput(), { target: { value: 'invoices' } });
+
+    expect(optionValues()).toEqual(['chr-alpha-2']);
+  });
 });
 
 describe('ChatroomSwitcher main item branch labels', () => {
