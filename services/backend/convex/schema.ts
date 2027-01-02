@@ -1563,6 +1563,22 @@ export default defineSchema({
     .index('by_status', ['status']),
 
   /**
+   * Last host battery and AC reading reported by the machine daemon
+   * (`machines.reportHostPower`). One row per machine. An absent row means the
+   * machine has no battery or has not reported yet; the UI then shows nothing.
+   * Kept out of `chatroom_machineLiveness` (5-minute heartbeat, 90-second write
+   * throttle) so a battery change never invalidates liveness subscribers.
+   */
+  chatroom_machineHostPower: defineTable({
+    machineId: v.string(),
+    /** Battery charge, integer 0 to 100. */
+    batteryPercent: v.number(),
+    /** true = on AC power; false = on battery; null = the platform gave no AC signal. */
+    onAcPower: v.union(v.boolean(), v.null()),
+    updatedAt: v.number(),
+  }).index('by_machineId', ['machineId']),
+
+  /**
    * Machine deletion job. `machines.deleteMachine` / the 90-day cleanup insert it (status 'purging'),
    * `machineDeletion.purgeBatch` advances it, `sweepMachineDeletions` restarts dead chains.
    * Doubles as the register guard (no re-register while 'purging') and the idempotent-repeat signal.
