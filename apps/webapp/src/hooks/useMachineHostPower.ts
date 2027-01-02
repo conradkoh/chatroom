@@ -1,15 +1,16 @@
 'use client';
 
 import { api } from '@workspace/backend/convex/_generated/api';
+import type { FunctionReturnType } from 'convex/server';
 import { useSessionQuery } from 'convex-helpers/react/sessions';
 
-/** Last reported host power reading for one machine. */
-export interface MachineHostPower {
-  /** Battery charge 0 to 100. */
-  batteryPercent: number;
-  /** true = on AC power; false = on battery; null = no AC signal reported. */
-  onAcPower: boolean | null;
-}
+/**
+ * Last reported host power reading for one machine, derived from the query.
+ * `batteryPercent` is 0 to 100; `onAcPower` is null when the platform gave no AC signal.
+ */
+export type MachineHostPower = NonNullable<
+  FunctionReturnType<typeof api.machines.getMachineHostPower>
+>;
 
 /**
  * Returns the last reported host power reading for one machine.
