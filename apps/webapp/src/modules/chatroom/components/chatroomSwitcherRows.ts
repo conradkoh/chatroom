@@ -63,10 +63,7 @@ export type ChatroomSwitcherRow =
  * real branch text.
  */
 export function getChatroomSwitcherKeywords(
-  chatroom: Pick<
-    ChatroomWithStatus,
-    'name' | 'teamName' | 'branch' | 'rememberedBranch' | 'defaultBranch' | 'sensitive'
-  >,
+  chatroom: Pick<ChatroomWithStatus, 'name' | 'teamName'> & MainChatroomBranchFields,
   privacyModeActive: boolean
 ): string[] {
   const displayName = getChatroomDisplayName(chatroom);
