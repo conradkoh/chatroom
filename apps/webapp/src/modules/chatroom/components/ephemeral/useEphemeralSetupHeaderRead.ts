@@ -16,7 +16,7 @@ export type EphemeralSetupHeaderRead = Omit<
   phase: EphemeralSetupHeaderPhase;
 };
 
-/** undefined: loading. null: header hidden. Shape: header visible. Throws: read error. */
+/** undefined: pending, header not rendered. null: header hidden. Shape: header visible. Throws: read error. */
 export type EphemeralSetupHeaderReadResult = EphemeralSetupHeaderRead | null | undefined;
 
 function isHeaderPhase(phase: EphemeralSetupProgress['phase']): phase is EphemeralSetupHeaderPhase {

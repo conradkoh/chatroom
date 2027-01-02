@@ -62,6 +62,12 @@ function innerWrapper(): HTMLElement {
   return inner;
 }
 
+function headingBlock(): HTMLElement {
+  const block = innerWrapper().firstElementChild;
+  if (!(block instanceof HTMLElement)) throw new Error('missing header heading block');
+  return block;
+}
+
 function expectNoRowClass(root: HTMLElement) {
   const elements = [root, ...Array.from(root.querySelectorAll('[class]'))];
   for (const element of elements) {
@@ -297,80 +303,29 @@ describe('EphemeralSetupHeader', () => {
     expect(screen.queryByText(/You can close this dialog/)).toBeNull();
   });
 
-  it('renders a neutral loading band with one skeleton and no setup copy while the read resolves', () => {
+  it('renders nothing while the setup progress read is pending', () => {
     mockQueryState.value = undefined;
     renderHeader();
 
-    expect(header()).toHaveAttribute('data-phase', 'loading');
-    expect(header()).toHaveAttribute('aria-busy', 'true');
-    const loading = screen.getByTestId('setup-header-loading');
-    expect(loading.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(1);
+    expect(screen.queryByTestId('ephemeral-setup-header')).toBeNull();
+    expect(document.querySelector('[data-slot="skeleton"]')).toBeNull();
+    expect(document.querySelector('.animate-spin')).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Setting up a new chatroom' })).toBeNull();
-    expect(screen.queryByText('This takes a few minutes.')).toBeNull();
     expect(screen.queryAllByRole('button')).toHaveLength(0);
-    expect(header()).toMatchInlineSnapshot(`
-      <section
-        aria-busy="true"
-        class="shrink-0 max-h-[50%] overflow-y-auto overscroll-contain border-b-2 border-chatroom-border bg-chatroom-bg-surface @container"
-        data-phase="loading"
-        data-testid="ephemeral-setup-header"
-      >
-        <div
-          class="flex flex-col gap-1 px-3 py-2 @lg:px-4 @lg:py-3"
-        >
-          <div
-            class="flex min-w-0 items-center gap-1.5"
-          >
-            <svg
-              aria-hidden="true"
-              class="lucide lucide-loader-circle shrink-0 animate-spin text-chatroom-status-info"
-              fill="none"
-              height="12"
-              stroke="currentColor"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              viewBox="0 0 24 24"
-              width="12"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <path
-                d="M21 12a9 9 0 1 1-6.219-8.56"
-              />
-            </svg>
-          </div>
-          <div
-            class="flex min-w-0 flex-1 flex-col gap-1 @lg:gap-2"
-          >
-            <div
-              aria-hidden="true"
-              class="w-full @lg:max-w-md"
-              data-testid="setup-header-loading"
-            >
-              <div
-                class="animate-pulse rounded-none bg-chatroom-text-muted/30 h-5 w-full"
-                data-slot="skeleton"
-              />
-            </div>
-          </div>
-        </div>
-      </section>
-    `);
   });
 
-  it('never shows setup copy while pending and unmounts once a ready child resolves', () => {
+  it('never mounts the header while pending and stays absent when a ready child resolves', () => {
     mockQueryState.value = undefined;
     const { rerender } = renderHeader();
-
-    expect(header()).toHaveAttribute('data-phase', 'loading');
-    expect(screen.queryByText('Setting up a new chatroom')).toBeNull();
-    expect(screen.queryByText('This takes a few minutes.')).toBeNull();
-    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    expect(screen.queryByTestId('ephemeral-setup-header')).toBeNull();
 
     mockQueryState.value = progress({ phase: 'ready' });
     rerender(<EphemeralSetupHeader chatroomId={CHILD_ID} />);
-
     expect(screen.queryByTestId('ephemeral-setup-header')).toBeNull();
+
+    mockQueryState.value = progress({ phase: 'preparing' });
+    rerender(<EphemeralSetupHeader chatroomId={CHILD_ID} />);
+    expect(header()).toHaveAttribute('data-phase', 'preparing');
   });
 
   it('keeps a retired stored step id behind the fallback label', () => {
@@ -446,11 +401,34 @@ describe('EphemeralSetupHeader', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(document.querySelector('[aria-modal="true"]')).toBeNull();
       expect(header()).not.toHaveAttribute('aria-modal');
+      expect(header()).not.toHaveAttribute('aria-busy');
       expect(header().className).not.toMatch(/\b(fixed|absolute)\b/);
       expect(header().className).not.toMatch(/\bz-\d+\b/);
       expect(screen.queryByRole('button', { name: /close|dismiss|collapse|hide/i })).toBeNull();
       unmount();
     }
+  });
+
+  it('shows the error icon beside the heading copy and no spinner in the failed and error states', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const state of [
+      { value: failedProgress(), error: null },
+      { value: undefined, error: new Error('setup read failed') },
+    ]) {
+      mockQueryState.value = state.value;
+      mockQueryState.error = state.error;
+      const { unmount } = renderHeader();
+
+      expect(headingBlock().querySelector('svg.lucide-circle-alert')).not.toBeNull();
+      expect(headingBlock().querySelector('svg.lucide-loader-circle')).toBeNull();
+      expect(header().querySelector('.animate-spin')).toBeNull();
+      expect(headingBlock()).toContainElement(
+        screen.getByRole('heading', { name: 'Setting up a new chatroom' })
+      );
+      expect(headingBlock()).toContainElement(screen.getByText('This takes a few minutes.'));
+      unmount();
+    }
+    consoleError.mockRestore();
   });
 
   it('hides the header for completed, ready, deleting and delete-failed children', () => {
@@ -472,7 +450,7 @@ describe('EphemeralSetupHeader', () => {
   it('renders the read error as a role alert and remounts the read on Try again', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     mockQueryState.error = new Error('setup read failed');
-    renderHeader();
+    const { rerender } = renderHeader();
 
     expect(header()).toHaveAttribute('data-phase', 'error');
     const error = screen.getByTestId('setup-header-error');
@@ -484,8 +462,14 @@ describe('EphemeralSetupHeader', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
 
     mockQueryState.error = null;
-    mockQueryState.value = progress({ phase: 'preparing' });
+    mockQueryState.value = undefined;
     fireEvent.click(screen.getByTestId('setup-header-try-again'));
+
+    // The remounted read is pending: the band disappears until the read settles.
+    expect(screen.queryByTestId('ephemeral-setup-header')).toBeNull();
+
+    mockQueryState.value = progress({ phase: 'preparing' });
+    rerender(<EphemeralSetupHeader chatroomId={CHILD_ID} />);
 
     await waitFor(() => expect(header()).toHaveAttribute('data-phase', 'preparing'));
     expect(screen.queryByTestId('setup-header-error')).toBeNull();
@@ -565,7 +549,6 @@ describe('EphemeralSetupHeader', () => {
   });
 
   it.each([
-    ['loading', { value: undefined, error: null }],
     ['error', { value: undefined, error: new Error('setup read failed') }],
     ['preparing', { value: progress({ phase: 'preparing' }), error: null }],
     ['starting', { value: progress({ phase: 'starting' }), error: null }],
