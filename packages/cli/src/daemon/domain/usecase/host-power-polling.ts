@@ -5,7 +5,7 @@ import {
   type ReportedHostPower,
 } from '../entities/host-power.js';
 
-export type HostPowerPollOutcome = 'reported' | 'unchanged' | 'no_battery' | 'failed';
+export type HostPowerPollOutcome = 'reported' | 'unchanged' | 'no_battery' | 'skipped' | 'failed';
 
 export interface HostPowerPollerDeps {
   probe: HostPowerProbePort;
@@ -34,7 +34,7 @@ export function createHostPowerPoller(deps: HostPowerPollerDeps): HostPowerPolle
 
   return {
     async pollOnce() {
-      if (inFlight) return 'unchanged';
+      if (inFlight) return 'skipped';
       inFlight = true;
       try {
         return await poll();

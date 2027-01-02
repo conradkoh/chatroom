@@ -135,7 +135,7 @@ describe('createHostPowerPoller', () => {
     const poller = createHostPowerPoller({ probe: { read }, report: { report } });
 
     const first = poller.pollOnce();
-    await expect(poller.pollOnce()).resolves.toBe('unchanged');
+    await expect(poller.pollOnce()).resolves.toBe('skipped');
     releaseProbe({ batteryPercent: 82, onAcPower: true });
     await expect(first).resolves.toBe('reported');
 
