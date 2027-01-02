@@ -29,7 +29,6 @@ import {
 import { PROGRESS_FALLBACK_COPY, WAITING_COPY } from '../run-in-chatroom/runInChatroomCopy';
 
 import { InlineFeedback } from '@/components/inline-feedback';
-import { Skeleton } from '@/components/ui/skeleton';
 import { useFeedback } from '@/hooks/useFeedback';
 
 const SECTION_CLASS =
@@ -43,26 +42,12 @@ const SUBLINE_CLASS =
 const BODY_CLASS = 'flex min-w-0 flex-1 flex-col gap-1 @lg:gap-2';
 const BUTTON_HEIGHT = 'min-h-9 justify-center @lg:min-h-8';
 
-type HeaderPhase = 'loading' | 'error' | EphemeralSetupHeaderPhase;
+type HeaderPhase = 'error' | EphemeralSetupHeaderPhase;
 
-function HeaderShell({
-  phase,
-  busy,
-  children,
-}: {
-  phase: HeaderPhase;
-  busy?: boolean;
-  children: ReactNode;
-}) {
+function HeaderShell({ phase, children }: { phase: HeaderPhase; children: ReactNode }) {
   const failed = phase === 'error' || phase === 'failed';
-  const showCopy = phase !== 'loading';
   return (
-    <section
-      data-testid="ephemeral-setup-header"
-      data-phase={phase}
-      aria-busy={busy || undefined}
-      className={SECTION_CLASS}
-    >
+    <section data-testid="ephemeral-setup-header" data-phase={phase} className={SECTION_CLASS}>
       <div className={INNER_CLASS}>
         <div className={HEADING_BLOCK_CLASS}>
           {failed ? (
@@ -74,12 +59,10 @@ function HeaderShell({
               className="shrink-0 animate-spin text-chatroom-status-info"
             />
           )}
-          {showCopy && (
-            <div className="min-w-0">
-              <h2 className={HEADING_CLASS}>{WAITING_COPY.heading}</h2>
-              <p className={SUBLINE_CLASS}>{WAITING_COPY.subline}</p>
-            </div>
-          )}
+          <div className="min-w-0">
+            <h2 className={HEADING_CLASS}>{WAITING_COPY.heading}</h2>
+            <p className={SUBLINE_CLASS}>{WAITING_COPY.subline}</p>
+          </div>
         </div>
         <div className={BODY_CLASS}>{children}</div>
       </div>
@@ -201,15 +184,8 @@ function FailedHeaderBody({
 
 function EphemeralSetupHeaderBody({ chatroomId }: { chatroomId: Id<'chatroom_rooms'> }) {
   const read = useEphemeralSetupHeaderRead(chatroomId);
-  if (read === undefined) {
-    return (
-      <HeaderShell phase="loading" busy>
-        <div data-testid="setup-header-loading" aria-hidden className="w-full @lg:max-w-md">
-          <Skeleton className="h-5 w-full" />
-        </div>
-      </HeaderShell>
-    );
-  }
+  // Pending: draw nothing, so a ready child never shows a setup placeholder.
+  if (read === undefined) return null;
   if (read === null) return null;
 
   return (
