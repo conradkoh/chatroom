@@ -39,7 +39,10 @@ function unterminatedImportContext(
   );
   if (openIdx < 0) return null;
   const quote = line[openIdx];
-  if (line.slice(openIdx + 1).includes(quote)) return null;
+  // A quote before the caret opens a string only when an odd count of that
+  // quote precedes the caret. An even count means the last quote closed a string.
+  const quoteCount = line.slice(0, caretInLine).split(quote).length - 1;
+  if (quoteCount % 2 === 0) return null;
   const token = line.slice(openIdx + 1, caretInLine);
   return { token, start: lineStart + openIdx + 1, end: lineStart + line.length };
 }
