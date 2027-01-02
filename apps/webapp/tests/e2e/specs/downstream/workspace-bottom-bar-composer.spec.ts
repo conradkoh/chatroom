@@ -26,6 +26,14 @@ const RIGHT_ALIGNED_STATUS_WIDTHS = [1024, 1280];
 const STATUS_VIEWPORT_HEIGHT = 800;
 const STATUS_BRANCH = 'feat/landscape';
 const STATUS_REMOTE_URL = 'git@github.com:acme/app.git';
+/** Short workspace name so the mobile left section still has spare width at 390px. */
+const SHORT_WORKSPACE_DIR = '/e2e/app';
+/** Long workspace name that must truncate inside the mobile left section at 390px. */
+const LONG_WORKSPACE_DIR = '/e2e/workspace-bottom-bar-with-a-long-directory-name-for-truncation';
+/** `gap-1.5` is 6px; allow 6px of tolerance for font and box rounding. */
+const MOBILE_IDENTITY_GAP_MAX_PX = 12;
+/** The folder icon (11px) plus the 6px gap; a spread or centered name starts further right. */
+const MOBILE_NAME_LEAD_MAX_PX = 24;
 /**
  * Gap from the selector right edge to the branch trigger while the spacer is hidden.
  * A compiled-Tailwind harness measured 90px at 640/667/844px; the old spacer gave 240px at 844px.
@@ -109,7 +117,8 @@ async function expectBarBelowComposer(page: Page, keyboardInsetPx: number): Prom
 
 async function seedChatroomWithWorkspace(
   page: Page,
-  gitBranch?: string
+  gitBranch?: string,
+  workingDir: string = WORKING_DIR
 ): Promise<Id<'chatroom_rooms'>> {
   const { client, sessionId, chatroomId } = await createChatroom(page);
   const machineId = await seedConnectedMachine(client, sessionId, {
@@ -120,7 +129,7 @@ async function seedChatroomWithWorkspace(
     sessionId,
     chatroomId,
     machineId,
-    workingDir: WORKING_DIR,
+    workingDir,
     hostname: 'e2e-bottom-bar',
     registeredBy: 'e2e-bottom-bar',
   });
@@ -128,13 +137,13 @@ async function seedChatroomWithWorkspace(
     await client.mutation(api.workspaces.patchWorkspaceGitState, {
       sessionId,
       machineId,
-      workingDir: WORKING_DIR,
+      workingDir,
       unit: { kind: 'head', status: 'available', branch: gitBranch },
     });
     await client.mutation(api.workspaces.patchWorkspaceGitState, {
       sessionId,
       machineId,
-      workingDir: WORKING_DIR,
+      workingDir,
       unit: {
         kind: 'worktree',
         isDirty: true,
@@ -144,7 +153,7 @@ async function seedChatroomWithWorkspace(
     await client.mutation(api.workspaces.patchWorkspaceGitState, {
       sessionId,
       machineId,
-      workingDir: WORKING_DIR,
+      workingDir,
       unit: {
         kind: 'remotes',
         remotes: [{ name: 'origin', url: STATUS_REMOTE_URL }],
@@ -157,9 +166,10 @@ async function seedChatroomWithWorkspace(
 async function openChatroom(
   page: Page,
   initInsetPx: number | null,
-  gitBranch?: string
+  gitBranch?: string,
+  workingDir: string = WORKING_DIR
 ): Promise<void> {
-  const chatroomId = await seedChatroomWithWorkspace(page, gitBranch);
+  const chatroomId = await seedChatroomWithWorkspace(page, gitBranch, workingDir);
   if (initInsetPx !== null) {
     await page.addInitScript((insetPx) => {
       const testWindow = window as KeyboardTestWindow;
@@ -187,6 +197,54 @@ type StatusAlignment = {
   /** Gap from the diff stat right edge to the bar right edge. */
   rightGutterPx: number;
 };
+
+type MobileIdentityAlignment = {
+  /** Distance from the left section edge to the workspace name text. */
+  nameTextLeadPx: number;
+  /** Gap from the folder icon right edge to the workspace name text. */
+  iconToNameTextPx: number;
+  /** Gap from the workspace name text right edge to the machine label left edge. */
+  nameTextToMachinePx: number;
+  /** Gap from the workspace name box right edge to the machine label left edge. */
+  nameBoxToMachinePx: number;
+  /** True when the workspace name overflows its box and truncates. */
+  nameTruncated: boolean;
+};
+
+async function readMobileIdentityAlignment(page: Page): Promise<MobileIdentityAlignment> {
+  return page.evaluate(() => {
+    const info = document.querySelector(
+      '[data-testid="mobile-workspace-info"]'
+    ) as HTMLElement | null;
+    const name = document.querySelector(
+      '[data-testid="mobile-workspace-name"]'
+    ) as HTMLElement | null;
+    const machine = document.querySelector(
+      '[data-testid="mobile-machine-label"]'
+    ) as HTMLElement | null;
+    const icon = info?.querySelector('svg') ?? null;
+    if (!info || !name || !machine || !icon) {
+      throw new Error('mobile workspace identity geometry missing');
+    }
+
+    // A DOM range measures the rendered text, not the span box, so centered text is caught.
+    const range = document.createRange();
+    range.selectNodeContents(name);
+    const nameTextRect = range.getBoundingClientRect();
+    const infoRect = info.getBoundingClientRect();
+    const iconRect = icon.getBoundingClientRect();
+    const nameRect = name.getBoundingClientRect();
+    const machineRect = machine.getBoundingClientRect();
+
+    return {
+      nameTextLeadPx: nameTextRect.left - infoRect.left,
+      iconToNameTextPx: nameTextRect.left - iconRect.right,
+      nameTextToMachinePx: machineRect.left - nameTextRect.right,
+      nameBoxToMachinePx: machineRect.left - nameRect.right,
+      nameTruncated: name.scrollWidth > name.clientWidth,
+    };
+  });
+}
 
 async function readStatusAlignment(page: Page, branch: string): Promise<StatusAlignment> {
   const bar = page.getByTestId('workspace-bottom-bar');
@@ -242,6 +300,57 @@ test.describe('Workspace bottom bar and chat composer geometry', { tag: [TAG_DOW
           )
           .toBeGreaterThanOrEqual(RIGHT_ALIGNED_GAP_MIN_PX);
       }
+    });
+  });
+
+  test.describe('mobile status alignment', () => {
+    test.use({ viewport: { width: 390, height: STATUS_VIEWPORT_HEIGHT } });
+
+    test('left-aligns the workspace identity with a fixed gap instead of spreading it', async ({
+      authenticatedPage: page,
+    }) => {
+      test.setTimeout(120_000);
+      await openChatroom(page, null, STATUS_BRANCH, SHORT_WORKSPACE_DIR);
+
+      const name = page.getByTestId('mobile-workspace-name');
+      const machine = page.getByTestId('mobile-machine-label');
+      await expect(name).toHaveText('app');
+      await expect(machine).toBeVisible();
+
+      // A short name keeps its room, so the left section must not clip it.
+      await expect
+        .poll(async () => (await readMobileIdentityAlignment(page)).nameTruncated)
+        .toBe(false);
+      await expect
+        .poll(async () => Math.round((await readMobileIdentityAlignment(page)).nameTextLeadPx))
+        .toBeLessThanOrEqual(MOBILE_NAME_LEAD_MAX_PX);
+      await expect
+        .poll(async () => Math.round((await readMobileIdentityAlignment(page)).iconToNameTextPx))
+        .toBeLessThanOrEqual(MOBILE_IDENTITY_GAP_MAX_PX);
+      await expect
+        .poll(async () => Math.round((await readMobileIdentityAlignment(page)).nameTextToMachinePx))
+        .toBeLessThanOrEqual(MOBILE_IDENTITY_GAP_MAX_PX);
+    });
+
+    test('keeps the machine label adjacent when a long workspace name truncates', async ({
+      authenticatedPage: page,
+    }) => {
+      test.setTimeout(120_000);
+      await openChatroom(page, null, STATUS_BRANCH, LONG_WORKSPACE_DIR);
+
+      const name = page.getByTestId('mobile-workspace-name');
+      const machine = page.getByTestId('mobile-machine-label');
+      await expect(name).toHaveText(
+        'workspace-bottom-bar-with-a-long-directory-name-for-truncation'
+      );
+      await expect(machine).toBeVisible();
+
+      await expect
+        .poll(async () => (await readMobileIdentityAlignment(page)).nameTruncated)
+        .toBe(true);
+      await expect
+        .poll(async () => Math.round((await readMobileIdentityAlignment(page)).nameBoxToMachinePx))
+        .toBeLessThanOrEqual(MOBILE_IDENTITY_GAP_MAX_PX);
     });
   });
 
