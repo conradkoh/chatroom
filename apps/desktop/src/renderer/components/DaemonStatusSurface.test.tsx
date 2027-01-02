@@ -539,6 +539,43 @@ describe('prerequisite rows', () => {
     expect(screen.getByRole('button', { name: 'Open settings' })).toBeInTheDocument();
   });
 
+  it('copies the prerequisite command for a copy_command row', async () => {
+    writeText.mockResolvedValue(undefined);
+    renderSurface(
+      snapshot({
+        state: 'failed',
+        prerequisites: [SIGN_IN_BLOCKER],
+        failure: { code: 'PREREQUISITE_MISSING', detail: 'sign_in', fallbackCommand: null },
+      })
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Copy login command' }));
+    });
+
+    expect(writeText).toHaveBeenCalledWith('chatroom auth login --owner-user-id user-1');
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+  });
+
+  it('wires the open_url and open_settings row actions', () => {
+    const actions = createActions();
+    renderSurface(
+      snapshot({
+        state: 'failed',
+        daemonUrlIssue: 'not_local',
+        prerequisites: [NODE_BLOCKER, DAEMON_URL_BLOCKER],
+        failure: { code: 'PREREQUISITE_MISSING', detail: 'node', fallbackCommand: null },
+      }),
+      { actions }
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Download Node.js' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
+
+    expect(actions.openUrl).toHaveBeenCalledWith('https://nodejs.org/en/download');
+    expect(actions.openSettings).toHaveBeenCalledTimes(1);
+  });
+
   it('renders a row with no action and no button', () => {
     renderSurface(
       snapshot({
@@ -567,7 +604,7 @@ describe('confirmation', () => {
       )
     ).toBeInTheDocument();
     const buttons = screen.getAllByRole('button', { name: 'Start daemon' });
-    fireEvent.click(buttons[buttons.length - 1] as HTMLElement);
+    fireEvent.click(buttons[buttons.length - 1]);
     expect(actions.start).toHaveBeenCalledTimes(1);
   });
 
@@ -668,6 +705,27 @@ describe('confirmation', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start daemon' }));
+  });
+
+  it('returns focus to the card when a snapshot change closes the confirmation', async () => {
+    const { actions, rerender } = renderSurface(snapshot());
+
+    const start = screen.getByRole('button', { name: 'Start daemon' });
+    start.focus();
+    fireEvent.click(start);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start daemon' }));
+
+    await act(async () => {
+      rerender(
+        <DaemonStatusSurface
+          snapshot={snapshot({ state: 'starting' })}
+          daemonAction={null}
+          actions={actions}
+        />
+      );
+    });
+
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Daemon status' }));
   });
 
   it('moves focus to the card when an action becomes in flight', () => {

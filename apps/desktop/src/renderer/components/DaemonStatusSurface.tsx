@@ -19,7 +19,7 @@ import {
   Settings,
   SquareTerminal,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { CopyCommandButton } from './CopyCommandButton';
 import { Button } from './ui/button';
@@ -73,8 +73,7 @@ export function DaemonStatusSurface({ snapshot, daemonAction, actions, terminalG
   );
   const cardRef = useRef<HTMLElement | null>(null);
   const confirmRef = useRef<HTMLButtonElement | null>(null);
-  const primaryButtonRef = useRef<HTMLButtonElement | null>(null);
-  const hadConfirm = useRef(false);
+  const restorePrimaryFocus = useRef(false);
 
   const primary = getDaemonPrimaryAction(snapshot, daemonAction);
   const fallback = getDaemonFallback(snapshot);
@@ -93,21 +92,32 @@ export function DaemonStatusSurface({ snapshot, daemonAction, actions, terminalG
   const showSecondaryRestart =
     snapshot.state === 'running_and_update_available' && !inFlight && snapshot.actions.canRestart;
 
-  useEffect(() => {
-    if (confirming !== null) {
-      hadConfirm.current = true;
+  // Focus moves to the confirm button when the confirmation mounts. On unmount, focus
+  // returns to the remounted primary button, or to the card when it does not render.
+  const captureConfirmFocus = useCallback((block: HTMLDivElement | null) => {
+    if (block !== null) {
       confirmRef.current?.focus();
       return;
     }
-    if (!hadConfirm.current) return;
-    hadConfirm.current = false;
-    const button = primaryButtonRef.current;
-    if (button !== null && !button.disabled) button.focus();
+    restorePrimaryFocus.current = true;
+    queueMicrotask(() => {
+      if (!restorePrimaryFocus.current) return;
+      restorePrimaryFocus.current = false;
+      cardRef.current?.focus();
+    });
+  }, []);
+
+  const attachPrimaryButton = useCallback((button: HTMLButtonElement | null) => {
+    if (button === null || !restorePrimaryFocus.current) return;
+    restorePrimaryFocus.current = false;
+    if (!button.disabled) button.focus();
     else cardRef.current?.focus();
-  }, [confirming]);
+  }, []);
 
   useEffect(() => {
-    if (inFlight) cardRef.current?.focus();
+    if (!inFlight) return;
+    restorePrimaryFocus.current = false;
+    cardRef.current?.focus();
   }, [inFlight]);
 
   const cancel = () => setPending(null);
@@ -241,7 +251,10 @@ export function DaemonStatusSurface({ snapshot, daemonAction, actions, terminalG
 
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {confirming !== null ? (
-          <div className="w-full border border-chatroom-border-strong bg-chatroom-bg-tertiary p-3">
+          <div
+            ref={captureConfirmFocus}
+            className="w-full border border-chatroom-border-strong bg-chatroom-bg-tertiary p-3"
+          >
             {(() => {
               const confirmation = getDaemonConfirmation(snapshot, confirming.action);
               return (
@@ -289,7 +302,7 @@ export function DaemonStatusSurface({ snapshot, daemonAction, actions, terminalG
           <>
             {primary.kind === 'in_app' && (
               <Button
-                ref={primaryButtonRef}
+                ref={attachPrimaryButton}
                 type="button"
                 size="sm"
                 onClick={() => setPending({ action: primary.action, state: snapshot.state })}
