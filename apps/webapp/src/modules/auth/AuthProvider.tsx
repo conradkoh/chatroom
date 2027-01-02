@@ -3,7 +3,9 @@ import { api } from '@workspace/backend/convex/_generated/api';
 import type { AuthState } from '@workspace/backend/modules/auth/types/AuthState';
 import { SessionProvider, type UseStorage, useSessionQuery } from 'convex-helpers/react/sessions';
 import type { SessionId } from 'convex-helpers/server/sessions';
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
+
+import { publishDesktopUserId } from './desktop-user-marker';
 
 import { generateUUID } from '@/lib/utils';
 
@@ -15,6 +17,10 @@ const AuthContext = createContext<AuthState | undefined>(undefined);
 export const AuthProvider = _withSessionProvider(({ children }: { children: React.ReactNode }) => {
   // Get the backend validation of what the auth state is
   const authState = useSessionQuery(api.auth.getState);
+  const userId = authState?.state === 'authenticated' ? authState.user._id : null;
+  useEffect(() => {
+    publishDesktopUserId(userId);
+  }, [userId]);
   return <AuthContext.Provider value={authState}>{children}</AuthContext.Provider>;
 });
 
