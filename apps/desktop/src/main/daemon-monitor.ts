@@ -57,6 +57,10 @@ const EMPTY_HEALTH: DaemonHealthView = {
   pid: null,
 };
 
+// The marker comes from webapp content, so keep it a plain token before it becomes a CLI
+// argument; Windows runs the CLI through a shell.
+const OWNER_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
+
 function envWithPath(pathEnv: string): NodeJS.ProcessEnv {
   return { ...process.env, PATH: pathEnv };
 }
@@ -127,7 +131,7 @@ export function createDaemonMonitor(deps: DaemonMonitorDeps): DaemonMonitor {
       const value = await deps.signedInUser.read();
       if (value === null) return null;
       const trimmed = value.trim();
-      return trimmed === '' ? null : trimmed;
+      return OWNER_ID_PATTERN.test(trimmed) ? trimmed : null;
     } catch {
       return null;
     }

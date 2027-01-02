@@ -150,6 +150,23 @@ describe('detect with the CLI present', () => {
       URL,
     ]);
   });
+
+  it('omits --owner-user-id when the webapp marker has shell characters', async () => {
+    const h = createHarness({ owner: 'user-1 && calc' });
+    h.setRun(async () => okResult(snapshot()));
+
+    await h.monitor.detect(URL);
+
+    expect(h.run.mock.calls[0]?.[1]).toEqual([
+      'machine',
+      'daemon',
+      'status',
+      '--format',
+      'json',
+      '--daemon-url',
+      URL,
+    ]);
+  });
 });
 
 describe('detect without a usable CLI', () => {
