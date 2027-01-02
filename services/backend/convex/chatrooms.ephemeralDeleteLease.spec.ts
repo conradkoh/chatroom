@@ -6,7 +6,7 @@
  * row is gone. Only the recorded host may acknowledge.
  *
  * This spec drives the real state machine through the public mutation surface
- * only: `chatrooms.archive`, `ephemeralDeletes.claimNext`,
+ * only: `chatrooms.complete`, `ephemeralDeletes.claimNext`,
  * `internal.ephemeralStarts.sweep`, `chatrooms.writeEphemeralDeleteAcknowledged`.
  */
 import type { SessionId } from 'convex-helpers/server/sessions';
@@ -173,7 +173,7 @@ describe('ephemeral delete lease', () => {
     const parentId = await seedParent(session, 'lease-slow-host');
     const child = await readyChild(session, parentId, 'lease-slow-host');
 
-    await t.mutation(api.chatrooms.archive, {
+    await t.mutation(api.chatrooms.complete, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
     });
@@ -238,7 +238,7 @@ describe('ephemeral delete lease', () => {
     const parentId = await seedParent(session, 'lease-queued');
     const child = await readyChild(session, parentId, 'lease-queued');
 
-    await t.mutation(api.chatrooms.archive, {
+    await t.mutation(api.chatrooms.complete, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
     });
@@ -287,7 +287,7 @@ describe('ephemeral delete lease', () => {
       })
     );
 
-    await t.mutation(api.chatrooms.archive, {
+    await t.mutation(api.chatrooms.complete, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
     });

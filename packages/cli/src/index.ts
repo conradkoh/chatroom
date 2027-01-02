@@ -162,6 +162,31 @@ program
   );
 
 // ============================================================================
+// GATEWAY COMMANDS (local daemon; no auth required)
+// ============================================================================
+
+const gatewayCommand = program
+  .command('gateway')
+  .description('Inspect the local AI Gateway on this machine');
+
+gatewayCommand
+  .command('usage')
+  .description('Show usage for every saved AI Gateway API key, grouped by provider')
+  .option('--port <port>', 'Local daemon web port')
+  .option('--format <format>', 'Output format: text or json', 'text')
+  .action(async (options: { port?: string; format: string }) => {
+    if (options.format !== 'text' && options.format !== 'json') {
+      throw new Error('--format must be text or json');
+    }
+    const port = options.port === undefined ? undefined : Number(options.port);
+    if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) {
+      throw new Error('--port must be an integer between 1 and 65535');
+    }
+    const { gatewayUsage } = await import('./commands/gateway/index.js');
+    await gatewayUsage({ port, format: options.format });
+  });
+
+// ============================================================================
 // USER COMMANDS (no auth required)
 // ============================================================================
 

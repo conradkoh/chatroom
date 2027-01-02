@@ -1,5 +1,5 @@
 /**
- * Integration tests for chatroom archive lifecycle.
+ * Integration tests for chatroom completion lifecycle.
  */
 
 import { ConvexError } from 'convex/values';
@@ -26,9 +26,9 @@ async function createChatroom(sessionId: SessionId): Promise<Id<'chatroom_rooms'
   });
 }
 
-describe('chatroom archive lifecycle', () => {
-  test('archive disables prompts and marks chatroom completed', async () => {
-    const { sessionId, userId } = await createTestSession('archive-disables-prompts');
+describe('chatroom complete lifecycle', () => {
+  test('complete disables prompts and marks chatroom completed', async () => {
+    const { sessionId, userId } = await createTestSession('complete-disables-prompts');
     const chatroomId = await createChatroom(sessionId);
 
     const now = Date.now();
@@ -60,13 +60,13 @@ describe('chatroom archive lifecycle', () => {
       });
     });
 
-    const result = await t.mutation(api.chatrooms.archive, {
+    const result = await t.mutation(api.chatrooms.complete, {
       sessionId,
       chatroomId,
     });
-    expect(result).toEqual({ success: true, disabledPromptCount: 2 });
+    expect(result).toEqual({ success: true, disabledPromptCount: 2, cleanup: null });
 
-    // Verify prompts are archived
+    // Verify prompts are disabled by completion
     const prompts = await t.run(async (ctx) => {
       return await ctx.db
         .query('chatroom_scheduledPrompts')
@@ -85,8 +85,8 @@ describe('chatroom archive lifecycle', () => {
     expect(chatroom!.status).toBe('completed');
   });
 
-  test('getLifecycleImpacts before and after archive', async () => {
-    const { sessionId, userId } = await createTestSession('archive-impacts-before-after');
+  test('getLifecycleImpacts before and after complete', async () => {
+    const { sessionId, userId } = await createTestSession('complete-impacts-before-after');
     const chatroomId = await createChatroom(sessionId);
 
     const now = Date.now();
@@ -105,28 +105,28 @@ describe('chatroom archive lifecycle', () => {
       });
     });
 
-    // Check impacts before archive
+    // Check impacts before complete
     const before = await t.query(api.chatrooms.getLifecycleImpacts, {
       sessionId,
       chatroomId,
-      action: 'archive',
+      action: 'complete',
     });
     expect(before.impacts).toEqual([{ kind: 'scheduled_prompt', count: 1 }]);
 
-    // Archive
-    await t.mutation(api.chatrooms.archive, { sessionId, chatroomId });
+    // Complete
+    await t.mutation(api.chatrooms.complete, { sessionId, chatroomId });
 
-    // Check impacts after archive
+    // Check impacts after complete
     const after = await t.query(api.chatrooms.getLifecycleImpacts, {
       sessionId,
       chatroomId,
-      action: 'archive',
+      action: 'complete',
     });
     expect(after.impacts).toEqual([]);
   });
 
   test('updateStatus no longer accepts completed', async () => {
-    const { sessionId } = await createTestSession('archive-update-status-valid');
+    const { sessionId } = await createTestSession('complete-update-status-valid');
     const chatroomId = await createChatroom(sessionId);
 
     // updateStatus with 'active' still works
@@ -143,6 +143,154 @@ describe('chatroom archive lifecycle', () => {
       status: 'completed',
     });
     await expect(promise).rejects.toThrow();
+  });
+
+  test('deprecated archive alias returns the same result and writes as complete', async () => {
+    const { sessionId, userId } = await createTestSession('complete-archive-alias');
+    const completeRoom = await createChatroom(sessionId);
+    const archiveRoom = await createChatroom(sessionId);
+    const now = Date.now();
+    for (const chatroomId of [completeRoom, archiveRoom]) {
+      await t.run(async (ctx) => {
+        await ctx.db.insert('chatroom_scheduledPrompts', {
+          chatroomId,
+          prompt: 'active prompt',
+          scheduleKind: 'interval',
+          intervalMinutes: 30,
+          disabledReason: undefined,
+          isRunnable: true,
+          nextRunAt: now + 60_000,
+          createdBy: userId,
+          createdAt: now,
+          updatedAt: now,
+        });
+      });
+    }
+
+    const viaComplete = await t.mutation(api.chatrooms.complete, {
+      sessionId,
+      chatroomId: completeRoom,
+    });
+    const viaArchive = await t.mutation(api.chatrooms.archive, {
+      sessionId,
+      chatroomId: archiveRoom,
+    });
+
+    expect(viaComplete).toEqual({ success: true, disabledPromptCount: 1, cleanup: null });
+    expect(viaArchive).toEqual(viaComplete);
+    const statuses = await t.run(async (ctx) => {
+      const a = await ctx.db.get('chatroom_rooms', completeRoom);
+      const b = await ctx.db.get('chatroom_rooms', archiveRoom);
+      return [a?.status, b?.status];
+    });
+    expect(statuses).toEqual(['completed', 'completed']);
+  });
+
+  test('getLifecycleImpacts accepts complete and deprecated archive, then echoes the action', async () => {
+    const { sessionId, userId } = await createTestSession('complete-impacts-echo');
+    const chatroomId = await createChatroom(sessionId);
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert('chatroom_scheduledPrompts', {
+        chatroomId,
+        prompt: 'active prompt',
+        scheduleKind: 'interval',
+        intervalMinutes: 30,
+        disabledReason: undefined,
+        isRunnable: true,
+        nextRunAt: now + 60_000,
+        createdBy: userId,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+
+    const viaComplete = await t.query(api.chatrooms.getLifecycleImpacts, {
+      sessionId,
+      chatroomId,
+      action: 'complete',
+    });
+    const viaArchive = await t.query(api.chatrooms.getLifecycleImpacts, {
+      sessionId,
+      chatroomId,
+      action: 'archive',
+    });
+
+    expect(viaComplete).toEqual({
+      action: 'complete',
+      impacts: [{ kind: 'scheduled_prompt', count: 1 }],
+    });
+    expect(viaArchive).toEqual({
+      action: 'archive',
+      impacts: [{ kind: 'scheduled_prompt', count: 1 }],
+    });
+  });
+});
+
+describe('ephemeralOnly guard', () => {
+  async function captureError(promise: Promise<unknown>) {
+    const error = await promise.then(
+      () => null,
+      (reason: unknown) => reason
+    );
+    expect(error).toBeInstanceOf(ConvexError);
+    return error as { data: { code: string; message: string } };
+  }
+
+  test('refuses an owned main chatroom and writes nothing', async () => {
+    const { sessionId, userId } = await createTestSession('complete-ephemeral-only-main');
+    const chatroomId = await createChatroom(sessionId);
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert('chatroom_scheduledPrompts', {
+        chatroomId,
+        prompt: 'active prompt',
+        scheduleKind: 'interval',
+        intervalMinutes: 30,
+        disabledReason: undefined,
+        isRunnable: true,
+        nextRunAt: now + 60_000,
+        createdBy: userId,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+
+    const error = await captureError(
+      t.mutation(api.chatrooms.complete, { sessionId, chatroomId, ephemeralOnly: true })
+    );
+    expect(error.data).toEqual({
+      code: 'CHATROOM_NOT_EPHEMERAL',
+      message: 'The chatroom is not ephemeral',
+    });
+
+    const room = await t.run((ctx) => ctx.db.get('chatroom_rooms', chatroomId));
+    expect(room!.status).toBe('active');
+    const prompts = await t.run((ctx) =>
+      ctx.db
+        .query('chatroom_scheduledPrompts')
+        .withIndex('by_chatroom', (q) => q.eq('chatroomId', chatroomId))
+        .collect()
+    );
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]?.disabledReason).toBeUndefined();
+    expect(prompts[0]?.isRunnable).toBe(true);
+    const inbox = await t.run((ctx) => ctx.db.query('chatroom_machineCommandInbox').collect());
+    expect(inbox).toEqual([]);
+  });
+
+  test('refuses a completed main chatroom', async () => {
+    const { sessionId } = await createTestSession('complete-ephemeral-only-completed-main');
+    const chatroomId = await createChatroom(sessionId);
+    await t.run((ctx) => ctx.db.patch('chatroom_rooms', chatroomId, { status: 'completed' }));
+
+    const error = await captureError(
+      t.mutation(api.chatrooms.complete, { sessionId, chatroomId, ephemeralOnly: true })
+    );
+    expect(error.data).toEqual({
+      code: 'CHATROOM_NOT_EPHEMERAL',
+      message: 'The chatroom is not ephemeral',
+    });
   });
 });
 
@@ -233,7 +381,7 @@ describe('mark as current', () => {
     expect(row.updatedAt).toBe(T1);
   }
 
-  test('archive then updateStatus restores live prompts and the room', async () => {
+  test('complete then updateStatus restores live prompts and the room', async () => {
     const { sessionId, userId } = await createTestSession('current-live-prompts');
     const chatroomId = await createChatroom(sessionId);
     const futureRunAt = T1 + 3_600_000;
@@ -268,7 +416,7 @@ describe('mark as current', () => {
       updatedAt: T0,
     });
 
-    await t.mutation(api.chatrooms.archive, { sessionId, chatroomId });
+    await t.mutation(api.chatrooms.complete, { sessionId, chatroomId });
     vi.setSystemTime(T1);
     await t.mutation(api.chatrooms.updateStatus, {
       sessionId,
@@ -329,7 +477,7 @@ describe('mark as current', () => {
       updatedAt: sentinel,
     });
 
-    await t.mutation(api.chatrooms.archive, { sessionId, chatroomId });
+    await t.mutation(api.chatrooms.complete, { sessionId, chatroomId });
     vi.setSystemTime(T1);
     await t.mutation(api.chatrooms.updateStatus, {
       sessionId,
@@ -367,7 +515,7 @@ describe('mark as current', () => {
       updatedAt: T0,
     });
 
-    await t.mutation(api.chatrooms.archive, { sessionId, chatroomId });
+    await t.mutation(api.chatrooms.complete, { sessionId, chatroomId });
     vi.setSystemTime(T1);
     await t.mutation(api.chatrooms.updateStatus, {
       sessionId,
@@ -430,7 +578,7 @@ describe('mark as current', () => {
       updatedAt: T0,
     });
 
-    await t.mutation(api.chatrooms.archive, { sessionId, chatroomId });
+    await t.mutation(api.chatrooms.complete, { sessionId, chatroomId });
     vi.setSystemTime(T1);
     await t.mutation(api.chatrooms.updateStatus, {
       sessionId,
@@ -524,7 +672,7 @@ describe('mark as current', () => {
       updatedAt: T0,
     });
 
-    await t.mutation(api.chatrooms.archive, { sessionId, chatroomId: parentId });
+    await t.mutation(api.chatrooms.complete, { sessionId, chatroomId: parentId });
     vi.setSystemTime(T1);
     await t.mutation(api.chatrooms.updateStatus, {
       sessionId,
@@ -555,7 +703,7 @@ describe('mark as current', () => {
       updatedAt: T0,
     });
 
-    await t.mutation(api.chatrooms.archive, { sessionId, chatroomId });
+    await t.mutation(api.chatrooms.complete, { sessionId, chatroomId });
     vi.setSystemTime(T1);
     await t.mutation(api.chatrooms.updateStatus, {
       sessionId,
@@ -576,13 +724,13 @@ describe('mark as current', () => {
     expect(room!.status).toBe('active');
   });
 
-  test('an already active room changes nothing, even with an archive-disabled prompt', async () => {
+  test('an already active room changes nothing, even with a completion-disabled prompt', async () => {
     const { sessionId, userId } = await createTestSession('current-already-active');
     const chatroomId = await createChatroom(sessionId);
     const sentinel = T0 - 1000;
 
     await seedPrompt(chatroomId, userId, {
-      prompt: 'stray archived prompt',
+      prompt: 'stray completed prompt',
       scheduleKind: 'interval',
       intervalMinutes: 10,
       disabledReason: 'archive',
@@ -617,7 +765,7 @@ describe('mark as current', () => {
       createdAt: T0,
       updatedAt: T0,
     });
-    await t.mutation(api.chatrooms.archive, { sessionId, chatroomId });
+    await t.mutation(api.chatrooms.complete, { sessionId, chatroomId });
     const before = await promptsOf(chatroomId);
 
     const { sessionId: strangerSessionId } = await createTestSession('current-no-access-stranger');

@@ -15,9 +15,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
-
-const headerIconButtonClassName =
-  'bg-transparent text-chatroom-text-secondary w-8 h-8 flex items-center justify-center cursor-pointer transition-all duration-100 hover:bg-chatroom-bg-hover hover:text-chatroom-text-primary outline-none focus:outline-none focus-visible:outline-none';
+import { headerIconButtonClassName } from '@/components/ui/headerIconButtonStyles';
 
 export function NotificationSoundToggleButton() {
   const [muted, setMutedState] = useState(() => getNotificationSoundSettings().muted);

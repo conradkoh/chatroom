@@ -57,7 +57,7 @@ vi.mock(
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
-const ARCHIVED_CHILD_ID = 'chr_child_archived';
+const COMPLETED_CHILD_ID = 'chr_child_completed';
 
 /** True when `first` comes before `second` in document order. */
 function precedes(first: Node, second: Node): boolean {
@@ -65,21 +65,25 @@ function precedes(first: Node, second: Node): boolean {
 }
 
 /**
- * An offline parent with an archived online child and a live offline child. The
- * group renders its live child row, but the archived child must not place the
+ * An offline parent with a completed online child and a live offline child. The
+ * group renders its live child row, but the completed child must not place the
  * parent in Active.
  */
-function seedOfflineParentWithArchivedOnlineAndLiveChild() {
-  const archivedChild = {
-    ...childRow(ARCHIVED_CHILD_ID, PARENT_ID, 'Archived child'),
+function seedOfflineParentWithCompletedOnlineAndLiveChild() {
+  const completedChild = {
+    ...childRow(COMPLETED_CHILD_ID, PARENT_ID, 'Completed child'),
+    completed: true,
     archived: true,
   };
   const liveChild = childRow(CHILD_ID, PARENT_ID, 'Child room');
   seedOfflineParentAndIdleRoom();
-  listingState.ownedChildren = [liveChild, archivedChild];
-  listingState.childrenByParent.set(PARENT_ID, [liveChild, archivedChild]);
+  listingState.ownedChildren = [liveChild, completedChild];
+  listingState.childrenByParent.set(PARENT_ID, [liveChild, completedChild]);
   listingState.statuses.set(CHILD_ID, makeStatus(CHILD_ID, 'idle', 'none'));
-  listingState.statuses.set(ARCHIVED_CHILD_ID, makeStatus(ARCHIVED_CHILD_ID, 'working', 'running'));
+  listingState.statuses.set(
+    COMPLETED_CHILD_ID,
+    makeStatus(COMPLETED_CHILD_ID, 'working', 'running')
+  );
 }
 
 beforeEach(() => {
@@ -151,8 +155,8 @@ describe('ephemeral child state decides the Active section for the whole group',
     expect(precedes(activeHeader, group)).toBe(true);
   });
 
-  it('keeps an archived online child out of Active in the sidebar', () => {
-    seedOfflineParentWithOnlineChild({ archived: true });
+  it('keeps a completed online child out of Active in the sidebar', () => {
+    seedOfflineParentWithOnlineChild({ completed: true });
 
     render(
       <ChatroomListingProvider>
@@ -166,8 +170,8 @@ describe('ephemeral child state decides the Active section for the whole group',
     expect(screen.getByText('Last Day')).toBeInTheDocument();
   });
 
-  it('keeps an archived online child out of Active in the /app listing', () => {
-    seedOfflineParentWithOnlineChild({ archived: true });
+  it('keeps a completed online child out of Active in the /app listing', () => {
+    seedOfflineParentWithOnlineChild({ completed: true });
 
     render(
       <ChatroomListingProvider>
@@ -220,9 +224,9 @@ describe('control: an online parent already places the group in the Active secti
   });
 });
 
-describe('an archived online child does not place the parent in Active', () => {
+describe('a completed online child does not place the parent in Active', () => {
   beforeEach(() => {
-    seedOfflineParentWithArchivedOnlineAndLiveChild();
+    seedOfflineParentWithCompletedOnlineAndLiveChild();
   });
 
   it('keeps the group in the recency section of the sidebar', () => {

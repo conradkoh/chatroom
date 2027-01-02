@@ -219,6 +219,11 @@
       "file": "**/modules/chatroom/utils/backlogDraftStorage.ts",
       "exports": ["backlogDraftKey"],
     },
+    // Exported for HeaderIconButtons.longPress.test.tsx. Test files are not analysis entries.
+    {
+      "file": "**/ChatroomDashboard.tsx",
+      "exports": ["ChatroomHeaderBackButton", "ChatroomHeaderSetupButton"],
+    },
   ],
   "duplicates": {
     "ignore": [

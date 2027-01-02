@@ -163,24 +163,27 @@ export function ChatroomTabBar({
   );
 }
 
-/** Favourites row. Shown only on the Current tab with no search query. */
+/**
+ * Favourites above the tab bar. The section is tab-independent: it renders on the
+ * Current tab, the Complete tab, and with a search query. It hides only when no
+ * favourite matches the search.
+ */
 export function FavoritesSection({
   favorites,
   activeTab,
-  searchQuery,
   onSelect,
   onNewEphemeralChatroom,
+  focusAfterFavoriteToggle,
 }: {
   favorites: ChatroomWithStatus[];
   activeTab: TabType;
-  searchQuery: string;
   onSelect: (chatroomId: string) => void;
   onNewEphemeralChatroom: NewEphemeralChatroomHandler;
+  focusAfterFavoriteToggle?: () => void;
 }) {
-  const show = favorites.length > 0 && activeTab === 'current' && !searchQuery;
-  if (!show) return null;
+  if (favorites.length === 0) return null;
   return (
-    <div className="mb-6">
+    <div className="mb-6" data-testid="favorites-section">
       <h2 className="text-xs font-bold uppercase tracking-widest text-chatroom-text-muted mb-3 flex items-center gap-2">
         <Star size={12} className="text-chatroom-status-warning" fill="currentColor" />
         Favorites
@@ -189,7 +192,9 @@ export function FavoritesSection({
         chatrooms={favorites}
         onSelect={onSelect}
         activeTab={activeTab}
+        showInAnyTab
         onNewEphemeralChatroom={onNewEphemeralChatroom}
+        focusAfterFavoriteToggle={focusAfterFavoriteToggle}
       />
     </div>
   );

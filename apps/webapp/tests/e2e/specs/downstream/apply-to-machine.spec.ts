@@ -269,7 +269,7 @@ async function seedRooms(page: Page): Promise<SeededRooms> {
     HOSTNAME,
     '/e2e/apply-to-machine/completed'
   );
-  await client.mutation(api.chatrooms.archive, { sessionId, chatroomId: completedId });
+  await client.mutation(api.chatrooms.complete, { sessionId, chatroomId: completedId });
 
   // Ephemeral chatroom on the same machine: excluded by type.
   const seeded = await client.mutation(api.e2e.seedEphemeralChatroomSurfaces, {

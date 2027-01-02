@@ -2,7 +2,7 @@
  * Repository ledger listing — Integration Tests
  *
  * Covers `api.repositoryLedger.listEntries`: chunk-based pagination, the numItems clamp,
- * entry-to-list-row mapping, chatroom flags (create / archive / remove), ownership, expiry,
+ * entry-to-list-row mapping, chatroom flags (create / complete / remove), ownership, expiry,
  * discard and pending requests.
  */
 
@@ -234,12 +234,12 @@ describe('repository ledger listEntries', () => {
     expect(after.page[1]).not.toHaveProperty('chatroomId');
   });
 
-  test('archiving the chatroom clears the flag', async () => {
+  test('completing the chatroom clears the flag', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(START);
     const { sessionId, chatroomId, machineId } = await setupMachineAndChatroom(
-      'test-ledger-list-flip-archive',
-      'machine-ledger-list-flip-archive'
+      'test-ledger-list-flip-complete',
+      'machine-ledger-list-flip-complete'
     );
     const { requestId } = await requestSnapshot(sessionId, machineId);
     await reportCompleted(sessionId, machineId, requestId, { entries: entries(2) });
@@ -247,7 +247,7 @@ describe('repository ledger listEntries', () => {
 
     expect((await listPage(sessionId, requestId, 3)).page[0]!.hasChatroom).toBe(true);
 
-    await t.mutation(api.chatrooms.archive, { sessionId, chatroomId });
+    await t.mutation(api.chatrooms.complete, { sessionId, chatroomId });
 
     const after = await listPage(sessionId, requestId, 3);
     expect(after.page[0]!.hasChatroom).toBe(false);

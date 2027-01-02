@@ -57,8 +57,8 @@ beforeEach(() => {
   resetListingState();
 });
 
-describe('ephemeral child archive restores focus to the parent sidebar row', () => {
-  it('keeps focus on the parent row when the archive moves it to a recency section', async () => {
+describe('ephemeral child completion restores focus to the parent sidebar row', () => {
+  it('keeps focus on the parent row when the completion moves it to a recency section', async () => {
     seedOfflineParentWithOnlineChild();
 
     render(

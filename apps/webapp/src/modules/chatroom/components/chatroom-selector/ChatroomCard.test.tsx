@@ -11,12 +11,16 @@ import { MASKED_BRANCH } from '../ephemeral/ephemeralRowState';
 const mocks = vi.hoisted(() => ({
   eligibility: undefined as EphemeralEligibility | undefined,
   updateStatus: vi.fn(async () => undefined),
+  toggleFavorite: vi.fn(async () => undefined),
 }));
 
 vi.mock('convex-helpers/react/sessions', () => ({
   useSessionId: () => ['session-1'],
-  useSessionMutation: (ref: { name?: string }) =>
-    ref?.name === 'chatrooms:updateStatus' ? mocks.updateStatus : vi.fn(async () => undefined),
+  useSessionMutation: (ref: { name?: string }) => {
+    if (ref?.name === 'chatrooms:updateStatus') return mocks.updateStatus;
+    if (ref?.name === 'toggleFavorite') return mocks.toggleFavorite;
+    return vi.fn(async () => undefined);
+  },
   useSessionQuery: (_ref: unknown, args: unknown) =>
     args === 'skip' ? undefined : mocks.eligibility,
 }));
@@ -62,29 +66,44 @@ function makeChatroom(overrides: Partial<ChatroomWithStatus> = {}): ChatroomWith
   };
 }
 
-function renderCard(chatroom: ChatroomWithStatus) {
+interface CardRenderOptions {
+  activeTab?: 'complete' | 'current';
+  showInAnyTab?: boolean;
+  focusListingFallback?: () => void;
+  focusAfterFavoriteToggle?: () => void;
+}
+
+function renderCard(chatroom: ChatroomWithStatus, options: CardRenderOptions = {}) {
   const onSelect = vi.fn();
   const onNewEphemeralChatroom = vi.fn();
-  const tree = (c: ChatroomWithStatus, activeTab: 'complete' | 'current') => (
+  const tree = (
+    c: ChatroomWithStatus,
+    activeTab: 'complete' | 'current',
+    props: Omit<CardRenderOptions, 'activeTab'> = options
+  ) => (
     <PrivacyModeProvider>
       <ChatroomCard
         chatroom={c}
         onSelect={onSelect}
         activeTab={activeTab}
+        showInAnyTab={props.showInAnyTab}
         onNewEphemeralChatroom={onNewEphemeralChatroom}
+        focusListingFallback={props.focusListingFallback}
+        focusAfterFavoriteToggle={props.focusAfterFavoriteToggle}
       />
     </PrivacyModeProvider>
   );
   const { rerender } = render(
-    tree(chatroom, chatroom.status === 'completed' ? 'complete' : 'current')
+    tree(chatroom, options.activeTab ?? (chatroom.status === 'completed' ? 'complete' : 'current'))
   );
   return {
     onSelect,
     onNewEphemeralChatroom,
     rerenderCard: (
       next: ChatroomWithStatus,
-      activeTab: 'complete' | 'current' = next.status === 'completed' ? 'complete' : 'current'
-    ) => rerender(tree(next, activeTab)),
+      activeTab: 'complete' | 'current' = next.status === 'completed' ? 'complete' : 'current',
+      props: Omit<CardRenderOptions, 'activeTab'> = options
+    ) => rerender(tree(next, activeTab, props)),
   };
 }
 
@@ -175,7 +194,7 @@ describe('ChatroomCard actions', () => {
     expect(screen.queryByTestId('chatroom-card-cell')).toBeNull();
   });
 
-  it('opening Archive does not select the card', async () => {
+  it('opening Complete does not select the card', async () => {
     mockStatuses.set('chr-1', { state: 'active' });
     const { onSelect } = renderCard(makeChatroom());
     const user = await openMenu();
@@ -307,5 +326,51 @@ describe('ChatroomCard tap feedback', () => {
     expect(card).toHaveAttribute('aria-busy', 'true');
     expect(card).toHaveAttribute('data-opening', 'true');
     expect(within(card).getByRole('status')).toBeInTheDocument();
+  });
+});
+
+describe('ChatroomCard favorites', () => {
+  beforeEach(() => {
+    mockStatuses.clear();
+    mockStatuses.set('chr-1', { state: 'active' });
+    mocks.toggleFavorite.mockReset();
+    mocks.toggleFavorite.mockResolvedValue(undefined);
+  });
+
+  it('shows a completed card on the Current tab when showInAnyTab is set', async () => {
+    mockStatuses.set('chr-1', { state: 'completed' });
+    renderCard(makeChatroom({ status: 'completed', name: 'Done room' }), {
+      activeTab: 'current',
+      showInAnyTab: true,
+    });
+
+    expect(screen.getByTestId('chatroom-card-cell')).toBeInTheDocument();
+    await openMenu();
+
+    expect(screen.getByText('Mark as Current')).toBeInTheDocument();
+    expect(screen.queryByTestId('listing-new-ephemeral-chatroom')).toBeNull();
+  });
+
+  it('moves focus through focusAfterFavoriteToggle after a successful star click', async () => {
+    const focusAfterFavoriteToggle = vi.fn();
+    renderCard(makeChatroom(), { focusAfterFavoriteToggle });
+
+    fireEvent.click(screen.getByTitle('Add to favorites'));
+
+    await waitFor(() => expect(focusAfterFavoriteToggle).toHaveBeenCalledTimes(1));
+    expect(mocks.toggleFavorite).toHaveBeenCalledWith({ chatroomId: 'chr-1' });
+  });
+
+  it('does not call focusAfterFavoriteToggle when the favorite toggle rejects', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.toggleFavorite.mockRejectedValue(new Error('nope'));
+    const focusAfterFavoriteToggle = vi.fn();
+    renderCard(makeChatroom(), { focusAfterFavoriteToggle });
+
+    fireEvent.click(screen.getByTitle('Add to favorites'));
+
+    await waitFor(() => expect(consoleError).toHaveBeenCalled());
+    expect(focusAfterFavoriteToggle).not.toHaveBeenCalled();
+    consoleError.mockRestore();
   });
 });

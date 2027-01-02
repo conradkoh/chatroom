@@ -2747,3 +2747,191 @@ describe('DeepSeek gateway patch and active routing', () => {
     ]);
   });
 });
+
+describe('createAIGateway usage report', () => {
+  function usageRuntime(
+    home: string,
+    fixture: { url: string },
+    options: { usageTimeoutMs?: number; machineId?: string } = {}
+  ): AIGatewayRuntime {
+    return trackRuntime(
+      createAIGateway({
+        machineId: options.machineId ?? 'machine-usage',
+        homeDir: home,
+        upstreamBaseUrl: fixture.url,
+        port: 0,
+        log: () => undefined,
+        ...(options.usageTimeoutMs !== undefined ? { usageTimeoutMs: options.usageTimeoutMs } : {}),
+        fetchRawModelCatalog: async () => [RAW_DEEPSEEK],
+      })
+    );
+  }
+
+  it('probes GET /v1/usage once per saved connection with each key and returns meters', async () => {
+    const home = await tempHome();
+    const seenAuth: string[] = [];
+    const fixture = await startFixture((req, res) => {
+      if (req.method !== 'GET' || req.url !== '/v1/usage') {
+        res.writeHead(404);
+        res.end('unexpected');
+        return;
+      }
+      const auth = req.headers.authorization ?? '';
+      seenAuth.push(auth);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      if (auth === 'Bearer key-usage-a') {
+        res.end(
+          JSON.stringify({
+            usage: {
+              rolling: { status: 'ok', percent: 30, resetsAt: '2026-11-21T15:00:00.000Z' },
+              weekly: { status: 'rate-limited', percent: 100 },
+              monthly: { status: 'ok', percent: 50 },
+            },
+          })
+        );
+        return;
+      }
+      res.end(JSON.stringify({ usage: { rolling: { status: 'ok', percent: 5 } } }));
+    });
+    const runtime = usageRuntime(home, fixture, { machineId: 'machine-usage-read' });
+    const a = await runtime.createConnection({ label: 'A', apiKey: 'key-usage-a' });
+    const b = await runtime.createConnection({ label: 'B', apiKey: 'key-usage-b' });
+    await runtime.setConnectionEnabled({ id: b.id, enabled: false });
+    const before = runtime.getSnapshot();
+    const events: AIGatewayPushEvent[] = [];
+    runtime.subscribe((event) => events.push(event));
+
+    const report = await runtime.getUsage();
+
+    expect(seenAuth.sort()).toEqual(['Bearer key-usage-a', 'Bearer key-usage-b']);
+    expect(fixture.requests).toHaveLength(2);
+    expect(report.providers).toHaveLength(1);
+    expect(report.providers[0]).toMatchObject({ providerId: 'opencode-go', label: 'OpenCode Go' });
+    expect(report.providers[0]?.connections).toEqual([
+      {
+        connectionId: a.id,
+        label: 'A',
+        enabled: true,
+        status: 'ok',
+        httpStatus: 200,
+        meters: [
+          { name: 'rolling', status: 'ok', percent: 30, resetsAt: '2026-11-21T15:00:00.000Z' },
+          { name: 'weekly', status: 'rate-limited', percent: 100 },
+          { name: 'monthly', status: 'ok', percent: 50 },
+        ],
+      },
+      {
+        connectionId: b.id,
+        label: 'B',
+        enabled: false,
+        status: 'ok',
+        httpStatus: 200,
+        meters: [{ name: 'rolling', status: 'ok', percent: 5 }],
+      },
+    ]);
+    expect(Number.isFinite(Date.parse(report.fetchedAt))).toBe(true);
+
+    const after = runtime.getSnapshot();
+    expect(after.traffic).toEqual(before.traffic);
+    expect(after.traffic.recent).toEqual([]);
+    expect(after.keyChecks).toEqual(before.keyChecks);
+    expect(after.keyRotations).toEqual(before.keyRotations);
+    expect(after.failoverEvents).toEqual(before.failoverEvents);
+    expect(after.statuses).toEqual(before.statuses);
+    expect(after.connections).toEqual(before.connections);
+    expect(events).toEqual([]);
+    const serialized = JSON.stringify(report);
+    expect(serialized).not.toContain('key-usage-a');
+    expect(serialized).not.toContain('key-usage-b');
+  });
+
+  it('maps 403 to not_covered and 401 to invalid_key without exposing bodies or keys', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture((req, res) => {
+      if (req.headers.authorization === 'Bearer key-usage-forbidden') {
+        res.writeHead(403, { 'content-type': 'application/json' });
+        res.end('{"error":{"type":"GoUsageLimitError","message":"secret-403-body"}}');
+        return;
+      }
+      res.writeHead(401, { 'content-type': 'application/json' });
+      res.end('{"error":"secret-401-body"}');
+    });
+    const runtime = usageRuntime(home, fixture, { machineId: 'machine-usage-errors' });
+    const forbidden = await runtime.createConnection({
+      label: 'Forbidden',
+      apiKey: 'key-usage-forbidden',
+    });
+    const unauthorized = await runtime.createConnection({
+      label: 'Unauthorized',
+      apiKey: 'key-usage-unauthorized',
+    });
+
+    const report = await runtime.getUsage();
+
+    expect(report.providers[0]?.connections).toEqual([
+      {
+        connectionId: forbidden.id,
+        label: 'Forbidden',
+        enabled: true,
+        status: 'not_covered',
+        meters: [],
+        httpStatus: 403,
+        reason: 'Key is not covered by OpenCode Go (HTTP 403)',
+      },
+      {
+        connectionId: unauthorized.id,
+        label: 'Unauthorized',
+        enabled: true,
+        status: 'invalid_key',
+        meters: [],
+        httpStatus: 401,
+        reason: 'Invalid API key (HTTP 401)',
+      },
+    ]);
+    const serialized = JSON.stringify(report);
+    expect(serialized).not.toContain('secret-403-body');
+    expect(serialized).not.toContain('secret-401-body');
+    expect(serialized).not.toContain('key-usage-forbidden');
+    expect(serialized).not.toContain('key-usage-unauthorized');
+  });
+
+  it('returns Timed out after usageTimeoutMs for a hung usage probe', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.on('close', () => undefined);
+    });
+    const runtime = usageRuntime(home, fixture, {
+      machineId: 'machine-usage-timeout',
+      usageTimeoutMs: 30,
+    });
+    const connection = await runtime.createConnection({
+      label: 'Slow',
+      apiKey: 'key-usage-slow',
+    });
+
+    const report = await runtime.getUsage();
+
+    expect(report.providers[0]?.connections[0]).toEqual({
+      connectionId: connection.id,
+      label: 'Slow',
+      enabled: true,
+      status: 'unavailable',
+      meters: [],
+      reason: 'Timed out after 30 ms',
+    });
+    expect(report.providers[0]?.connections[0]).not.toHaveProperty('httpStatus');
+  });
+
+  it('returns no providers and makes zero upstream requests with no saved connections', async () => {
+    const home = await tempHome();
+    const fixture = await startFixture();
+    const runtime = usageRuntime(home, fixture, { machineId: 'machine-usage-empty' });
+
+    const report = await runtime.getUsage();
+
+    expect(report.providers).toEqual([]);
+    expect(Number.isFinite(Date.parse(report.fetchedAt))).toBe(true);
+    expect(fixture.requests).toHaveLength(0);
+  });
+});

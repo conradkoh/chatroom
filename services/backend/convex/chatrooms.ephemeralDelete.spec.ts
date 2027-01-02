@@ -280,12 +280,12 @@ describe('host-pulled delete', () => {
     expect(await childView(session, seed.parentId)).toEqual([]);
   });
 
-  test('a delete on an archived child is refused and leaves it archived', async () => {
-    const session = await owner('delete-archived');
-    const seed = await seedParent(session, 'delete-archived');
-    const child = await readyChild(session, seed, 'key-archived');
+  test('a delete on a completed child is refused and leaves it completed', async () => {
+    const session = await owner('delete-completed');
+    const seed = await seedParent(session, 'delete-completed');
+    const child = await readyChild(session, seed, 'key-completed');
 
-    await t.mutation(api.chatrooms.archive, {
+    await t.mutation(api.chatrooms.complete, {
       sessionId: session.sessionId,
       chatroomId: child.chatroomId,
     });
@@ -301,7 +301,7 @@ describe('host-pulled delete', () => {
       status: 'completed',
     });
     expect(await setupFor(child.chatroomId)).toMatchObject({ cleanupKind: 'archive' });
-    expect((await childView(session, seed.parentId))[0]?.archived).toBe(true);
+    expect((await childView(session, seed.parentId))[0]?.completed).toBe(true);
   });
 
   test('a late copy report after a requested delete is ignored', async () => {

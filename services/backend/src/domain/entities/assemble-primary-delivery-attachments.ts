@@ -38,7 +38,8 @@ const PICK_PRIMARY_DELIVERY_FIELD = {
   snippet: (input) => (input.attachedSnippets?.length ? input.attachedSnippets : undefined),
   task: (input) => (input.attachedTasks?.length ? input.attachedTasks : undefined),
   message: (input) => (input.attachedMessages?.length ? input.attachedMessages : undefined),
-  codesketch: (input) => (input.attachedCodesketches?.length ? input.attachedCodesketches : undefined),
+  codesketch: (input) =>
+    input.attachedCodesketches?.length ? input.attachedCodesketches : undefined,
 } satisfies Record<PrimaryDeliveryAttachmentKind, PrimaryDeliveryPicker>;
 
 export interface SourceMessageForPrimaryDelivery {
@@ -165,7 +166,13 @@ export function assemblePrimaryDeliveryAttachments(
   const attachedTasks = PICK_PRIMARY_DELIVERY_FIELD.task(input);
   const attachedMessages = PICK_PRIMARY_DELIVERY_FIELD.message(input);
   const attachedCodesketches = PICK_PRIMARY_DELIVERY_FIELD.codesketch(input);
-  if (!attachedBacklogItems && !attachedSnippets && !attachedTasks && !attachedMessages && !attachedCodesketches) {
+  if (
+    !attachedBacklogItems &&
+    !attachedSnippets &&
+    !attachedTasks &&
+    !attachedMessages &&
+    !attachedCodesketches
+  ) {
     return undefined;
   }
 

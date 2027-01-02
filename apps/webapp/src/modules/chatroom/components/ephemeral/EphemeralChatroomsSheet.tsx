@@ -61,7 +61,7 @@ function SheetLoadError({ onRetry }: { onRetry: () => void }) {
 interface SheetBodyProps {
   parentChatroomId: Id<'chatroom_rooms'>;
   onOpenChild: (childChatroomId: Id<'chatroom_rooms'>) => void;
-  /** The sheet's Close button, so a confirmed archive returns focus to it. */
+  /** The sheet's Close button, so a confirmed completion returns focus to it. */
   finalFocus: RefObject<HTMLElement | null>;
 }
 

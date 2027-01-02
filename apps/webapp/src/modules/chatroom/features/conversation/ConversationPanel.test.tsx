@@ -180,10 +180,10 @@ describe('ConversationPanel', () => {
     expect((screen.getByRole('button', { name: NEXT_NAME }) as HTMLButtonElement).disabled).toBe(
       true
     );
-    expect(screen.getByTestId('conversation-page-label').textContent).toBe('Session');
+    expect(screen.queryByTestId('conversation-page-label')).toBeNull();
   });
 
-  it('renders the session names and band with jump to latest disabled on the latest page', () => {
+  it('renders the session names with jump to latest disabled on the latest page', () => {
     render(<ConversationPanel chatroomId="room-1" />);
 
     expect(screen.getByTestId('conversation-page-navigator')).toBeDefined();
@@ -193,10 +193,10 @@ describe('ConversationPanel', () => {
     expect(screen.getByRole('button', { name: NEXT_NAME })).toBeDefined();
     expect(screen.queryByLabelText('Previous user message')).toBeNull();
     expect(screen.queryByLabelText('Next user message')).toBeNull();
-    expect(screen.getByTestId('conversation-page-label').textContent).toBe('Session');
+    expect(screen.queryByTestId('conversation-page-label')).toBeNull();
   });
 
-  it('renders the pre-session band label', () => {
+  it('renders the pre-session controls', () => {
     mockUseConversation.mockReturnValue({
       events: [],
       messages: [],
@@ -214,7 +214,7 @@ describe('ConversationPanel', () => {
 
     render(<ConversationPanel chatroomId="room-1" />);
 
-    expect(screen.getByTestId('conversation-page-label').textContent).toBe('Before first session');
+    expect(screen.queryByTestId('conversation-page-label')).toBeNull();
     expect((screen.getByRole('button', { name: PREV_NAME }) as HTMLButtonElement).disabled).toBe(
       true
     );
@@ -226,7 +226,7 @@ describe('ConversationPanel', () => {
     );
   });
 
-  it('renders the empty chatroom state with disabled controls and an empty band', () => {
+  it('renders the empty chatroom state with disabled controls', () => {
     mockUseConversation.mockReturnValue({
       events: [],
       messages: [],
@@ -245,7 +245,7 @@ describe('ConversationPanel', () => {
     render(<ConversationPanel chatroomId="room-1" />);
 
     expect(screen.getByText('No messages yet')).toBeDefined();
-    expect(screen.getByTestId('conversation-page-label').textContent).toBe('');
+    expect(screen.queryByTestId('conversation-page-label')).toBeNull();
     for (const name of [PREV_NAME, JUMP_NAME, NEXT_NAME]) {
       expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
     }
@@ -284,7 +284,7 @@ describe('ConversationPanel', () => {
 
     expect(screen.getByTestId('conversation-page-navigator')).toBeDefined();
     expect(screen.getByTestId('event-row-msg-1')).toBeDefined();
-    expect(screen.getByTestId('conversation-page-label').textContent).toBe('Session');
+    expect(screen.queryByTestId('conversation-page-label')).toBeNull();
   });
 
   it('disables arrow buttons at bounds', () => {

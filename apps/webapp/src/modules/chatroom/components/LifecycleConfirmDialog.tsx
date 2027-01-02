@@ -2,12 +2,12 @@
 
 import { api } from '@workspace/backend/convex/_generated/api';
 import type { Id } from '@workspace/backend/convex/_generated/dataModel';
-import type { FunctionArgs, FunctionReturnType } from 'convex/server';
+import type { FunctionReturnType } from 'convex/server';
 import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessions';
 import { memo, useCallback, useEffect, useState, type RefObject } from 'react';
 
 import { CHATROOM_MENU } from './chatroomMenuCopy';
-import { EPHEMERAL_ARCHIVE_CONFIRM } from './ephemeral/ephemeralCopy';
+import { EPHEMERAL_COMPLETE_CONFIRM } from './ephemeral/ephemeralCopy';
 
 import { InlineFeedback } from '@/components/inline-feedback';
 import {
@@ -23,19 +23,19 @@ import {
 import { useFeedback } from '@/hooks/useFeedback';
 import { describeError } from '@/lib/errors';
 
-/** The archive action the backend accepts, derived from the impacts query. */
-export type LifecycleAction = FunctionArgs<typeof api.chatrooms.getLifecycleImpacts>['action'];
+/** The completion action the webapp sends. The backend also accepts the deprecated `archive`. */
+export type LifecycleAction = 'complete';
 
 /**
  * `chatroom` is the main-room dialog. `ephemeral-child` names the machine and
- * copied-workspace removal and keeps the archived child under its parent.
+ * copied-workspace removal and keeps the completed child under its parent.
  */
 export type LifecycleDialogVariant = 'chatroom' | 'ephemeral-child';
 
-const CHATROOM_ARCHIVE_CONFIRM = {
+const CHATROOM_COMPLETE_CONFIRM = {
   title: 'Mark this chat as complete?',
   cancelled: 'Cancel',
-  confirm: CHATROOM_MENU.archive,
+  confirm: CHATROOM_MENU.complete,
   busy: 'Marking as complete...',
   failed: 'Could not mark this chatroom as complete. Try again.',
 } as const;
@@ -55,8 +55,8 @@ function formatImpactLine(impact: LifecycleImpact): string {
   }
 }
 
-/** The main-room archive copy, including its impacts read. */
-function ChatroomArchiveDescription({ impacts }: { impacts: LifecycleImpacts }) {
+/** The main-room completion copy, including its impacts read. */
+function ChatroomCompleteDescription({ impacts }: { impacts: LifecycleImpacts }) {
   const impactLines = impacts?.impacts ?? [];
 
   if (impacts === undefined) {
@@ -89,12 +89,12 @@ function ChatroomArchiveDescription({ impacts }: { impacts: LifecycleImpacts }) 
 }
 
 /** Four static facts. A child has no scheduled prompts of its own. */
-function EphemeralArchiveDescription() {
+function EphemeralCompleteDescription() {
   return (
     <AlertDialogDescription render={<div className="space-y-2 text-left" />}>
       <p>The following applies to this chatroom:</p>
       <ul className="list-disc space-y-1 pl-5">
-        {EPHEMERAL_ARCHIVE_CONFIRM.facts.map((fact) => (
+        {EPHEMERAL_COMPLETE_CONFIRM.facts.map((fact) => (
           <li key={fact}>{fact}</li>
         ))}
       </ul>
@@ -113,7 +113,7 @@ export interface LifecycleConfirmDialogProps {
   finalFocus?: RefObject<HTMLElement | null>;
 }
 
-function useArchiveConfirmation({
+function useCompleteConfirmation({
   chatroomId,
   isChild,
   onOpenChange,
@@ -124,37 +124,37 @@ function useArchiveConfirmation({
   onOpenChange: (open: boolean) => void;
   onConfirmed: (() => void) | undefined;
 }) {
-  const archiveChatroom = useSessionMutation(api.chatrooms.archive);
-  const [isArchiving, setIsArchiving] = useState(false);
+  const completeChatroom = useSessionMutation(api.chatrooms.complete);
+  const [isCompleting, setIsCompleting] = useState(false);
   const { feedback, error, clear } = useFeedback();
 
   const handleConfirm = useCallback(async () => {
-    setIsArchiving(true);
+    setIsCompleting(true);
     clear();
     try {
-      await archiveChatroom({ chatroomId });
+      await completeChatroom({ chatroomId });
       onOpenChange(false);
       onConfirmed?.();
     } catch (failure) {
       error(
         describeError(failure, {
-          fallback: isChild ? EPHEMERAL_ARCHIVE_CONFIRM.failed : CHATROOM_ARCHIVE_CONFIRM.failed,
+          fallback: isChild ? EPHEMERAL_COMPLETE_CONFIRM.failed : CHATROOM_COMPLETE_CONFIRM.failed,
         }).message
       );
     } finally {
-      setIsArchiving(false);
+      setIsCompleting(false);
     }
-  }, [archiveChatroom, chatroomId, clear, error, isChild, onConfirmed, onOpenChange]);
+  }, [completeChatroom, chatroomId, clear, error, isChild, onConfirmed, onOpenChange]);
 
-  return { isArchiving, feedback, clear, handleConfirm };
+  return { isCompleting, feedback, clear, handleConfirm };
 }
 
-function archiveDisabled(
-  isArchiving: boolean,
+function completeDisabled(
+  isCompleting: boolean,
   isChild: boolean,
   impacts: LifecycleImpacts
 ): boolean {
-  return isArchiving || (!isChild && impacts === undefined);
+  return isCompleting || (!isChild && impacts === undefined);
 }
 
 function lifecycleImpactArgs(
@@ -180,14 +180,14 @@ export const LifecycleConfirmDialog = memo(function LifecycleConfirmDialog({
     api.chatrooms.getLifecycleImpacts,
     lifecycleImpactArgs(open, isChild, chatroomId, action)
   );
-  const { isArchiving, feedback, clear, handleConfirm } = useArchiveConfirmation({
+  const { isCompleting, feedback, clear, handleConfirm } = useCompleteConfirmation({
     chatroomId,
     isChild,
     onOpenChange,
     onConfirmed,
   });
-  const disabled = archiveDisabled(isArchiving, isChild, impacts);
-  const copy = isChild ? EPHEMERAL_ARCHIVE_CONFIRM : CHATROOM_ARCHIVE_CONFIRM;
+  const disabled = completeDisabled(isCompleting, isChild, impacts);
+  const copy = isChild ? EPHEMERAL_COMPLETE_CONFIRM : CHATROOM_COMPLETE_CONFIRM;
 
   // Clear a stale alert on any close, including a parent-driven close.
   useEffect(() => {
@@ -201,14 +201,14 @@ export const LifecycleConfirmDialog = memo(function LifecycleConfirmDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>{copy.title}</AlertDialogTitle>
           {isChild ? (
-            <EphemeralArchiveDescription />
+            <EphemeralCompleteDescription />
           ) : (
-            <ChatroomArchiveDescription impacts={impacts} />
+            <ChatroomCompleteDescription impacts={impacts} />
           )}
         </AlertDialogHeader>
-        <InlineFeedback feedback={feedback} onDismiss={clear} data-testid="archive-error" />
+        <InlineFeedback feedback={feedback} onDismiss={clear} data-testid="complete-error" />
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={isArchiving}>{copy.cancelled}</AlertDialogCancel>
+          <AlertDialogCancel disabled={isCompleting}>{copy.cancelled}</AlertDialogCancel>
           <AlertDialogAction
             className="min-w-[7.5rem]"
             onClick={(e) => {
@@ -220,7 +220,7 @@ export const LifecycleConfirmDialog = memo(function LifecycleConfirmDialog({
             }}
             disabled={disabled}
           >
-            {isArchiving ? copy.busy : copy.confirm}
+            {isCompleting ? copy.busy : copy.confirm}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

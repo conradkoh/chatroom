@@ -356,13 +356,15 @@ function makeChild(
   parentChatroomId: string,
   overrides: Partial<ListedEphemeralChild> = {}
 ): ListedEphemeralChild {
+  const completed = overrides.completed ?? false;
   return {
     chatroomId: chatroomId as ListedEphemeralChild['chatroomId'],
     parentChatroomId: parentChatroomId as ListedEphemeralChild['parentChatroomId'],
     type: 'ephemeral',
     name: `${chatroomId} copy`,
     phase: 'ready',
-    archived: false,
+    completed,
+    archived: completed,
     hasUnread: false,
     sensitive: false,
     effectiveSensitive: false,
@@ -500,7 +502,7 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
     expect(rows.map((row) => row.id)).toEqual(['child-strong', 'child-weak']);
   });
 
-  it('lists preparing, starting, failed and ready children in query order and omits deleting, delete-failed and archived children', () => {
+  it('lists preparing, starting, failed and ready children in query order and omits deleting, delete-failed and completed children', () => {
     const chatrooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
     const rows = rowsByParent(
       chatrooms,
@@ -515,7 +517,7 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
             makeChild('child-deleting', 'c1', { phase: 'deleting' }),
             makeChild('child-delete-failed', 'c1', { phase: 'delete-failed' }),
             makeChild('child-ready', 'c1'),
-            makeChild('child-archived', 'c1', { archived: true }),
+            makeChild('child-completed', 'c1', { completed: true }),
           ],
         ],
       ])
@@ -574,7 +576,7 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
     expect(rows.map((row) => row.id)).toEqual(['c1', 'child-starting']);
   });
 
-  it('omits archived children in browse mode and for failed cleanup', () => {
+  it('omits completed children in browse mode and for failed cleanup', () => {
     const chatrooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
     const rows = rowsByParent(
       chatrooms,
@@ -583,9 +585,9 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
         [
           'c1',
           [
-            makeChild('child-archived', 'c1', { archived: true }),
-            makeChild('child-archived-failed', 'c1', {
-              archived: true,
+            makeChild('child-completed', 'c1', { completed: true }),
+            makeChild('child-completed-failed', 'c1', {
+              completed: true,
               cleanupState: 'failed',
               deleteError: 'host-offline',
             }),
@@ -598,7 +600,7 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
     expect(rows.map((row) => row.id)).toEqual(['chatrooms', 'c1', 'child-ready']);
   });
 
-  it('keeps an archived child out of search results when the parent matches', () => {
+  it('keeps a completed child out of search results when the parent matches', () => {
     const chatrooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
     const rows = rowsByParent(
       chatrooms,
@@ -608,9 +610,9 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
           'c1',
           [
             makeChild('child-ready', 'c1', { name: 'alpha work' }),
-            makeChild('child-archived', 'c1', {
-              name: 'alpha archived',
-              archived: true,
+            makeChild('child-completed', 'c1', {
+              name: 'alpha completed',
+              completed: true,
               cleanupState: 'failed',
             }),
           ],
@@ -621,18 +623,18 @@ describe('buildChatroomSwitcherRows with ephemeral children', () => {
     expect(rows.map((row) => row.id)).toEqual(['c1', 'child-ready']);
   });
 
-  it('returns no parent row when a search matches only an archived child', () => {
+  it('returns no parent row when a search matches only a completed child', () => {
     const chatrooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
     const rows = rowsByParent(
       chatrooms,
-      'archived-only',
+      'completed-only',
       new Map([
         [
           'c1',
           [
-            makeChild('child-archived', 'c1', {
-              name: 'archived-only',
-              archived: true,
+            makeChild('child-completed', 'c1', {
+              name: 'completed-only',
+              completed: true,
               cleanupState: 'failed',
             }),
           ],
@@ -756,7 +758,7 @@ describe('buildChatroomSwitcherRows branch search', () => {
     ['a blank branch', { branch: '   ' }],
     ['a preparing child', { phase: 'preparing', branch: 'feat/invoices' }],
     ['a starting child', { phase: 'starting', branch: 'feat/invoices' }],
-    ['an archived child', { archived: true, branch: 'feat/invoices' }],
+    ['a completed child', { completed: true, branch: 'feat/invoices' }],
   ] as [string, Partial<ListedEphemeralChild>][])(
     'adds no branch search term for %s',
     (_label, overrides) => {
@@ -820,7 +822,7 @@ describe('getChatroomSwitcherChildRowHeight', () => {
     ).toBe(32);
     expect(
       getChatroomSwitcherChildRowHeight(
-        makeChild('child-a', 'c1', { archived: true, branch: 'feat/invoices' })
+        makeChild('child-a', 'c1', { completed: true, branch: 'feat/invoices' })
       )
     ).toBe(32);
     expect(

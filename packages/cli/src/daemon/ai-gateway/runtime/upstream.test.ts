@@ -52,7 +52,7 @@ async function startFixture(
   return { url: `http://127.0.0.1:${address.port}`, requests };
 }
 
-describe('NodeHttpUpstream.checkKey', () => {
+describe('NodeHttpUpstream.probeUsage', () => {
   it('uses the default 5000 ms timeout', () => {
     expect(DEFAULT_KEY_CHECK_TIMEOUT_MS).toBe(5000);
   });
@@ -64,7 +64,7 @@ describe('NodeHttpUpstream.checkKey', () => {
     });
     const upstream = new NodeHttpUpstream(fixture.url);
     const controller = new AbortController();
-    const probe = await upstream.checkKey('key-upstream-1234', {
+    const probe = await upstream.probeUsage('key-upstream-1234', {
       signal: controller.signal,
       timeoutMs: 1000,
     });
@@ -89,10 +89,13 @@ describe('NodeHttpUpstream.checkKey', () => {
       res.writeHead(401, { 'content-type': 'application/json' });
       res.end('{"error":"invalid key"}');
     });
-    const unauthorized = await new NodeHttpUpstream(unauthorizedFixture.url).checkKey('key-wrong', {
-      signal: new AbortController().signal,
-      timeoutMs: 1000,
-    });
+    const unauthorized = await new NodeHttpUpstream(unauthorizedFixture.url).probeUsage(
+      'key-wrong',
+      {
+        signal: new AbortController().signal,
+        timeoutMs: 1000,
+      }
+    );
     expect(unauthorized).toMatchObject({
       kind: 'response',
       status: 401,
@@ -103,7 +106,7 @@ describe('NodeHttpUpstream.checkKey', () => {
       res.writeHead(200);
       res.end('x'.repeat(70 * 1024));
     });
-    const big = await new NodeHttpUpstream(bigFixture.url).checkKey('key-big', {
+    const big = await new NodeHttpUpstream(bigFixture.url).probeUsage('key-big', {
       signal: new AbortController().signal,
       timeoutMs: 1000,
     });
@@ -122,7 +125,7 @@ describe('NodeHttpUpstream.checkKey', () => {
       res.on('close', () => undefined);
     });
     const upstream = new NodeHttpUpstream(fixture.url);
-    const probe = await upstream.checkKey('key-timeout', {
+    const probe = await upstream.probeUsage('key-timeout', {
       signal: new AbortController().signal,
       timeoutMs: 30,
     });
@@ -133,7 +136,7 @@ describe('NodeHttpUpstream.checkKey', () => {
     const upstream = new NodeHttpUpstream('http://127.0.0.1:1');
     const preAborted = new AbortController();
     preAborted.abort();
-    const immediate = await upstream.checkKey('key-aborted', {
+    const immediate = await upstream.probeUsage('key-aborted', {
       signal: preAborted.signal,
       timeoutMs: 1000,
     });
@@ -148,7 +151,7 @@ describe('NodeHttpUpstream.checkKey', () => {
       res.on('close', () => undefined);
     });
     const controller = new AbortController();
-    const pending = new NodeHttpUpstream(fixture.url).checkKey('key-abort-later', {
+    const pending = new NodeHttpUpstream(fixture.url).probeUsage('key-abort-later', {
       signal: controller.signal,
       timeoutMs: 5000,
     });
@@ -161,7 +164,7 @@ describe('NodeHttpUpstream.checkKey', () => {
     const fixture = await startFixture((_req, res) => {
       res.destroy();
     });
-    const probe = await new NodeHttpUpstream(fixture.url).checkKey('key-network', {
+    const probe = await new NodeHttpUpstream(fixture.url).probeUsage('key-network', {
       signal: new AbortController().signal,
       timeoutMs: 1000,
     });

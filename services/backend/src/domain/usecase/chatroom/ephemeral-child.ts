@@ -48,6 +48,8 @@ export const ephemeralChildValidator = v.object({
   deleteError: v.optional(v.string()),
   credentialWarning: v.optional(ephemeralCredentialWarningValidator),
   cleanupState: v.optional(ephemeralCleanupStateValidator),
+  completed: v.boolean(),
+  /** @deprecated Use `completed`. Kept so older webapp bundles keep reading the child view. */
   archived: v.boolean(),
   hasUnread: v.boolean(),
   /** The child's own mark, normalized: an absent stored value reads false. */
@@ -82,6 +84,8 @@ export type EphemeralChild = Infer<typeof ephemeralChildValidator>;
  */
 export interface EphemeralChildStatus {
   phase: EphemeralSetupPhase;
+  completed: boolean;
+  /** @deprecated Use `completed`. */
   archived: boolean;
   errorCategory?: EphemeralStartError;
   failedStep?: EphemeralStartStepId;
@@ -112,13 +116,15 @@ export function deriveEphemeralChildStatus(input: {
 }): EphemeralChildStatus {
   const setup = input.setup ?? NO_SETUP;
   const request = input.request ?? NO_REQUEST;
+  const completed = input.chatroom.status === 'completed';
   return {
     phase: deriveEphemeralPhase({
       requestStatus: request.status,
       copyCompletedAt: setup.copyCompletedAt,
       deleteState: setup.deleteState,
     }),
-    archived: input.chatroom.status === 'completed',
+    completed,
+    archived: completed,
     ...omitUndefined({
       errorCategory: activeEphemeralStartError(request.errorCategory),
       failedStep: activeEphemeralStartStepId(request.failedStep),

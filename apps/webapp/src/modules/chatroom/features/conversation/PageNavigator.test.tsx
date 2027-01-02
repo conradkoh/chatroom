@@ -1,7 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { PageKind } from './pageKind';
 import { PageNavigator } from './PageNavigator';
 
 const PREV_NAME = 'Previous session page';
@@ -12,7 +11,6 @@ describe('PageNavigator', () => {
   it('renders the session accessible names and first-page boundaries', () => {
     render(
       <PageNavigator
-        pageKind="session"
         hasPrevPage={false}
         hasNextPage
         isOnLatestPage={false}
@@ -40,7 +38,6 @@ describe('PageNavigator', () => {
   it('does not expose the old user-message accessible names', () => {
     render(
       <PageNavigator
-        pageKind="session"
         hasPrevPage
         hasNextPage
         isOnLatestPage={false}
@@ -57,7 +54,6 @@ describe('PageNavigator', () => {
   it('renders jump to latest disabled when on latest page', () => {
     render(
       <PageNavigator
-        pageKind="session"
         hasPrevPage
         hasNextPage={false}
         isOnLatestPage
@@ -81,7 +77,6 @@ describe('PageNavigator', () => {
   it('renders jump to latest enabled with accent styling when not on latest', () => {
     render(
       <PageNavigator
-        pageKind="session"
         hasPrevPage
         hasNextPage
         isOnLatestPage={false}
@@ -102,7 +97,6 @@ describe('PageNavigator', () => {
     const onJumpToLatest = vi.fn();
     render(
       <PageNavigator
-        pageKind="session"
         hasPrevPage
         hasNextPage
         isOnLatestPage={false}
@@ -124,7 +118,6 @@ describe('PageNavigator', () => {
   it('disables all buttons when isLoading is true', () => {
     render(
       <PageNavigator
-        pageKind="session"
         hasPrevPage={true}
         hasNextPage={true}
         isOnLatestPage={false}
@@ -140,10 +133,9 @@ describe('PageNavigator', () => {
     expect(screen.getByLabelText(NEXT_NAME)).toBeDisabled();
   });
 
-  it('uses compact mobile height classes on nav buttons and the label band', () => {
+  it('uses compact mobile height classes on nav buttons', () => {
     render(
       <PageNavigator
-        pageKind="session"
         hasPrevPage
         hasNextPage
         isOnLatestPage={false}
@@ -158,16 +150,11 @@ describe('PageNavigator', () => {
       expect(button.className).toMatch(/\bh-7\b/);
       expect(button.className).toMatch(/\bmd:h-9\b/);
     }
-
-    const band = screen.getByTestId('conversation-page-label');
-    expect(band.className).toMatch(/\bh-6\b/);
-    expect(band.className).toMatch(/\bmd:h-7\b/);
   });
 
-  it('colors the label band with the muted text token and no status token', () => {
+  it('renders no page label band below the controls', () => {
     render(
       <PageNavigator
-        pageKind="pre-session"
         hasPrevPage={false}
         hasNextPage
         isOnLatestPage={false}
@@ -177,34 +164,9 @@ describe('PageNavigator', () => {
       />
     );
 
-    const band = screen.getByTestId('conversation-page-label');
-    const label = band.querySelector('span');
-    expect(label?.className).toContain('text-chatroom-text-muted');
-    expect(band.className).not.toContain('chatroom-status-warning');
-    expect(label?.className).not.toContain('chatroom-status-warning');
-  });
-
-  it('shows one label band per page kind', () => {
-    const cases: [PageKind, string][] = [
-      ['session', 'Session'],
-      ['pre-session', 'Before first session'],
-      ['none', ''],
-    ];
-
-    for (const [pageKind, label] of cases) {
-      const { unmount } = render(
-        <PageNavigator
-          pageKind={pageKind}
-          hasPrevPage={false}
-          hasNextPage={false}
-          isOnLatestPage
-          onPrev={vi.fn()}
-          onNext={vi.fn()}
-          onJumpToLatest={vi.fn()}
-        />
-      );
-      expect(screen.getByTestId('conversation-page-label').textContent).toBe(label);
-      unmount();
-    }
+    expect(screen.queryByTestId('conversation-page-label')).toBeNull();
+    expect(screen.getByTestId('conversation-page-navigator').textContent).toBe(
+      'PrevJump to latestNext'
+    );
   });
 });

@@ -36,12 +36,12 @@ status: stable
   and clears `copyCompletedAt` and `copyHostId`. Every host that may hold an
   earlier copied folder stays in `staleCopyHostIds`. A new copy on the same host
   removes that host from the list.
-- Delete and archive queue host cleanup for every recorded host (current copy
+- Delete and completion queue host cleanup for every recorded host (current copy
   host, claimed request host and stale retry hosts). Each host removes every
   `workspaces/` folder for the chatroom id: legacy `<chatroomId>` and any
   `<project>-<chatroomId>`. The first host acknowledges, then the queue moves to
   the next host through `remainingCleanupHostIds`. The final acknowledgement
-  removes the setup and workspace facts. Archive keeps the completed room;
+  removes the setup and workspace facts. Completion keeps the completed room;
   delete removes it.
 - `writeEphemeralWorkspaceCopied` validates an existing primary workspace against
   the reported source machine and normalized path. A matching primary is
@@ -117,6 +117,7 @@ status: stable
 - A new machine-keyed table must be added to `MACHINE_SCOPED_TABLES` (or `MACHINE_SCOPED_EXEMPTIONS` with a reason); the coverage spec fails otherwise.
 - The spec is `services/backend/src/domain/usecase/machine/machine-scoped-tables.spec.ts`; it also proves every `(table, index)` descriptor pair exists at runtime.
 - Registry cost is `1` for small rows and `15` for rows that can be hundreds of KB (blobs, shards, diffs, file content, command runs). The batch stops before the budget is exhausted and reschedules.
+- Host battery and AC state live in `chatroom_machineHostPower`, one row per machine. It is registered in `MACHINE_SCOPED_TABLES` and in `MACHINE_PROJECTION_TABLES`, so machine deletion removes the row in the delete transaction.
 - Workspaces are soft-detached (`removedAt`), never hard-deleted. Chatrooms, messages and participants are preserved.
 - See [chatroom transfer registry](./chatroom-transfer-registry.md).
 - The 90-day path is the same path: there is no second machine-cascade implementation.

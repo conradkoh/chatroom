@@ -250,7 +250,7 @@ describe('agents.getChatroomStatus', () => {
     expect(result.remoteAgentStatus).toBe('none');
   });
 
-  test('returns completed for an archived chatroom regardless of role rows', async () => {
+  test('returns completed for a completed chatroom regardless of role rows', async () => {
     const { sessionId } = await createTestSession('test-chatroom-status-completed');
     const chatroomId = await createDuoTeamChatroom(sessionId as any);
     await t.run(async (ctx) => {
