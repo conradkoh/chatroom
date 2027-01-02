@@ -225,15 +225,15 @@ describe('scheduled prompts', () => {
     expect(row!.disabledReason).toBe('user');
   });
 
-  test('setEnabled(true) on archive-held row throws LIFECYCLE_DISABLED', async () => {
-    const { sessionId, userId } = await createTestSession('sp-archive-hold');
+  test('setEnabled(true) on a completion-disabled row throws LIFECYCLE_DISABLED', async () => {
+    const { sessionId, userId } = await createTestSession('sp-completion-hold');
     const chatroomId = await createChatroom(sessionId);
 
     // Seed a prompt row with disabledReason: 'archive'
     const id = await t.run(async (ctx) => {
       return await ctx.db.insert('chatroom_scheduledPrompts', {
         chatroomId,
-        prompt: 'archived prompt',
+        prompt: 'completed-by-owner prompt',
         scheduleKind: 'daily',
         hourUTC: 10,
         minuteUTC: 0,
@@ -1534,7 +1534,7 @@ describe('scheduled prompts', () => {
     });
   });
 
-  test('updatePolicy rejects completed, failed and archived rows', async () => {
+  test('updatePolicy rejects completed, failed and completion-disabled rows', async () => {
     const { sessionId, userId } = await createTestSession('sp-policy-terminal');
     const { sessionId: otherSession } = await createTestSession('sp-policy-terminal-other');
     const chatroomId = await createChatroom(sessionId);
@@ -1557,7 +1557,7 @@ describe('scheduled prompts', () => {
 
     const completedId = await insertRow({ disabledReason: 'completed' });
     const failedId = await insertRow({ disabledReason: 'failed' });
-    const archivedId = await insertRow({ disabledReason: 'archive' });
+    const completionDisabledId = await insertRow({ disabledReason: 'archive' });
 
     await expect(
       t.mutation(api.scheduledPrompts.updatePolicy, {
@@ -1576,7 +1576,7 @@ describe('scheduled prompts', () => {
     await expect(
       t.mutation(api.scheduledPrompts.updatePolicy, {
         sessionId,
-        scheduledPromptId: archivedId,
+        scheduledPromptId: completionDisabledId,
         sessionPolicy: 'continue',
       })
     ).rejects.toThrow(/LIFECYCLE_DISABLED/);

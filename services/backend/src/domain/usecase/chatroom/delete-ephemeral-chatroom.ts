@@ -32,7 +32,7 @@ function conflict(message: string): ConvexError<{ code: string; message: string 
 /**
  * Remove the setup, the preset selection, the primary selection and every
  * workspace row. The copied preset selection goes with these facts: the room
- * is deleted here, or kept completed on archive with no workspace left, so
+ * is deleted here, or kept completed on completion with no workspace left, so
  * the row could never resolve again.
  */
 export async function deleteEphemeralChatroomFacts(
@@ -149,6 +149,7 @@ export async function deleteEphemeralChatroom(
   input: { userId: Id<'users'>; chatroomId: Id<'chatroom_rooms'>; now: number }
 ): Promise<DeleteEphemeralChatroomResult> {
   const { setup } = await requireOwnedEphemeralSetup(ctx, input.userId, input.chatroomId);
+  // Stored `cleanupKind` value for a completed room; rename needs a migration.
   if (setup.cleanupKind === 'archive') {
     throw conflict('This completed chatroom only retries its workspace cleanup');
   }

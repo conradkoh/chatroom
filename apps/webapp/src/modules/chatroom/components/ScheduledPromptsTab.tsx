@@ -6,6 +6,7 @@ import { useSessionMutation, useSessionQuery } from 'convex-helpers/react/sessio
 import { Clock, Loader2, Plus } from 'lucide-react';
 import React, { useState, useCallback, memo, useEffect } from 'react';
 
+import { SessionPolicyButton } from './shared/EnvelopePolicyButtons';
 import { ScheduledPromptCard } from '../features/scheduled-prompts/components/ScheduledPromptCard';
 import type { ScheduledPromptPrefill } from '../features/scheduled-prompts/stores/scheduledPromptComposerStore';
 import {
@@ -25,7 +26,6 @@ import {
   utcMsToLocalDateTimeInput,
 } from '../features/scheduled-prompts/utils/scheduledPromptTimezone';
 import { isModEnterKey } from '../utils/isModEnterKey';
-import { SessionPolicyButton } from './shared/EnvelopePolicyButtons';
 
 import { Button } from '@/components/ui/button';
 import { DateTimeField } from '@/components/ui/date-picker';

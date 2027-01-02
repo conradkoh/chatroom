@@ -19,7 +19,11 @@ import React, { memo, useCallback, useMemo, useRef, useState } from 'react';
 
 import { createChatroomSelectKeyDown } from './chatroom-select-keydown';
 import { ChatroomBranchLine } from './ChatroomBranchLine';
-import { CHATROOM_MENU, CHATROOM_SENSITIVE_FEEDBACK } from './chatroomMenuCopy';
+import {
+  CHATROOM_MENU,
+  CHATROOM_MENU_COMPLETE_ICON_CLASS_NAME,
+  CHATROOM_SENSITIVE_FEEDBACK,
+} from './chatroomMenuCopy';
 import { ChatroomSidebarAgentActions } from './ChatroomSidebarAgentActions';
 import { ChatroomSidebarSkeleton } from './ChatroomSidebarSkeleton';
 import { EphemeralChildren } from './ephemeral/EphemeralChildren';
@@ -217,7 +221,7 @@ function ChatroomSidebarItemMenu({
   onRename,
   onToggleReadStatus,
   onToggleSensitive,
-  onArchive,
+  onComplete,
 }: {
   isCompleted: boolean;
   hasUnread: boolean;
@@ -225,7 +229,7 @@ function ChatroomSidebarItemMenu({
   onRename: () => void;
   onToggleReadStatus: () => void;
   onToggleSensitive: () => void;
-  onArchive: () => void;
+  onComplete: () => void;
 }) {
   return (
     <ContextMenuContent className="min-w-[160px] rounded-none">
@@ -262,9 +266,9 @@ function ChatroomSidebarItemMenu({
         )}
       </ContextMenuItem>
       {!isCompleted && (
-        <ContextMenuItem onSelect={onArchive} className="rounded-none">
-          <CheckCircle size={14} />
-          {CHATROOM_MENU.archive}
+        <ContextMenuItem onSelect={onComplete} className="rounded-none">
+          <CheckCircle size={14} className={CHATROOM_MENU_COMPLETE_ICON_CLASS_NAME} />
+          {CHATROOM_MENU.complete}
         </ContextMenuItem>
       )}
     </ContextMenuContent>
@@ -289,7 +293,7 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
 }: ChatroomSidebarItemProps) {
   const isActive = chatroom._id === activeChatroomId;
   const displayName = getChatroomDisplayName(chatroom);
-  const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
+  const [completeDialogOpen, setCompleteDialogOpen] = useState(false);
   const triggerRef = useRef<HTMLDivElement>(null);
   const markAsRead = useSessionMutation(api.chatrooms.markAsRead);
   const markAsUnread = useSessionMutation(api.chatrooms.markAsUnread);
@@ -303,8 +307,8 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
     onError: (message) => show('error', message),
     onClearError: clear,
   });
-  const handleArchive = useCallback(() => {
-    setArchiveDialogOpen(true);
+  const handleComplete = useCallback(() => {
+    setCompleteDialogOpen(true);
   }, []);
 
   const handleToggleReadStatus = useCallback(async () => {
@@ -360,7 +364,7 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
           onRename={() => rename.startEdit(displayName)}
           onToggleReadStatus={handleToggleReadStatus}
           onToggleSensitive={handleToggleSensitive}
-          onArchive={handleArchive}
+          onComplete={handleComplete}
         />
       </ContextMenu>
 
@@ -379,10 +383,10 @@ const ChatroomSidebarItem = memo(function ChatroomSidebarItem({
       />
 
       <LifecycleConfirmDialog
-        open={archiveDialogOpen}
-        onOpenChange={setArchiveDialogOpen}
+        open={completeDialogOpen}
+        onOpenChange={setCompleteDialogOpen}
         chatroomId={chatroom._id as Id<'chatroom_rooms'>}
-        action="archive"
+        action="complete"
       />
     </>
   );
@@ -523,7 +527,7 @@ function SidebarSectionHeader({
  * Designed for desktop use within the chatroom view to allow quick switching.
  *
  * Sections:
- * - Active: Chatrooms with state 'active' or 'attention', or with a non-archived
+ * - Active: Chatrooms with state 'active' or 'attention', or with a non-completed
  *   ephemeral child in one of those states
  * - Last Day / Last Week / Last Month / Older: Non-active chatrooms grouped by last activity
  * - Completed: Collapsible section for completed chatrooms

@@ -10,8 +10,9 @@
  *    non-team parameters.
  * 2. The rendered block names no builtin role, preset key, or preset display name.
  *
- * The writing block is the writing standard plus the role guidance and class rule the
- * composer appends to it; the segment boundary is proven before any byte is sliced.
+ * The writing block is the writing standard plus the chatroom id line, role guidance,
+ * and class rule the composer appends to it; the segment boundary is proven before
+ * any byte is sliced.
  * The session block is the text between the session heading and the getting-started
  * heading of the CLI init prompt.
  *
@@ -42,6 +43,8 @@ import { getAllTestTeamAgents, getTestTeamAgentRoles } from './teams/test-agent-
 import { composeSections, type SelectorContext } from './types/sections';
 
 const CHATROOM_ID = 'characterisation-chatroom';
+/** The specification of the chatroom id line, independent of the production helper. */
+const CHATROOM_ID_LINE = '**Chatroom ID:** `characterisation-chatroom`';
 const CONVEX_URL = 'http://127.0.0.1:3210';
 const SECTION_SEPARATOR = '\n\n';
 const SESSION_HEADING = '## Two-Level Model: Session vs Chatroom Task';
@@ -124,11 +127,16 @@ function renderInitSystemPrompt(row: MatrixRow, agentHarness?: 'claude-sdk'): st
   }).systemPrompt;
 }
 
-/** Bytes the role-guidance section appends after the writing standard: guidance plus class rule. */
+/**
+ * Bytes the role-guidance section appends after the writing standard: the chatroom id
+ * line, the guidance, and the class rule.
+ */
 function expectedGuidanceSuffix(ctx: SelectorContext): string {
-  const parts = [getRoleGuidanceFromContext(ctx), getRoleClassConstraintSection(ctx.role)].filter(
-    Boolean
-  );
+  const parts = [
+    CHATROOM_ID_LINE,
+    getRoleGuidanceFromContext(ctx),
+    getRoleClassConstraintSection(ctx.role),
+  ].filter(Boolean);
   return parts.length === 0 ? '' : `${SECTION_SEPARATOR}${parts.join(SECTION_SEPARATOR)}`;
 }
 
@@ -141,6 +149,7 @@ function extractWritingBlock(compiled: string, ctx: SelectorContext): string {
   const suffix = expectedGuidanceSuffix(ctx);
   expect(getRoleGuidanceSection(ctx).content).toBe(WRITING_STANDARD + suffix);
   expect(suffix).not.toBe('');
+  expect(countOccurrences(compiled, CHATROOM_ID_LINE)).toBe(1);
   const start = compiled.indexOf(WRITING_STANDARD);
   expect(start).toBeGreaterThanOrEqual(0);
   expect(compiled.indexOf(WRITING_STANDARD, start + WRITING_STANDARD.length)).toBe(-1);

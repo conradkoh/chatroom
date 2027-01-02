@@ -95,6 +95,29 @@ test.describe('ephemeral chatroom /app listing', { tag: [TAG_DOWNSTREAM] }, () =
               .boundingBox();
             expect(box).not.toBeNull();
             rowBoxes[theme] = { width: Math.round(box!.width), height: Math.round(box!.height) };
+
+            const readyRow = group.locator(
+              '[data-testid="ephemeral-child-row"][data-phase="ready"]'
+            );
+            await readyRow.getByRole('button', { name: 'Chatroom actions' }).click();
+            const completeItem = page.getByRole('menuitem', { name: 'Mark as Complete' });
+            await expect(completeItem).not.toHaveClass(/text-chatroom-status-error/);
+            const completeIcon = completeItem.locator('svg');
+            await expect(completeIcon).toHaveClass(/text-chatroom-status-error/);
+            await expect(completeIcon).toHaveCSS(
+              'color',
+              theme === 'light' ? 'rgb(185, 28, 28)' : 'rgb(248, 113, 113)'
+            );
+            await expect(completeItem).toHaveCSS(
+              'color',
+              theme === 'light' ? 'rgb(23, 23, 23)' : 'rgb(250, 250, 250)'
+            );
+            const siblingItem = page.getByRole('menuitem', { name: 'Mark as Sensitive' });
+            expect(await completeItem.evaluate((el) => getComputedStyle(el).color)).toBe(
+              await siblingItem.evaluate((el) => getComputedStyle(el).color)
+            );
+            await page.keyboard.press('Escape');
+            await expect(page.getByRole('menu')).toHaveCount(0);
             await expectNoHorizontalScroll(page);
           }
 

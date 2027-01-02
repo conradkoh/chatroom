@@ -3,7 +3,7 @@
  *
  * The bulk path is a loop over createChatroomWithWorkspace: every unique directory creates one
  * room through the single creation use case, already-owned directories are skipped, and invalid
- * paths fail per item. Repeated calls write nothing, duplicates dedupe, archived rooms do not
+ * paths fail per item. Repeated calls write nothing, duplicates dedupe, completed rooms do not
  * block, and an unexpected throw aborts the whole transaction.
  */
 
@@ -166,20 +166,20 @@ describe('createChatroomsForWorkingDirs', () => {
     expect(result.results).toHaveLength(50);
   });
 
-  test('an archived chatroom for a dir does not block creation', async () => {
-    const { sessionId, ownerId, machineId } = await setup('archived');
+  test('a completed chatroom for a dir does not block creation', async () => {
+    const { sessionId, ownerId, machineId } = await setup('completed');
 
-    const first = await bulkCreate(ownerId, machineId, ['/work/archived-repo']);
+    const first = await bulkCreate(ownerId, machineId, ['/work/completed-repo']);
     const firstItem = first.results[0]!;
     expect(firstItem.outcome).toBe('created');
     if (firstItem.outcome !== 'created') throw new Error('unreachable');
 
-    await t.mutation(api.chatrooms.archive, {
+    await t.mutation(api.chatrooms.complete, {
       sessionId,
       chatroomId: firstItem.chatroomId,
     });
 
-    const second = await bulkCreate(ownerId, machineId, ['/work/archived-repo']);
+    const second = await bulkCreate(ownerId, machineId, ['/work/completed-repo']);
     expect(second.results).toHaveLength(1);
     const secondItem = second.results[0]!;
     expect(secondItem.outcome).toBe('created');

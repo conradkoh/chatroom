@@ -36,7 +36,6 @@ export function ConversationPanel({
     goToPrevPage,
     goToNextPage,
     pageId,
-    pageKind,
     goToLatestPage,
     isOnLatestPage,
   } = useConversation(chatroomId);
@@ -60,7 +59,6 @@ export function ConversationPanel({
         hasPrevPage={hasPrevPage}
         hasNextPage={hasNextPage}
         isOnLatestPage={isOnLatestPage}
-        pageKind={pageKind}
         isLoading={isLoading}
         onPrev={goToPrevPage}
         onNext={goToNextPage}

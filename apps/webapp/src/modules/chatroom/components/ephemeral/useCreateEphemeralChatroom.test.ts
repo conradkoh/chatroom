@@ -11,6 +11,7 @@ import { useCreateEphemeralChatroom } from './useCreateEphemeralChatroom';
 
 const PARENT = 'parent-1' as Id<'chatroom_rooms'>;
 const CHILD = 'child-1' as Id<'chatroom_rooms'>;
+const PRESET = 'preset-1' as Id<'chatroom_agentModelPresets'>;
 
 type Create = (args: CreateEphemeralChatroomArgs) => Promise<CreateEphemeralChatroomResponse>;
 
@@ -34,13 +35,27 @@ describe('useCreateEphemeralChatroom', () => {
 
     let outcome: CreateEphemeralChatroomOutcome | undefined;
     await act(async () => {
-      outcome = await result.current();
+      outcome = await result.current({});
     });
 
     expect(outcome).toEqual({ status: 'created', chatroomId: CHILD });
     expect(create).toHaveBeenCalledTimes(1);
     expect(create).toHaveBeenCalledWith({ parentChatroomId: PARENT, idempotencyKey: 'key-1' });
     expect(create.mock.calls[0]?.[0]).not.toHaveProperty('firstMessage');
+    expect(create.mock.calls[0]?.[0]).not.toHaveProperty('teamPresetId');
+    expect(create.mock.calls[0]?.[0]).not.toHaveProperty('agentModelPresetId');
+  });
+
+  it('accepts a call with no argument object', async () => {
+    const { create, result } = setup({ newIdempotencyKey: () => 'key-1' });
+
+    let outcome: CreateEphemeralChatroomOutcome | undefined;
+    await act(async () => {
+      outcome = await result.current();
+    });
+
+    expect(outcome).toEqual({ status: 'created', chatroomId: CHILD });
+    expect(create).toHaveBeenCalledWith({ parentChatroomId: PARENT, idempotencyKey: 'key-1' });
   });
 
   it('sends firstMessage only when it is provided', async () => {
@@ -48,10 +63,10 @@ describe('useCreateEphemeralChatroom', () => {
     const { create, result } = setup({ newIdempotencyKey: () => keys.shift() ?? 'unexpected' });
 
     await act(async () => {
-      await result.current('Review the diff');
+      await result.current({ firstMessage: 'Review the diff' });
     });
     await act(async () => {
-      await result.current();
+      await result.current({});
     });
 
     expect(create.mock.calls[0]?.[0]).toEqual({
@@ -64,6 +79,40 @@ describe('useCreateEphemeralChatroom', () => {
       idempotencyKey: 'key-2',
     });
     expect(create.mock.calls[1]?.[0]).not.toHaveProperty('firstMessage');
+  });
+
+  it('sends the team and preset choices only when they are present', async () => {
+    const keys = ['key-1', 'key-2', 'key-3'];
+    const { create, result } = setup({ newIdempotencyKey: () => keys.shift() ?? 'unexpected' });
+
+    await act(async () => {
+      await result.current({ teamPresetId: 'duo' });
+    });
+    await act(async () => {
+      await result.current({ agentModelPresetId: 'none' });
+    });
+    await act(async () => {
+      await result.current({ teamPresetId: 'solo', agentModelPresetId: PRESET });
+    });
+
+    expect(create.mock.calls[0]?.[0]).toEqual({
+      parentChatroomId: PARENT,
+      idempotencyKey: 'key-1',
+      teamPresetId: 'duo',
+    });
+    expect(create.mock.calls[0]?.[0]).not.toHaveProperty('agentModelPresetId');
+    expect(create.mock.calls[1]?.[0]).toEqual({
+      parentChatroomId: PARENT,
+      idempotencyKey: 'key-2',
+      agentModelPresetId: 'none',
+    });
+    expect(create.mock.calls[1]?.[0]).not.toHaveProperty('teamPresetId');
+    expect(create.mock.calls[2]?.[0]).toEqual({
+      parentChatroomId: PARENT,
+      idempotencyKey: 'key-3',
+      teamPresetId: 'solo',
+      agentModelPresetId: PRESET,
+    });
   });
 
   it('returns dropped and sends no second create while one is pending', async () => {
@@ -79,8 +128,8 @@ describe('useCreateEphemeralChatroom', () => {
     let first: CreateEphemeralChatroomOutcome | undefined;
     let second: CreateEphemeralChatroomOutcome | undefined;
     await act(async () => {
-      const firstPromise = result.current();
-      const secondPromise = result.current();
+      const firstPromise = result.current({});
+      const secondPromise = result.current({});
       second = await secondPromise;
       expect(create).toHaveBeenCalledTimes(1);
       resolveCreate({ chatroomId: CHILD });
@@ -97,10 +146,10 @@ describe('useCreateEphemeralChatroom', () => {
     const { create, result } = setup({ newIdempotencyKey: () => keys.shift() ?? 'unexpected' });
 
     await act(async () => {
-      await result.current();
+      await result.current({});
     });
     await act(async () => {
-      await result.current();
+      await result.current({});
     });
 
     expect(create.mock.calls).toEqual([
@@ -109,23 +158,24 @@ describe('useCreateEphemeralChatroom', () => {
     ]);
   });
 
-  it('returns failed on rejection and lets the next attempt create', async () => {
+  it('returns failed with the thrown error and lets the next attempt create', async () => {
+    const error = new Error('host offline');
     const create = vi
       .fn<Create>()
-      .mockRejectedValueOnce(new Error('host offline'))
+      .mockRejectedValueOnce(error)
       .mockResolvedValueOnce({ chatroomId: CHILD });
     const { result } = setup({ create });
 
     let first: CreateEphemeralChatroomOutcome | undefined;
     let second: CreateEphemeralChatroomOutcome | undefined;
     await act(async () => {
-      first = await result.current();
+      first = await result.current({});
     });
     await act(async () => {
-      second = await result.current();
+      second = await result.current({});
     });
 
-    expect(first).toEqual({ status: 'failed' });
+    expect(first).toEqual({ status: 'failed', error });
     expect(second).toEqual({ status: 'created', chatroomId: CHILD });
     expect(create).toHaveBeenCalledTimes(2);
   });

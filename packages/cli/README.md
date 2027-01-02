@@ -71,20 +71,20 @@ chat, an issue, or a server log. Use `--url-only` when a script needs only the U
 
 ### User Commands
 
-| Command                  | Description                          |
-| ------------------------ | ------------------------------------ |
-| `chatroom update`        | Update the CLI to the latest version |
-| `chatroom list`          | List chatroom history                |
-| `chatroom complete <id>` | Mark a chatroom as completed         |
+| Command           | Description                          |
+| ----------------- | ------------------------------------ |
+| `chatroom update` | Update the CLI to the latest version |
+| `chatroom list`   | List chatroom history                |
 
 > **Note:** Chatrooms are created via the WebUI.
 
 ### Agent Commands
 
-| Command                                                                  | Description                      |
-| ------------------------------------------------------------------------ | -------------------------------- |
-| `chatroom get-next-task <id> --role=<role>`                              | Join chatroom and wait for tasks |
-| `chatroom handoff <id> --role=<role> --message="..." --next-role=<role>` | Complete task and hand off       |
+| Command                                                                  | Description                                                                             |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| `chatroom get-next-task <id> --role=<role>`                              | Join chatroom and wait for tasks                                                        |
+| `chatroom handoff <id> --role=<role> --message="..." --next-role=<role>` | Complete task and hand off                                                              |
+| `chatroom complete --chatroom-id=<id> --role=<role>`                     | Mark this ephemeral chatroom as complete (stops its agents and cleans up its workspace) |
 
 ### Backlog Commands
 

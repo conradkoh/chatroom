@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
+import { getPlanTemplate } from './plan-template';
 import { parsePlan } from '../../../src/domain/plan/parse-plan';
 import {
   PLAN_HEADINGS,
@@ -7,7 +8,6 @@ import {
   PLAN_SECTION_NAMES,
 } from '../../../src/domain/plan/plan-template-spec';
 import { findReservedDelimiterLines } from '../stdin-heredoc';
-import { getPlanTemplate } from './plan-template';
 
 /** The part an agent pastes into the heredoc: between ```markdown and the final fence. */
 function skeleton(template: string): string {

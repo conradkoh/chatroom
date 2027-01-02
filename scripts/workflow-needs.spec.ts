@@ -289,6 +289,15 @@ describe('deploy-prod workflow wiring', () => {
     });
   });
 
+  it('configures the Vercel project to use the workflow Node major in the active build job', () => {
+    // scripts/workflow-node-versions.spec.ts also scans commented lines, so it
+    // cannot tell an active configure step from a commented one. Origin keeps
+    // the build job live, so pin the active run here.
+    const runs = repoJobStepRuns('deploy-prod.yml', 'build_frontend');
+    const configureRun = runs.find((run) => run.includes('apps/webapp/.vercel/project.json'));
+    expect(configureRun).toContain('nodeVersion: "26.x"');
+  });
+
   it('checks every frontend configuration value before any build step runs', () => {
     const [firstRun] = repoJobStepRuns('deploy-prod.yml', 'build_frontend');
     expect(firstRun).toContain('missing+=(VERCEL_TEAM_ID)');

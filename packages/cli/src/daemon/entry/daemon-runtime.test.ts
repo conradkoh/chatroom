@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createFakeWorkspaceService } from './testing/index.js';
+import { api } from '../../api.js';
+import type { HostPowerProbePort } from '../domain/entities/host-power.js';
 import { DEFAULT_WORKSPACE_SYNC_POLICY } from '../domain/usecase/workspace-sync-policy.js';
 
 const drainPendingFileTreeReleaseRequests = vi.fn().mockResolvedValue(undefined);
@@ -104,7 +106,12 @@ describe('createDaemonRuntime', () => {
   });
 
   /** Builds the runtime, starts it, and resolves once the inbound handlers are registered. */
-  async function startRuntime() {
+  async function startRuntime(
+    options: {
+      hostPowerProbe?: HostPowerProbePort;
+      backendMutation?: ReturnType<typeof vi.fn>;
+    } = {}
+  ) {
     const { Effect, Layer } = await import('effect');
     const {
       AgentLifecycleOutboxService,
@@ -120,7 +127,7 @@ describe('createDaemonRuntime', () => {
     const session = {
       sessionId: 's1' as const,
       machineId: 'm1',
-      backend: { mutation: vi.fn(), query: vi.fn() },
+      backend: { mutation: options.backendMutation ?? vi.fn(), query: vi.fn() },
       convexUrl: 'https://example.com',
       agentServices: new Map(),
       workspaceService,
@@ -162,6 +169,9 @@ describe('createDaemonRuntime', () => {
       layers,
       commandHandlerSlot,
       pendingRowSlots,
+      hostPowerProbe: options.hostPowerProbe ?? {
+        read: async () => ({ batteryPercent: null, onAcPower: null }),
+      },
       onNativeDeliveryReady,
     });
 
@@ -285,6 +295,28 @@ describe('createDaemonRuntime', () => {
 
     expect(mockProcessAgenticQuerySessions).not.toHaveBeenCalled();
     expect(mockDrainAgenticQueryMessages).toHaveBeenCalledTimes(1);
+    await runtime.shutdown();
+    await runPromise;
+  });
+
+  it('reports the host battery reading to the backend on start', async () => {
+    const backendMutation = vi.fn().mockResolvedValue({ success: true });
+    const { runtime, runPromise } = await startRuntime({
+      hostPowerProbe: {
+        read: async () => ({ batteryPercent: 80, onAcPower: true }),
+      },
+      backendMutation,
+    });
+
+    await vi.waitFor(() =>
+      expect(backendMutation).toHaveBeenCalledWith(api.machines.reportHostPower, {
+        sessionId: 's1',
+        machineId: 'm1',
+        batteryPercent: 80,
+        onAcPower: true,
+      })
+    );
+
     await runtime.shutdown();
     await runPromise;
   });

@@ -434,7 +434,7 @@ mark. No product mutation edits message content, so this cannot be triggered thr
   remains rollback-able until the window closes. Finalize does not protect it. A room finalized as
   `active` is refused by rollback. If finalize commits and the response is then lost, that complete
   room stays, and the user must mark it as complete or delete it in the webapp. The window also stops the
-  mutation from deleting unrelated chatroom history. A killed process that leaves an archived,
+  mutation from deleting unrelated chatroom history. A killed process that leaves a completed,
   partial chatroom leaves it past that window eventually. The user can mark it as complete or delete it
   with the id printed at `import started`.
 - `SIGINT` and `SIGTERM` during the write phase abort the chatroom in progress and trigger the same

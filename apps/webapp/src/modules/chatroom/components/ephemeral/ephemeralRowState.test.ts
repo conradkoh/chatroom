@@ -13,13 +13,15 @@ import {
 import type { EphemeralChild } from './types';
 
 function child(overrides: Partial<EphemeralChild> = {}): EphemeralChild {
+  const completed = overrides.completed ?? false;
   return {
     chatroomId: 'child-1' as EphemeralChild['chatroomId'],
     name: 'Alpha copy',
     type: 'ephemeral',
     phase: 'preparing',
     missingParent: false,
-    archived: false,
+    completed,
+    archived: completed,
     hasUnread: false,
     sensitive: false,
     effectiveSensitive: false,
@@ -57,14 +59,14 @@ describe('getEphemeralChildRowModel', () => {
     }
   });
 
-  it('opens preparing, starting, failed, ready and archived rows and keeps deleting and delete-failed closed', () => {
+  it('opens preparing, starting, failed, ready and completed rows and keeps deleting and delete-failed closed', () => {
     for (const phase of ['preparing', 'starting', 'failed', 'ready'] as const) {
       expect(rowModel(child({ phase }), undefined).navigable).toBe(true);
     }
     for (const phase of ['deleting', 'delete-failed'] as const) {
       expect(rowModel(child({ phase }), undefined).navigable).toBe(false);
     }
-    expect(rowModel(child({ archived: true, phase: 'deleting' }), undefined).navigable).toBe(true);
+    expect(rowModel(child({ completed: true, phase: 'deleting' }), undefined).navigable).toBe(true);
   });
 
   it('shows credential warnings below starting and ready rows but keeps failures first', () => {
@@ -140,7 +142,7 @@ describe('getEphemeralChildRowModel', () => {
     expect(model.hasMenu).toBe(false);
     expect(model.menu).toEqual({
       canToggleRead: false,
-      canArchive: false,
+      canComplete: false,
       canRetryCleanup: false,
       canMarkSensitive: false,
       canRename: false,
@@ -149,13 +151,13 @@ describe('getEphemeralChildRowModel', () => {
     expect(model.navigable).toBe(false);
   });
 
-  it('lets the archived flag win over a delete phase and hides both normal menu items', () => {
+  it('lets the completed flag win over a delete phase and hides both normal menu items', () => {
     const model = rowModel(
-      child({ phase: 'delete-failed', archived: true, deleteError: 'host-offline' }),
+      child({ phase: 'delete-failed', completed: true, deleteError: 'host-offline' }),
       'completed'
     );
 
-    expect(model.archived).toBe(true);
+    expect(model.completed).toBe(true);
     expect(model.navigable).toBe(true);
     expect(model.word).toBe('Completed');
     expect(model.indicatorClassName).toContain('bg-chatroom-text-muted');
@@ -163,14 +165,14 @@ describe('getEphemeralChildRowModel', () => {
     expect(model.showRetryDelete).toBe(false);
     expect(model.showAgentControls).toBe(false);
     expect(model.menu.canToggleRead).toBe(false);
-    expect(model.menu.canArchive).toBe(false);
+    expect(model.menu.canComplete).toBe(false);
     expect(model.menu.canMarkSensitive).toBe(true);
     expect(model.hasMenu).toBe(true);
   });
 
-  it('shows the pending and failed cleanup notes for an archived child', () => {
+  it('shows the pending and failed cleanup notes for a completed child', () => {
     const pending = rowModel(
-      child({ archived: true, phase: 'deleting', cleanupState: 'pending' }),
+      child({ completed: true, phase: 'deleting', cleanupState: 'pending' }),
       undefined
     );
     expect(pending.note).toEqual({
@@ -182,7 +184,7 @@ describe('getEphemeralChildRowModel', () => {
 
     const failed = rowModel(
       child({
-        archived: true,
+        completed: true,
         phase: 'delete-failed',
         cleanupState: 'failed',
         deleteError: 'host-lost',
@@ -197,27 +199,27 @@ describe('getEphemeralChildRowModel', () => {
     });
     expect(failed.note?.text).not.toContain('host-lost');
 
-    const finished = rowModel(child({ archived: true }), undefined);
+    const finished = rowModel(child({ completed: true }), undefined);
     expect(finished.note).toBeNull();
   });
 
-  it('offers the cleanup retry only when the archived cleanup failed', () => {
-    const failed = rowModel(child({ archived: true, cleanupState: 'failed' }), undefined);
+  it('offers the cleanup retry only when the completed cleanup failed', () => {
+    const failed = rowModel(child({ completed: true, cleanupState: 'failed' }), undefined);
     expect(failed.menu.canRetryCleanup).toBe(true);
     expect(failed.hasMenu).toBe(true);
 
-    const pending = rowModel(child({ archived: true, cleanupState: 'pending' }), undefined);
+    const pending = rowModel(child({ completed: true, cleanupState: 'pending' }), undefined);
     expect(pending.menu.canRetryCleanup).toBe(false);
-    // The archived row still offers the sensitive item.
+    // The completed row still offers the sensitive item.
     expect(pending.menu.canMarkSensitive).toBe(true);
     expect(pending.hasMenu).toBe(true);
   });
 
-  it('offers no agent controls outside a ready, non-archived child', () => {
+  it('offers no agent controls outside a ready, non-completed child', () => {
     for (const phase of ['preparing', 'starting', 'failed', 'deleting', 'delete-failed'] as const) {
       expect(rowModel(child({ phase }), 'working').showAgentControls).toBe(false);
     }
-    expect(rowModel(child({ phase: 'ready', archived: true }), 'working').showAgentControls).toBe(
+    expect(rowModel(child({ phase: 'ready', completed: true }), 'working').showAgentControls).toBe(
       false
     );
   });
@@ -236,9 +238,10 @@ describe('getEphemeralChildRowModel', () => {
     }
   });
 
-  it('omits the branch for archived, preparing and starting rows', () => {
+  it('omits the branch for completed, preparing and starting rows', () => {
     expect(
-      rowModel(child({ phase: 'ready', archived: true, branch: 'feat/invoices' }), undefined).branch
+      rowModel(child({ phase: 'ready', completed: true, branch: 'feat/invoices' }), undefined)
+        .branch
     ).toBeNull();
     for (const phase of ['preparing', 'starting'] as const) {
       expect(rowModel(child({ phase, branch: 'feat/invoices' }), undefined).branch).toBeNull();
@@ -289,12 +292,12 @@ describe('getEphemeralChildRowModel', () => {
     ).toBeNull();
   });
 
-  it('keeps archived and pre-copy masked rows without a branch line', () => {
+  it('keeps completed and pre-copy masked rows without a branch line', () => {
     expect(
       rowModel(
         child({
           phase: 'ready',
-          archived: true,
+          completed: true,
           branch: 'feat/invoices',
           effectiveSensitive: true,
         }),
@@ -313,7 +316,7 @@ describe('getEphemeralChildRowModel', () => {
     }
   });
 
-  it('offers the sensitive item on every non-archived row except deleting and delete-failed', () => {
+  it('offers the sensitive item on every non-completed row except deleting and delete-failed', () => {
     for (const phase of ['preparing', 'starting', 'ready', 'failed'] as const) {
       const model = rowModel(child({ phase }), undefined);
       expect(model.menu.canMarkSensitive).toBe(true);
@@ -327,12 +330,12 @@ describe('getEphemeralChildRowModel', () => {
     }
   });
 
-  it('offers the sensitive item on archived rows for every cleanup state', () => {
-    for (const archived of [
-      child({ archived: true, cleanupState: 'pending' }),
-      child({ archived: true }),
+  it('offers the sensitive item on completed rows for every cleanup state', () => {
+    for (const completed of [
+      child({ completed: true, cleanupState: 'pending' }),
+      child({ completed: true }),
     ]) {
-      const model = rowModel(archived, undefined);
+      const model = rowModel(completed, undefined);
       expect(model.menu.canMarkSensitive).toBe(true);
       expect(model.hasMenu).toBe(true);
     }
@@ -340,43 +343,43 @@ describe('getEphemeralChildRowModel', () => {
 });
 
 describe('orderEphemeralChildren', () => {
-  it('keeps active children in query order and appends archived children', () => {
+  it('keeps active children in query order and appends completed children', () => {
     const ready = child({ chatroomId: 'ready' as EphemeralChild['chatroomId'], phase: 'ready' });
-    const archivedNew = child({
-      chatroomId: 'archived-new' as EphemeralChild['chatroomId'],
-      archived: true,
+    const completedNew = child({
+      chatroomId: 'completed-new' as EphemeralChild['chatroomId'],
+      completed: true,
       createdAt: 3,
     });
     const preparing = child({ chatroomId: 'preparing' as EphemeralChild['chatroomId'] });
-    const archivedOld = child({
-      chatroomId: 'archived-old' as EphemeralChild['chatroomId'],
-      archived: true,
+    const completedOld = child({
+      chatroomId: 'completed-old' as EphemeralChild['chatroomId'],
+      completed: true,
       createdAt: 2,
     });
 
     expect(
-      orderEphemeralChildren([archivedNew, ready, archivedOld, preparing]).map(
+      orderEphemeralChildren([completedNew, ready, completedOld, preparing]).map(
         (entry) => entry.chatroomId
       )
-    ).toEqual(['ready', 'preparing', 'archived-new', 'archived-old']);
+    ).toEqual(['ready', 'preparing', 'completed-new', 'completed-old']);
   });
 
-  it('keeps archived order stable', () => {
-    const archivedOne = child({
+  it('keeps completed order stable', () => {
+    const completedOne = child({
       chatroomId: 'one' as EphemeralChild['chatroomId'],
-      archived: true,
+      completed: true,
     });
-    const archivedTwo = child({
+    const completedTwo = child({
       chatroomId: 'two' as EphemeralChild['chatroomId'],
-      archived: true,
+      completed: true,
     });
 
     expect(
-      orderEphemeralChildren([archivedTwo, archivedOne]).map((entry) => entry.chatroomId)
+      orderEphemeralChildren([completedTwo, completedOne]).map((entry) => entry.chatroomId)
     ).toEqual(['two', 'one']);
   });
 
-  it('returns the same array contents when nothing is archived', () => {
+  it('returns the same array contents when nothing is completed', () => {
     const children = [
       child({ chatroomId: 'one' as EphemeralChild['chatroomId'], phase: 'ready' }),
       child({ chatroomId: 'two' as EphemeralChild['chatroomId'] }),
@@ -394,52 +397,52 @@ describe('splitEphemeralListing', () => {
       chatroomId: 'active-new' as EphemeralChild['chatroomId'],
       createdAt: 4,
     });
-    const archivedPending = child({
-      chatroomId: 'archived-pending' as EphemeralChild['chatroomId'],
-      archived: true,
+    const completedPending = child({
+      chatroomId: 'completed-pending' as EphemeralChild['chatroomId'],
+      completed: true,
       cleanupState: 'pending',
       createdAt: 3,
     });
-    const archivedFailedNew = child({
-      chatroomId: 'archived-failed-new' as EphemeralChild['chatroomId'],
-      archived: true,
+    const completedFailedNew = child({
+      chatroomId: 'completed-failed-new' as EphemeralChild['chatroomId'],
+      completed: true,
       cleanupState: 'failed',
       createdAt: 2,
     });
-    const archivedFailedOld = child({
-      chatroomId: 'archived-failed-old' as EphemeralChild['chatroomId'],
-      archived: true,
+    const completedFailedOld = child({
+      chatroomId: 'completed-failed-old' as EphemeralChild['chatroomId'],
+      completed: true,
       cleanupState: 'failed',
       createdAt: 1,
     });
 
     const split = splitEphemeralListing([
-      archivedFailedNew,
-      archivedPending,
+      completedFailedNew,
+      completedPending,
       activeNew,
-      archivedFailedOld,
+      completedFailedOld,
     ]);
 
     expect(split.rows.map((entry) => entry.chatroomId)).toEqual(['active-new']);
     expect(split.cleanupRecovery.map((entry) => entry.chatroomId)).toEqual([
-      'archived-failed-new',
-      'archived-failed-old',
+      'completed-failed-new',
+      'completed-failed-old',
     ]);
   });
 
-  it('returns no recovery items for pending or finished archived cleanup', () => {
+  it('returns no recovery items for pending or finished completed cleanup', () => {
     expect(
       splitEphemeralListing([
-        child({ archived: true, cleanupState: 'pending' }),
-        child({ chatroomId: 'finished' as EphemeralChild['chatroomId'], archived: true }),
+        child({ completed: true, cleanupState: 'pending' }),
+        child({ chatroomId: 'finished' as EphemeralChild['chatroomId'], completed: true }),
       ])
     ).toEqual({ rows: [], cleanupRecovery: [] });
   });
 
-  it('keeps missingParent archived failed children in recovery and out of rows', () => {
+  it('keeps missingParent completed failed children in recovery and out of rows', () => {
     const orphan = child({
       chatroomId: 'orphan' as EphemeralChild['chatroomId'],
-      archived: true,
+      completed: true,
       cleanupState: 'failed',
       missingParent: true,
     });

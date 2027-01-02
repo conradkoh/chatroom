@@ -63,7 +63,7 @@ export function ActionsMenuContent({
   onEdit,
   onDelete,
   isDeleting,
-  isArchiveDisabled,
+  isCompletionDisabled,
   canEdit,
   onClose,
 }: {
@@ -72,7 +72,7 @@ export function ActionsMenuContent({
   onEdit: () => void;
   onDelete: () => void;
   isDeleting: boolean;
-  isArchiveDisabled: boolean;
+  isCompletionDisabled: boolean;
   /** Finished rows are immutable history, so Edit is hidden for them. */
   canEdit: boolean;
   onClose: () => void;
@@ -118,7 +118,7 @@ export function ActionsMenuContent({
           size="sm"
           className="w-full text-xs justify-start text-chatroom-status-error hover:text-chatroom-status-error/80"
           onClick={() => setShowDeleteConfirm(true)}
-          disabled={isArchiveDisabled}
+          disabled={isCompletionDisabled}
         >
           <Trash2 size={12} className="mr-2" />
           Delete
@@ -138,7 +138,7 @@ const STATUS_BADGE: Record<ScheduledPromptStatus, { className: string; Icon?: Lu
     Icon: Power,
   },
   disabled: { className: 'bg-chatroom-bg-tertiary text-chatroom-text-muted', Icon: PowerOff },
-  archived: {
+  disabled_by_completion: {
     className: 'bg-chatroom-status-slow/10 text-chatroom-status-slow',
   },
   completed: {
@@ -166,7 +166,7 @@ export function ScheduledPromptCard({
   const status = getScheduledPromptStatus(prompt);
   const badge = STATUS_BADGE[status];
   const statusLabel = formatScheduledPromptStatus(status);
-  const isArchiveDisabled = status === 'archived';
+  const isCompletionDisabled = status === 'disabled_by_completion';
   const isActive = status === 'active';
   const isFinished = isFinishedScheduledPromptStatus(status);
   const isDesktop = useIsDesktop();
@@ -192,8 +192,8 @@ export function ScheduledPromptCard({
   }, [prompt._id, removePrompt]);
 
   const handleCardTap = useCallback(() => {
-    if (!isArchiveDisabled) setActionsOpen(true);
-  }, [isArchiveDisabled]);
+    if (!isCompletionDisabled) setActionsOpen(true);
+  }, [isCompletionDisabled]);
 
   const handleHistoryClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -214,7 +214,7 @@ export function ScheduledPromptCard({
       onEdit={editHandler}
       onDelete={handleDelete}
       isDeleting={isDeleting}
-      isArchiveDisabled={isArchiveDisabled}
+      isCompletionDisabled={isCompletionDisabled}
       canEdit={!isFinished}
       onClose={() => setActionsOpen(false)}
     />
@@ -288,7 +288,7 @@ export function ScheduledPromptCard({
                   )
                   .finally(() => setIsToggling(false));
               }}
-              disabled={isToggling || isArchiveDisabled}
+              disabled={isToggling || isCompletionDisabled}
               onClick={(e: React.MouseEvent) => e.stopPropagation()}
             />
           )}

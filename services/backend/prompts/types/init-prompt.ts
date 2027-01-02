@@ -1,4 +1,5 @@
 import type { AgentHarness } from '../../src/domain/entities/agent';
+import type { ChatroomType } from '../../src/domain/entities/chatroom';
 
 export interface ActivatedSkillSnapshot {
   skillId: string;
@@ -19,6 +20,8 @@ export interface InitPromptInput {
   agentType?: 'remote' | 'custom' | 'unset' | undefined;
   /** Remote agent harness — determines native vs CLI init prompt sections */
   agentHarness?: AgentHarness | undefined;
+  /** The chatroom's resolved type. Absent reads as `main`. */
+  chatroomType?: ChatroomType | undefined;
   activatedSkills?: ActivatedSkillSnapshot[] | undefined;
 }
 

@@ -8,12 +8,16 @@
  * @see apps/webapp/src/modules/chatroom/config/teams.spec.ts
  */
 
+import {
+  SELECTABLE_TEAM_PRESET_IDS,
+  type SelectableTeamPresetId,
+} from '@workspace/shared/domain/team-kind';
 import { useMemo } from 'react';
 
 import { TEAMS_CONFIG } from '../config/teams';
 
 export interface TeamConfigEntry {
-  id: string;
+  id: SelectableTeamPresetId;
   name: string;
   description: string;
   roles: string[];
@@ -23,21 +27,22 @@ export interface TeamConfigEntry {
 /**
  * Hook returning the UI-visible team configurations.
  *
- * - `teams`: ordered array (iteration order of TEAMS_CONFIG.teams).
- *   If ordering must match backend, sort by WELL_KNOWN_TEAM_KINDS index.
+ * - `teams`: ordered array (SELECTABLE_TEAM_PRESET_IDS order).
  * - `defaultTeamId`: the default team kind.
  * - `getById`: lookup helper.
  */
 export function useTeamConfigs() {
   return useMemo(() => {
-    const entries = Object.entries(TEAMS_CONFIG.teams);
-    const teams: readonly TeamConfigEntry[] = entries.map(([id, data]) => ({
-      id,
-      name: data.name,
-      description: data.description,
-      roles: data.roles,
-      entryPoint: data.entryPoint,
-    }));
+    const teams: readonly TeamConfigEntry[] = SELECTABLE_TEAM_PRESET_IDS.map((id) => {
+      const data = TEAMS_CONFIG.teams[id];
+      return {
+        id,
+        name: data.name,
+        description: data.description,
+        roles: data.roles,
+        entryPoint: data.entryPoint,
+      };
+    });
 
     const map = new Map<string, TeamConfigEntry>(teams.map((t) => [t.id, t]));
 

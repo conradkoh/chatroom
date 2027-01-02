@@ -30,10 +30,10 @@ vi.mock('@workspace/backend/convex/_generated/api', () => ({
       deleteEphemeralChatroom: { name: 'chatrooms:deleteEphemeralChatroom' },
       markAsRead: { name: 'chatrooms:markAsRead' },
       markAsUnread: { name: 'chatrooms:markAsUnread' },
-      retryEphemeralArchiveCleanup: { name: 'chatrooms:retryEphemeralArchiveCleanup' },
+      retryEphemeralCompletionCleanup: { name: 'chatrooms:retryEphemeralCompletionCleanup' },
       getLifecycleImpacts: { name: 'chatrooms:getLifecycleImpacts' },
       getEphemeralEligibility: { name: 'chatrooms:getEphemeralEligibility' },
-      archive: { name: 'chatrooms:archive' },
+      complete: { name: 'chatrooms:complete' },
     },
     commands: { stopAllCommandRunsForChatroom: { name: 'commands:stopAllCommandRuns' } },
     agents: {
@@ -90,6 +90,7 @@ function listedChild(chatroomId: string, parentChatroomId = PARENT_ID): ListedEp
     type: 'ephemeral',
     name: `${chatroomId} copy`,
     phase: 'ready',
+    completed: false,
     archived: false,
     hasUnread: false,
     sensitive: false,
@@ -99,15 +100,29 @@ function listedChild(chatroomId: string, parentChatroomId = PARENT_ID): ListedEp
   };
 }
 
-function renderGrid(onSelect = vi.fn(), chatrooms = [mainChatroom(PARENT_ID, 'Alpha')]) {
+function renderGrid({
+  onSelect = vi.fn(),
+  chatrooms = [mainChatroom(PARENT_ID, 'Alpha')],
+  activeTab = 'current' as const,
+  showInAnyTab = false,
+  focusAfterFavoriteToggle,
+}: {
+  onSelect?: (chatroomId: string) => void;
+  chatrooms?: ChatroomWithStatus[];
+  activeTab?: 'current' | 'complete';
+  showInAnyTab?: boolean;
+  focusAfterFavoriteToggle?: () => void;
+} = {}) {
   const onNewEphemeralChatroom = vi.fn();
   render(
     <ChatroomListingProvider>
       <ChatroomCardGrid
         chatrooms={chatrooms}
         onSelect={onSelect}
-        activeTab="current"
+        activeTab={activeTab}
+        showInAnyTab={showInAnyTab}
         onNewEphemeralChatroom={onNewEphemeralChatroom}
+        focusAfterFavoriteToggle={focusAfterFavoriteToggle}
       />
     </ChatroomListingProvider>
   );
@@ -201,5 +216,24 @@ describe('ChatroomCardGrid', () => {
     expect(onSelect).toHaveBeenCalledWith(PARENT_ID);
     expect(parentCard).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByTestId('listing-ephemeral-children')).toBeInTheDocument();
+  });
+
+  it('forwards showInAnyTab so a completed card renders on the Current tab', () => {
+    renderGrid({
+      chatrooms: [{ ...mainChatroom(PARENT_ID, 'Done'), status: 'completed' }],
+      activeTab: 'current',
+      showInAnyTab: true,
+    });
+
+    expect(screen.getAllByTestId('chatroom-card-cell')).toHaveLength(1);
+  });
+
+  it('hides a completed card on the Current tab when showInAnyTab is not set', () => {
+    renderGrid({
+      chatrooms: [{ ...mainChatroom(PARENT_ID, 'Done'), status: 'completed' }],
+      activeTab: 'current',
+    });
+
+    expect(screen.queryByTestId('chatroom-card-cell')).toBeNull();
   });
 });

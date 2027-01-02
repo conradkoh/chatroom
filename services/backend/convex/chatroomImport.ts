@@ -9,7 +9,7 @@
  * The four mutations are thin auth wrappers over the apply core in
  * `src/domain/usecase/chatroom-transfer/import-apply.ts`:
  *
- * - `begin` creates the archived target room.
+ * - `begin` creates the completed target room.
  * - `applyChunk` writes one chunk of rows.
  * - `finalize` activates the room and starts it read.
  * - `rollback` drains a partial import in budgeted batches.

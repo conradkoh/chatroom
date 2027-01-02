@@ -1,7 +1,9 @@
 const STORAGE_KEY = 'chatroom:notification-sound-settings';
 const LEGACY_MUTE_KEY = 'chatroom:notification-sound-muted';
 
-export type NotificationSoundProfile = 'subtle' | 'standard' | 'urgent' | 'bright' | 'alarm';
+const PROFILES = ['subtle', 'standard', 'urgent', 'bright', 'alarm'] as const;
+
+export type NotificationSoundProfile = (typeof PROFILES)[number];
 
 export interface NotificationSoundSettings {
   muted: boolean;
@@ -21,34 +23,45 @@ export const NOTIFICATION_SOUND_PROFILE_OPTIONS: {
   label: string;
   description: string;
 }[] = [
-  { id: 'subtle', label: 'Subtle', description: 'Soft single tone — minimal interruption' },
-  { id: 'standard', label: 'Standard', description: 'Balanced chime — everyday attention' },
-  { id: 'urgent', label: 'Urgent', description: 'Double ascending tone — high attention' },
+  { id: 'subtle', label: 'Subtle', description: 'Soft bell note — minimal interruption' },
+  { id: 'standard', label: 'Standard', description: 'Rising fifth — balanced everyday attention' },
+  { id: 'urgent', label: 'Urgent', description: 'Double rising fifth — high attention' },
   { id: 'bright', label: 'Bright', description: 'Triple ascending chime — clear and lively' },
-  { id: 'alarm', label: 'Alarm', description: 'Pulsing alert — maximum attention' },
+  { id: 'alarm', label: 'Alarm', description: 'Repeating three-beat motif — maximum attention' },
 ];
-
-const PROFILES: NotificationSoundProfile[] = ['subtle', 'standard', 'urgent', 'bright', 'alarm'];
 
 function clampVolume(v: number): number {
   if (!Number.isFinite(v)) return DEFAULT_NOTIFICATION_SOUND_SETTINGS.volume;
   return Math.min(1, Math.max(0, v));
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isNotificationSoundProfile(value: unknown): value is NotificationSoundProfile {
+  return PROFILES.some((profile) => profile === value);
+}
+
 function parseSettings(raw: string | null): NotificationSoundSettings {
   if (raw === null) return { ...DEFAULT_NOTIFICATION_SOUND_SETTINGS };
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(raw) as Partial<NotificationSoundSettings>;
-    return {
-      muted: parsed.muted === true,
-      profile: PROFILES.includes(parsed.profile as NotificationSoundProfile)
-        ? (parsed.profile as NotificationSoundProfile)
-        : DEFAULT_NOTIFICATION_SOUND_SETTINGS.profile,
-      volume: clampVolume(parsed.volume ?? DEFAULT_NOTIFICATION_SOUND_SETTINGS.volume),
-    };
+    parsed = JSON.parse(raw);
   } catch {
     return { ...DEFAULT_NOTIFICATION_SOUND_SETTINGS };
   }
+  if (!isRecord(parsed)) return { ...DEFAULT_NOTIFICATION_SOUND_SETTINGS };
+  return {
+    muted: parsed.muted === true,
+    profile: isNotificationSoundProfile(parsed.profile)
+      ? parsed.profile
+      : DEFAULT_NOTIFICATION_SOUND_SETTINGS.profile,
+    volume:
+      typeof parsed.volume === 'number'
+        ? clampVolume(parsed.volume)
+        : DEFAULT_NOTIFICATION_SOUND_SETTINGS.volume,
+  };
 }
 
 export function getNotificationSoundSettings(): NotificationSoundSettings {

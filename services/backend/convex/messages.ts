@@ -31,6 +31,7 @@ import { getCliInvocation } from '../prompts/cli/command-surface';
 import { getEnforcedHandoffTargets } from '../prompts/cli/handoff-templates';
 import { getConfig } from '../prompts/config/index';
 import type { AgentHarness } from '../src/domain/entities/agent';
+import { normalizeChatroomType } from '../src/domain/entities/chatroom';
 import { isNativeHarness } from '../src/domain/entities/harness/types';
 import type { Message } from '../src/domain/entities/message';
 import { isActiveParticipant } from '../src/domain/entities/participant';
@@ -1537,6 +1538,7 @@ export const getInitPrompt = query({
       convexUrl: config.getConvexURLWithFallback(args.convexUrl),
       agentType: (existingAgentRequest?.agentType ?? 'unset') as 'remote' | 'custom' | 'unset',
       agentHarness: existingAgentRequest?.agentHarness,
+      chatroomType: normalizeChatroomType(authorizedChatroom.type),
       activatedSkills,
     };
 
