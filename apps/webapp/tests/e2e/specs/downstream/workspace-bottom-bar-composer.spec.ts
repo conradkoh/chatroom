@@ -317,6 +317,10 @@ test.describe('Workspace bottom bar and chat composer geometry', { tag: [TAG_DOW
       await expect(name).toHaveText('app');
       await expect(machine).toBeVisible();
 
+      // A short name keeps its room, so the left section must not clip it.
+      await expect
+        .poll(async () => (await readMobileIdentityAlignment(page)).nameTruncated)
+        .toBe(false);
       await expect
         .poll(async () => Math.round((await readMobileIdentityAlignment(page)).nameTextLeadPx))
         .toBeLessThanOrEqual(MOBILE_NAME_LEAD_MAX_PX);
