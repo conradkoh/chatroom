@@ -163,6 +163,19 @@ describe('CodeSketchCodeEditor typing visibility', () => {
   });
 });
 
+describe('CodeSketchCodeEditor overlay font', () => {
+  test('overlay pre and code share the textarea mono font family', () => {
+    render(<Harness initial="const a = 1;" />);
+    const textarea = screen.getByLabelText('Edit main.ts') as HTMLTextAreaElement;
+    const overlay = document.querySelector('pre[aria-hidden="true"]') as HTMLElement;
+    expect(overlay).toBeTruthy();
+    expect(textarea.className.split(/\s+/)).toContain('font-mono');
+    expect(overlay.className.split(/\s+/)).toContain('font-mono');
+    expect(overlay.className.split(/\s+/)).toContain('[&_pre]:font-mono');
+    expect(overlay.className.split(/\s+/)).toContain('[&_code]:font-mono');
+  });
+});
+
 describe('CodeSketchCodeEditor inline suggestions', () => {
   const initial = "import { x } from './se';";
 

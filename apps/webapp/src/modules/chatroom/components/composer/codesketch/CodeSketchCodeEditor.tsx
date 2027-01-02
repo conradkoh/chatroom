@@ -574,7 +574,7 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
             ref={preRef}
             aria-hidden="true"
             dangerouslySetInnerHTML={{ __html: effectiveHighlight.html }}
-            className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre p-4 font-mono text-[13px] leading-6 text-chatroom-text-primary [&_.shiki]:bg-transparent"
+            className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre p-4 font-mono text-[13px] leading-6 text-chatroom-text-primary [&_.shiki]:bg-transparent [&_pre]:font-mono [&_code]:font-mono"
           />
         ) : null}
         <textarea
