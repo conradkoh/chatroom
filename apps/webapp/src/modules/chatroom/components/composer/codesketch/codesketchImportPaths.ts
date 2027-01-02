@@ -85,7 +85,18 @@ export function detectImportContext(value: string, caret: number): ImportContext
   );
 }
 
-// An empty normalized token matches every path: every string includes ''.
+/**
+ * True when the user typed a filter for the import-path popup.
+ * An empty or whitespace-only token opens no popup and takes no key.
+ * `./` is a real query: it asks for every sibling path.
+ */
+export function hasImportSuggestionQuery(token: string): boolean {
+  return token.trim().length > 0;
+}
+
+// Callers gate on hasImportSuggestionQuery, so an empty token never reaches
+// this matcher. When it does run, an empty normalized token matches every
+// path: every string includes ''.
 function importPathMatchesToken(
   lowerPath: string,
   lowerNormalized: string,
@@ -135,4 +146,20 @@ export function applyImportSuggestion(
 ): { value: string; caret: number } {
   const next = value.slice(0, context.start) + suggestion + value.slice(context.end);
   return { value: next, caret: context.start + suggestion.length };
+}
+
+/**
+ * Caret index in the new value after the user accepts `insertedPath`.
+ * A quote at `context.end` is the closing quote: move the caret past it so the
+ * next typed character stays outside the string. Without a closing quote the
+ * caret stays after the path.
+ */
+export function caretAfterAcceptedImport(
+  value: string,
+  context: ImportContext,
+  insertedPath: string
+): number {
+  const afterPath = context.start + insertedPath.length;
+  const closing = value.charAt(context.end);
+  return closing === "'" || closing === '"' ? afterPath + 1 : afterPath;
 }

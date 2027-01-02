@@ -213,6 +213,220 @@ describe('CodeSketchCodeEditor inline suggestions', () => {
   });
 });
 
+describe('CodeSketchCodeEditor import suggestion gate', () => {
+  function RecordingHarness({
+    initial,
+    onChange,
+  }: {
+    initial: string;
+    onChange: (value: string) => void;
+  }) {
+    const [value, setValue] = useState(initial);
+    return (
+      <CodeSketchCodeEditor
+        path="main.ts"
+        value={value}
+        sketchFilePaths={['main.ts', 'src/service.ts', 'src/session.ts']}
+        onChange={(next) => {
+          setValue(next);
+          onChange(next);
+        }}
+      />
+    );
+  }
+
+  function renderAt(initial: string, caret: number, path = 'main.ts') {
+    render(<Harness initial={initial} path={path} />);
+    const textarea = screen.getByLabelText(`Edit ${path}`) as HTMLTextAreaElement;
+    setCaret(textarea, caret);
+    fireEvent.select(textarea);
+    return textarea;
+  }
+
+  test('an empty token keeps the popup closed', () => {
+    renderAt("import { x } from ''", 19);
+    expect(document.querySelector('[data-codesketch-suggestions]')).toBeNull();
+  });
+
+  test('Enter in an empty token inserts a newline at the caret instead of accepting', () => {
+    const textarea = renderAt("import { x } from ''", 19);
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(textarea.value).toBe("import { x } from '\n'");
+    expect(textarea.selectionStart).toBe(20);
+  });
+
+  test('Tab in an empty token indents the line instead of accepting', () => {
+    const textarea = renderAt("import { x } from ''", 19);
+    fireEvent.keyDown(textarea, { key: 'Tab' });
+    expect(textarea.value).toBe("  import { x } from ''");
+  });
+
+  test('a Python import with an empty token keeps the popup closed', () => {
+    renderAt('import ', 7, 'main.py');
+    expect(document.querySelector('[data-codesketch-suggestions]')).toBeNull();
+  });
+
+  test('Tab at the end of a finished import indents the line', () => {
+    const textarea = renderAt("import { x } from './service'", 29);
+    fireEvent.keyDown(textarea, { key: 'Tab' });
+    expect(textarea.value).toBe("  import { x } from './service'");
+  });
+
+  test('a matched token lists siblings with the first row active', () => {
+    renderAt("import { x } from './';", 21);
+    const popup = document.querySelector('[data-codesketch-suggestions]');
+    expect(popup).not.toBeNull();
+    const rows = document.querySelectorAll('[data-codesketch-suggestion]');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toBe('src/service.ts');
+    expect(rows[1]?.textContent).toBe('src/session.ts');
+    expect(rows[0]?.getAttribute('aria-current')).toBe('true');
+    expect(rows[1]?.getAttribute('aria-current')).toBeNull();
+    expect(rows[0]?.className.split(/\s+/)).toContain('bg-chatroom-bg-hover');
+    expect(rows[1]?.className.split(/\s+/)).not.toContain('bg-chatroom-bg-hover');
+    const label = popup?.querySelector('span');
+    expect(label?.textContent).toBe('Insert');
+    for (const token of ['text-[10px]', 'font-bold', 'uppercase', 'tracking-wider', 'leading-4']) {
+      expect(label?.className.split(/\s+/)).toContain(token);
+    }
+  });
+
+  test('arrows wrap the active row without changing the text', () => {
+    const textarea = renderAt("import { x } from './';", 21);
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' });
+    expect(
+      document.querySelectorAll('[data-codesketch-suggestion]')[1]?.getAttribute('aria-current')
+    ).toBe('true');
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' });
+    expect(
+      document.querySelectorAll('[data-codesketch-suggestion]')[0]?.getAttribute('aria-current')
+    ).toBe('true');
+    expect(textarea.value).toBe("import { x } from './';");
+  });
+
+  test('Tab accepts the active row', () => {
+    const textarea = renderAt("import { x } from './';", 21);
+    fireEvent.keyDown(textarea, { key: 'Tab' });
+    expect(textarea.value).toBe("import { x } from 'src/service.ts';");
+    expect(textarea.value).not.toContain('\t');
+  });
+
+  test('Shift+Tab does not accept and keeps the popup open', () => {
+    const textarea = renderAt("import { x } from './';", 21);
+    fireEvent.keyDown(textarea, { key: 'Tab', shiftKey: true });
+    expect(textarea.value).toBe("import { x } from './';");
+    expect(document.querySelector('[data-codesketch-suggestions]')).not.toBeNull();
+  });
+
+  test('Ctrl+Enter inserts a line while the popup is open', () => {
+    const textarea = renderAt("import { x } from './';", 21);
+    fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true });
+    expect(textarea.value).toBe("import { x } from './';\n");
+    expect(textarea.value).not.toContain('src/');
+  });
+
+  test('a token with no matches shows the no-match line', () => {
+    renderAt("import { x } from './zz';", 23);
+    const empty = document.querySelectorAll('[data-codesketch-suggestions-empty]');
+    expect(empty).toHaveLength(1);
+    expect(empty[0]?.textContent).toBe('No matching path');
+    expect(document.querySelectorAll('[data-codesketch-suggestion]')).toHaveLength(0);
+    expect(document.querySelector('[data-codesketch-suggestions]')?.textContent).not.toContain(
+      'Insert'
+    );
+  });
+
+  test('Enter in the no-match state inserts a newline', () => {
+    const textarea = renderAt("import { x } from './zz';", 23);
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(textarea.value).toBe("import { x } from './zz\n';");
+    expect(textarea.selectionStart).toBe(24);
+  });
+
+  test('Tab in the no-match state indents the line', () => {
+    const textarea = renderAt("import { x } from './zz';", 23);
+    fireEvent.keyDown(textarea, { key: 'Tab' });
+    expect(textarea.value).toBe("  import { x } from './zz';");
+  });
+
+  test('ArrowDown in the no-match state is not cancelled', () => {
+    const textarea = renderAt("import { x } from './zz';", 23);
+    expect(fireEvent.keyDown(textarea, { key: 'ArrowDown' })).toBe(true);
+  });
+
+  test('Escape dismisses the popup and changes no text', () => {
+    const textarea = renderAt("import { x } from './';", 21);
+    expect(document.querySelector('[data-codesketch-suggestions]')).not.toBeNull();
+    expect(fireEvent.keyDown(textarea, { key: 'Escape' })).toBe(false);
+    expect(document.querySelector('[data-codesketch-suggestions]')).toBeNull();
+    expect(textarea.value).toBe("import { x } from './';");
+  });
+
+  test('Escape stops at the popup and a second Escape reaches the parent', () => {
+    const onKeyDown = vi.fn();
+    render(
+      <div onKeyDown={onKeyDown}>
+        <Harness initial="import { x } from './';" />
+      </div>
+    );
+    const textarea = screen.getByLabelText('Edit main.ts') as HTMLTextAreaElement;
+    setCaret(textarea, 21);
+    fireEvent.select(textarea);
+    fireEvent.keyDown(textarea, { key: 'Escape' });
+    expect(onKeyDown).not.toHaveBeenCalled();
+    fireEvent.keyDown(textarea, { key: 'Escape' });
+    expect(onKeyDown).toHaveBeenCalledTimes(1);
+  });
+
+  test('Enter accepts the active row and places the caret after the closing quote', () => {
+    const textarea = renderAt("import { x } from './se';", 21);
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(textarea.value).toBe("import { x } from 'src/service.ts';");
+    expect(textarea.selectionStart).toBe(34);
+    expect(textarea.selectionEnd).toBe(34);
+  });
+
+  test('Enter after an accept inserts a newline', () => {
+    const textarea = renderAt("import { x } from './se';", 21);
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(textarea.value).toBe("import { x } from 'src/service.ts'\n;");
+  });
+
+  test('accepting in an unterminated import suppresses the popup', () => {
+    const textarea = renderAt("import { x } from './se", 22);
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(textarea.value).toBe("import { x } from 'src/service.ts");
+    expect(textarea.selectionStart).toBe(33);
+    expect(document.querySelector('[data-codesketch-suggestions]')).toBeNull();
+  });
+
+  test('a select after an accept reopens the popup with the filtered rows', async () => {
+    const textarea = renderAt("import { x } from './se", 22);
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    // Let jsdom report the post-accept selection so React tracks the move.
+    await flushFrames();
+    setCaret(textarea, 22);
+    fireEvent.select(textarea);
+    const rows = document.querySelectorAll('[data-codesketch-suggestion]');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toBe('src/service.ts');
+    expect(rows[1]?.textContent).toBe('src/session.ts');
+  });
+
+  test('accepting a path equal to the token writes nothing and moves the caret', () => {
+    const onChange = vi.fn();
+    render(<RecordingHarness initial="import { x } from 'src/service.ts';" onChange={onChange} />);
+    const textarea = screen.getByLabelText('Edit main.ts') as HTMLTextAreaElement;
+    setCaret(textarea, 33);
+    fireEvent.select(textarea);
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+    expect(textarea.value).toBe("import { x } from 'src/service.ts';");
+    expect(textarea.selectionStart).toBe(34);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
 describe('CodeSketchCodeEditor keyboard editing', () => {
   test('Tab indents the cursor line and keeps focus in the editor', async () => {
     render(<Harness initial={'const a = 1;'} />);

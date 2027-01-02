@@ -27,7 +27,9 @@ import {
 } from './codesketchHistory';
 import {
   applyImportSuggestion,
+  caretAfterAcceptedImport,
   detectImportContext,
+  hasImportSuggestionQuery,
   suggestImportPaths,
   type ImportContext,
 } from './codesketchImportPaths';
@@ -299,10 +301,11 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
     if (autoFocusOnMount && focusTextareaAtStart(textareaRef.current)) onMountFocused?.();
   }, [autoFocusOnMount, onMountFocused]);
 
-  const suggestions = useMemo(() => {
-    if (!context || suppressed) return [];
-    return suggestImportPaths(sketchFilePaths, context.token, path);
-  }, [context, suppressed, sketchFilePaths, path]);
+  const popupOpen = context !== null && !suppressed && hasImportSuggestionQuery(context.token);
+  const suggestions = useMemo(
+    () => (popupOpen && context ? suggestImportPaths(sketchFilePaths, context.token, path) : []),
+    [popupOpen, context, sketchFilePaths, path]
+  );
 
   const activeSuggestionIndex =
     suggestions.length === 0 ? -1 : Math.min(activeIndex, suggestions.length - 1);
@@ -350,11 +353,16 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
       const el = textareaRef.current;
       if (!el || !context) return;
       const applied = applyImportSuggestion(el.value, context, suggestion);
+      const caret = caretAfterAcceptedImport(el.value, context, suggestion);
+      setSuppressed(true);
       setActiveIndex(0);
-      applyEdit({
-        value: applied.value,
-        selection: { start: applied.caret, end: applied.caret },
-      });
+      if (applied.value === el.value) {
+        // The token already equals the path: move only the caret, write nothing.
+        el.focus();
+        el.setSelectionRange(caret, caret);
+        return;
+      }
+      applyEdit({ value: applied.value, selection: { start: caret, end: caret } });
     },
     [applyEdit, context]
   );
@@ -375,13 +383,14 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
   // fallow-ignore-next-line complexity
   const handleSuggestionKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
     if (e.altKey || e.ctrlKey || e.metaKey) return false;
-    if (suggestions.length === 0 || activeSuggestionIndex < 0) return false;
+    if (!popupOpen) return false;
     if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       setSuppressed(true);
-      setContext(null);
       return true;
     }
+    if (suggestions.length === 0) return false;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setActiveIndex((activeSuggestionIndex + 1) % suggestions.length);
@@ -619,7 +628,7 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
           }
         />
       </div>
-      {context && suggestions.length > 0 ? (
+      {popupOpen ? (
         <div
           data-codesketch-suggestions=""
           style={{ top: anchor.top, left: anchor.left }}
@@ -627,28 +636,39 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
           role="group"
           aria-label="Import path suggestions"
         >
-          <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-chatroom-text-muted lg:px-1">
-            Insert
-          </span>
-          {suggestions.map((suggestion, idx) => (
-            <Button
-              key={suggestion}
-              variant="outline"
-              size="xs"
-              data-codesketch-suggestion=""
-              aria-current={idx === activeSuggestionIndex ? 'true' : undefined}
-              className={cn(
-                'shrink-0 lg:w-full lg:justify-start',
-                idx === activeSuggestionIndex && 'bg-chatroom-bg-hover'
-              )}
-              onMouseDown={(event) => {
-                event.preventDefault();
-                pickSuggestion(suggestion);
-              }}
+          {suggestions.length === 0 ? (
+            <p
+              data-codesketch-suggestions-empty=""
+              className="min-h-6 shrink-0 text-[10px] font-bold uppercase tracking-wider leading-4 text-chatroom-text-muted lg:min-h-0 lg:px-1"
             >
-              {suggestion}
-            </Button>
-          ))}
+              No matching path
+            </p>
+          ) : (
+            <>
+              <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider leading-4 text-chatroom-text-muted lg:px-1">
+                Insert
+              </span>
+              {suggestions.map((suggestion, idx) => (
+                <Button
+                  key={suggestion}
+                  variant="outline"
+                  size="xs"
+                  data-codesketch-suggestion=""
+                  aria-current={idx === activeSuggestionIndex ? 'true' : undefined}
+                  className={cn(
+                    'shrink-0 lg:w-full lg:justify-start',
+                    idx === activeSuggestionIndex && 'bg-chatroom-bg-hover'
+                  )}
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                    pickSuggestion(suggestion);
+                  }}
+                >
+                  {suggestion}
+                </Button>
+              ))}
+            </>
+          )}
         </div>
       ) : null}
     </div>
