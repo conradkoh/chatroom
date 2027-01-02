@@ -392,7 +392,8 @@ pending steps. Retired stored error categories and failed steps map to
 `undefined`. The read updates as the host reports a step or the phase changes.
 
 The header shows in the main content column in normal flow for a non-archived
-ephemeral child in `preparing`, `starting`, or `failed`. It is hidden for
+ephemeral child in `preparing`, `starting`, or `failed`. It renders nothing
+while `ephemeralStarts.getForChatroom` is pending, and it is hidden for
 `ready`, archived, `deleting`, and `delete-failed`.
 
 The header stacks vertically at every width. The heading block sits above the
@@ -405,10 +406,10 @@ step line sits above `Retry setup`.
   when failed.
 - It never shows `WAITING_COPY.note` or raw host text, raw error codes, raw step
   ids, or raw credential warning codes.
-- While `ephemeralStarts.getForChatroom` is pending, it shows a loading band
-  with the loading spinner and one skeleton. The loading band shows no waiting
-  heading, no waiting subline, and no controls. Loading and setup are separate
-  states, so a ready child never flashes setup copy.
+- While `ephemeralStarts.getForChatroom` is pending, it renders nothing: no
+  band, no skeleton, and no spinner. A child that is already set up never
+  shows a setup placeholder, and the header appears only for a settled
+  `preparing`, `starting`, or `failed` read.
 - A read error shows the fallback error and `Try again`. The header has no
   close, dismiss, or collapse control, no dialog role, no backdrop, and no focus
   trap.
