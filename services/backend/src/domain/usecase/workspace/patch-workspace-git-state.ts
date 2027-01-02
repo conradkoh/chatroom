@@ -14,10 +14,14 @@
  *   inserts a default `status`.
  * - The row is written with `replace`, so a field the unit no longer sends (e.g. `branch` when head
  *   becomes `not_found`, `errorMessage` when head becomes `available`) is cleared.
+ * - `rememberedBranch` is server-owned: the head write derives and preserves it, and the unit never
+ *   carries it.
  * - The payload never carries `updatedAt`; the server stamps it on a real change.
  * - Removed workspaces write nothing: their unit rows are purged on removal and a late daemon patch
  *   must not resurrect them.
  */
+
+import { isRestingBranch } from '@workspace/shared/domain/resting-branch';
 
 import { findUnitRow, writeUnitRow } from './workspace-git-unit-rows';
 import type { WorkspaceGitUnitKind, WorkspaceGitUnitRow } from './workspace-git-unit-rows';
@@ -46,12 +50,87 @@ function stripRowMeta<T extends Record<UnitRowMeta, unknown>>(row: T): Omit<T, U
 
 type UnitFields = Omit<WorkspaceGitStateUnit, 'kind'>;
 
+type HeadRow = WorkspaceGitUnitRow<'head'>;
+
+const DETACHED = 'HEAD';
+
 /** True when the stored unit row already matches the incoming unit payload. */
 function isUnchanged(
   existing: WorkspaceGitUnitRow<WorkspaceGitUnitKind> | null,
-  fields: UnitFields
+  fields: Record<string, unknown>
 ): boolean {
   return existing !== null && canonicalJson(stripRowMeta(existing)) === canonicalJson(fields);
+}
+
+/** Trimmed branch name; undefined for missing or blank input. */
+function headBranchName(branch: string | undefined): string | undefined {
+  const name = branch?.trim();
+  return name ? name : undefined;
+}
+
+/** A named, non-resting, non-detached branch. */
+function isNamedWorkBranch(
+  branch: string | undefined,
+  defaultBranch: string | undefined
+): branch is string {
+  return branch !== undefined && branch !== DETACHED && !isRestingBranch(branch, defaultBranch);
+}
+
+/** The named work branch the stored head row is on, when it is one. */
+function previousWorkBranch(
+  existing: HeadRow | null,
+  defaultBranch: string | undefined
+): string | undefined {
+  const previous = existing?.status === 'available' ? headBranchName(existing.branch) : undefined;
+  return isNamedWorkBranch(previous, defaultBranch) ? previous : undefined;
+}
+
+/** Memory after an incoming named branch: remember work branches, else record the branch just left. */
+function incomingMemory(
+  existing: HeadRow | null,
+  incoming: string,
+  defaultBranch: string | undefined
+): string | undefined {
+  if (!isRestingBranch(incoming, defaultBranch)) return incoming;
+  return previousWorkBranch(existing, defaultBranch) ?? existing?.rememberedBranch;
+}
+
+/**
+ * Remembered work branch after one available head write.
+ * - non-resting named branch: remember it (latest non-resting name)
+ * - resting branch: keep the memory, or record the named work branch just left
+ * - detached HEAD or blank branch: keep the memory
+ */
+function nextRememberedBranch(
+  existing: HeadRow | null,
+  incomingBranch: string,
+  defaultBranch: string | undefined
+): string | undefined {
+  const incoming = headBranchName(incomingBranch);
+  if (incoming === undefined || incoming === DETACHED) return existing?.rememberedBranch;
+  return incomingMemory(existing, incoming, defaultBranch);
+}
+
+/** The server-owned remembered branch after this head write. */
+function rememberedForHeadWrite(
+  unit: Extract<WorkspaceGitStateUnit, { kind: 'head' }>,
+  existing: HeadRow | null
+): string | undefined {
+  if (unit.status !== 'available') return existing?.rememberedBranch;
+  return nextRememberedBranch(existing, unit.branch, unit.defaultBranch);
+}
+
+/** Head writes carry the server-owned remembered branch; other units write their fields as-is. */
+function withHeadMemory(
+  unit: WorkspaceGitStateUnit,
+  existing: HeadRow | null,
+  fields: UnitFields
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...fields };
+  if (unit.kind !== 'head') return next;
+  const remembered = rememberedForHeadWrite(unit, existing);
+  if (remembered !== undefined) next.rememberedBranch = remembered;
+  return next;
 }
 
 /**
@@ -98,15 +177,16 @@ export async function patchWorkspaceGitState(
 
   const { kind, ...fields } = unit;
   const existing = await findUnitRow(ctx, kind, { machineId, workingDir });
+  const nextFields = withHeadMemory(unit, existing as HeadRow | null, fields);
 
-  if (isUnchanged(existing, fields)) {
+  if (isUnchanged(existing, nextFields)) {
     return { applied: false, reason: 'unchanged' };
   }
 
   await writeUnitRow(ctx, kind, existing === null ? null : existing._id, {
     machineId,
     workingDir,
-    ...fields,
+    ...nextFields,
     updatedAt: now,
   });
   return { applied: true };
