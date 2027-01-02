@@ -1,6 +1,8 @@
+import { describePrerequisiteReason } from '@workspace/shared/domain/daemon-lifecycle';
 import { Loader2 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 
+import type { DaemonSurfaceActions } from '../shared/daemon-contract';
 import { SHELL_COPY } from '../shared/shell-contract';
 import type { DesktopShellApi } from '../shared/shell-contract';
 import { resolveShellSurface, resolveVisibleModule } from '../shared/shell-view';
@@ -41,6 +43,24 @@ export function App({ api }: { api?: DesktopShellApi } = {}) {
   }
 
   const surface = resolveShellSurface(state);
+  const daemon = state.machine.daemon;
+  const daemonAction = state.machine.daemonAction;
+  const daemonCheck = daemon.prerequisites.find((check) => check.id === 'daemon');
+  const daemonIssue =
+    daemon.daemonUrlIssue !== null && daemonCheck?.reason != null
+      ? {
+          checkedUrl: daemon.daemonUrl,
+          message: describePrerequisiteReason(daemonCheck.reason, daemon.daemonUrl),
+        }
+      : null;
+  const daemonActions: DaemonSurfaceActions = {
+    refresh: () => void actions.refreshDaemon(),
+    start: () => void actions.startDaemon(),
+    restart: () => void actions.restartDaemon(),
+    update: () => void actions.updateDaemon(),
+    openUrl: (url) => void actions.openExternal(url),
+    openSettings: () => void actions.setSettingsOpen(true),
+  };
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-chatroom-bg-primary text-chatroom-text-primary">
@@ -64,19 +84,25 @@ export function App({ api }: { api?: DesktopShellApi } = {}) {
             variant={surface.module}
             targetUrl={surface.targetUrl}
             error={surface.error}
+            daemon={daemon}
+            daemonAction={daemonAction}
+            daemonActions={daemonActions}
             onRetry={() => void actions.retryModule(surface.module)}
             onOpenSettings={() => void actions.setSettingsOpen(true)}
           />
         )}
         {surface.kind === 'launcher' && (
           <MachineLauncher
-            daemonUrl={state.settings.daemonUrl}
+            daemon={daemon}
+            daemonAction={daemonAction}
+            daemonActions={daemonActions}
             onOpenDaemonUi={() => void actions.openMachineEntry()}
           />
         )}
         {surface.kind === 'settings' && (
           <SettingsSurface
             saved={state.settings}
+            daemonIssue={daemonIssue}
             onSave={actions.saveSettings}
             onClose={() => void actions.setSettingsOpen(false)}
           />

@@ -1,7 +1,10 @@
+import type { DaemonStatusSnapshot } from '@workspace/shared/domain/daemon-lifecycle';
 import { AlertCircle, RefreshCw, Settings } from 'lucide-react';
 
-import { DaemonStartGuidance } from './DaemonStartGuidance';
+import { DaemonStatusSurface } from './DaemonStatusSurface';
 import { Button } from './ui/button';
+import type { DaemonActionKind, DaemonSurfaceActions } from '../../shared/daemon-contract';
+import { isDaemonReachable } from '../../shared/daemon-status';
 import { SHELL_COPY } from '../../shared/shell-contract';
 import type { ModuleId, ModuleLoadError } from '../../shared/shell-contract';
 
@@ -9,18 +12,34 @@ type Props = {
   variant: ModuleId;
   targetUrl: string;
   error: ModuleLoadError | null;
+  daemon: DaemonStatusSnapshot;
+  daemonAction: DaemonActionKind | null;
+  daemonActions: DaemonSurfaceActions;
   onRetry: () => void;
   onOpenSettings: () => void;
 };
 
-export function SiteErrorPanel({ variant, targetUrl, error, onRetry, onOpenSettings }: Props) {
+export function SiteErrorPanel({
+  variant,
+  targetUrl,
+  error,
+  daemon,
+  daemonAction,
+  daemonActions,
+  onRetry,
+  onOpenSettings,
+}: Props) {
   const title =
-    variant === 'chatroom' ? SHELL_COPY.chatroomErrorTitle : SHELL_COPY.daemonErrorTitle;
+    variant === 'chatroom'
+      ? SHELL_COPY.chatroomErrorTitle
+      : isDaemonReachable(daemon)
+        ? SHELL_COPY.daemon.viewNotLoadedTitle
+        : SHELL_COPY.daemonErrorTitle;
   return (
-    <div className="flex h-full items-center justify-center overflow-y-auto p-6">
+    <div className="flex h-full justify-center overflow-y-auto p-6">
       <div
         role="alert"
-        className="flex w-full max-w-lg flex-col items-center gap-3 border border-chatroom-status-error/30 bg-chatroom-bg-secondary p-6 text-center sm:p-8"
+        className="my-auto flex w-full max-w-lg flex-col items-center gap-3 border border-chatroom-status-error/30 bg-chatroom-bg-secondary p-6 text-center sm:p-8"
       >
         <AlertCircle className="size-8 shrink-0 text-chatroom-status-error" aria-hidden="true" />
         <h1 className="text-sm font-medium text-chatroom-status-error sm:text-base">{title}</h1>
@@ -37,7 +56,14 @@ export function SiteErrorPanel({ variant, targetUrl, error, onRetry, onOpenSetti
             {error.description} ({error.code})
           </p>
         )}
-        {variant === 'machine' && <DaemonStartGuidance />}
+        {variant === 'machine' && (
+          <DaemonStatusSurface
+            snapshot={daemon}
+            daemonAction={daemonAction}
+            actions={daemonActions}
+            terminalGuidance={SHELL_COPY.daemonGuidance}
+          />
+        )}
         <div className="flex flex-wrap items-center justify-center gap-2">
           <Button type="button" variant="outline" size="sm" onClick={onRetry}>
             <RefreshCw className="size-4" aria-hidden="true" />

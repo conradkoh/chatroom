@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { SettingsSurface } from './SettingsSurface';
+import { SettingsSurface, type DaemonIssue } from './SettingsSurface';
 import { SHELL_COPY } from '../../shared/shell-contract';
 import type { SaveSettingsResponse, SettingsValues } from '../../shared/shell-contract';
 
@@ -18,11 +18,20 @@ afterEach(() => {
   cleanup();
 });
 
-function renderSurface(overrides: { onSave?: OnSave; onClose?: () => void } = {}) {
+function renderSurface(
+  overrides: { onSave?: OnSave; onClose?: () => void; daemonIssue?: DaemonIssue | null } = {}
+) {
   const onSave =
     overrides.onSave ?? vi.fn<OnSave>(async (values) => ({ ok: true, settings: values }));
   const onClose = overrides.onClose ?? vi.fn();
-  render(<SettingsSurface saved={SAVED} onSave={onSave} onClose={onClose} />);
+  render(
+    <SettingsSurface
+      saved={SAVED}
+      daemonIssue={overrides.daemonIssue ?? null}
+      onSave={onSave}
+      onClose={onClose}
+    />
+  );
   return { onSave, onClose };
 }
 
@@ -227,6 +236,35 @@ describe('SettingsSurface', () => {
     expect(document.activeElement).toBe(daemonInput());
   });
 
+  it('shows the daemon URL issue hint and focuses the daemon field on mount', () => {
+    const issue: DaemonIssue = {
+      checkedUrl: SAVED.daemonUrl,
+      message: 'The daemon URL is not on this machine. Use 127.0.0.1, localhost, or [::1].',
+    };
+    renderSurface({ daemonIssue: issue });
+
+    const hint = screen.getByText(issue.message);
+    expect(hint).toHaveAttribute('id', 'settings-daemon-url-issue');
+    expect(hint.className).toContain('text-chatroom-status-warning');
+    expect(daemonInput().getAttribute('aria-describedby')).toBe(
+      'settings-daemon-url-hint settings-daemon-url-issue'
+    );
+    expect(document.activeElement).toBe(daemonInput());
+  });
+
+  it('hides the daemon URL issue hint while the draft differs from the checked URL', () => {
+    const issue: DaemonIssue = {
+      checkedUrl: SAVED.daemonUrl,
+      message: 'The daemon URL is not on this machine.',
+    };
+    renderSurface({ daemonIssue: issue });
+
+    fireEvent.change(daemonInput(), { target: { value: 'http://127.0.0.1:28765' } });
+
+    expect(screen.queryByText(issue.message)).not.toBeInTheDocument();
+    expect(daemonInput().getAttribute('aria-describedby')).toBe('settings-daemon-url-hint');
+  });
+
   it('closes on Escape and on the Close button', () => {
     const onClose = vi.fn();
     renderSurface({ onClose });
@@ -264,7 +302,7 @@ describe('SettingsSurface', () => {
     render(
       <>
         <button type="button">Outside</button>
-        <SettingsSurface saved={SAVED} onSave={onSave} onClose={onClose} />
+        <SettingsSurface saved={SAVED} daemonIssue={null} onSave={onSave} onClose={onClose} />
       </>
     );
     const outside = screen.getByRole('button', { name: 'Outside' });

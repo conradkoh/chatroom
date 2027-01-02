@@ -20,8 +20,11 @@ type SaveState =
   | { status: 'saved'; settings: SettingsValues }
   | { status: 'failed'; message: string };
 
+export type DaemonIssue = { checkedUrl: string; message: string };
+
 type Props = {
   saved: SettingsValues;
+  daemonIssue: DaemonIssue | null;
   onSave: (values: SettingsValues) => Promise<SaveSettingsResponse>;
   onClose: () => void;
 };
@@ -55,7 +58,7 @@ const FIELDS: readonly {
   },
 ];
 
-export function SettingsSurface({ saved, onSave, onClose }: Props) {
+export function SettingsSurface({ saved, daemonIssue, onSave, onClose }: Props) {
   const [draft, setDraft] = useState<SettingsValues>(saved);
   const [errors, setErrors] = useState<Partial<Record<FieldKey, FieldError>>>({});
   const [attempted, setAttempted] = useState(false);
@@ -68,8 +71,10 @@ export function SettingsSurface({ saved, onSave, onClose }: Props) {
   const dirty =
     draft.chatroomUrl !== committed.chatroomUrl || draft.daemonUrl !== committed.daemonUrl;
 
+  const initialDaemonIssue = useRef(daemonIssue);
+
   useEffect(() => {
-    inputs.current.chatroomUrl?.focus();
+    inputs.current[initialDaemonIssue.current !== null ? 'daemonUrl' : 'chatroomUrl']?.focus();
   }, []);
 
   // Focus after the render that re-enables the inputs: a disabled input ignores focus().
@@ -207,7 +212,15 @@ export function SettingsSurface({ saved, onSave, onClose }: Props) {
         >
           {FIELDS.map((field) => {
             const error = errors[field.key];
-            const describedBy = error ? `${field.hintId} ${field.errorId}` : field.hintId;
+            const showDaemonIssue =
+              field.key === 'daemonUrl' &&
+              daemonIssue !== null &&
+              draft.daemonUrl.trim() === daemonIssue.checkedUrl;
+            const describedBy = [
+              field.hintId,
+              ...(showDaemonIssue ? ['settings-daemon-url-issue'] : []),
+              ...(error ? [field.errorId] : []),
+            ].join(' ');
             return (
               <div key={field.key} className="flex flex-col gap-1.5">
                 <label
@@ -238,6 +251,15 @@ export function SettingsSurface({ saved, onSave, onClose }: Props) {
                 <p id={field.hintId} className="text-xs text-chatroom-text-muted">
                   {field.hint}
                 </p>
+                {showDaemonIssue && (
+                  <p
+                    id="settings-daemon-url-issue"
+                    className="flex items-start gap-1.5 text-xs text-chatroom-status-warning"
+                  >
+                    <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                    {daemonIssue.message}
+                  </p>
+                )}
                 {error && (
                   <p
                     id={field.errorId}

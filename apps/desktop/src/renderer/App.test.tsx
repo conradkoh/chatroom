@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createUnknownDaemonSnapshot } from '@workspace/shared/domain/daemon-lifecycle';
+import type { DaemonStatusSnapshot } from '@workspace/shared/domain/daemon-lifecycle';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from './App';
@@ -17,6 +18,18 @@ import type {
 afterEach(() => {
   cleanup();
 });
+
+function daemonSnapshot(overrides: Partial<DaemonStatusSnapshot> = {}): DaemonStatusSnapshot {
+  return {
+    ...createUnknownDaemonSnapshot(DEFAULT_SETTINGS.daemonUrl, true),
+    state: 'installed_and_stopped',
+    cliVersion: '1.187.1',
+    latestVersion: '1.187.2',
+    ownerUserId: 'user-1',
+    actions: { canStart: true, canRestart: false, canUpdate: false },
+    ...overrides,
+  };
+}
 
 function shellState(overrides: Partial<ShellState> = {}): ShellState {
   return {
@@ -78,7 +91,19 @@ function createApi(initial: InitialState) {
       for (const listener of listeners) listener(next);
     });
   };
-  return { api, push, setModule, setSettingsOpen, retryModule, openMachineEntry };
+  return {
+    api,
+    push,
+    setModule,
+    setSettingsOpen,
+    retryModule,
+    openMachineEntry,
+    refreshDaemon,
+    startDaemon,
+    restartDaemon,
+    updateDaemon,
+    openExternal,
+  };
 }
 
 const READY_CHATROOM: ShellState['chatroom'] = {
@@ -163,7 +188,7 @@ describe('App surfaces', () => {
     expect(screen.getByText(DEFAULT_SETTINGS.daemonUrl)).toBeInTheDocument();
   });
 
-  it('shows the daemon error panel with the start command and retries', async () => {
+  it('shows the daemon error panel with the daemon status card and retries', async () => {
     const { api, retryModule, setSettingsOpen } = createApi(
       shellState({
         activeModule: 'machine',
@@ -174,7 +199,7 @@ describe('App surfaces', () => {
             targetUrl: DEFAULT_SETTINGS.daemonUrl,
             error: { code: -102, description: 'ERR_CONNECTION_REFUSED' },
           },
-          daemon: createUnknownDaemonSnapshot(DEFAULT_SETTINGS.daemonUrl, true),
+          daemon: daemonSnapshot(),
           daemonAction: null,
         },
       })
@@ -184,7 +209,12 @@ describe('App surfaces', () => {
     expect(
       await screen.findByRole('heading', { name: 'Daemon local web UI is unreachable' })
     ).toBeInTheDocument();
-    expect(screen.getByText('chatroom machine daemon start')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Daemon status' })).toHaveTextContent(
+      'Daemon stopped'
+    );
+    expect(
+      screen.getByText('chatroom machine daemon start --owner-user-id user-1')
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(retryModule).toHaveBeenCalledWith('machine');
@@ -273,6 +303,143 @@ describe('App state updates', () => {
     expect(
       screen.queryByRole('status', { name: 'Loading chatroom web app' })
     ).not.toBeInTheDocument();
+  });
+
+  it('renders the daemon status card label in the machine launcher', async () => {
+    const { api } = createApi(
+      shellState({
+        activeModule: 'machine',
+        chatroom: READY_CHATROOM,
+        machine: {
+          view: { status: 'idle', targetUrl: DEFAULT_SETTINGS.daemonUrl, error: null },
+          daemon: daemonSnapshot(),
+          daemonAction: null,
+        },
+      })
+    );
+    render(<App api={api} />);
+
+    expect(await screen.findByRole('region', { name: 'Daemon status' })).toHaveTextContent(
+      'Daemon stopped'
+    );
+  });
+
+  it('passes daemonAction through while an action is in flight', async () => {
+    const { api } = createApi(
+      shellState({
+        activeModule: 'machine',
+        chatroom: READY_CHATROOM,
+        machine: {
+          view: { status: 'idle', targetUrl: DEFAULT_SETTINGS.daemonUrl, error: null },
+          daemon: daemonSnapshot({ state: 'starting' }),
+          daemonAction: 'start',
+        },
+      })
+    );
+    render(<App api={api} />);
+
+    expect(await screen.findByRole('button', { name: 'Starting…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeDisabled();
+  });
+
+  it('calls refreshDaemon from Check again', async () => {
+    const { api, refreshDaemon } = createApi(
+      shellState({
+        activeModule: 'machine',
+        chatroom: READY_CHATROOM,
+        machine: {
+          view: { status: 'idle', targetUrl: DEFAULT_SETTINGS.daemonUrl, error: null },
+          daemon: daemonSnapshot(),
+          daemonAction: null,
+        },
+      })
+    );
+    render(<App api={api} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Check again' }));
+    expect(refreshDaemon).toHaveBeenCalledTimes(1);
+  });
+
+  it('confirms and calls startDaemon from the card', async () => {
+    const { api, startDaemon } = createApi(
+      shellState({
+        activeModule: 'machine',
+        chatroom: READY_CHATROOM,
+        machine: {
+          view: { status: 'idle', targetUrl: DEFAULT_SETTINGS.daemonUrl, error: null },
+          daemon: daemonSnapshot(),
+          daemonAction: null,
+        },
+      })
+    );
+    render(<App api={api} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Start daemon' }));
+    expect(startDaemon).not.toHaveBeenCalled();
+    expect(screen.getByText('Start the daemon?')).toBeInTheDocument();
+
+    const buttons = screen.getAllByRole('button', { name: 'Start daemon' });
+    fireEvent.click(buttons[buttons.length - 1] as HTMLElement);
+    expect(startDaemon).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens a prerequisite URL through the desktop bridge', async () => {
+    const nodeBlock = {
+      id: 'node' as const,
+      ok: false,
+      reason: 'node_missing' as const,
+      action: { kind: 'open_url' as const, url: 'https://nodejs.org/en/download' },
+    };
+    const { api, openExternal } = createApi(
+      shellState({
+        activeModule: 'machine',
+        chatroom: READY_CHATROOM,
+        machine: {
+          view: { status: 'idle', targetUrl: DEFAULT_SETTINGS.daemonUrl, error: null },
+          daemon: daemonSnapshot({
+            state: 'not_installed',
+            prerequisites: [nodeBlock],
+            actions: { canStart: false, canRestart: false, canUpdate: false },
+          }),
+          daemonAction: null,
+        },
+      })
+    );
+    render(<App api={api} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Download Node.js' }));
+    expect(openExternal).toHaveBeenCalledWith('https://nodejs.org/en/download');
+  });
+
+  it('shows the Settings daemon URL hint from the shared reason sentence', async () => {
+    const daemonBlock = {
+      id: 'daemon' as const,
+      ok: false,
+      reason: 'daemon_not_local' as const,
+      action: { kind: 'open_settings' as const },
+    };
+    const { api } = createApi(
+      shellState({
+        revision: 2,
+        settingsOpen: true,
+        machine: {
+          view: { status: 'idle', targetUrl: DEFAULT_SETTINGS.daemonUrl, error: null },
+          daemon: daemonSnapshot({
+            daemonUrlIssue: 'not_local',
+            prerequisites: [daemonBlock],
+            actions: { canStart: false, canRestart: false, canUpdate: false },
+          }),
+          daemonAction: null,
+        },
+      })
+    );
+    render(<App api={api} />);
+
+    const hint = await screen.findByText(
+      'The daemon URL is not on this machine. Use 127.0.0.1, localhost, or [::1].'
+    );
+    expect(hint).toHaveAttribute('id', 'settings-daemon-url-issue');
+    expect(document.activeElement).toBe(screen.getByLabelText('Daemon local web UI URL'));
   });
 
   it('returns focus to the Settings button when Settings closes onto a non-ready surface', async () => {

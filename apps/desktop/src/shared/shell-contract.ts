@@ -1,6 +1,13 @@
+import { DAEMON_STATE_LABELS } from '@workspace/shared/domain/daemon-lifecycle';
 import type { DaemonStatusSnapshot } from '@workspace/shared/domain/daemon-lifecycle';
 
 import type { DaemonActionKind } from './daemon-contract';
+
+export type {
+  DaemonState,
+  DaemonStatusSnapshot,
+  PrerequisiteCheck,
+} from '@workspace/shared/domain/daemon-lifecycle';
 
 export type ModuleId = 'chatroom' | 'machine';
 export type ModuleLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -90,6 +97,69 @@ export const SHELL_COPY = {
   launcherDescription: 'Local tools served by processes on this machine.',
   daemonEntryTitle: 'Daemon local web UI',
   daemonEntryDescription: 'Logs, Event Stream and AI Gateway for the daemon on this machine.',
+  daemon: {
+    sectionLabel: 'Daemon status',
+    checkAgain: 'Check again',
+    checking: 'Checking…',
+    checkedUrlLabel: 'Checked URL',
+    prerequisitesLabel: 'Prerequisites',
+    unknownValue: 'unknown',
+    facts: {
+      installedCli: 'Installed CLI',
+      daemonVersion: 'Daemon version',
+      latestCli: 'Latest CLI',
+    },
+    states: DAEMON_STATE_LABELS,
+    actions: {
+      start: 'Start daemon',
+      restart: 'Restart daemon',
+      update: 'Update chatroom CLI',
+      retryStart: 'Retry start',
+      retryRestart: 'Retry restart',
+      retryUpdate: 'Retry update',
+      starting: 'Starting…',
+      restarting: 'Restarting…',
+      updating: 'Updating…',
+      downloadNode: 'Download Node.js',
+      copyInstallCommand: 'Copy install command',
+      copyLoginCommand: 'Copy login command',
+      copyStartCommand: 'Copy start command',
+    },
+    confirm: {
+      startTitle: 'Start the daemon?',
+      startEffect: (cliVersion: string) =>
+        `Starts the daemon from chatroom CLI ${cliVersion}. Registers this machine for your account. It restarts itself after a crash and keeps running after you close this app.`,
+      restartTitle: 'Restart the daemon?',
+      restartEffect: (cliVersion: string, pid: number | null) =>
+        pid === null
+          ? `Stops the running daemon and starts it again from chatroom CLI ${cliVersion}. The daemon local web UI is unavailable for a few seconds. It restarts itself after a crash.`
+          : `Stops the running daemon (PID ${pid}) and starts it again from chatroom CLI ${cliVersion}. The daemon local web UI is unavailable for a few seconds. It restarts itself after a crash.`,
+      updateTitle: 'Update the chatroom CLI?',
+      updateEffect: (toVersion: string | null) =>
+        toVersion === null
+          ? 'Installs the latest chatroom-cli globally with npm, then restarts the daemon on the new version.'
+          : `Installs chatroom-cli ${toVersion} globally with npm, then restarts the daemon on version ${toVersion}.`,
+      confirm: 'Update and restart',
+      cancel: 'Cancel',
+    },
+    restartNotice: {
+      count: (count: number) =>
+        `Restarted automatically ${count} ${count === 1 ? 'time' : 'times'}.`,
+      lastRestart: (when: string) => `Last restart ${when}.`,
+      lastRestartUnknown: 'Last restart time unknown.',
+      streak: (consecutive: number, limit: number) =>
+        `${consecutive} ${consecutive === 1 ? 'crash' : 'crashes'} in a row. After ${limit} in a row the daemon stops and shows the cause.`,
+    },
+    fallback: {
+      startLabel: 'Start in a terminal',
+      installLabel: 'Install in a terminal',
+      updateLabel: 'Update in a terminal',
+      guidance: 'Run this command in a terminal, then select Check again.',
+    },
+    supervisorStartingNote:
+      'The chatroom supervisor is starting the daemon and retries it after a crash.',
+    viewNotLoadedTitle: 'Daemon local web UI is not loaded',
+  },
 } as const;
 
 export const IPC = {
