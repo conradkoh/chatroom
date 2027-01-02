@@ -71,9 +71,8 @@ describe('MachineLauncher', () => {
     expect(screen.getByText(SHELL_COPY.launcherDescription)).toBeInTheDocument();
     const card = screen.getByRole('region', { name: 'Daemon status' });
     expect(card).toHaveTextContent('Daemon stopped');
-    const entries = screen.getAllByRole('button', { name: /Daemon local web UI/ });
-    expect(entries).toHaveLength(1);
-    const entry = entries[0] as HTMLElement;
+    expect(screen.getAllByRole('button', { name: /Daemon local web UI/ })).toHaveLength(1);
+    const entry = daemonEntry();
     expect(entry).toHaveTextContent(SHELL_COPY.daemonEntryTitle);
     expect(entry).toHaveTextContent('http://127.0.0.1:18765');
     expect(entry).toHaveTextContent(SHELL_COPY.daemonEntryDescription);

@@ -379,7 +379,7 @@ describe('App state updates', () => {
     expect(screen.getByText('Start the daemon?')).toBeInTheDocument();
 
     const buttons = screen.getAllByRole('button', { name: 'Start daemon' });
-    fireEvent.click(buttons[buttons.length - 1] as HTMLElement);
+    fireEvent.click(buttons[buttons.length - 1]);
     expect(startDaemon).toHaveBeenCalledTimes(1);
   });
 

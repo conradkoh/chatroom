@@ -7,12 +7,8 @@ import { DaemonStatusSurface } from './DaemonStatusSurface';
 import type { DaemonSurfaceActions } from '../../shared/daemon-contract';
 
 vi.mock('lucide-react', () => {
-  const makeIcon = (name: string) => (props: Record<string, unknown>) => (
-    <svg
-      data-icon={name}
-      className={props.className as string | undefined}
-      aria-hidden={props['aria-hidden'] as boolean | undefined}
-    />
+  const makeIcon = (name: string) => (props: { className?: string; 'aria-hidden'?: boolean }) => (
+    <svg data-icon={name} className={props.className} aria-hidden={props['aria-hidden']} />
   );
   return {
     AlertCircle: makeIcon('AlertCircle'),

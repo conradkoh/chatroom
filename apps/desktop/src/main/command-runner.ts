@@ -32,7 +32,9 @@ export function createCommandRunner(): CommandRunner {
               resolve({ exitCode: 0, stdout, stderr });
               return;
             }
-            const code: unknown = (error as { code?: unknown }).code;
+            // A spawn failure puts a string code (for example ENOENT) on the error, while the
+            // Node type declares a number. Keep only a numeric exit code.
+            const code: unknown = error.code;
             resolve({
               exitCode: typeof code === 'number' ? code : null,
               stdout,

@@ -9,6 +9,8 @@ export interface DaemonHealthProbe {
   probe(daemonUrl: string): Promise<DaemonHealthView>;
 }
 
+export type DaemonHealthFetch = (url: string, init: { signal: AbortSignal }) => Promise<Response>;
+
 const DEFAULT_TIMEOUT_MS = 2_000;
 
 function unreachableHealth(): DaemonHealthView {
@@ -40,9 +42,9 @@ async function readJson(response: Response): Promise<unknown> {
 
 /** Probes the daemon `/health` route with a short timeout. */
 export function createDaemonHealthProbe(
-  options: { fetchImpl?: typeof fetch; timeoutMs?: number } = {}
+  options: { fetchImpl?: DaemonHealthFetch; timeoutMs?: number } = {}
 ): DaemonHealthProbe {
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const fetchImpl: DaemonHealthFetch = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   return {
     // fallow-ignore-next-line complexity
