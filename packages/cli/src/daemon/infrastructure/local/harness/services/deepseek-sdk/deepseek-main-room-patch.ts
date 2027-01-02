@@ -1,7 +1,7 @@
 /**
  * DeepSeek Harness main-room persona patch.
  *
- * The pinned `dsh 0.3.0-rc.4` runtime has no system-prompt parameter. The role
+ * The pinned `dsh 0.4.0-rc.2` runtime has no system-prompt parameter. The role
  * prompt applies through the `sdk` profile patch layer at child start: one
  * `system-prompt` row patch clears the sdk default `personaPrefix` template and
  * one inserted plugin row registers an `interpolate: false` section named
