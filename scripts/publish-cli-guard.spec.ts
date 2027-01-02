@@ -112,6 +112,16 @@ function guardStepOf(workflow: Workflow): Step {
   return guardStep;
 }
 
+function publishStepOf(workflow: Workflow): Step {
+  const publishStep = stepsForJob(workflow, PUBLISH_JOB).find(
+    (step) => step.name === PUBLISH_STEP_NAME
+  );
+  if (!publishStep) {
+    throw new Error(`Expected a publish step named "${PUBLISH_STEP_NAME}"`);
+  }
+  return publishStep;
+}
+
 function parseStepOutputs(outputPath: string): Record<string, string> {
   const lines = readFileSync(outputPath, 'utf8')
     .split('\n')
@@ -153,6 +163,50 @@ function runGuardStep(step: Step, registryVersion: string | null): Record<string
     }
 
     return parseStepOutputs(outputPath);
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
+type NpmStubResult = { stdout: string; stderr: string; status: number };
+type PublishStepResult = { status: number; npmArgs: string };
+
+/**
+ * Runs the publish step's inline shell against a stub `npm` that prints the given
+ * stdout and stderr text and exits with the given status. The stub records its
+ * arguments so tests can pin the publish invocation. `local_version` is 1.2.3 and
+ * `npm_version` is 1.2.2.
+ */
+function runPublishStep(step: Step, npmResult: NpmStubResult): PublishStepResult {
+  const localVersion = '1.2.3';
+  const npmVersion = '1.2.2';
+  const tempDir = mkdtempSync(join(tmpdir(), 'publish-cli-publish-'));
+  try {
+    const npmArgsPath = join(tempDir, 'npm-args.txt');
+    writeFileSync(npmArgsPath, '');
+    writeFileSync(join(tempDir, 'npm-stdout.txt'), npmResult.stdout);
+    writeFileSync(join(tempDir, 'npm-stderr.txt'), npmResult.stderr);
+
+    const script = (step.run ?? '')
+      .replace(/\$\{\{\s*needs\.check-version\.outputs\.local_version\s*\}\}/g, localVersion)
+      .replace(/\$\{\{\s*needs\.check-version\.outputs\.npm_version\s*\}\}/g, npmVersion);
+    const npmStub = [
+      'npm() {',
+      '  echo "$*" > npm-args.txt',
+      '  cat npm-stdout.txt',
+      '  cat npm-stderr.txt >&2',
+      `  return ${npmResult.status}`,
+      '}',
+    ].join('\n');
+    const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', `${npmStub}\n${script}`], {
+      cwd: tempDir,
+      encoding: 'utf8',
+    });
+
+    return {
+      status: result.status ?? -1,
+      npmArgs: readFileSync(npmArgsPath, 'utf8').trim(),
+    };
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }
@@ -262,5 +316,50 @@ describe('publish-cli workflow: registry guard behaviour', () => {
 
     expect(runGuardStep(guardStep, '1.2.2')).toEqual({ already_published: 'false' });
     expect(runGuardStep(guardStep, null)).toEqual({ already_published: 'false' });
+  });
+});
+
+const EXPECTED_PUBLISH_ARGS = 'publish chatroom-cli-1.2.3.tgz --access public --ignore-scripts';
+
+describe('publish-cli workflow: publish behaviour', () => {
+  it('treats a previously staged version conflict as success', () => {
+    const publishStep = publishStepOf(readWorkflow());
+    const stderr = [
+      'npm error code E409',
+      'npm error 409 Conflict - PUT https://registry.npmjs.org/chatroom-cli - Cannot publish over previously staged version "1.2.3".',
+      '',
+    ].join('\n');
+
+    const result = runPublishStep(publishStep, { stdout: '', stderr, status: 1 });
+
+    expect(result.status).toBe(0);
+    expect(result.npmArgs).toBe(EXPECTED_PUBLISH_ARGS);
+  });
+
+  it('fails when npm rejects the publish with another error', () => {
+    const publishStep = publishStepOf(readWorkflow());
+    const stderr = [
+      'npm error code E401',
+      'npm error 401 Unauthorized - PUT https://registry.npmjs.org/chatroom-cli',
+      '',
+    ].join('\n');
+
+    const result = runPublishStep(publishStep, { stdout: '', stderr, status: 1 });
+
+    expect(result.status).toBe(1);
+    expect(result.npmArgs).toBe(EXPECTED_PUBLISH_ARGS);
+  });
+
+  it('succeeds when npm publishes the tarball without error', () => {
+    const publishStep = publishStepOf(readWorkflow());
+
+    const result = runPublishStep(publishStep, {
+      stdout: '+ chatroom-cli@1.2.3\n',
+      stderr: '',
+      status: 0,
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.npmArgs).toBe(EXPECTED_PUBLISH_ARGS);
   });
 });
