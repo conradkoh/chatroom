@@ -54,6 +54,11 @@ vi.mock('../../../commands/machine/pid.js', () => ({
   isDaemonRunning: vi.fn(() => ({ running: false, pid: null })),
 }));
 
+vi.mock('../../../infrastructure/machine/daemon-supervisor-state.js', () => ({
+  clearSupervisorState: vi.fn(),
+  writeStopRequest: vi.fn(),
+}));
+
 // Harness discovery and executable calls are external machine dependencies.
 vi.mock('../../../infrastructure/machine/detection.js', () => ({
   detectAvailableHarnesses: vi.fn(async () => []),

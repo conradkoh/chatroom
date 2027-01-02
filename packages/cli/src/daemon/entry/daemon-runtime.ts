@@ -48,6 +48,7 @@ import { api, type Id } from '../../api.js';
 import { releaseLock } from '../../commands/machine/pid.js';
 import { onDaemonShutdownEffect } from '../../events/lifecycle/on-daemon-shutdown.js';
 import { executeLocalAction } from '../../infrastructure/local-actions/index.js';
+import { writeStopRequest } from '../../infrastructure/machine/daemon-supervisor-state.js';
 import { ConvexAgenticQueryOutputRepository } from '../../infrastructure/repos/convex-agentic-query-output-repository.js';
 import { ConvexAgenticQueryRunRepository } from '../../infrastructure/repos/convex-agentic-query-run-repository.js';
 import { BufferedJournalFactory } from '../../infrastructure/repos/journal-factory.js';
@@ -276,7 +277,19 @@ export function createDaemonRuntime(deps: DaemonRuntimeDeps): DaemonRuntimeHandl
     runResolve?.();
   };
 
+  /** A clean signal is a requested stop; record the run-scoped marker before shutdown. */
+  const recordRequestedStop = (): void => {
+    const runId = process.env.CHATROOM_DAEMON_RUN_ID;
+    if (runId === undefined || runId === '') return;
+    try {
+      writeStopRequest(runId);
+    } catch {
+      // Best effort: the supervisor signal path still stops the daemon.
+    }
+  };
+
   const handleSignal = (signal: NodeJS.Signals) => {
+    recordRequestedStop();
     signalCount += 1;
     if (signalCount >= 2) {
       console.error(`\n[${formatTimestamp()}] Received ${signal} again — forcing immediate exit.`);

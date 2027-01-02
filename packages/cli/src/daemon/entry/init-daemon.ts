@@ -31,6 +31,7 @@ import {
   getConvexWsClient,
 } from '../../infrastructure/convex/client.js';
 import { formatConvexUrlMismatchWarning } from '../../infrastructure/convex/spawn-env.js';
+import { clearSupervisorState } from '../../infrastructure/machine/daemon-supervisor-state.js';
 import {
   ensureMachineRegistered,
   loadMachineConfig,
@@ -594,6 +595,19 @@ export const initDaemonEffect = (
       });
       return yield* Effect.sync(() => {
         process.exit(1);
+      });
+    }
+
+    // A foreground start owns its own life cycle: clear a previous supervisor's
+    // failed state so the status cannot inherit it. A supervised worker leaves
+    // the supervisor state untouched.
+    if (process.env.CHATROOM_DAEMON_SUPERVISED !== '1') {
+      yield* Effect.sync(() => {
+        try {
+          clearSupervisorState();
+        } catch {
+          // Best effort: the state file may be unreadable or read-only.
+        }
       });
     }
 

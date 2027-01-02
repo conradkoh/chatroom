@@ -18,6 +18,7 @@ import { api } from '../../api.js';
 import { acquireLockWithRetry, releaseLock } from '../../commands/machine/pid.js';
 import { getSessionId, getOtherSessionUrls } from '../../infrastructure/auth/storage.js';
 import { getConvexUrl, getConvexClient } from '../../infrastructure/convex/client.js';
+import { clearSupervisorState } from '../../infrastructure/machine/daemon-supervisor-state.js';
 import {
   ensureMachineRegistered,
   loadMachineConfig,
@@ -51,6 +52,11 @@ function machineConfig(machineId: string, overrides: Partial<MachineConfig> = {}
 vi.mock('../../commands/machine/pid.js', () => ({
   acquireLockWithRetry: vi.fn().mockResolvedValue(true),
   releaseLock: vi.fn(),
+}));
+
+vi.mock('../../infrastructure/machine/daemon-supervisor-state.js', () => ({
+  clearSupervisorState: vi.fn(),
+  writeStopRequest: vi.fn(),
 }));
 
 vi.mock('../../infrastructure/auth/storage.js', () => ({
@@ -202,6 +208,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -237,6 +244,22 @@ describe('initDaemon', () => {
 
     expect(exitSpy).toHaveBeenCalledWith(1);
   }, 10_000);
+
+  it('clears the previous supervisor state on an unsupervised start', async () => {
+    vi.stubEnv('CHATROOM_DAEMON_SUPERVISED', '');
+
+    await initDaemon({ ownerUserId: 'user-1' });
+
+    expect(clearSupervisorState).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the supervisor state for a supervised worker', async () => {
+    vi.stubEnv('CHATROOM_DAEMON_SUPERVISED', '1');
+
+    await initDaemon({ ownerUserId: 'user-1' });
+
+    expect(clearSupervisorState).not.toHaveBeenCalled();
+  });
 
   it('waits for auth and resumes when session ID is initially missing', async () => {
     // First call returns null (unauthenticated), subsequent calls return valid session

@@ -83,6 +83,9 @@ const mocks = vi.hoisted(() => ({
   logServerClose: vi.fn(),
   /** Called as the last step of a runtime shutdown, before it resolves the run. */
   releaseLock: vi.fn(),
+  /** Run-scoped stop marker writer (supervisor state file port). */
+  writeStopRequest: vi.fn(),
+  clearSupervisorState: vi.fn(),
   /** Endpoints whose subscription was unsubscribed. */
   unsubscribed: [] as unknown[],
 }));
@@ -172,6 +175,11 @@ vi.mock('../../commands/machine/pid.js', () => ({
   acquireLockWithRetry: vi.fn(async () => true),
   releaseLock: mocks.releaseLock,
   isDaemonRunning: vi.fn(() => ({ running: false, pid: null })),
+}));
+
+vi.mock('../../infrastructure/machine/daemon-supervisor-state.js', () => ({
+  clearSupervisorState: mocks.clearSupervisorState,
+  writeStopRequest: mocks.writeStopRequest,
 }));
 
 vi.mock('../../infrastructure/auth/storage.js', async (importOriginal) => {
@@ -535,6 +543,33 @@ describe('daemon startup progress log', () => {
     // The stop won the race: command readiness never turned on.
     expect(phases).not.toContain('command-ready');
     expect(commandHandlerSlot.readiness.isReady()).toBe(false);
+  });
+
+  it('writes the run-scoped stop marker on a clean signal for a supervised worker', async () => {
+    vi.stubEnv('CHATROOM_DAEMON_RUN_ID', 'run-123');
+    try {
+      const daemonPromise = startDaemon({
+        ownerUserId: 'user-1',
+        fleetOwnership: fleetPorts,
+        commandHandlerSlot,
+      });
+
+      await vi.waitFor(
+        () => {
+          expect(mocks.entries.some((entry) => entry.metadata?.phase === 'command-ready')).toBe(
+            true
+          );
+        },
+        { timeout: 5_000 }
+      );
+
+      process.emit('SIGTERM', 'SIGTERM');
+      await settlesWithin(daemonPromise, 2_000);
+
+      expect(mocks.writeStopRequest).toHaveBeenCalledWith('run-123');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('bounds the fleet stop when the first workspace host start attempt never resolves', async () => {

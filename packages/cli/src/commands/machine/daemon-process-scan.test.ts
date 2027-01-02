@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  commandLooksLikeDaemonProcess,
   commandLooksLikeDaemonStart,
+  commandLooksLikeDaemonSupervisor,
   envBlobMatchesConvexUrl,
   parsePsPidCommandLines,
 } from './daemon-process-scan.js';
@@ -24,6 +26,36 @@ describe('daemon-process-scan', () => {
     ).toBe(true);
     expect(commandLooksLikeDaemonStart('chatroom machine daemon status')).toBe(false);
     expect(commandLooksLikeDaemonStart('chatroom machine daemon stop')).toBe(false);
+  });
+
+  it('detects the supervisor argv in node and sh wrappers', () => {
+    expect(
+      commandLooksLikeDaemonSupervisor(
+        '/usr/bin/node /repo/packages/cli/dist/index.js machine daemon supervise'
+      )
+    ).toBe(true);
+    expect(
+      commandLooksLikeDaemonSupervisor(
+        'sh -c pnpm exec chatroom machine daemon supervise --daemon-url http://127.0.0.1:18765'
+      )
+    ).toBe(true);
+    expect(
+      commandLooksLikeDaemonSupervisor('/usr/bin/node dist/index.js machine daemon start')
+    ).toBe(false);
+    expect(commandLooksLikeDaemonSupervisor('chatroom machine daemon stop')).toBe(false);
+    expect(commandLooksLikeDaemonSupervisor('chatroom machine daemon status')).toBe(false);
+  });
+
+  it('matches both daemon start and daemon supervise as daemon processes', () => {
+    expect(commandLooksLikeDaemonProcess('/usr/bin/node dist/index.js machine daemon start')).toBe(
+      true
+    );
+    expect(
+      commandLooksLikeDaemonProcess('/usr/bin/node dist/index.js machine daemon supervise')
+    ).toBe(true);
+    expect(commandLooksLikeDaemonProcess('chatroom machine daemon stop')).toBe(false);
+    expect(commandLooksLikeDaemonProcess('chatroom machine daemon status')).toBe(false);
+    expect(commandLooksLikeDaemonProcess('ephemeral daemon run')).toBe(false);
   });
 
   it('matches explicit CHATROOM_CONVEX_URL and default cloud when unset', () => {
