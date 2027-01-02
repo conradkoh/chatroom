@@ -887,6 +887,25 @@ export const getDaemonStatus = query({
   },
 });
 
+/**
+ * Host power reading for one machine: battery percentage and AC state.
+ * Returns null without access, for an unknown machine, or when the machine has
+ * no reported battery.
+ */
+export const getMachineHostPower = query({
+  args: { ...SessionIdArg, machineId: v.string() },
+  handler: async (ctx, args) => {
+    const auth = await getMachineOwner(ctx, args.sessionId, args.machineId);
+    if (!auth) return null;
+    const row = await ctx.db
+      .query('chatroom_machineHostPower')
+      .withIndex('by_machineId', (q) => q.eq('machineId', args.machineId))
+      .first();
+    if (!row) return null;
+    return { batteryPercent: row.batteryPercent, onAcPower: row.onAcPower };
+  },
+});
+
 /** Returns daemon connectivity for all of the user's machines in one stable subscription. */
 export const listMachineConnectivity = query({
   args: {
@@ -1146,6 +1165,60 @@ export const daemonHeartbeat = mutation({
     await upsertDaemonLiveness(ctx, args.machineId, now, existingLiveness);
     await ensureMachineStatusOnline(ctx, machineStatus, args.machineId, now);
     return { success: true };
+  },
+});
+
+/**
+ * Reports the host battery percentage and AC state sampled by a machine daemon.
+ * The daemon calls this only on an AC change or a 1-point battery change. An
+ * equal report returns noop without a write, so subscribers do not re-run.
+ */
+export const reportHostPower = mutation({
+  args: {
+    ...SessionIdArg,
+    machineId: v.string(),
+    batteryPercent: v.number(),
+    onAcPower: v.union(v.boolean(), v.null()),
+  },
+  handler: async (ctx, args) => {
+    await requireMachineOwner(ctx, args.sessionId, args.machineId);
+    if (
+      !Number.isInteger(args.batteryPercent) ||
+      args.batteryPercent < 0 ||
+      args.batteryPercent > 100
+    ) {
+      throw new ConvexError({
+        code: BACKEND_ERROR_CODES.VALIDATION_ERROR,
+        message: 'batteryPercent must be an integer from 0 to 100',
+      });
+    }
+    const existing = await ctx.db
+      .query('chatroom_machineHostPower')
+      .withIndex('by_machineId', (q) => q.eq('machineId', args.machineId))
+      .first();
+    if (
+      existing &&
+      existing.batteryPercent === args.batteryPercent &&
+      existing.onAcPower === args.onAcPower
+    ) {
+      return { success: true as const, noop: true as const };
+    }
+    const updatedAt = Date.now();
+    if (existing) {
+      await ctx.db.patch('chatroom_machineHostPower', existing._id, {
+        batteryPercent: args.batteryPercent,
+        onAcPower: args.onAcPower,
+        updatedAt,
+      });
+    } else {
+      await ctx.db.insert('chatroom_machineHostPower', {
+        machineId: args.machineId,
+        batteryPercent: args.batteryPercent,
+        onAcPower: args.onAcPower,
+        updatedAt,
+      });
+    }
+    return { success: true as const };
   },
 });
 

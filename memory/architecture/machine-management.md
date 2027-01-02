@@ -117,6 +117,7 @@ status: stable
 - A new machine-keyed table must be added to `MACHINE_SCOPED_TABLES` (or `MACHINE_SCOPED_EXEMPTIONS` with a reason); the coverage spec fails otherwise.
 - The spec is `services/backend/src/domain/usecase/machine/machine-scoped-tables.spec.ts`; it also proves every `(table, index)` descriptor pair exists at runtime.
 - Registry cost is `1` for small rows and `15` for rows that can be hundreds of KB (blobs, shards, diffs, file content, command runs). The batch stops before the budget is exhausted and reschedules.
+- Host battery and AC state live in `chatroom_machineHostPower`, one row per machine. It is registered in `MACHINE_SCOPED_TABLES` and in `MACHINE_PROJECTION_TABLES`, so machine deletion removes the row in the delete transaction.
 - Workspaces are soft-detached (`removedAt`), never hard-deleted. Chatrooms, messages and participants are preserved.
 - See [chatroom transfer registry](./chatroom-transfer-registry.md).
 - The 90-day path is the same path: there is no second machine-cascade implementation.

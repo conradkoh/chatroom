@@ -25,6 +25,7 @@ const mockUseViewportScale = vi.fn(); // visualViewport.scale (pinch-zoom factor
 const mockUseChatroomWorkspace = vi.fn();
 const mockUseWorkspaceGit = vi.fn<() => WorkspaceGitState>();
 const mockUseDaemonConnected = vi.fn();
+const mockUseMachineHostPower = vi.fn();
 
 vi.mock('@/hooks/useIsDesktop', () => ({ useIsDesktop: () => mockUseIsDesktop() }));
 vi.mock('../../features/switch-workspace/SwitchWorkspaceDialog', () => ({
@@ -41,6 +42,9 @@ vi.mock('../../context/ChatroomWorkspaceContext', () => ({
 }));
 vi.mock('@/hooks/useDaemonConnected', () => ({
   useDaemonConnected: () => mockUseDaemonConnected(),
+}));
+vi.mock('@/hooks/useMachineHostPower', () => ({
+  useMachineHostPower: (machineId: string | null) => mockUseMachineHostPower(machineId),
 }));
 vi.mock('@/hooks/useSendLocalAction', () => ({
   useSendLocalAction: () => vi.fn(),
@@ -63,6 +67,8 @@ vi.mock('@/hooks/useMobileKeyboard', async (importOriginal) => {
 beforeEach(() => {
   mockUseDaemonConnected.mockReset();
   mockUseDaemonConnected.mockReturnValue({ isConnected: true });
+  mockUseMachineHostPower.mockReset();
+  mockUseMachineHostPower.mockReturnValue(null);
   mockUseWorkspaceGit.mockReset();
   mockUseWorkspaceGit.mockReturnValue({ status: 'loading' });
 });
@@ -1848,5 +1854,163 @@ describe('WorkspaceBottomBar mobile bar layout', () => {
 
     fireEvent.click(screen.getByTestId('mobile-status-group'));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+});
+
+describe('Host power indicators', () => {
+  const reading = { batteryPercent: 82, onAcPower: true };
+  const mobileGit = () =>
+    gitAvailable({ diffStat: { filesChanged: 2, insertions: 45, deletions: 12 } });
+
+  beforeEach(() => {
+    mockUseIsDesktop.mockReturnValue(false);
+    mockUseKeyboardInset.mockReturnValue(0);
+    mockUseViewportOffsetTop.mockReturnValue(0);
+    mockUseViewportScale.mockReturnValue(1);
+    mockWorkspaceContext();
+    mockUseWorkspaceGit.mockReturnValue(mobileGit());
+  });
+
+  it('mobile: shows the chip last in the status group with shrink-0', () => {
+    mockUseMachineHostPower.mockReturnValue(reading);
+    render(<WorkspaceBottomBar />);
+
+    const chip = screen.getByTestId('mobile-host-power-chip');
+    expect(chip.textContent).toBe('82%');
+    expect(chip).toHaveClass('shrink-0', 'inline-flex', 'font-mono', 'text-[10px]', 'tabular-nums');
+    expect(chip).toHaveAttribute('title', 'Battery 82% · On AC power');
+    expect(chip.querySelector('svg')).toHaveClass('lucide-plug');
+    expect(chip.className).not.toMatch(/\bhidden\b|min-\[/);
+    expect(screen.getByTestId('mobile-status-group').lastElementChild).toBe(chip);
+    expect(mockUseMachineHostPower).toHaveBeenCalledWith('m1');
+  });
+
+  it('mobile: shows no chip for a null reading', () => {
+    mockUseMachineHostPower.mockReturnValue(null);
+    render(<WorkspaceBottomBar />);
+
+    expect(screen.queryByTestId('mobile-host-power-chip')).toBeNull();
+  });
+
+  it('mobile: shows no chip while the reading is loading (undefined)', () => {
+    mockUseMachineHostPower.mockReturnValue(undefined);
+    render(<WorkspaceBottomBar />);
+
+    expect(screen.queryByTestId('mobile-host-power-chip')).toBeNull();
+  });
+
+  it('mobile: shows no chip and skips the query while the daemon is offline', () => {
+    mockUseDaemonConnected.mockReturnValue({ isConnected: false });
+    mockUseMachineHostPower.mockReturnValue(reading);
+    render(<WorkspaceBottomBar />);
+
+    expect(screen.queryByTestId('mobile-host-power-chip')).toBeNull();
+    expect(mockUseMachineHostPower).toHaveBeenCalledWith(null);
+  });
+
+  it('mobile: shows the chip with ml-auto when git is unavailable and not loading', () => {
+    mockUseMachineHostPower.mockReturnValue(reading);
+    mockUseWorkspaceGit.mockReturnValue({ status: 'not_found', updatedAt: 1 });
+    render(<WorkspaceBottomBar />);
+
+    const chip = screen.getByTestId('mobile-host-power-chip');
+    expect(chip).toHaveClass('ml-auto');
+    expect(screen.getByTestId('mobile-status-content').lastElementChild).toBe(chip);
+  });
+
+  it('mobile: keeps the chip last after loading… without ml-auto while git is loading', () => {
+    mockUseMachineHostPower.mockReturnValue(reading);
+    mockUseWorkspaceGit.mockReturnValue({ status: 'loading' });
+    render(<WorkspaceBottomBar />);
+
+    const content = screen.getByTestId('mobile-status-content');
+    const chip = screen.getByTestId('mobile-host-power-chip');
+    const loading = screen.getByTestId('mobile-git-loading');
+    expect(chip).not.toHaveClass('ml-auto');
+    expect(loading.nextElementSibling).toBe(chip);
+    expect(content.lastElementChild).toBe(chip);
+  });
+
+  it('mobile: the chip adds no button or link inside the bar', () => {
+    mockUseMachineHostPower.mockReturnValue(reading);
+    render(<WorkspaceBottomBar />);
+
+    const content = screen.getByTestId('mobile-status-content');
+    expect(within(content).queryAllByRole('button')).toHaveLength(0);
+    expect(within(content).queryAllByRole('link')).toHaveLength(0);
+  });
+
+  it('modal: shows the detail row after the header in the AC state', () => {
+    mockUseMachineHostPower.mockReturnValue(reading);
+    openMobileModal();
+
+    const detail = screen.getByTestId('host-power-detail');
+    expect(detail).toHaveTextContent('82%');
+    expect(detail).toHaveTextContent('On AC power');
+    expect(detail).not.toHaveTextContent('host-a');
+    expect(detail).toHaveClass('px-3', 'pb-2.5', 'shrink-0');
+    const header = screen.getByTestId('mobile-workspace-header');
+    expect(detail.previousElementSibling).toBe(header);
+    expect(detail.nextElementSibling).toHaveClass('border-l-2');
+    expect(detail.parentElement).toBe(header.parentElement);
+  });
+
+  it('modal: shows no detail row for a null reading', () => {
+    mockUseMachineHostPower.mockReturnValue(null);
+    openMobileModal();
+
+    expect(screen.queryByTestId('host-power-detail')).toBeNull();
+    expect(screen.getByTestId('mobile-workspace-header').nextElementSibling).toHaveClass(
+      'border-l-2'
+    );
+  });
+
+  it('modal: keeps the detail row when the workspace header collapses', () => {
+    mockUseMachineHostPower.mockReturnValue(reading);
+    openMobileModal();
+
+    fireEvent.click(screen.getByTestId('mobile-workspace-header'));
+
+    expect(screen.getByTestId('mobile-workspace-header')).toHaveAttribute('data-expanded', 'false');
+    expect(screen.getByTestId('host-power-detail')).toBeInTheDocument();
+  });
+
+  it('modal: renders the detail row when git is unavailable', () => {
+    mockUseMachineHostPower.mockReturnValue(reading);
+    mockUseWorkspaceGit.mockReturnValue({ status: 'not_found', updatedAt: 1 });
+    setupMobileModal();
+    openMobileModal();
+
+    expect(screen.getByTestId('host-power-detail')).toHaveTextContent('82%');
+  });
+
+  it('dropdown: shows the percentage and AC label on the machine line', async () => {
+    const user = userEvent.setup();
+    mockUseIsDesktop.mockReturnValue(true);
+    mockUseMachineHostPower.mockReturnValue(reading);
+    render(<WorkspaceBottomBar />);
+
+    await user.click(screen.getByTitle('/code/app'));
+
+    const detail = await screen.findByTestId('host-power-detail');
+    expect(detail).toHaveTextContent('82%');
+    expect(detail).toHaveTextContent('On AC power');
+    expect(detail).toHaveClass('shrink-0');
+    const line = detail.parentElement;
+    expect(line).not.toBeNull();
+    expect(line).toHaveTextContent('host-a');
+    expect(line?.querySelector('span')).toHaveClass('min-w-0', 'truncate');
+  });
+
+  it('dropdown: renders the hostname line with no detail when there is no reading', async () => {
+    const user = userEvent.setup();
+    mockUseIsDesktop.mockReturnValue(true);
+    mockUseMachineHostPower.mockReturnValue(null);
+    render(<WorkspaceBottomBar />);
+
+    await user.click(screen.getByTitle('/code/app'));
+    await screen.findByTestId('switch-workspace-action');
+
+    expect(screen.queryByTestId('host-power-detail')).toBeNull();
   });
 });
