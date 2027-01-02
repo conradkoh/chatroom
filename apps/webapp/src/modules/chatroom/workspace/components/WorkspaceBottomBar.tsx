@@ -300,7 +300,8 @@ const RemotePopover = memo(function RemotePopover({ remotes }: { remotes: GitRem
 // ─── WorkspaceStatusContent ───────────────────────────────────────────────────
 
 /**
- * Right-aligned git info: <remote>  <branch>  <diff stat | clean>
+ * Git info: <remote>  <branch>  <diff stat | clean>. Packed left below 1024px and
+ * right-aligned at 1024px and wider by the spacer.
  * Branch is clickable → popover with "Open in GitHub Desktop" + "View PR on GitHub".
  * Diff stat is clickable → opens git panel.
  */
@@ -358,7 +359,7 @@ const WorkspaceStatusContent = memo(function WorkspaceStatusContent({
 
       {isAvailable && (
         <>
-          {/* Remote (first item, right-aligned) */}
+          {/* Remote (first item; right-aligned only at 1024px and wider) */}
           {remotes.length > 0 && <RemotePopover remotes={remotes} />}
 
           {/* Branch + PR + CI status — grouped together */}
@@ -1306,7 +1307,7 @@ export const WorkspaceBottomBar = memo(function WorkspaceBottomBar({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {/* Active workspace git status — right-aligned */}
+            {/* Active workspace git status — right-aligned at 1024px and wider */}
             {activeWorkspace && (
               <WorkspaceStatusContent
                 workspace={activeWorkspace}

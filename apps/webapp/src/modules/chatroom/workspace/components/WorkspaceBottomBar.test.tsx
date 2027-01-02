@@ -596,15 +596,18 @@ describe('WorkspaceBottomBar branch display', () => {
     expect(document.body.innerHTML).not.toContain(MASKED_BRANCH);
   });
 
-  it('desktop: hides the status spacer below lg and shows it at lg and wider', () => {
+  it('desktop: keeps the status spacer out of layout below lg and in layout at lg and wider', () => {
     mockUseIsDesktop.mockReturnValue(true);
     render(<WorkspaceBottomBar />);
 
     const status = screen.getByTestId('workspace-status-content');
     const spacer = screen.getByTestId('workspace-status-spacer');
     expect(status.firstElementChild).toBe(spacer);
+    // jsdom does not compute layout, so pin the classes that own the contract.
+    // `hidden` removes the spacer below lg; `lg:block` restores it at 1024px and wider.
     expect(spacer).toHaveClass('hidden', 'flex-1', 'lg:block');
-    expect(spacer.className.split(/\s+/)).not.toContain('block');
+    // A bare `block` overrides `hidden` at every width and brings the gap back.
+    expect(spacer).not.toHaveClass('block');
   });
 
   it('mobile: shows the real branch in the compact bar and the modal branch row and never masks', () => {
