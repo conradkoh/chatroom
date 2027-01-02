@@ -288,6 +288,15 @@ describe('ChatroomCard branch', () => {
     expect(screen.getByTestId('chatroom-card-branch')).toHaveTextContent('detached HEAD');
   });
 
+  it('shows the resting label with its previous clause on one truncate span', () => {
+    renderCard(
+      makeChatroom({ branch: 'main', rememberedBranch: 'feat/invoices', defaultBranch: 'main' })
+    );
+    const label = screen.getByTestId('chatroom-card-branch');
+    expect(label).toHaveTextContent('main (previously: feat/invoices)');
+    expect(label).toHaveClass('min-w-0', 'flex-1', 'truncate');
+  });
+
   it('keeps a 90-character branch in one truncate span', () => {
     const long = `feat/${'a'.repeat(85)}`;
     renderCard(makeChatroom({ branch: long }));

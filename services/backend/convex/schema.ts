@@ -2322,6 +2322,10 @@ export default defineSchema({
     status: v.union(v.literal('available'), v.literal('not_found'), v.literal('error')),
     /** Only when status === 'available'. */
     branch: v.optional(v.string()),
+    /** Repository default branch from the workspace git remote HEAD. Absent when unknown. */
+    defaultBranch: v.optional(v.string()),
+    /** Server-derived: last non-resting head branch observed for this workspace. Absent until recorded. */
+    rememberedBranch: v.optional(v.string()),
     /** Only when status === 'error'. */
     errorMessage: v.optional(v.string()),
     updatedAt: v.number(),

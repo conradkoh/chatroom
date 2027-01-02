@@ -242,6 +242,31 @@ describe('getChatroomSwitcherKeywords', () => {
     expect(getChatroomSwitcherKeywords(chatroom, true)).toEqual(['Project Alpha']);
     expect(getChatroomSwitcherKeywords(chatroom, false)).toEqual(['Project Alpha']);
   });
+
+  it('adds the resting label with its previous clause as one keyword', () => {
+    const room = makeChatroom({
+      _id: 'c-rested',
+      branch: 'main',
+      rememberedBranch: 'feat/invoices',
+      defaultBranch: 'main',
+    });
+    expect(getChatroomSwitcherItemRowHeight(room)).toBe(CHATROOM_SWITCHER_BRANCH_ROW_HEIGHT);
+    expect(getChatroomSwitcherKeywords(room, false)).toContain('main (previously: feat/invoices)');
+  });
+
+  it('never adds a remembered branch to masked keywords', () => {
+    const room = makeChatroom({
+      _id: 'c-secret',
+      branch: 'main',
+      rememberedBranch: 'feat/invoices',
+      defaultBranch: 'main',
+      sensitive: true,
+    });
+    const keywords = getChatroomSwitcherKeywords(room, true);
+    expect(keywords).toContain(MASKED_BRANCH);
+    expect(keywords.join(' ')).not.toContain('feat/invoices');
+    expect(keywords.join(' ')).not.toContain('previously');
+  });
 });
 
 describe('buildChatroomSwitcherRows', () => {
@@ -847,6 +872,18 @@ describe('getChatroomSwitcherChildRowHeight', () => {
     expect(
       getChatroomSwitcherChildRowHeight(
         makeChild('child-a', 'c1', { branch: 'feat/invoices', effectiveSensitive: true })
+      )
+    ).toBe(46);
+  });
+
+  it('keeps the 46 px branch height for a resting child label with a previous clause', () => {
+    expect(
+      getChatroomSwitcherChildRowHeight(
+        makeChild('child-a', 'c1', {
+          branch: 'main',
+          rememberedBranch: 'feat/invoices',
+          defaultBranch: 'main',
+        })
       )
     ).toBe(46);
   });

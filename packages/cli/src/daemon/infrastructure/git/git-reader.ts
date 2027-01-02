@@ -1006,21 +1006,20 @@ function aggregateCheckState(entries: CommitStatusCheckRun[]): string {
 }
 
 /**
- * Get the default branch name for the repository (e.g. 'main', 'master').
+ * Resolve the repository default branch from the local remote HEAD symbolic ref.
  *
- * Uses `gh api` to query the repo metadata.
- * Returns null if `gh` is unavailable or any error occurs.
+ * Reads `refs/remotes/origin/HEAD` (set by `git clone` or `git remote set-head`).
+ * Returns null when origin or that ref is absent or not symbolic. The caller then
+ * applies the main/master fallback. No network and no `gh` call.
  */
 export async function getDefaultBranch(cwd: string): Promise<string | null> {
-  const repoSlug = await getOriginRepoSlug(cwd);
-  if (!repoSlug) return null;
-
-  try {
-    const result = await runGh(['api', `repos/${repoSlug}`, '--jq', '.default_branch'], cwd);
-    if ('error' in result) return null;
-    const branch = result.stdout.trim();
-    return branch || null;
-  } catch {
-    return null;
-  }
+  const result = await runGit(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], cwd, {
+    successExitCodes: [0, 1],
+  });
+  if ('error' in result) return null;
+  const prefix = 'refs/remotes/origin/';
+  const ref = result.stdout.trim();
+  if (!ref.startsWith(prefix)) return null;
+  const branch = ref.slice(prefix.length).trim();
+  return branch || null;
 }

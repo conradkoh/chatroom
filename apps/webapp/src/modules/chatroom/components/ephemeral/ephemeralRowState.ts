@@ -7,10 +7,12 @@
  */
 
 import type { ChatroomActivityStatus } from '@workspace/shared/domain/chatroom-activity-status';
+import { isRestingBranch } from '@workspace/shared/domain/resting-branch';
 
 import {
   EPHEMERAL_COMPLETED_LABEL,
   EPHEMERAL_BRANCH_LABELS,
+  formatPreviousBranchLabel,
   EPHEMERAL_CLEANUP_COPY,
   EPHEMERAL_CREDENTIAL_WARNING_LABELS,
   EPHEMERAL_ERROR_LABELS,
@@ -84,16 +86,50 @@ function phaseWord(child: EphemeralChild): string | null {
 // fallow-ignore-next-line unused-export
 export const MASKED_BRANCH = '••••••';
 
+/** The three branch facts the one label rule reads. */
+export interface BranchLabelInput {
+  /** Live head branch; raw 'HEAD' means detached. */
+  branch?: string;
+  /** Remembered last non-resting branch of the workspace. */
+  rememberedBranch?: string;
+  /** Resolved repository default branch; absent means unknown. */
+  defaultBranch?: string;
+}
+
+/** True when the current branch is resting and the remembered branch is a different non-resting name. */
+function showsPreviousClause(
+  branch: string,
+  remembered: string,
+  defaultBranch: string | undefined
+): boolean {
+  return isRestingBranch(branch, defaultBranch) && !isRestingBranch(remembered, defaultBranch);
+}
+
+/** The remembered branch to show for a resting current branch, or undefined for no previous clause. */
+function previousBranchFor(input: BranchLabelInput, branch: string): string | undefined {
+  const remembered = input.rememberedBranch?.trim();
+  if (!remembered || remembered === branch) return undefined;
+  return showsPreviousClause(branch, remembered, input.defaultBranch) ? remembered : undefined;
+}
+
+/** A named branch: current plus the previous clause only when the resting rule applies. */
+function formatNamedBranch(input: BranchLabelInput, branch: string): string {
+  const remembered = previousBranchFor(input, branch);
+  return remembered === undefined ? branch : formatPreviousBranchLabel(branch, remembered);
+}
+
 /**
- * The one branch display rule. Empty or missing input is unknown. A raw 'HEAD'
- * is a detached head. Never return the literal 'HEAD' alone. Masked input shows
- * the mask and no part of the branch.
+ * The one branch display rule.
+ * Precedence: blank -> null; masked -> MASKED_BRANCH alone; 'HEAD' -> detached HEAD;
+ * resting current with a different non-resting remembered -> current (previously: remembered);
+ * else -> current.
  */
-export function formatBranchLabel(branch: string | undefined, masked = false): string | null {
-  const trimmed = branch?.trim();
-  if (!trimmed) return null;
+export function formatBranchLabel(input: BranchLabelInput, masked = false): string | null {
+  const branch = input.branch?.trim();
+  if (!branch) return null;
   if (masked) return MASKED_BRANCH;
-  return trimmed === 'HEAD' ? EPHEMERAL_BRANCH_LABELS.detachedHead : trimmed;
+  if (branch === 'HEAD') return EPHEMERAL_BRANCH_LABELS.detachedHead;
+  return formatNamedBranch(input, branch);
 }
 
 /**
@@ -106,9 +142,8 @@ export function shouldMaskBranch(sensitive: boolean, privacyModeActive: boolean)
   return sensitive && privacyModeActive;
 }
 
-/** The main chatroom fields the row branch rule reads: live branch and the room's own sensitive mark. */
-export interface MainChatroomBranchFields {
-  branch?: string;
+/** The main chatroom fields the row branch rule reads: branch facts and the room's own sensitive mark. */
+export interface MainChatroomBranchFields extends BranchLabelInput {
   sensitive: boolean;
 }
 
@@ -121,10 +156,7 @@ export function getMainChatroomBranch(
   chatroom: MainChatroomBranchFields,
   privacyModeActive: boolean
 ): string | null {
-  return formatBranchLabel(
-    chatroom.branch,
-    shouldMaskBranch(chatroom.sensitive, privacyModeActive)
-  );
+  return formatBranchLabel(chatroom, shouldMaskBranch(chatroom.sensitive, privacyModeActive));
 }
 
 /**
@@ -136,10 +168,10 @@ export const EPHEMERAL_BRANCH_LINE_CLASSES =
 export const EPHEMERAL_BRANCH_TEXT_CLASSES = 'min-w-0 flex-1 truncate';
 export const EPHEMERAL_BRANCH_ICON_SIZE = 10;
 
-/** The child fields the branch-line rule reads: row guards, live branch, and the sensitive mark. */
+/** The child fields the branch-line rule reads: row guards, branch facts, and the sensitive mark. */
 export type EphemeralBranchLineChild = Pick<
   EphemeralChild,
-  'completed' | 'phase' | 'branch' | 'effectiveSensitive'
+  'completed' | 'phase' | 'branch' | 'rememberedBranch' | 'defaultBranch' | 'effectiveSensitive'
 >;
 
 /** Completed rows and the two pre-copy phases show no branch line. */
@@ -149,7 +181,7 @@ function showsBranchLine(child: EphemeralBranchLineChild): boolean {
 
 /** True when the child row renders a branch line: a visible phase and a known branch. */
 export function hasEphemeralChildBranchLine(child: EphemeralBranchLineChild): boolean {
-  return showsBranchLine(child) && formatBranchLabel(child.branch) !== null;
+  return showsBranchLine(child) && formatBranchLabel(child) !== null;
 }
 
 /**
@@ -162,10 +194,7 @@ export function getEphemeralChildBranch(
   privacyModeActive: boolean
 ): string | null {
   if (!showsBranchLine(child)) return null;
-  return formatBranchLabel(
-    child.branch,
-    shouldMaskBranch(child.effectiveSensitive, privacyModeActive)
-  );
+  return formatBranchLabel(child, shouldMaskBranch(child.effectiveSensitive, privacyModeActive));
 }
 
 function phaseIndicator(

@@ -167,6 +167,28 @@ describe('toWorkspaceGitStateView', () => {
     expect(view.status === 'available' && view.branch).toBe('HEAD');
   });
 
+  it('copies rememberedBranch and defaultBranch onto the available view when present', () => {
+    const view = toWorkspaceGitStateView(
+      rows({
+        head: headRow({ rememberedBranch: 'feat/invoices', defaultBranch: 'main' }),
+      })
+    );
+
+    expect(view).toMatchObject({
+      status: 'available',
+      branch: 'feature',
+      rememberedBranch: 'feat/invoices',
+      defaultBranch: 'main',
+    });
+  });
+
+  it('omits rememberedBranch and defaultBranch when the head row lacks them', () => {
+    const view = toWorkspaceGitStateView(rows({ head: headRow() }));
+
+    expect(view).not.toHaveProperty('rememberedBranch');
+    expect(view).not.toHaveProperty('defaultBranch');
+  });
+
   it('maps a not_found head to not_found and ignores the other unit rows', () => {
     expect(
       toWorkspaceGitStateView(

@@ -32,7 +32,10 @@ import {
   type StoredEphemeralStartError,
   type StoredEphemeralStartStepId,
 } from '../../entities/ephemeral-start';
-import { readPrimaryWorkspaceBranch } from '../workspace/read-primary-workspace-branch';
+import {
+  readPrimaryWorkspaceBranch,
+  type PrimaryWorkspaceBranch,
+} from '../workspace/read-primary-workspace-branch';
 
 /** One child as the sidebar reads it. */
 export const ephemeralChildValidator = v.object({
@@ -40,6 +43,10 @@ export const ephemeralChildValidator = v.object({
   name: v.optional(v.string()),
   /** Live branch of the child's primary workspace. Omitted when unknown. Raw 'HEAD' means detached. */
   branch: v.optional(v.string()),
+  /** Remembered last non-resting branch of the child's primary workspace. Omitted when none. */
+  rememberedBranch: v.optional(v.string()),
+  /** Repository default branch of the child's primary workspace. Omitted when unknown. */
+  defaultBranch: v.optional(v.string()),
   type: v.literal('ephemeral'),
   phase: ephemeralSetupPhaseValidator,
   machineId: v.optional(v.string()),
@@ -142,6 +149,8 @@ function buildEphemeralChild(input: {
   parent: Doc<'chatroom_rooms'> | null;
   hasUnread: boolean;
   branch: string | undefined;
+  rememberedBranch: string | undefined;
+  defaultBranch: string | undefined;
 }): EphemeralChild {
   const { chatroom, setup, request, parent } = input;
   const cleanupState = deriveEphemeralCleanupState(setup?.deleteState);
@@ -157,9 +166,24 @@ function buildEphemeralChild(input: {
     createdAt: chatroom._creationTime,
     ...(chatroom.name === undefined ? {} : { name: chatroom.name }),
     ...(input.branch === undefined ? {} : { branch: input.branch }),
+    ...(input.rememberedBranch === undefined ? {} : { rememberedBranch: input.rememberedBranch }),
+    ...(input.defaultBranch === undefined ? {} : { defaultBranch: input.defaultBranch }),
     ...(setup?.machineId === undefined ? {} : { machineId: setup.machineId }),
     ...(setup?.deleteError === undefined ? {} : { deleteError: setup.deleteError }),
     ...(cleanupState === undefined ? {} : { cleanupState }),
+  };
+}
+
+/** Branch facts from the primary workspace read, ready for `buildEphemeralChild`. */
+function primaryBranchFields(primary: PrimaryWorkspaceBranch | undefined): {
+  branch: string | undefined;
+  rememberedBranch: string | undefined;
+  defaultBranch: string | undefined;
+} {
+  return {
+    branch: primary?.branch,
+    rememberedBranch: primary?.rememberedBranch,
+    defaultBranch: primary?.defaultBranch,
   };
 }
 
@@ -184,7 +208,7 @@ export async function readEphemeralChild(
 ): Promise<EphemeralChild> {
   const setup = await getEphemeralSetup(ctx, input.child._id);
   const request = await readStartRequest(ctx, setup);
-  const branch = await readPrimaryWorkspaceBranch(ctx, input.child._id);
+  const primary = await readPrimaryWorkspaceBranch(ctx, input.child._id);
   // One narrow point read per child: the materialized unread flag is the only
   // source that also reflects Mark as Unread.
   const unread = await ctx.db
@@ -199,6 +223,6 @@ export async function readEphemeralChild(
     request,
     parent: input.parent,
     hasUnread: unread?.hasUnread ?? false,
-    branch,
+    ...primaryBranchFields(primary),
   });
 }

@@ -49,7 +49,17 @@ export const openPullRequestValidator = v.object({
  * the `status` field as the head unit last set it.
  */
 export const workspaceGitStateUnitValidator = v.union(
-  v.object({ kind: v.literal('head'), status: v.literal('available'), branch: v.string() }),
+  v.object({
+    kind: v.literal('head'),
+    status: v.literal('available'),
+    branch: v.string(),
+    /**
+     * Repository default branch from the workspace git remote HEAD; absent means unknown.
+     * A new head-unit field, not the removed legacy whole-state `defaultBranch` or
+     * `defaultBranchStatus` (docs/audit/phase-0-observed-sync-contract.md).
+     */
+    defaultBranch: v.optional(v.string()),
+  }),
   v.object({ kind: v.literal('head'), status: v.literal('not_found') }),
   v.object({ kind: v.literal('head'), status: v.literal('error'), errorMessage: v.string() }),
   v.object({ kind: v.literal('worktree'), isDirty: v.boolean(), diffStat: diffStatValidator }),

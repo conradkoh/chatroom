@@ -21,6 +21,7 @@ import {
   EPHEMERAL_LISTING,
   EPHEMERAL_STATE_LABELS,
   EPHEMERAL_STEP_LABELS,
+  formatPreviousBranchLabel,
   lookupCleanupFailure,
   lookupDeleteFailure,
   NEW_EPHEMERAL_CHATROOM_DIALOG,
@@ -39,6 +40,12 @@ describe('ephemeralCopy', () => {
 
   it('pins the detached-head branch label', () => {
     expect(EPHEMERAL_BRANCH_LABELS).toEqual({ detachedHead: 'detached HEAD' });
+  });
+
+  it('formats the one previous-branch clause', () => {
+    expect(formatPreviousBranchLabel('main', 'feat/invoices')).toBe(
+      'main (previously: feat/invoices)'
+    );
   });
 
   it('covers the three non-not-main eligibility reasons', () => {

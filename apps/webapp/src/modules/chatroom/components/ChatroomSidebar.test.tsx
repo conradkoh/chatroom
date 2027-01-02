@@ -1374,6 +1374,18 @@ describe('ChatroomSidebar main row branch', () => {
     expect(stack.lastElementChild).toBe(line);
   });
 
+  it('shows the resting branch label with its previous clause and keeps the row accessible name', () => {
+    renderSidebar([
+      makeChatroom({ branch: 'main', rememberedBranch: 'feat/invoices', defaultBranch: 'main' }),
+    ]);
+    const row = screen.getByText('Test Chat').closest('[role="button"]') as HTMLElement;
+    const label = within(row).getByTestId('chatroom-sidebar-item-branch');
+    expect(label).toHaveTextContent('main (previously: feat/invoices)');
+    expect(label).toHaveClass('min-w-0', 'flex-1', 'truncate');
+    expect(label).not.toHaveAttribute('tabindex');
+    expect(label.parentElement).toHaveAttribute('aria-hidden', 'true');
+  });
+
   it('keeps the star, unread dot and agent button on a row with a branch', () => {
     renderSidebar([makeChatroom({ branch: 'feat/invoices', isFavorite: true, hasUnread: true })]);
     const row = screen.getByText('Test Chat').closest('[role="button"]') as HTMLElement;

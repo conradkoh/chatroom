@@ -7,6 +7,7 @@
  * re-renders query subscribers when a mutation finishes, like a Convex
  * subscription push.
  */
+import type { ListedEphemeralChild } from '@workspace/backend/src/domain/usecase/chatroom/ephemeral-child';
 import type { ChatroomActivityStatus } from '@workspace/shared/domain/chatroom-activity-status';
 import {
   deriveChatroomState,
@@ -60,7 +61,12 @@ export function makeStatus(
 function mainRow(
   id: string,
   name: string,
-  overrides: { branch?: string; sensitive?: boolean } = {}
+  overrides: {
+    branch?: string;
+    rememberedBranch?: string;
+    defaultBranch?: string;
+    sensitive?: boolean;
+  } = {}
 ) {
   return {
     _id: id,
@@ -77,7 +83,20 @@ function mainRow(
   };
 }
 
-export function childRow(chatroomId: string, parentChatroomId: string, name: string) {
+/** The field values a test may override on a child row; the child view owns each type. */
+type ChildRowOverrides = Partial<
+  Pick<
+    ListedEphemeralChild,
+    'branch' | 'rememberedBranch' | 'defaultBranch' | 'sensitive' | 'effectiveSensitive' | 'phase'
+  >
+>;
+
+export function childRow(
+  chatroomId: string,
+  parentChatroomId: string,
+  name: string,
+  overrides: ChildRowOverrides = {}
+) {
   return {
     chatroomId,
     parentChatroomId,
@@ -92,6 +111,7 @@ export function childRow(chatroomId: string, parentChatroomId: string, name: str
     effectiveSensitive: false,
     missingParent: false,
     createdAt: 1,
+    ...overrides,
   };
 }
 

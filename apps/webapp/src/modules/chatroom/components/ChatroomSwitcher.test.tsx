@@ -91,6 +91,8 @@ type ChatroomFixture = {
   hasUnreadHandoff: boolean;
   sensitive: boolean;
   branch?: string;
+  rememberedBranch?: string;
+  defaultBranch?: string;
 };
 
 function chatroom(
@@ -988,6 +990,45 @@ describe('ChatroomSwitcher main item branch labels', () => {
 
     expect(screen.getByRole('option', { name: 'Alpha' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /invoices/i })).toBeNull();
+  });
+
+  it('shows the resting label with its previous clause and finds the room by the remembered branch', () => {
+    renderItems([
+      chatroom('chr-alpha', 'Alpha', {
+        branch: 'main',
+        rememberedBranch: 'feat/invoices',
+        defaultBranch: 'main',
+      }),
+    ]);
+    const option = screen.getByRole('option', { name: 'Alpha' });
+    const label = within(option).getByTestId('chatroom-switcher-item-branch');
+    expect(label).toHaveTextContent('main (previously: feat/invoices)');
+    expect(option.style.height).toBe('46px');
+
+    fireEvent.change(commandInput(), { target: { value: 'invoices' } });
+    expect(optionValues()).toEqual(['chr-alpha']);
+  });
+
+  it('matches only the mask for a masked resting label', () => {
+    renderItems([
+      chatroom('chr-secret', 'Secret room', {
+        branch: 'main',
+        rememberedBranch: 'feat/invoices',
+        defaultBranch: 'main',
+        sensitive: true,
+      }),
+    ]);
+    const option = screen.getByRole('option', { name: 'Secret room' });
+    expect(within(option).getByTestId('chatroom-switcher-item-branch')).toHaveTextContent(
+      MASKED_BRANCH
+    );
+    expect(option.innerHTML).not.toContain('feat/invoices');
+
+    fireEvent.change(commandInput(), { target: { value: 'invoices' } });
+    expect(optionValues()).toEqual([]);
+
+    fireEvent.change(commandInput(), { target: { value: MASKED_BRANCH } });
+    expect(optionValues()).toEqual(['chr-secret']);
   });
 
   it('finds a non-sensitive room by branch and excludes a sensitive room while privacy mode is on', () => {

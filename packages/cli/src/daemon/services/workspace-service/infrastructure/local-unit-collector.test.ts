@@ -20,6 +20,7 @@ import { COMMITS_PER_PAGE, type GitCommit } from '../../../infrastructure/git/ty
 vi.mock('../../../infrastructure/git/git-reader.js', () => ({
   isGitRepo: vi.fn(),
   getBranch: vi.fn(),
+  getDefaultBranch: vi.fn(),
   isDirty: vi.fn(),
   getDiffStat: vi.fn(),
   getCommitsAhead: vi.fn(),
@@ -57,6 +58,7 @@ function makeCommits(count: number): GitCommit[] {
 function setDefaultReaders(): void {
   vi.mocked(gitReader.isGitRepo).mockResolvedValue(true);
   vi.mocked(gitReader.getBranch).mockResolvedValue({ status: 'available', branch: 'main' });
+  vi.mocked(gitReader.getDefaultBranch).mockResolvedValue(null);
   vi.mocked(gitReader.isDirty).mockResolvedValue(false);
   vi.mocked(gitReader.getDiffStat).mockResolvedValue({
     status: 'available',
@@ -167,6 +169,31 @@ describe('collectLocalUnits with mocked readers', () => {
       hasRemote: true,
     });
     expect(gitReader.getRemotes).toHaveBeenCalledWith(WORKING_DIR);
+  });
+
+  test('head available includes the resolved default branch', async () => {
+    vi.mocked(gitReader.getDefaultBranch).mockResolvedValue('trunk');
+
+    const result = await collectLocalUnits(WORKING_DIR, kinds('head'));
+
+    expect(result.units).toStrictEqual([
+      { kind: 'head', status: 'available', branch: 'main', defaultBranch: 'trunk' },
+    ]);
+    expect(gitReader.getDefaultBranch).toHaveBeenCalledWith(WORKING_DIR);
+  });
+
+  test('head available omits the defaultBranch key when the read returns null', async () => {
+    const result = await collectLocalUnits(WORKING_DIR, kinds('head'));
+
+    expect(result.units).toStrictEqual([{ kind: 'head', status: 'available', branch: 'main' }]);
+  });
+
+  test('unavailable head does not read the default branch', async () => {
+    vi.mocked(gitReader.getBranch).mockResolvedValue({ status: 'error', message: 'boom' });
+
+    await collectLocalUnits(WORKING_DIR, kinds('head'));
+
+    expect(gitReader.getDefaultBranch).not.toHaveBeenCalled();
   });
 
   test('worktree requested: carries the dirty flag and the mocked diff stat', async () => {
@@ -330,6 +357,7 @@ describe('collectLocalUnits on a real git repository', () => {
     );
     vi.mocked(gitReader.isGitRepo).mockImplementation(actual.isGitRepo);
     vi.mocked(gitReader.getBranch).mockImplementation(actual.getBranch);
+    vi.mocked(gitReader.getDefaultBranch).mockImplementation(actual.getDefaultBranch);
     vi.mocked(gitReader.isDirty).mockImplementation(actual.isDirty);
     vi.mocked(gitReader.getDiffStat).mockImplementation(actual.getDiffStat);
     vi.mocked(gitReader.getRemotes).mockImplementation(actual.getRemotes);
@@ -375,5 +403,16 @@ describe('collectLocalUnits on a real git repository', () => {
       branch: 'main',
       hasRemote: false,
     });
+  });
+
+  test('head unit carries the default branch from the local origin HEAD ref', async () => {
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, stdio: 'pipe' });
+    git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
+
+    const result = await collectLocalUnits(dir, kinds('head'));
+
+    expect(result.units).toStrictEqual([
+      { kind: 'head', status: 'available', branch: 'main', defaultBranch: 'trunk' },
+    ]);
   });
 });

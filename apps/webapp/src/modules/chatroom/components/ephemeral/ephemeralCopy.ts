@@ -42,6 +42,14 @@ export const EPHEMERAL_BRANCH_LABELS = {
   detachedHead: 'detached HEAD',
 } as const;
 
+/**
+ * The one previous-branch clause. `<current> (previously: <remembered>)`.
+ * One space before `(`, one after `:`, `)` at the end. No other punctuation.
+ */
+export function formatPreviousBranchLabel(branch: string, remembered: string): string {
+  return `${branch} (previously: ${remembered})`;
+}
+
 /** Shown when a retained request has no active failure category or step label. */
 export const EPHEMERAL_FAILURE_FALLBACK = 'Setup failed';
 export const EPHEMERAL_STEP_FALLBACK = 'Unknown setup step';

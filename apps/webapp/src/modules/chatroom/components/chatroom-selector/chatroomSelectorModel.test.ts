@@ -64,6 +64,21 @@ describe('filterChatrooms branch matching', () => {
     expect(filterChatrooms(rooms, 'alpha', true).map((room) => room._id)).toEqual(['c1']);
   });
 
+  it('matches the shown resting label and never a masked remembered branch', () => {
+    const open = makeChatroom({
+      _id: 'c-open',
+      name: 'Billing',
+      branch: 'main',
+      rememberedBranch: 'feat/invoices',
+      defaultBranch: 'main',
+    });
+    expect(filterChatrooms([open], 'invoices', true)).toEqual([open]);
+    const secret = { ...open, _id: 'c-secret', sensitive: true };
+    expect(filterChatrooms([secret], 'invoices', true)).toEqual([]);
+    expect(filterChatrooms([secret], MASKED_BRANCH, true)).toEqual([secret]);
+    expect(filterChatrooms([secret], 'invoices', false)).toEqual([secret]);
+  });
+
   it('does not match a room with an unknown branch', () => {
     const rooms = [makeChatroom({ _id: 'c1', name: 'Alpha' })];
 
