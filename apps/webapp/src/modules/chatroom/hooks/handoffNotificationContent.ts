@@ -9,7 +9,6 @@ export type HandoffNotificationContentInput = Pick<
   | 'parentName'
   | 'branch'
   | 'rememberedBranch'
-  | 'defaultBranch'
   | 'missingParent'
   | 'sensitive'
 >;

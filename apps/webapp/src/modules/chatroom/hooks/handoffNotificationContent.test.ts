@@ -60,11 +60,10 @@ describe('buildHandoffNotificationContent', () => {
   });
 
   it('uses the remembered branch over the live branch for a rested child', () => {
-    expect(
-      notificationContent(
-        child({ branch: 'main', rememberedBranch: 'fix-login', defaultBranch: 'main' })
-      )
-    ).toEqual({ title: 'my-project · fix-login', body: 'Tasks complete' });
+    expect(notificationContent(child({ branch: 'main', rememberedBranch: 'fix-login' }))).toEqual({
+      title: 'my-project · fix-login',
+      body: 'Tasks complete',
+    });
   });
 
   it('keeps the real branch for a non-sensitive child with privacy mode on and off', () => {
@@ -86,9 +85,7 @@ describe('buildHandoffNotificationContent', () => {
 
   it('keeps a long remembered branch name whole in the title', () => {
     const long = 'feature/invoices-export-redesign-2026';
-    const title = notificationContent(
-      child({ branch: 'main', rememberedBranch: long, defaultBranch: 'main' })
-    ).title;
+    const title = notificationContent(child({ branch: 'main', rememberedBranch: long })).title;
 
     expect(title).toBe(`my-project · ${long}`);
     expect(title).not.toContain('…');

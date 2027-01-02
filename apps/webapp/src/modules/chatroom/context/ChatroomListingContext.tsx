@@ -66,8 +66,6 @@ export interface HandoffNotificationTarget {
   branch?: string;
   /** Ephemeral child targets only. Remembered last non-resting branch; absent until recorded. */
   rememberedBranch?: string;
-  /** Ephemeral child targets only. Repository default branch; absent when unknown. */
-  defaultBranch?: string;
   /** Ephemeral child targets only. True when the parent row is missing. */
   missingParent?: boolean;
   /**
@@ -151,7 +149,6 @@ function toChildTarget(
     ...(child.name === undefined ? {} : { name: child.name }),
     ...(child.branch === undefined ? {} : { branch: child.branch }),
     ...(child.rememberedBranch === undefined ? {} : { rememberedBranch: child.rememberedBranch }),
-    ...(child.defaultBranch === undefined ? {} : { defaultBranch: child.defaultBranch }),
     ...(child.effectiveSensitive ? { sensitive: true } : {}),
     ...(child.missingParent
       ? { missingParent: true }
