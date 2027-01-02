@@ -3,8 +3,8 @@
  * "random characters keep appearing at the end of the line; the caret
  * does not align" (chatroom message jd75ktzyd38qkqrwj6zvyzzkxs8n9s7r).
  *
- * Every test below fails on the current implementation and states the
- * behaviour the user expects. Do not weaken these assertions.
+ * Each test failed before the fix and states the behaviour the user
+ * expects. Do not weaken these assertions.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
@@ -33,7 +33,7 @@ function Harness({ initial, path = 'main.ts' }: { initial: string; path?: string
   );
 }
 
-/** Let the deferred `requestAnimationFrame` caret restore settle. */
+/** Let deferred timers and animation frames settle. */
 async function flushFrames() {
   await act(async () => {
     await new Promise((r) => setTimeout(r, 40));

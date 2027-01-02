@@ -91,6 +91,29 @@ async function openDraftEditor(name = 'Auth redesign') {
   return screen.findByRole('button', { name: 'Edit codesketch name' });
 }
 
+function seedMainDraft() {
+  mocks.drafts = [
+    { _id: 'd1', name: 'Auth redesign', fileCount: 2, contentChars: 0, updatedAt: 1 },
+  ];
+  mocks.draftById['d1'] = {
+    _id: 'd1',
+    name: 'Auth redesign',
+    entries: [
+      { kind: 'file', path: 'main.ts', content: '' },
+      { kind: 'file', path: 'src/service.ts', content: 'export const service = 1;' },
+    ],
+    fileCount: 2,
+    contentChars: 0,
+    updatedAt: 1,
+  };
+}
+
+async function openMainFile() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Open' }));
+  await screen.findByRole('button', { name: 'Edit codesketch name' });
+  return (await screen.findAllByLabelText('Edit main.ts'))[0]! as HTMLTextAreaElement;
+}
+
 async function startNameEdit() {
   await userEvent.click(await screen.findByRole('button', { name: 'Edit codesketch name' }));
   return (await screen.findByLabelText('codesketch name')) as HTMLInputElement;
@@ -976,24 +999,9 @@ describe('CodeSketchDialog', () => {
   });
 
   it('typing an import quote shows no popup and Enter starts a new line', async () => {
-    mocks.drafts = [
-      { _id: 'd1', name: 'Auth redesign', fileCount: 2, contentChars: 0, updatedAt: 1 },
-    ];
-    mocks.draftById['d1'] = {
-      _id: 'd1',
-      name: 'Auth redesign',
-      entries: [
-        { kind: 'file', path: 'main.ts', content: '' },
-        { kind: 'file', path: 'src/service.ts', content: 'export const service = 1;' },
-      ],
-      fileCount: 2,
-      contentChars: 0,
-      updatedAt: 1,
-    };
+    seedMainDraft();
     renderDialog();
-    await userEvent.click(await screen.findByRole('button', { name: 'Open' }));
-    await screen.findByRole('button', { name: 'Edit codesketch name' });
-    const textarea = (await screen.findAllByLabelText('Edit main.ts'))[0]! as HTMLTextAreaElement;
+    const textarea = await openMainFile();
     await userEvent.type(textarea, 'import {{ x } from ');
     await userEvent.keyboard("'");
     expect(textarea.value).toBe("import { x } from ''");
@@ -1003,24 +1011,9 @@ describe('CodeSketchDialog', () => {
   });
 
   it('Escape closes the popup and keeps the draft open, then Escape asks to close', async () => {
-    mocks.drafts = [
-      { _id: 'd1', name: 'Auth redesign', fileCount: 2, contentChars: 0, updatedAt: 1 },
-    ];
-    mocks.draftById['d1'] = {
-      _id: 'd1',
-      name: 'Auth redesign',
-      entries: [
-        { kind: 'file', path: 'main.ts', content: '' },
-        { kind: 'file', path: 'src/service.ts', content: 'export const service = 1;' },
-      ],
-      fileCount: 2,
-      contentChars: 0,
-      updatedAt: 1,
-    };
+    seedMainDraft();
     const { onOpenChange } = renderDialog();
-    await userEvent.click(await screen.findByRole('button', { name: 'Open' }));
-    await screen.findByRole('button', { name: 'Edit codesketch name' });
-    const textarea = (await screen.findAllByLabelText('Edit main.ts'))[0]! as HTMLTextAreaElement;
+    const textarea = await openMainFile();
     await userEvent.type(textarea, "import {{ x } from './se");
     expect(document.querySelector('[data-codesketch-suggestions]')).not.toBeNull();
     await userEvent.keyboard('{Escape}');
