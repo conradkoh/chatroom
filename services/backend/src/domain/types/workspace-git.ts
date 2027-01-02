@@ -75,6 +75,10 @@ export type WorkspaceGitState =
   | {
       status: 'available';
       branch: string;
+      /** Remembered last non-resting branch of this workspace. Absent until recorded. */
+      rememberedBranch?: string;
+      /** Repository default branch from the workspace git remote HEAD. Absent when unknown. */
+      defaultBranch?: string;
       isDirty: boolean;
       diffStat: DiffStat;
       /** Open pull requests for the current branch. Empty if none or gh unavailable. */

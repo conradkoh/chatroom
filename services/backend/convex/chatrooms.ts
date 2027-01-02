@@ -250,7 +250,7 @@ async function mainChatroomsFor(ctx: QueryCtx, userId: Id<'users'>) {
 
 /**
  * Returns main chatrooms owned by the user, sorted by last activity, each with
- * its live primary-workspace branch when known.
+ * its primary-workspace branch, remembered branch and default branch when known.
  */
 // shares the authenticated listing prologue with listByUserWithStatus
 // fallow-ignore-next-line code-duplication
@@ -266,8 +266,8 @@ export const listByUser = query({
     const chatrooms = await mainChatroomsFor(ctx, auth.userId);
     return await Promise.all(
       chatrooms.map(async (chatroom) => {
-        const branch = await readPrimaryWorkspaceBranch(ctx, chatroom._id);
-        return branch === undefined ? chatroom : { ...chatroom, branch };
+        const primary = await readPrimaryWorkspaceBranch(ctx, chatroom._id);
+        return primary === undefined ? chatroom : { ...chatroom, ...primary };
       })
     );
   },

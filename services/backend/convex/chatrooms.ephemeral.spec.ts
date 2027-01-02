@@ -137,6 +137,8 @@ async function seedHeadRow(input: {
   workingDir: string;
   status?: 'available' | 'not_found' | 'error';
   branch?: string;
+  rememberedBranch?: string;
+  defaultBranch?: string;
 }): Promise<void> {
   await t.run((ctx) =>
     ctx.db.insert('chatroom_workspaceGitHead', {
@@ -144,6 +146,8 @@ async function seedHeadRow(input: {
       workingDir: input.workingDir,
       status: input.status ?? 'available',
       ...(input.branch === undefined ? {} : { branch: input.branch }),
+      ...(input.rememberedBranch === undefined ? {} : { rememberedBranch: input.rememberedBranch }),
+      ...(input.defaultBranch === undefined ? {} : { defaultBranch: input.defaultBranch }),
       updatedAt: T0,
     })
   );
@@ -757,6 +761,84 @@ describe('ephemeral child branch projection', () => {
     const child = await readChildFromBothQueries(session, parentId, childId);
     expect(child.perParent?.branch).toBe('HEAD');
     expect(child.owned?.branch).toBe('HEAD');
+  });
+
+  test('both child queries return rememberedBranch and defaultBranch and update after a head write', async () => {
+    const session = await owner('branch-memory');
+    const { parentId } = await seedEligibleParent(session, 'branch-memory');
+    const childId = await seedChild(session.userId, parentId, 'child-memory');
+    await seedMachine('machine-child-memory', session.userId);
+    await seedWorkspace(childId, 'machine-child-memory', '/child/memory/repo');
+    await seedHeadRow({
+      machineId: 'machine-child-memory',
+      workingDir: '/child/memory/repo',
+      branch: 'feat/invoices',
+    });
+
+    const before = await readChildFromBothQueries(session, parentId, childId);
+    expect(before.perParent).not.toHaveProperty('rememberedBranch');
+    expect(before.owned).not.toHaveProperty('defaultBranch');
+
+    const result = await t.mutation(api.workspaces.patchWorkspaceGitState, {
+      sessionId: session.sessionId,
+      machineId: 'machine-child-memory',
+      workingDir: '/child/memory/repo',
+      unit: {
+        kind: 'head',
+        status: 'available',
+        branch: 'main',
+        defaultBranch: 'main',
+      },
+    });
+    expect(result).toEqual({ applied: true });
+
+    const after = await readChildFromBothQueries(session, parentId, childId);
+    for (const row of [after.perParent, after.owned]) {
+      expect(row).toMatchObject({
+        branch: 'main',
+        rememberedBranch: 'feat/invoices',
+        defaultBranch: 'main',
+      });
+    }
+  });
+
+  test('both child queries omit rememberedBranch and defaultBranch when unknown or blank', async () => {
+    const session = await owner('branch-memory-absent');
+    const { parentId } = await seedEligibleParent(session, 'branch-memory-absent');
+    const childId = await seedChild(session.userId, parentId, 'child-memory-absent');
+    await seedWorkspace(childId, 'machine-memory-absent', '/child/memory-absent/repo');
+    await seedHeadRow({
+      machineId: 'machine-memory-absent',
+      workingDir: '/child/memory-absent/repo',
+      branch: 'main',
+    });
+
+    const absent = await readChildFromBothQueries(session, parentId, childId);
+    for (const row of [absent.perParent, absent.owned]) {
+      expect(row).not.toHaveProperty('rememberedBranch');
+      expect(row).not.toHaveProperty('defaultBranch');
+    }
+
+    await t.run((ctx) =>
+      ctx.db.insert('chatroom_workspaceGitHead', {
+        machineId: 'machine-memory-blank',
+        workingDir: '/child/memory-blank/repo',
+        status: 'available',
+        branch: 'main',
+        rememberedBranch: '   ',
+        defaultBranch: '   ',
+        updatedAt: T0,
+      })
+    );
+    const blankChild = await seedChild(session.userId, parentId, 'child-memory-blank');
+    await seedWorkspace(blankChild, 'machine-memory-blank', '/child/memory-blank/repo');
+
+    const blank = await readChildFromBothQueries(session, parentId, blankChild);
+    for (const row of [blank.perParent, blank.owned]) {
+      expect(row).toMatchObject({ branch: 'main' });
+      expect(row).not.toHaveProperty('rememberedBranch');
+      expect(row).not.toHaveProperty('defaultBranch');
+    }
   });
 });
 
