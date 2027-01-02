@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import {
   applyPairBackspace,
@@ -223,6 +223,7 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
   const [anchor, setAnchor] = useState<CaretAnchor>({ top: 0, left: 0 });
   const preRef = useRef<HTMLPreElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const pendingSelectionRef = useRef<{ value: string; selection: TextSelection } | null>(null);
   const highlightTokenRef = useRef(0);
   const highlightStateRef = useRef(highlightState);
   highlightStateRef.current = highlightState;
@@ -234,6 +235,22 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
     historyRef.current = next;
     setHistory(next);
   }, []);
+
+  // Restore a programmatic edit's selection in the same commit as the new
+  // value, before paint. Consume the pending selection once so a later user
+  // caret move is never overwritten.
+  useLayoutEffect(() => {
+    const pending = pendingSelectionRef.current;
+    if (!pending) return;
+    pendingSelectionRef.current = null;
+    if (pending.value !== value) return;
+    const el = textareaRef.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(pending.selection.start, pending.selection.end);
+    setAnchor(caretAnchorFor(el, pending.selection.start, POPUP_HEIGHT_PX));
+    setContext(detectImportContext(el.value, pending.selection.start));
+  }, [value]);
 
   const source = value.endsWith('\n') ? value + ' ' : value;
 
@@ -322,13 +339,8 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
           selection: currentSelection(el),
         })
       );
+      pendingSelectionRef.current = { value: edit.value, selection: edit.selection };
       onChange(edit.value);
-      requestAnimationFrame(() => {
-        el.focus();
-        el.setSelectionRange(edit.selection.start, edit.selection.end);
-        setAnchor(caretAnchorFor(el, edit.selection.start, POPUP_HEIGHT_PX));
-        setContext(detectImportContext(edit.value, edit.selection.start));
-      });
     },
     [onChange, storeHistory]
   );
@@ -406,15 +418,8 @@ export const CodeSketchCodeEditor = memo(function CodeSketchCodeEditor({
   };
 
   const restoreSnapshot = (snapshot: EditorSnapshot) => {
-    const el = textareaRef.current;
+    pendingSelectionRef.current = { value: snapshot.value, selection: snapshot.selection };
     onChange(snapshot.value);
-    requestAnimationFrame(() => {
-      if (!el) return;
-      el.focus();
-      el.setSelectionRange(snapshot.selection.start, snapshot.selection.end);
-      setAnchor(caretAnchorFor(el, snapshot.selection.start, POPUP_HEIGHT_PX));
-      setContext(detectImportContext(snapshot.value, snapshot.selection.start));
-    });
   };
 
   // fallow-ignore-next-line complexity
