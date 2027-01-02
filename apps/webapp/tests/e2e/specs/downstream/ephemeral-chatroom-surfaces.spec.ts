@@ -1038,6 +1038,71 @@ test.describe('ephemeral chatroom child page', { tag: [TAG_DOWNSTREAM] }, () => 
     });
   }
 
+  for (const viewport of VIEWPORTS) {
+    test(`never mounts the setup header for a ready child at ${viewport.name}`, async ({
+      authenticatedPage: page,
+    }) => {
+      const room = await createChatroom(page);
+      const ids = await seedChildPages(room);
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.addInitScript(() => {
+        const state = window as unknown as { __setupHeaderSeen?: boolean };
+        state.__setupHeaderSeen = false;
+        new MutationObserver(() => {
+          if (document.querySelector('[data-testid="ephemeral-setup-header"]')) {
+            state.__setupHeaderSeen = true;
+          }
+        }).observe(document, { childList: true, subtree: true });
+      });
+
+      await page.goto(`/app/chatroom?id=${ids.ready}`);
+      await expect(page.getByTestId('conversation-message-list')).toBeVisible({
+        timeout: 15_000,
+      });
+      expect(
+        await page.evaluate(
+          () => (window as unknown as { __setupHeaderSeen?: boolean }).__setupHeaderSeen
+        )
+      ).toBe(false);
+
+      await page.reload();
+      await expect(page.getByTestId('conversation-message-list')).toBeVisible({
+        timeout: 15_000,
+      });
+      expect(
+        await page.evaluate(
+          () => (window as unknown as { __setupHeaderSeen?: boolean }).__setupHeaderSeen
+        )
+      ).toBe(false);
+    });
+  }
+
+  test('keeps the preparing header inside 375 px with the base container layout', async ({
+    authenticatedPage: page,
+  }) => {
+    const room = await createChatroom(page);
+    const ids = await seedChildPages(room);
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.goto(`/app/chatroom?id=${ids.preparing}`);
+
+    const header = page.getByTestId('ephemeral-setup-header');
+    await expect(header).toBeVisible({ timeout: 15_000 });
+    await expect(header).toHaveAttribute('data-phase', 'preparing');
+    await expectVerticalSetupHeader(header);
+    await expectNoHorizontalScroll(page);
+
+    const box = await header.boundingBox();
+    expect(box).not.toBeNull();
+    expect(Math.round(box!.x)).toBe(48);
+    expect(Math.round(box!.width)).toBe(327);
+    expect(Math.round(box!.height)).toBeGreaterThanOrEqual(109);
+    expect(Math.round(box!.height)).toBeLessThanOrEqual(111);
+
+    const steps = await header.getByTestId('run-steps').boundingBox();
+    expect(steps).not.toBeNull();
+    expect(Math.round(steps!.height)).toBe(60);
+  });
+
   test('keeps the setup checklist on a new main chatroom', async ({ authenticatedPage: page }) => {
     for (const viewport of VIEWPORTS) {
       await test.step(viewport.name, async () => {
