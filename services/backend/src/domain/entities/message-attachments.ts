@@ -107,7 +107,13 @@ export interface DeliveryAttachmentsInput {
  * Add new kinds here AND in PRIMARY_DELIVERY_INPUT_KEY_BY_KIND — compiler enforces exhaustiveness.
  */
 // fallow-ignore-next-line unused-export
-export const PRIMARY_DELIVERY_ATTACHMENT_KINDS = ['backlog', 'snippet', 'task', 'message', 'codesketch'] as const;
+export const PRIMARY_DELIVERY_ATTACHMENT_KINDS = [
+  'backlog',
+  'snippet',
+  'task',
+  'message',
+  'codesketch',
+] as const;
 export type PrimaryDeliveryAttachmentKind = (typeof PRIMARY_DELIVERY_ATTACHMENT_KINDS)[number];
 
 /** Maps each primary-delivery kind → DeliveryAttachmentsInput field. Must stay exhaustive. */

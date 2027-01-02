@@ -237,7 +237,6 @@ function renderDocumentAttachments(
   );
 }
 
-
 function renderCodeSketchAttachments(sketches: DeliveryCodeSketch[]): string[] {
   const lines: string[] = [];
   for (const sketch of sketches) {

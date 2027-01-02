@@ -65,12 +65,8 @@ describe('codesketch attachment', () => {
   test('renders after document', () => {
     const block = renderDeliveryAttachmentsBlock(
       {
-        attachedDocuments: [
-          { status: 'missing', _id: 'doc-1' },
-        ],
-        attachedCodesketches: [
-          { name: 'S', files: [{ path: 'a.ts', content: 'hi' }] },
-        ],
+        attachedDocuments: [{ status: 'missing', _id: 'doc-1' }],
+        attachedCodesketches: [{ name: 'S', files: [{ path: 'a.ts', content: 'hi' }] }],
       },
       { chatroomId: 'room', role: 'builder', cli: 'chatroom' }
     ).join('\n');

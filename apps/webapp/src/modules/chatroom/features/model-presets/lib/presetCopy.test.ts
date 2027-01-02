@@ -106,7 +106,10 @@ describe('describePresetPlanSlotStatus', () => {
     expect(
       describePresetPlanSlotStatus({
         kind: 'failed',
-        reason: { code: 'favourite_model_unavailable', message: 'Model unavailable on this machine' },
+        reason: {
+          code: 'favourite_model_unavailable',
+          message: 'Model unavailable on this machine',
+        },
       })
     ).toEqual({
       label: 'Model unavailable on this machine',
@@ -131,7 +134,10 @@ describe('describePresetPlanSlotStatus', () => {
     expect(
       describePresetPlanSlotStatus({
         kind: 'change',
-        reason: { code: 'favourite_model_unavailable', message: 'Model unavailable on this machine' },
+        reason: {
+          code: 'favourite_model_unavailable',
+          message: 'Model unavailable on this machine',
+        },
       })
     ).toEqual({ label: 'Will change', className: 'text-chatroom-status-warning' });
   });
