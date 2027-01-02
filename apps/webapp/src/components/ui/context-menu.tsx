@@ -11,6 +11,8 @@ import { cn } from '@/lib/utils';
 // guard starts and clears with the menu's own long-press timer.
 const LONG_PRESS_DELAY_MS = 500;
 const LONG_PRESS_MOVE_THRESHOLD_PX = 10;
+// Base UI sets this attribute on the trigger while the menu is open.
+const TRIGGER_OPEN_ATTRIBUTE = 'data-popup-open';
 
 type TriggerProps = ContextMenuPrimitive.Trigger.Props;
 type TriggerTouchHandler = NonNullable<TriggerProps['onTouchStart']>;
@@ -105,6 +107,9 @@ function ContextMenuTrigger({
     onClickCapture?.(event);
     if (!suppressNextClickRef.current) return;
     suppressNextClickRef.current = false;
+    // The long-press timer also fires when the menu cannot open, for example
+    // when the menu is disabled. Suppress the click only when the menu opened.
+    if (!event.currentTarget.hasAttribute(TRIGGER_OPEN_ATTRIBUTE)) return;
     event.preventDefault();
     event.stopPropagation();
   };
